@@ -121,6 +121,8 @@ for (const [id, , , href] of lessons) {
     await page.locator('#math .tap').first().click();
     await page.click('[data-tab="t-nudge"]'); await page.click('#nudgeGo');
     if (!/derivative/.test(await page.locator('#nudgeOut').innerText())) fails.push(`${id}: Nudge showed nothing`);
+    if (!(await page.locator('#nudgeUndo').isVisible())) fails.push(`${id}: no Undo after a nudge`);
+    else { await page.click('#nudgeUndo'); if ((await page.locator('#nudgeOut').innerText()).trim() || await page.locator('#nudgeUndo').isVisible()) fails.push(`${id}: Undo nudge did not clear`); }
     await page.click('[data-tab="t-break"]');
     for (const b of await page.locator('#t-break .brk').all()) { const n = await b.innerText(); await b.click(); await check(`break: ${n}`); }
     await page.click('#brkUndo'); await check('undo');

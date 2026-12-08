@@ -100,7 +100,7 @@
       </div>
       <div class="tab-p" id="t-nudge" role="tabpanel" hidden>
         <p class="muted">Add 0.01 to the selected entry and see what each neuron's z does.</p>
-        <div class="tool-row"><button class="primary" id="nudgeGo">Nudge the selected entry +0.01</button></div>
+        <div class="tool-row"><button class="primary" id="nudgeGo">Nudge the selected entry +0.01</button><button class="ghost" id="nudgeUndo" hidden>↺ Undo nudge</button></div>
         <div class="nudge-out" id="nudgeOut" aria-live="polite"></div>
       </div>
       <div class="tab-p" id="t-break" role="tabpanel" hidden>
@@ -623,6 +623,7 @@ function scoreGuess() {
 
 // ---------- nudge ----------
 document.getElementById('nudgeGo').onclick = () => {
+  if (!nudgeSaved) nudgeSaved = { step: S.step, focus: S.focus };
   if (S.flipped) { document.getElementById('nudgeOut').textContent = 'Undo the broken shapes first: there is no z to nudge.'; return; }
   const h = 0.01, before = compute().z, W2 = S.W.map(r => [...r]), b2 = [...S.b];
   if (S.sel.k === 'W') W2[S.sel.r][S.sel.c] += h; else b2[S.sel.r] += h;
@@ -631,6 +632,20 @@ document.getElementById('nudgeGo').onclick = () => {
   document.getElementById('nudgeOut').innerHTML = after.map((v, i) => `<div class="nrow${i === S.sel.r ? ' hl' : ''}"><span>neuron ${i + 1}: change ÷ 0.01</span><b>${show((v - before[i]) / h, 2)}</b></div>`).join('') +
     `<p>Only neuron ${S.sel.r + 1} moved, by ${why}. Every other row ignores ${nm}. That ratio is the derivative ∂z${SUBS[S.sel.r]}/∂${nm}, and it is why training can adjust each weight separately (Part 2).</p>`;
   stop(); S.step = LAST; S.focus = S.sel.r; render();
+};
+
+// undo the nudge: clear the result and give back the highlight you had before
+let nudgeSaved = null;
+const nudgeUndo = document.getElementById('nudgeUndo');
+document.getElementById('nudgeGo').addEventListener('click', () => {
+  document.getElementById('nudgeOut').insertAdjacentHTML('beforeend', '<p class="nudge-note">Your values did not change: the nudge is a what-if. Undo clears it.</p>');
+  nudgeUndo.hidden = false;
+});
+nudgeUndo.onclick = () => {
+  document.getElementById('nudgeOut').innerHTML = '';
+  nudgeUndo.hidden = true;
+  if (nudgeSaved) { S.step = nudgeSaved.step; S.focus = nudgeSaved.focus; nudgeSaved = null; }
+  render();
 };
 
 // ---------- break it ----------

@@ -98,7 +98,7 @@
       <div class="tab-p" id="t-nudge" role="tabpanel" hidden>
         <p class="muted">Pick one number, add 0.01 to it, and see how far z moves.</p>
         <div class="tool-row" id="nudgePick"></div>
-        <div class="tool-row"><button class="primary" id="nudgeGo">Nudge +0.01</button></div>
+        <div class="tool-row"><button class="primary" id="nudgeGo">Nudge +0.01</button><button class="ghost" id="nudgeUndo" hidden>↺ Undo nudge</button></div>
         <div class="nudge-out" id="nudgeOut" aria-live="polite"></div>
       </div>
       <div class="tab-p" id="t-break" role="tabpanel" hidden>
@@ -672,6 +672,7 @@ pick.addEventListener('click', e => {
   for (const o of pick.children) o.setAttribute('aria-pressed', String(o === b));
 });
 document.getElementById('nudgeGo').onclick = () => {
+  if (!nudgeSaved) nudgeSaved = { step: S.step, focus: S.focus };
   const h = 0.01, before = compute(S.x, S.w, S.b).z;
   const w2 = [...S.w], b2 = nudgeK === 'b' ? S.b + h : S.b;
   if (nudgeK !== 'b') w2[nudgeK] += h;
@@ -687,6 +688,20 @@ document.getElementById('nudgeGo').onclick = () => {
      <p>${why} This ratio has a name, the <b>derivative</b> ∂z/∂${name}. Part 2 uses it to train the neuron.</p>`;
   stop(); S.step = LAST; S.focus = nudgeK; render();
   pulse(nudgeK === 'b' ? 4 : nudgeK + 1);
+};
+
+// undo the nudge: clear the result and give back the highlight you had before
+let nudgeSaved = null;
+const nudgeUndo = document.getElementById('nudgeUndo');
+document.getElementById('nudgeGo').addEventListener('click', () => {
+  document.getElementById('nudgeOut').insertAdjacentHTML('beforeend', '<p class="nudge-note">Your values did not change: the nudge is a what-if. Undo clears it.</p>');
+  nudgeUndo.hidden = false;
+});
+nudgeUndo.onclick = () => {
+  document.getElementById('nudgeOut').innerHTML = '';
+  nudgeUndo.hidden = true;
+  if (nudgeSaved) { S.step = nudgeSaved.step; S.focus = nudgeSaved.focus; nudgeSaved = null; }
+  render();
 };
 
 // ---------- break it ----------

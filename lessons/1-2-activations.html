@@ -102,7 +102,7 @@
       </div>
       <div class="tab-p" id="t-nudge" role="tabpanel" hidden>
         <p class="muted">Add 0.01 to z and measure how far a moves. Compare it with the slope from the formula.</p>
-        <div class="tool-row"><button class="primary" id="nudgeGo">Nudge z +0.01</button></div>
+        <div class="tool-row"><button class="primary" id="nudgeGo">Nudge z +0.01</button><button class="ghost" id="nudgeUndo" hidden>↺ Undo nudge</button></div>
         <div class="nudge-out" id="nudgeOut" aria-live="polite"></div>
       </div>
       <div class="tab-p" id="t-break" role="tabpanel" hidden>
@@ -741,6 +741,7 @@ function scoreGuess() {
 
 // ---------- nudge ----------
 document.getElementById('nudgeGo').onclick = () => {
+  if (!nudgeSaved) nudgeSaved = { step: S.step, focus: S.focus };
   const h = 0.01, z = S.z, k = S.f, before = FN[k].a(z), after = FN[k].a(z + h), ratio = (after - before) / h, { s } = val(k, z);
   const jump = k === 'step' && z < 0 && z + h >= 0;
   document.getElementById('nudgeOut').innerHTML =
@@ -752,6 +753,20 @@ document.getElementById('nudgeGo').onclick = () => {
      <p>${jump ? 'You stepped across the jump at 0, so the change is huge. That is exactly where the step has no slope.'
        : `The measured ratio and the formula's slope agree${Math.abs(ratio - s) >= 0.00005 ? ' to about ' + show(Math.abs(ratio - s), 4) : ''}. That is what a slope is: how much a moves per unit of z. Part 2 calls it the <b>derivative</b> da/dz.`}</p>`;
   stop(); S.step = LAST; S.focus = 's'; render();
+};
+
+// undo the nudge: clear the result and give back the highlight you had before
+let nudgeSaved = null;
+const nudgeUndo = document.getElementById('nudgeUndo');
+document.getElementById('nudgeGo').addEventListener('click', () => {
+  document.getElementById('nudgeOut').insertAdjacentHTML('beforeend', '<p class="nudge-note">Your values did not change: the nudge is a what-if. Undo clears it.</p>');
+  nudgeUndo.hidden = false;
+});
+nudgeUndo.onclick = () => {
+  document.getElementById('nudgeOut').innerHTML = '';
+  nudgeUndo.hidden = true;
+  if (nudgeSaved) { S.step = nudgeSaved.step; S.focus = nudgeSaved.focus; nudgeSaved = null; }
+  render();
 };
 
 // ---------- break it ----------
