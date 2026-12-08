@@ -59,7 +59,6 @@
 <script src="assets/lab.js"></script>
 <script>
 const all = ROADMAP.flatMap(p => p.lessons), built = all.filter(l => l[3]).length;
-document.getElementById('count').textContent = `${built} / ${all.length} lessons`;
 document.getElementById('bar').style.width = (100 * built / all.length).toFixed(1) + '%';
 document.getElementById('map').innerHTML = ROADMAP.map(p => `
   <section class="part">
@@ -76,6 +75,7 @@ document.getElementById('stds').innerHTML = STANDARDS.map(([t, d], i) => `<div c
 const first = all.find(l => l[3]);
 if (first) { const a = document.getElementById('start'); a.href = first[3]; a.textContent = `Start with ${first[0]} · ${first[1].split(':')[0]} ›`; }
 GA.notes();
+GA.menu(null, '');
 </script>
 </body>
 </html>

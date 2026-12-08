@@ -159,5 +159,50 @@ const GA = (() => {
     }
   }
 
-  return { theory, slider, lessonNav, py, show, r1, sgn, col, esc, notes, tok, plain, codeHTML, runPython, codePanel };
+  // the lesson menu in the top bar: every lesson, built ones linked
+  function menu(id, root) {
+    const spot = document.querySelector('.top .crumb');
+    if (!spot || !window.ROADMAP) return;
+    const all = ROADMAP.flatMap(p => p.lessons), built = all.filter(l => l[3]).length;
+    const wrap = document.createElement('div');
+    wrap.className = 'lmenu';
+    wrap.innerHTML = `<button class="lm-btn" aria-expanded="false" aria-haspopup="true">${built} / ${all.length} lessons <span aria-hidden="true">▾</span></button>
+      <div class="lm-panel" hidden><a class="lm-home" href="${root}index.html">Home and full roadmap</a>` +
+      ROADMAP.map(p => `<div class="lm-part"><b>Part ${p.part} · ${p.title} <em>${p.accent}</em></b>` +
+        p.lessons.map(([lid, t, , href]) => lid === id ? `<span class="lm-l here">${lid} · ${t}</span>`
+          : href ? `<a class="lm-l" href="${root}${href}">${lid} · ${t}</a>` : `<span class="lm-l soon">${lid} · ${t}</span>`).join('') + '</div>').join('') +
+      '</div>';
+    spot.replaceWith(wrap);
+    const btn = wrap.querySelector('.lm-btn'), panel = wrap.querySelector('.lm-panel');
+    const set = open => { panel.hidden = !open; btn.setAttribute('aria-expanded', String(open)); if (open) panel.querySelector('.here')?.scrollIntoView({ block: 'center' }); };
+    btn.addEventListener('click', e => { e.stopPropagation(); set(panel.hidden); });
+    document.addEventListener('click', e => { if (!wrap.contains(e.target)) set(false); });
+    document.addEventListener('keydown', e => { if (e.key === 'Escape') set(false); });
+  }
+
+  // run onFrame(t) for t from 0 to 1 over ms; returns a stop function
+  function anim(ms, onFrame, onEnd) {
+    let id = 0, live = true;
+    const t0 = performance.now(), fast = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const step = now => {
+      if (!live) return;
+      const t = fast ? 1 : Math.min(1, (now - t0) / ms);
+      onFrame(t);
+      if (t < 1) id = requestAnimationFrame(step); else { live = false; onEnd && onEnd(); }
+    };
+    id = requestAnimationFrame(step);
+    return () => { if (live) { live = false; cancelAnimationFrame(id); onEnd && onEnd(); } };
+  }
+  // a Play button for a visual: toggles between playing and stopped
+  function playButton(btn, ms, onFrame, onEnd) {
+    const label = btn.textContent;
+    let stopFn = null;
+    btn.addEventListener('click', () => {
+      if (stopFn) { stopFn(); return; }
+      btn.textContent = '■ Stop';
+      stopFn = anim(ms, onFrame, () => { stopFn = null; btn.textContent = label; onEnd && onEnd(); });
+    });
+  }
+
+  return { menu, anim, playButton, theory, slider, lessonNav, py, show, r1, sgn, col, esc, notes, tok, plain, codeHTML, runPython, codePanel };
 })();

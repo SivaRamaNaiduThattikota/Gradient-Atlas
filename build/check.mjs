@@ -51,6 +51,11 @@ async function phone(url, name) {
     if (!(await page.locator('#' + id).isVisible())) fails.push(`${name}: (i) note ${id} did not open`);
     await b.click();
   }
+  if (await page.locator('.lm-btn').count()) {
+    await page.click('.lm-btn');
+    if (!(await page.locator('.lm-panel').isVisible())) fails.push(`${name}: lesson menu did not open`);
+    await page.keyboard.press('Escape');
+  } else fails.push(`${name}: no lesson menu in the top bar`);
   return page;
 }
 
@@ -110,6 +115,11 @@ for (const [id, , , href] of lessons) {
     for (const b of await page.locator('#t-break .brk').all()) { const n = await b.innerText(); await b.click(); await check(`break: ${n}`); }
     await page.click('#brkUndo'); await check('undo');
     if (await page.locator('#reset').isEnabled()) await page.click('#reset');
+  }
+  for (const b of await page.locator('.vplay').all()) {
+    await b.scrollIntoViewIfNeeded(); await b.click(); await page.waitForTimeout(500);
+    if (!/Stop/.test(await b.innerText())) fails.push(`${id}: visual Play did not start`);
+    await b.click(); await page.waitForTimeout(100);
   }
   if (await page.locator('.xall').count()) {
     await page.locator('.xall').first().click();

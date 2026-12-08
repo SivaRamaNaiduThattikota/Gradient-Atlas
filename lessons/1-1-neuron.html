@@ -59,7 +59,6 @@
   <div class="left card">
     <p class="sentence" id="sentence" aria-live="polite"></p>
     <div class="stage"><svg id="net" viewBox="0 0 360 272" role="img" aria-label="Neuron diagram: three inputs, three weights, a sum node, a bias and the output z"></svg></div>
-    <div class="math" id="math" aria-label="The formula with the current numbers"></div>
     <div class="ctrl" style="margin-top:12px">
       <button class="primary" id="play">Play</button>
       <button id="prev" aria-label="Previous step">‹</button>
@@ -115,6 +114,7 @@
   </div>
 
   <div class="right" style="display:grid;gap:14px">
+    <div style="margin-top:0" class="math" id="math" aria-label="The formula with the current numbers"></div>
     <div class="editor" id="editor">
       <div class="bar"><span class="tab">neuron.py</span><span class="sp"></span><button id="edit">Edit</button><button class="i-btn" data-note="n-code" aria-label="About this code">i</button></div>
       <div class="i-note" id="n-code" hidden>
@@ -163,7 +163,7 @@
   <p class="sentence" id="slopeSentence" style="font-size:clamp(20px,5.4vw,26px);min-height:0"></p>
   <svg class="plot" id="plot" viewBox="0 0 360 236" role="img" aria-label="z plotted against x1"></svg>
   <div class="sliders two" id="sliders2"></div>
-  <button class="ghost reset2" aria-label="Reset all sliders to the starting values" style="margin-top:10px">↺ Reset sliders</button>
+  <div class="vplay-row"><button class="primary vplay" id="slopePlay">▶ Play: slide x₁</button><button class="ghost reset2" aria-label="Reset all sliders to the starting values">↺ Reset sliders</button></div>
   <div style="margin-top:12px"><button class="i-btn" data-note="n-slope" aria-label="Why the line is straight">i</button> <span class="muted" style="font-size:14px">Why is it a straight line?</span></div>
   <div class="i-note" id="n-slope" hidden>
     <span class="t">Slope and intercept</span>
@@ -370,7 +370,7 @@ function renderDiagram(R) {
   G.oline.setAttribute('class', 'wline ' + lineState(4, st));
   G.stext.textContent = S.predicting && st > 0 ? '?' : d2(st === 0 ? 0 : st <= 3 ? R.cum[st - 1] : R.z);
   G.snode.classList.toggle('lit', st >= 1 && st <= 4);
-  G.otext.textContent = st === LAST && !S.predicting ? d2(R.z) : '?';
+  G.otext.textContent = (st === LAST || !S.playing) && !S.predicting ? d2(R.z) : '?';
   G.onode.classList.toggle('lit', st === LAST && F === null);
   G.gtext.textContent = S.ghost && !S.predicting ? 'was ' + d2(S.ghost.z) : '';
   restartAnim(G.gtext);
@@ -404,7 +404,7 @@ function renderMath(R) {
   const nums = [0, 1, 2].map(i => tm(i, `(${d1(S.w[i])})(${d1(S.x[i])})`, S.w[i])).join(' + ') + ' + ' + tm('b', `(${d1(S.b)})`, S.b);
   const prods = [0, 1, 2].map(i => tm(i, hide ? '?' : d2(R.p[i]), R.p[i])).join(' + ') + ' + ' + tm('b', d2(S.b), S.b);
   const was = S.ghost && !hide ? ` <span class="ghost-t">(was ${d2(S.ghost.z)})</span>` : '';
-  const res = hide ? '?' : st === LAST ? d2(R.z) : st === 0 ? '?' : st <= 3 ? `${d2(R.cum[st - 1])} so far` : `${d2(R.z)}`;
+  const res = hide ? '?' : st === LAST || !S.playing ? d2(R.z) : st === 0 ? '?' : st <= 3 ? `${d2(R.cum[st - 1])} so far` : `${d2(R.z)}`;
   document.getElementById('math').innerHTML =
     `<div class="cap"><span>The math · tap a term</span><span>z = Σ wᵢxᵢ + b</span></div>
      <div class="row formula"><i>z</i> = ${sym}</div>
@@ -465,8 +465,8 @@ function outputLines(R) {
 const term = document.getElementById('term');
 function renderTerm(R) {
   const all = outputLines(R), st = S.step;
-  const shown = st === 0 ? 0 : Math.min(st, 5);
-  const fresh = S.playing ? shown - 1 : S.focus === null ? -1 : S.focus === 'b' ? 3 : +S.focus;
+  const shown = !S.playing ? 5 : st === 0 ? 0 : Math.min(st, 5);
+  const fresh = S.playing ? shown - 1 : S.focus !== null ? (S.focus === 'b' ? 3 : +S.focus) : st >= 1 && st < LAST ? st - 1 : -1;
   if (S.predicting) { term.innerHTML = `<span class="prompt">$ python neuron.py</span>\n<span class="prompt">(output hidden while you predict)</span>`; return; }
   term.innerHTML = `<span class="prompt">$ python neuron.py</span>\n` +
     all.slice(0, shown).map((l, i) => `<span class="out${i === fresh ? ' new' : ''}">${GA.esc(l)}</span>`).join('') +
@@ -528,6 +528,23 @@ function renderPlot(R) {
     ? `With <mark>w₁</mark> = 0 the line is flat: x₁ has no effect at all, z stays at <span class="n">${d2(rest)}</span>.`
     : `The <mark class="${w1 < 0 ? 'neg' : ''}">slope</mark> is w₁ = <span class="n">${d1(w1)}</span>: every +0.5 in x₁ ${w1 > 0 ? 'adds' : 'takes away'} <span class="n">${show(Math.abs(w1 * 0.5), 2)}</span>. The rest lifts the line to <span class="n">${d2(rest)}</span> at x₁ = 0.`;
 }
+
+// Play for the slope plot: x1 slides from -1 to 1 along the line, z read off as it goes
+function drawSlopeAnim(t) {
+  plot.querySelector('#sa')?.remove();
+  if (t === null) return;
+  const R = compute(S.x, S.w, S.b), rest = S.w[1] * S.x[1] + S.w[2] * S.x[2] + S.b;
+  const top = Math.max(1, Math.ceil(Math.abs(S.w[0]) + Math.abs(rest))), L = 36, Rr = 348, Tp = 14, B = 206;
+  const X = v => L + (v + 1) / 2 * (Rr - L), Y = v => Tp + (top - v) / (2 * top) * (B - Tp);
+  const x1 = -1 + 2 * t, z = S.w[0] * x1 + rest, g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+  g.id = 'sa';
+  g.innerHTML = `<line x1="${X(x1)}" x2="${X(x1)}" y1="${Y(0)}" y2="${Y(z)}" stroke="#70b8ff" stroke-dasharray="3 3"/>
+    <circle cx="${X(x1)}" cy="${Y(z)}" r="7" fill="#70b8ff" stroke="#0d1520" stroke-width="2"/>
+    <text class="tk" x="${X(x1) + (x1 > 0.4 ? -10 : 10)}" y="${Y(z) + 20}" text-anchor="${x1 > 0.4 ? 'end' : 'start'}" style="fill:#70b8ff;font-size:11px">x₁ ${show(x1, 2)} → z ${show(z, 2)}</text>`;
+  plot.appendChild(g);
+  document.getElementById('slopeSentence').innerHTML = `x₁ = <span class="n">${show(x1, 2)}</span>, so z = ${d1(S.w[0])} × ${show(x1, 2)} + ${d2(rest)} = <span class="n">${show(z, 2)}</span>. Every step right adds the same amount: the slope.`;
+}
+GA.playButton(document.getElementById('slopePlay'), 3200, t => drawSlopeAnim(t), () => { drawSlopeAnim(null); render(); });
 
 // ---------- practice problems (answers computed, not typed) ----------
 function renderProblems(R) {
@@ -729,6 +746,7 @@ panel = GA.codePanel({
 document.getElementById('pre1').textContent = String(r1(0.6 * 0.5)) + '. Multiply 6 × 5 = 30, then move the decimal point two places.';
 GA.notes();
 GA.theory();
+GA.menu('1.1', '../');
 GA.lessonNav('1.1', '../');
 render();
 

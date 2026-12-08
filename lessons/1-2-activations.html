@@ -62,7 +62,6 @@
     <p class="sentence" id="sentence" aria-live="polite"></p>
     <div class="pipe" id="pipe" aria-label="z goes into f and a comes out"></div>
     <svg class="plot" id="plot" viewBox="0 0 360 250" role="img" aria-label="The chosen activation curve with the current z, a and slope"></svg>
-    <div class="math" id="math" aria-label="The formula with the current numbers"></div>
     <div class="ctrl" style="margin-top:12px">
       <button class="primary" id="play">Play</button>
       <button id="prev" aria-label="Previous step">‹</button>
@@ -120,6 +119,7 @@
   </div>
 
   <div class="right" style="display:grid;gap:14px">
+    <div style="margin-top:0" class="math" id="math" aria-label="The formula with the current numbers"></div>
     <div class="editor" id="editor">
       <div class="bar"><span class="tab">activations.py</span><span class="sp"></span><button id="edit">Edit</button><button class="i-btn" data-note="n-code" aria-label="About this code">i</button></div>
       <div class="i-note" id="n-code" hidden>
@@ -183,6 +183,7 @@
   <p class="sentence" id="chainSentence" style="font-size:clamp(20px,5.4vw,26px);min-height:0"></p>
   <svg class="plot" id="chain" viewBox="0 0 360 236" role="img" aria-label="Output of two neurons against x"></svg>
   <div class="sliders two" id="sliders3"></div>
+  <div class="vplay-row"><button class="primary vplay" id="chainPlay">▶ Play: trace x from −3 to 3</button></div>
   <div style="margin-top:12px"><button class="i-btn" data-note="n-chain" aria-label="Why no activation gives a line">i</button> <span class="muted" style="font-size:14px">Why does "none" give a straight line?</span></div>
   <div class="i-note" id="n-chain" hidden>
     <span class="t">The algebra</span>
@@ -397,12 +398,12 @@ function curveSVG(k, o) {
   h += `<path d="M${X(z)} ${Y(0) + 2} l-5 9 h10 z" fill="${F === 'z' ? '#ffc53d' : '#70b8ff'}"${F === 'z' ? ` filter="url(#${id}-g)"` : ''}/>`;
   if (F === 'z' && !o.mini) h += `<line x1="${X(z)}" x2="${X(z)}" y1="${Tp}" y2="${B}" stroke="#70b8ff" stroke-dasharray="2 4"/>`;
   if (!o.mini) h += `<text class="tk" x="${X(z)}" y="${Y(0) + 24}" text-anchor="middle" style="fill:#70b8ff">z = ${d1(z)}</text>`;
-  if (H() || st < 2) return h;
+  if (H() || (S.playing && st < 2)) return h;
   // a: up from the axis, across to the a-axis
   const ha = F === 'a';
   h += `<line x1="${X(z)}" y1="${Y(0)}" x2="${X(z)}" y2="${Y(a)}" stroke="#b0b4ba" stroke-dasharray="3 4" clip-path="url(#${id}-c)"/>`;
   h += `<line x1="${X(z)}" y1="${Y(a)}" x2="${X(0)}" y2="${Y(a)}" stroke="${ha ? '#ffc53d' : '#b0b4ba'}" stroke-width="${ha ? 2.5 : 1}" stroke-dasharray="${ha ? 'none' : '3 4'}" clip-path="url(#${id}-c)"/>`;
-  if (st >= 3) {
+  if (!S.playing || st >= 3) {
     const dz = o.mini ? 1.6 : 1.8, hs = F === 's';
     h += `<line x1="${X(z - dz)}" y1="${Y(a - s * dz)}" x2="${X(z + dz)}" y2="${Y(a + s * dz)}" stroke="${hs ? '#ffc53d' : '#70b8ff'}" stroke-width="${hs ? 3 : 2}" clip-path="url(#${id}-c)"${hs ? ` filter="url(#${id}-g)"` : ''}/>`;
   }
@@ -410,7 +411,7 @@ function curveSVG(k, o) {
   if (!o.mini) {
     const right = X(z) < (L + R) / 2, ty = Math.max(Tp + 12, Math.min(B - 6, Y(a) - 12));
     h += `<text class="tk" x="${X(z) + (right ? 12 : -12)}" y="${ty}" text-anchor="${right ? 'start' : 'end'}" style="fill:#edeef0;font-size:11px">a = ${d4(a)}</text>`;
-    if (st >= 3) h += `<text class="tk" x="${X(z) + (right ? 12 : -12)}" y="${ty + 14}" text-anchor="${right ? 'start' : 'end'}" style="fill:#70b8ff;font-size:11px">slope ${d4(s)}</text>`;
+    if (!S.playing || st >= 3) h += `<text class="tk" x="${X(z) + (right ? 12 : -12)}" y="${ty + 14}" text-anchor="${right ? 'start' : 'end'}" style="fill:#70b8ff;font-size:11px">slope ${d4(s)}</text>`;
   }
   return h;
 }
@@ -418,7 +419,7 @@ function curveSVG(k, o) {
 // ---------- main lab render pieces ----------
 function renderPlot() {
   document.getElementById('plot').innerHTML = curveSVG(S.f, { id: 'mp', w: 360, h: 250, l: 34, b: 30, z: S.z, step: S.step, focus: S.focus, ghost: S.ghost });
-  const { a } = val(S.f, S.z), showA = S.step >= 2 && !H();
+  const { a } = val(S.f, S.z), showA = (!S.playing || S.step >= 2) && !H();
   document.getElementById('pipe').innerHTML =
     `<span class="pz${S.focus === 'z' ? ' hl' : ''}"><i>z</i><b>${d1(S.z)}</b></span><em>→</em>
      <span class="pf${S.focus === 'mid' ? ' hl' : ''}">${FN[S.f].sym}</span><em>→</em>
@@ -428,7 +429,7 @@ function mathRows() {
   const z = S.z, k = S.f, { a, s } = val(k, z), st = S.step;
   const on = key => (S.focus !== null ? S.focus === key : st === 0 ? key === 'z' : st === 1 ? key === 'mid' : st === 2 ? key === 'a' : key === 's');
   const tm = (key, html, cls = '') => `<span class="tm tap ${cls}${on(key) ? ' hl' : ''}" data-f="${key}" role="button" tabindex="0">${html}</span>`;
-  const A = st >= 2 ? qa(a) : '?', Sv = st >= 3 ? (H() ? '?' : d4(s)) : '?';
+  const A = !S.playing || st >= 2 ? qa(a) : '?', Sv = !S.playing || st >= 3 ? (H() ? '?' : d4(s)) : '?';
   const was = S.ghost && !H() && st === LAST ? ` <span class="ghost-t">(was ${d4(val(S.ghost.f, S.ghost.z).a)})</span>` : '';
   const Z = tm('z', d1(z)), res = `<span class="tm tap${on('a') ? ' hl' : ''}" data-f="a" role="button" tabindex="0" id="matha">${A}</span>${was}`;
   const ez = Math.exp(z), emz = Math.exp(-z);
@@ -437,7 +438,7 @@ function mathRows() {
     `= 1 / (1 + e<sup>−(${Z})</sup>)`,
     `= 1 / (1 + ${tm('mid', d4(emz))}) = 1 / ${tm('mid', d4(1 + emz))}`,
     `= ${res}`,
-    `${tm('s', 'slope')} = a(1 − a) = ${A} × ${st >= 3 && !H() ? d4(1 - a) : '?'} = ${tm('s', Sv)}`];
+    `${tm('s', 'slope')} = a(1 − a) = ${A} × ${(!S.playing || st >= 3) && !H() ? d4(1 - a) : '?'} = ${tm('s', Sv)}`];
   if (k === 'tanh') return [
     `<i>a</i> = tanh(${tm('z', '<i>z</i>')}) = (e<sup>z</sup> − e<sup>−z</sup>) / (e<sup>z</sup> + e<sup>−z</sup>)`,
     `z = ${Z}, so e<sup>z</sup> = ${tm('mid', d4(ez))}, e<sup>−z</sup> = ${tm('mid', d4(emz))}`,
@@ -532,7 +533,7 @@ function renderCode() {
 const term = document.getElementById('term');
 function renderTerm() {
   if (H()) { term.innerHTML = `<span class="prompt">$ python activations.py</span>\n<span class="prompt">(output hidden while you predict)</span>`; return; }
-  const show_ = S.step >= 2, mark = S.playing || S.focus === 'a' || S.focus === 's' ? IDX[S.f] + 1 : -1;
+  const show_ = !S.playing || S.step >= 2, mark = S.playing || S.focus === 'a' || S.focus === 's' ? IDX[S.f] + 1 : -1;
   term.innerHTML = `<span class="prompt">$ python activations.py</span>\n` +
     (show_ ? outputLines().map((l, i) => `<span class="out${i === mark ? ' new' : ''}">${GA.esc(l)}</span>`).join('') : '<span class="cursor"></span>');
 }
@@ -594,6 +595,7 @@ function renderChain() {
   if (gys) h += `<path class="trail" d="${path(gys)}" stroke="#b0b4ba" stroke-width="2" stroke-dasharray="5 5" fill="none" clip-path="url(#ch-c)"/>`;
   h += `<path d="${path(ys)}" stroke="${k === 'none' ? '#70b8ff' : '#ffc53d'}" stroke-width="3" fill="none" clip-path="url(#ch-c)" stroke-linejoin="round"/>`;
   document.getElementById('chain').innerHTML = h;
+  CH = { X, Y };
   const n = v => `<span class="n">${v}</span>`, el = document.getElementById('chainSentence');
   if (k === 'none') el.innerHTML = `With <mark class="neg">no activation</mark>, out = ${n(show(c.w1 - c.w2, 1))}·x + ${n(show(c.b1 - c.b2, 1))}: a straight line, whatever the sliders say.`;
   else if (k === 'relu' || k === 'step') {
@@ -602,6 +604,22 @@ function renderChain() {
       : `With <mark>${FN[k].name}</mark>, neither neuron's z crosses 0 on this range, so you see no ${k === 'relu' ? 'bend' : 'jump'}. Move a b slider.`;
   } else el.innerHTML = `With <mark>${FN[k].name}</mark> the output is a smooth curve. No straight line can draw that shape.`;
 }
+
+// Play for section 6: a dot traces the output curve, showing both neurons' values
+let CH = null;
+function drawChainAnim(t) {
+  const svgC = document.getElementById('chain');
+  svgC.querySelector('#ca')?.remove();
+  if (t === null || !CH) return;
+  const c = S.ch, k = S.f, x = -3 + 6 * t, n1 = FN[k].a(c.w1 * x + c.b1), n2 = FN[k].a(c.w2 * x + c.b2), out = n1 - n2;
+  const g = document.createElementNS('http://www.w3.org/2000/svg', 'g'); g.id = 'ca';
+  g.innerHTML = `<line x1="${CH.X(x)}" x2="${CH.X(x)}" y1="12" y2="204" stroke="#70b8ff" stroke-dasharray="3 3"/>
+    <circle cx="${CH.X(x)}" cy="${CH.Y(out)}" r="7" fill="#70b8ff" stroke="#0d1520" stroke-width="2"/>`;
+  svgC.appendChild(g);
+  const n = v => `<span class="n">${show(v, 2)}</span>`;
+  document.getElementById('chainSentence').innerHTML = `x = ${n(x)}: neuron 1 gives ${n(n1)}, neuron 2 gives ${n(n2)}, so out = ${n(out)}.`;
+}
+GA.playButton(document.getElementById('chainPlay'), 4500, t => drawChainAnim(t), () => { drawChainAnim(null); render(); });
 
 // ---------- practice problems ----------
 function renderProblems() {
@@ -823,6 +841,7 @@ document.getElementById('pre3').textContent = `${Math.max(0, -3)}. max picks the
 document.getElementById('maxSlope').textContent = show(val('sigmoid', 0).s, 2);
 GA.notes();
 GA.theory();
+GA.menu('1.2', '../');
 GA.lessonNav('1.2', '../');
 render();
 
