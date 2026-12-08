@@ -102,7 +102,40 @@ const GA = (() => {
   }
 
   // prev / next / this part's lessons, all from roadmap.js
+  // + − ↺ on a picture: zoom into the middle to see small parts (tiny squares, close points).
+  // Shown on hover with a mouse, always on touch screens. Dragging still works, because the
+  // pages turn pointer positions into data with getScreenCTM, which follows the zoom.
+  function zoomable(svg) {
+    if (svg.dataset.zoom) return;
+    svg.dataset.zoom = '1';
+    const [bx, by, bw, bh] = svg.getAttribute('viewBox').split(/[ ,]+/).map(Number);
+    const wrap = document.createElement('div');
+    wrap.className = 'zoomwrap';
+    svg.replaceWith(wrap); wrap.appendChild(svg);
+    const bar = document.createElement('div');
+    bar.className = 'zoomer';
+    bar.innerHTML = '<button data-z="in" aria-label="Zoom in">+</button><button data-z="out" aria-label="Zoom out">−</button><button data-z="reset" aria-label="Reset the zoom">↺</button>';
+    wrap.appendChild(bar);
+    let z = 1;
+    const apply = () => {
+      const w = bw / z, h = bh / z;
+      svg.setAttribute('viewBox', `${bx + (bw - w) / 2} ${by + (bh - h) / 2} ${w} ${h}`);
+      bar.querySelector('[data-z="out"]').disabled = bar.querySelector('[data-z="reset"]').disabled = z === 1;
+      bar.querySelector('[data-z="in"]').disabled = z >= 4;
+      wrap.classList.toggle('zoomed', z > 1);
+    };
+    bar.addEventListener('click', e => {
+      const b = e.target.closest('button'); if (!b) return;
+      z = b.dataset.z === 'in' ? Math.min(4, z * 1.5) : b.dataset.z === 'out' ? Math.max(1, z / 1.5) : 1;
+      if (Math.abs(z - 1) < 0.01) z = 1;
+      apply();
+    });
+    apply();
+  }
+  function zoomAll() { for (const s of document.querySelectorAll('.lab .viz, .slope > svg')) zoomable(s); }
+
   function lessonNav(id, root) {
+    zoomAll();
     const nav = document.getElementById('lnav');
     if (!nav || !window.ROADMAP) return;
     const all = ROADMAP.flatMap(p => p.lessons.map(l => ({ id: l[0], title: l[1], href: l[3], part: p })));
@@ -319,5 +352,5 @@ const GA = (() => {
     };
   }
 
-  return { menu, anim, playButton, stepper, stepView, chips, theory, slider, lessonNav, py, show, r1, sgn, col, esc, notes, tok, plain, codeHTML, runPython, codePanel };
+  return { menu, anim, playButton, stepper, stepView, chips, zoomable, theory, slider, lessonNav, py, show, r1, sgn, col, esc, notes, tok, plain, codeHTML, runPython, codePanel };
 })();

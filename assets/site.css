@@ -571,3 +571,15 @@ ol.walk .mono { font-size: .9em; padding: 2px 8px; border-radius: 7px; backgroun
 /* 1.1 has seven sliders: on a laptop put each x next to its w, four to a row, so the diagram can be bigger */
 @media (min-width: 1100px) { .lab2 .sliders.four { grid-template-columns: repeat(4, minmax(0, 1fr)); } .lab2 .sliders.four .sl.full { grid-column: auto; } }
 @media (min-width: 1100px) { .lab2 .sliders.three { grid-template-columns: repeat(3, minmax(0, 1fr)); } .lab2 .sliders.three .sl.full { grid-column: auto; } }
+.plot .elab { font: 600 12px var(--mono); paint-order: stroke; stroke: #0d1520; stroke-width: 4px; stroke-linejoin: round; pointer-events: none; }
+
+/* zoom buttons on a picture */
+.zoomwrap { position: relative; min-width: 0; }
+.zoomwrap > svg { display: block; }
+.zoomer { position: absolute; top: 6px; right: 6px; display: flex; gap: 4px; opacity: 0; transition: opacity .2s; z-index: 2; }
+.zoomwrap:hover .zoomer, .zoomwrap:focus-within .zoomer, .zoomwrap.zoomed .zoomer { opacity: 1; }
+@media (hover: none) { .zoomer { opacity: 1; } }
+.zoomer button { min-height: 0; width: 30px; height: 30px; padding: 0; border-radius: 8px; font: 600 calc(15px * var(--ts))/1 var(--mono); background: #0d1520e6; border-color: var(--navy-6); color: var(--slate-12); }
+.zoomer button:disabled { opacity: .35; }
+.slope > .zoomwrap { grid-column: 1; grid-row: 1 / span 6; }
+.slope .zoomwrap > svg { width: 100%; max-width: 560px; }

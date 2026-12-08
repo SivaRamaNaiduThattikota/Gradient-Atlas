@@ -365,17 +365,18 @@ function renderFit(R) {
     const e = R.e[i]; if (!e) return;
     const strong = st === 2 || st === 3 || F === i;
     h += `<line${pop(2, i, 'popy') || pop(3, i, 'flash')} x1="${PX(x)}" y1="${PY(S.y[i])}" x2="${PX(x)}" y2="${PY(R.yh[i])}" stroke="${col(e)}" stroke-width="${strong ? 3.5 : 2.2}" opacity="${dim(i)}"/>`;
-    const my = (PY(S.y[i]) + PY(R.yh[i])) / 2, tx = x >= 2 ? PX(x) + 7 : PX(x) - 7;
-    labels += `<text class="tk" x="${tx}" y="${my + 3}" text-anchor="${x >= 2 ? 'start' : 'end'}" style="fill:${col(e)};font-size:10px" opacity="${dim(i)}">${sg2(e)}</text>`;
+    // the label sits just past the true point, on the side away from the line, so the line never covers it
+    const ly = e > 0 ? PY(S.y[i]) - 15 : PY(S.y[i]) + 24;
+    labels += `<text class="elab" x="${PX(x)}" y="${ly}" text-anchor="middle" style="fill:${col(e)}" opacity="${dim(i)}">${sg2(e)}</text>`;
   });
   if (showLine && !H) X.forEach((x, i) => { h += `<circle${pop(1, i + 2)} cx="${PX(x)}" cy="${PY(R.yh[i])}" r="4" fill="#0d1520" stroke="#70b8ff" stroke-width="2" opacity="${dim(i)}"/>`; });
-  h += `</g>` + labels;
+  h += `</g>`;
   X.forEach((x, i) => {
     const lit = F === i || ((S.playing || S.manual) && st === 0);
     h += `<g${pop(0, i)} data-f="${i}" style="cursor:pointer" opacity="${dim(i) === 1 ? 1 : 0.45}"><circle cx="${PX(x)}" cy="${PY(S.y[i])}" r="16" fill="transparent"/>
       <circle cx="${PX(x)}" cy="${PY(S.y[i])}" r="${lit ? 8 : 6.5}" fill="#edeef0" stroke="${lit ? '#ffc53d' : '#0d1520'}" stroke-width="${lit ? 3 : 2}"/></g>`;
   });
-  fit.innerHTML = h;
+  fit.innerHTML = h + labels;
 }
 
 // drag the line (changes b) or a point (changes its y); a tap without moving follows that point
