@@ -119,7 +119,7 @@ const GA = (() => {
   }
 
   // slider + number box. get() reads the value, set(v) stores it (already rounded and clamped)
-  function slider({ box, id, label, min, max, step = 0.1, full = false, tint = false, get, set }) {
+  function slider({ box, id, label, min, max, step = 0.1, full = false, tint = false, get, set, before = () => {} }) {
     const dec = String(step).split('.')[1]?.length || 0;
     const snap = v => +(Math.round(Math.min(max, Math.max(min, v)) / step) * step).toFixed(dec) + 0;
     const d = document.createElement('div');
@@ -128,8 +128,8 @@ const GA = (() => {
         <input class="numin" type="number" id="${id}-n" min="${min}" max="${max}" step="${step}" aria-label="${label}, type a value from ${min} to ${max}"></label>
       <input type="range" id="${id}" min="${min}" max="${max}" step="${step}">`;
     const range = d.querySelector('input[type=range]'), num = d.querySelector('.numin');
-    range.addEventListener('input', () => set(snap(parseFloat(range.value))));
-    num.addEventListener('input', () => { const v = parseFloat(num.value); if (Number.isFinite(v)) set(snap(v)); });
+    range.addEventListener('input', () => { before(); set(snap(parseFloat(range.value))); });
+    num.addEventListener('input', () => { const v = parseFloat(num.value); if (Number.isFinite(v)) { before(); set(snap(v)); } });
     num.addEventListener('change', () => sync(true));
     num.addEventListener('keydown', e => { if (e.key === 'Enter') num.blur(); });
     function sync(force) {

@@ -46,7 +46,11 @@
   <p><b>Power BI analogy:</b> like Power BI Desktop running the Mashup engine on your own laptop, rather than sending the query off to the Service.</p>
 </div>
 
-<h2>The <em>roadmap</em></h2>
+<h2>In every <em>lesson</em></h2>
+<p class="muted">Each lesson has its own signature visual, plus these five ways to play with the math.</p>
+<div class="stds" id="stds"></div>
+
+<h2 id="map-h">The <em>roadmap</em></h2>
 <div id="map"></div>
 
 <p class="note">Gradient Atlas · built by Siva Rama Naidu Thattikota. Every number on every lesson is computed by code and checked against real Python.</p>
@@ -62,12 +66,13 @@ document.getElementById('map').innerHTML = ROADMAP.map(p => `
     <div class="pn">Part ${p.part} · ${p.lessons.filter(l => l[3]).length} of ${p.lessons.length} built</div>
     <h3>${p.title} <em>${p.accent}</em></h3>
     <p class="muted" style="margin:0">${p.blurb}</p>
-    <ul class="lessons">${p.lessons.map(([id, t, d, href]) => `
+    <ul class="lessons">${p.lessons.map(([id, t, d, href, sig]) => `
       <li class="${href ? 'built' : ''}"><span class="id">${id}</span>
-        <div><div class="tt">${href ? `<a href="${href}">${t}</a>` : t}</div><div class="ds">${d}</div></div>
+        <div><div class="tt">${href ? `<a href="${href}">${t}</a>` : t}</div><div class="ds">${d}</div><div class="sig"><span>Signature visual</span> ${sig}</div></div>
         <span class="chip ${href ? 'built' : ''}">${href ? 'open' : 'soon'}</span></li>`).join('')}
     </ul>
   </section>`).join('');
+document.getElementById('stds').innerHTML = STANDARDS.map(([t, d], i) => `<div class="std"><b><i>${i + 1}</i> ${t}</b><span>${d}</span></div>`).join('');
 const first = all.find(l => l[3]);
 if (first) { const a = document.getElementById('start'); a.href = first[3]; a.textContent = `Start with ${first[0]} · ${first[1].split(':')[0]} ›`; }
 GA.notes();

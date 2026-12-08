@@ -92,6 +92,26 @@ for (const [id, , , href] of lessons) {
   if ((await rng.inputValue()) !== (await rng.getAttribute('min'))) fails.push(`${id}: typed -9 was not clamped to the slider min`);
   if ((await box.inputValue()) !== (+(await rng.getAttribute('min'))).toFixed(1)) fails.push(`${id}: number box not tidied after Enter`);
   await page.click('#reset');
+  // lesson standards: predict, linked highlighting, nudge, break it
+  if (await page.locator('#predStart').count()) {
+    await page.click('[data-tab="t-pred"]'); await page.click('#predStart');
+    if ((await page.evaluate(() => __lab.terminal())) !== '') fails.push(`${id}: output visible while predicting`);
+    if (!(await page.locator('#tblz').innerText()).includes('?')) fails.push(`${id}: table shows z while predicting`);
+    await page.fill('#guess', '0.4'); await page.click('#predReveal');
+    await page.waitForFunction(() => /real z/.test(document.getElementById('predOut').textContent), null, { timeout: 15000 })
+      .catch(() => fails.push(`${id}: Reveal never scored the guess`));
+    await check('after reveal');
+    await page.locator('#math [data-f="1"]').first().click();
+    if (!(await page.locator('#tbl tr.focus').count())) fails.push(`${id}: tapping a formula term did not light the table row`);
+    await page.locator('#math [data-f="1"]').first().click();
+    await page.click('[data-tab="t-nudge"]'); await page.click('#nudgeGo');
+    if (!/derivative/.test(await page.locator('#nudgeOut').innerText())) fails.push(`${id}: Nudge showed nothing`);
+    await page.click('[data-tab="t-break"]'); await page.click('#brkBias');
+    await check('bias removed');
+    await page.click('#brkW'); await check('weights zeroed');
+    await page.click('#brkUndo'); await check('undo');
+    if (await page.locator('#reset').isEnabled()) await page.click('#reset');
+  }
   const here = path.dirname(path.join(SITE, href));
   for (const a of await page.locator('a[href]').all()) {
     const h = (await a.getAttribute('href')).split('#')[0];

@@ -53,7 +53,7 @@
 </div>
 
 <h2>4 · The <em>lab</em></h2>
-<p class="muted">Drag any slider, or tap its number and type an exact value. The diagram, the formula, the code and the output all change together. Press Play to watch the neuron work one step at a time.</p>
+<p class="muted">Drag any slider, or tap its number and type an exact value. The diagram, the formula, the code and the output all change together. Press Play to watch the neuron work one step at a time, and tap any term in the formula to follow it everywhere.</p>
 
 <div class="lab">
   <div class="left card">
@@ -68,6 +68,48 @@
       <div class="dots" id="dots"></div>
     </div>
     <div class="sliders" id="sliders" style="margin-top:14px"></div>
+
+    <div class="tools">
+      <div class="tabs" role="tablist">
+        <button role="tab" class="tab-b" data-tab="t-pred" aria-selected="true">Predict</button>
+        <button role="tab" class="tab-b" data-tab="t-nudge" aria-selected="false">Nudge</button>
+        <button role="tab" class="tab-b" data-tab="t-break" aria-selected="false">Break it</button>
+        <button class="i-btn" data-note="n-tools" aria-label="What these tools are for">i</button>
+      </div>
+      <div class="i-note" id="n-tools" hidden>
+        <span class="t">Three ways to poke the neuron</span>
+        <ul>
+          <li><b>Predict</b> hides z so you work it out first. Guessing before you look makes the idea stick far better than watching.</li>
+          <li><b>Nudge</b> moves one weight by a tiny 0.01 and measures how much z moves. That ratio is a derivative, the idea Part 2 is built on.</li>
+          <li><b>Break it</b> removes a part of the neuron so you can see what goes wrong without it.</li>
+        </ul>
+      </div>
+      <div class="tab-p" id="t-pred" role="tabpanel">
+        <p class="muted">Set any values you like, then hide the answer and work out z yourself.</p>
+        <div class="tool-row" id="predIdle"><button class="ghost" id="predStart">Hide z and guess</button></div>
+        <div class="tool-row" id="predAsk" hidden>
+          <label for="guess" class="muted">Your z</label>
+          <input class="numin wide" id="guess" type="number" step="0.01" placeholder="0.00">
+          <button class="primary" id="predReveal">Reveal</button>
+        </div>
+        <p class="live" id="predOut" aria-live="polite"></p>
+      </div>
+      <div class="tab-p" id="t-nudge" role="tabpanel" hidden>
+        <p class="muted">Pick one number, add 0.01 to it, and see how far z moves.</p>
+        <div class="tool-row" id="nudgePick"></div>
+        <div class="tool-row"><button class="primary" id="nudgeGo">Nudge +0.01</button></div>
+        <div class="nudge-out" id="nudgeOut" aria-live="polite"></div>
+      </div>
+      <div class="tab-p" id="t-break" role="tabpanel" hidden>
+        <p class="muted">Take a part away and watch what stops working.</p>
+        <div class="tool-row">
+          <button class="ghost" id="brkBias">Remove the bias</button>
+          <button class="ghost" id="brkW">Zero all weights</button>
+          <button class="ghost" id="brkUndo" hidden>Undo</button>
+        </div>
+        <p class="live" id="brkOut" aria-live="polite"></p>
+      </div>
+    </div>
   </div>
 
   <div class="right" style="display:grid;gap:14px">
@@ -180,7 +222,8 @@ FROM inputs;</pre>
 <script>
 const { py, show, r1, sgn, col, tok: T } = GA;
 const START = { x: [1.0, 0.5, 0.7], w: [0.6, -0.4, 0.9], b: -0.5 };
-const S = { x: [...START.x], w: [...START.w], b: START.b, step: 5, playing: false, touchedB: false };
+const S = { x: [...START.x], w: [...START.w], b: START.b, step: 5, playing: false, touchedB: false,
+  focus: null, predicting: false, guess: null, ghost: null, broken: null };
 const NSTEPS = 6, LAST = NSTEPS - 1;
 const sub = ['₁', '₂', '₃'];
 const d1 = v => show(v, 1), d2 = v => show(v, 2);
@@ -206,6 +249,7 @@ function slider(box, k, i, lo, hi, full) {
       if (k === 'b') { if (v !== S.b) S.touchedB = true; S.b = v; } else S[k][i] = v;
       panel.exit(); stop(); S.step = LAST; render();
     },
+    before: markGhost,
   }));
 }
 const box1 = document.getElementById('sliders'), box2 = document.getElementById('sliders2');
@@ -249,35 +293,43 @@ G.onode = el('circle', { cx: OUT[0], cy: OUT[1], r: 28, class: 'node' }, svg);
 G.otext = el('text', { x: OUT[0], y: OUT[1], class: 'ntext', style: 'font-size:14px' }, svg);
 el('text', { x: OUT[0], y: OUT[1] - 36, class: 'nlabel' }, svg).textContent = 'z';
 G.pulse = el('circle', { r: 5, fill: '#ffe7b3', opacity: 0, filter: 'url(#glow)' }, svg);
+G.gtext = el('text', { x: OUT[0], y: OUT[1] + 44, class: 'ntext ghost-t', style: 'font-size:11px' }, svg);
+// tapping a line, a weight label or an input follows that term everywhere
+G.lines.forEach((l, i) => { l.dataset.f = i; }); G.pills.forEach((p, i) => { p.r.parentNode.dataset.f = i; });
+G.inputs.forEach((n, i) => { n.c.parentNode.dataset.f = i; }); G.bline.dataset.f = 'b'; G.bnode.dataset.f = 'b';
+svg.addEventListener('click', e => { const t = e.target.closest('[data-f]'); if (t) setFocus(t.dataset.f); });
 
 const lineState = (k, st) => (st === k + 1 ? 'on' : st > k + 1 ? 'done' : 'off');
 function renderDiagram(R) {
-  const st = S.step;
+  const st = S.step, F = S.focus;
   for (let i = 0; i < 3; i++) {
     const w = S.w[i], ln = G.lines[i], p = G.pills[i];
     ln.setAttribute('stroke', col(w));
     ln.setAttribute('stroke-width', (1.5 + 2.4 * Math.abs(w)).toFixed(2));
     ln.setAttribute('stroke-dasharray', w === 0 ? '4 5' : 'none');
-    ln.setAttribute('class', 'wline ' + (st === LAST ? 'done' : lineState(i, st)));
+    ln.setAttribute('class', 'wline ' + (F !== null ? (F === i ? 'on' : 'off') : st === LAST ? 'done' : lineState(i, st)));
     p.r.setAttribute('fill', w > 0 ? '#302008' : w < 0 ? '#3b1219' : '#18191b');
     p.r.setAttribute('stroke', col(w));
     p.tx.setAttribute('fill', w > 0 ? '#ffca16' : w < 0 ? '#ff9592' : '#b0b4ba');
     p.tx.textContent = 'w' + sub[i] + ' ' + d1(w);
     G.inputs[i].t.textContent = d1(S.x[i]);
-    G.inputs[i].c.classList.toggle('lit', st === 0 || st === i + 1);
+    G.inputs[i].c.classList.toggle('lit', F !== null ? F === i : st === 0 || st === i + 1);
   }
   G.bline.setAttribute('stroke', col(S.b));
   G.bline.setAttribute('stroke-width', (1.5 + 1.2 * Math.abs(S.b)).toFixed(2));
   G.bline.setAttribute('stroke-dasharray', S.b === 0 ? '4 5' : 'none');
-  G.bline.setAttribute('class', 'wline ' + (st === LAST ? 'done' : lineState(3, st)));
+  G.bline.setAttribute('class', 'wline ' + (F !== null ? (F === 'b' ? 'on' : 'off') : st === LAST ? 'done' : lineState(3, st)));
   G.btext.textContent = d1(S.b);
-  G.bnode.classList.toggle('lit', st === 4);
+  G.bnode.classList.toggle('lit', F !== null ? F === 'b' : st === 4);
   G.oline.setAttribute('class', 'wline ' + lineState(4, st));
-  G.stext.textContent = d2(st === 0 ? 0 : st <= 3 ? R.cum[st - 1] : R.z);
+  G.stext.textContent = S.predicting && st > 0 ? '?' : d2(st === 0 ? 0 : st <= 3 ? R.cum[st - 1] : R.z);
   G.snode.classList.toggle('lit', st >= 1 && st <= 4);
-  G.otext.textContent = st === LAST ? d2(R.z) : '?';
-  G.onode.classList.toggle('lit', st === LAST);
+  G.otext.textContent = st === LAST && !S.predicting ? d2(R.z) : '?';
+  G.onode.classList.toggle('lit', st === LAST && F === null);
+  G.gtext.textContent = S.ghost && !S.predicting ? 'was ' + d2(S.ghost.z) : '';
+  restartAnim(G.gtext);
 }
+function restartAnim(e) { e.style.animation = 'none'; void e.getBoundingClientRect(); e.style.animation = ''; }
 let pulseId = 0;
 function pulse(step) {
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
@@ -298,24 +350,32 @@ function pulse(step) {
 // ---------- the formula, filling in ----------
 function renderMath(R) {
   const st = S.step;
-  const on = k => (st === LAST ? false : k === 'x' ? st === 0 : k === 'b' ? st === 4 : st === k + 1);
-  const tm = (k, html, v) => `<span class="tm ${v === undefined ? '' : sgn(v)}${on(k) ? ' hl' : ''}">${html}</span>`;
+  const on = k => (S.focus !== null ? String(k) === String(S.focus) : st === LAST ? false : k === 'x' ? st === 0 : k === 'b' ? st === 4 : st === k + 1);
+  const tm = (k, html, v) => `<span class="tm tap ${v === undefined ? '' : sgn(v)}${on(k) ? ' hl' : ''}" data-f="${k}" role="button" tabindex="0">${html}</span>`;
+  const hide = S.predicting;
   const term = i => `w<sub>${i + 1}</sub>x<sub>${i + 1}</sub>`;
   const sym = [0, 1, 2].map(i => tm(i, term(i))).join(' + ') + ' + ' + tm('b', 'b');
   const nums = [0, 1, 2].map(i => tm(i, `(${d1(S.w[i])})(${d1(S.x[i])})`, S.w[i])).join(' + ') + ' + ' + tm('b', `(${d1(S.b)})`, S.b);
-  const prods = [0, 1, 2].map(i => tm(i, d2(R.p[i]), R.p[i])).join(' + ') + ' + ' + tm('b', d2(S.b), S.b);
-  const res = st === LAST ? d2(R.z) : st === 0 ? '?' : st <= 3 ? `${d2(R.cum[st - 1])} so far` : `${d2(R.z)}`;
+  const prods = [0, 1, 2].map(i => tm(i, hide ? '?' : d2(R.p[i]), R.p[i])).join(' + ') + ' + ' + tm('b', d2(S.b), S.b);
+  const was = S.ghost && !hide ? ` <span class="ghost-t">(was ${d2(S.ghost.z)})</span>` : '';
+  const res = hide ? '?' : st === LAST ? d2(R.z) : st === 0 ? '?' : st <= 3 ? `${d2(R.cum[st - 1])} so far` : `${d2(R.z)}`;
   document.getElementById('math').innerHTML =
-    `<div class="cap"><span>The math</span><span>z = Σ wᵢxᵢ + b</span></div>
+    `<div class="cap"><span>The math · tap a term</span><span>z = Σ wᵢxᵢ + b</span></div>
      <div class="row formula"><i>z</i> = ${sym}</div>
      <div class="row">= ${nums}</div>
      <div class="row">= ${prods}</div>
-     <div class="row res">= <span class="tm${st === LAST ? ' hl' : ''}" id="mathz">${res}</span></div>`;
+     <div class="row res">= <span class="tm${st === LAST ? ' hl' : ''}" id="mathz">${res}</span>${st === LAST ? was : ''}</div>`;
 }
 
 // ---------- sentence ----------
 function sentence(R) {
   const st = S.step, n = v => `<span class="n">${v}</span>`;
+  if (S.predicting) return `Your turn: multiply each <mark>weight</mark> by its input, add them, add the bias. What is z?`;
+  if (S.focus === 'b') return `The <mark class="${S.b < 0 ? 'neg' : ''}">bias</mark> b = ${n(d1(S.b))} goes straight into z. No input touches it.`;
+  if (S.focus !== null) {
+    const i = +S.focus, p = R.p[i];
+    return `Term ${i + 1}: <mark class="${S.w[i] < 0 ? 'neg' : ''}">w${sub[i]}x${sub[i]}</mark> = ${n(d1(S.w[i]) + ' × ' + d1(S.x[i]) + ' = ' + d2(p))}. It ${p > 0 ? 'pushes z up' : p < 0 ? 'pulls z down' : 'does not move z'}${p ? ' by ' + n(show(Math.abs(p), 2)) : ''}.`;
+  }
   if (st === 0) return `Three <mark>inputs</mark> arrive: the numbers we already know about one example.`;
   if (st <= 3) {
     const i = st - 1, p = R.p[i];
@@ -360,23 +420,28 @@ const term = document.getElementById('term');
 function renderTerm(R) {
   const all = outputLines(R), st = S.step;
   const shown = st === 0 ? 0 : Math.min(st, 5);
-  const fresh = S.playing ? shown - 1 : -1;
+  const fresh = S.playing ? shown - 1 : S.focus === null ? -1 : S.focus === 'b' ? 3 : +S.focus;
+  if (S.predicting) { term.innerHTML = `<span class="prompt">$ python neuron.py</span>\n<span class="prompt">(output hidden while you predict)</span>`; return; }
   term.innerHTML = `<span class="prompt">$ python neuron.py</span>\n` +
     all.slice(0, shown).map((l, i) => `<span class="out${i === fresh ? ' new' : ''}">${GA.esc(l)}</span>`).join('') +
     (shown < all.length ? '<span class="cursor"></span>' : '');
 }
 function renderCode() {
-  if (!panel || !panel.editing) document.getElementById('code').innerHTML = GA.codeHTML(codeLines(), codeHL[S.step]);
+  const hl = S.focus === null ? codeHL[S.step] : S.focus === 'b' ? [4, 12] : [2, 3, 8];
+  if (!panel || !panel.editing) document.getElementById('code').innerHTML = GA.codeHTML(codeLines(), hl);
 }
 
 // ---------- table, walkthrough, bridge ----------
 function renderTable(R) {
-  const c = v => `<td class="${sgn(v)}">${d2(v)}</td>`;
+  const H = S.predicting, q = v => (H ? '?' : d2(v));
+  const c = v => `<td class="${sgn(v)}">${q(v)}</td>`;
+  const fr = k => (String(S.focus) === String(k) ? ' class="focus"' : '');
   document.getElementById('tbl').innerHTML = `<tr><th>Input</th><th>x</th><th>w</th><th>x × w</th></tr>` +
-    R.p.map((p, i) => `<tr><td>x${sub[i]}</td><td>${d1(S.x[i])}</td><td class="${sgn(S.w[i])}">${d1(S.w[i])}</td>${c(p)}</tr>`).join('') +
-    `<tr class="total"><td>Σ (total)</td><td></td><td></td><td>${d2(R.sum)}</td></tr>` +
-    `<tr><td>+ bias b</td><td></td><td></td><td class="${sgn(S.b)}">${d2(S.b)}</td></tr>` +
-    `<tr class="total"><td>= z</td><td></td><td></td><td id="tblz">${d2(R.z)}</td></tr>`;
+    R.p.map((p, i) => `<tr data-f="${i}"${fr(i)}><td>x${sub[i]}</td><td>${d1(S.x[i])}</td><td class="${sgn(S.w[i])}">${d1(S.w[i])}</td>${c(p)}</tr>`).join('') +
+    `<tr class="total"><td>Σ (total)</td><td></td><td></td><td>${q(R.sum)}</td></tr>` +
+    `<tr data-f="b"${fr('b')}><td>+ bias b</td><td></td><td></td><td class="${sgn(S.b)}">${d2(S.b)}</td></tr>` +
+    `<tr class="total"><td>= z</td><td></td><td></td><td id="tblz">${q(R.z)}</td></tr>`;
+  if (H) { document.getElementById('walk').innerHTML = '<li class="muted">Hidden while you predict. Press Reveal in the lab.</li>'; document.getElementById('bridgez').textContent = '?'; return; }
   document.getElementById('walk').innerHTML =
     R.p.map((p, i) => `<li>Input ${i + 1}: weight × input = <span class="mono">${d1(S.w[i])} × ${d1(S.x[i])} = ${d2(p)}</span>. Running sum: <span class="mono">${d2(R.cum[i])}</span>.</li>`).join('') +
     `<li>Add the bias: <span class="mono">${d2(R.sum)} + (${d2(S.b)}) = ${d2(R.z)}</span>.</li>` +
@@ -398,16 +463,21 @@ function renderPlot(R) {
   for (const t of [-1, -0.5, 0, 0.5, 1]) h += `<text class="tk" x="${X(t)}" y="${B + 14}" text-anchor="middle">${show(t, 1)}</text>`;
   h += `<line class="ax" x1="${L}" x2="${Rr}" y1="${Y(0)}" y2="${Y(0)}"/><line class="ax" x1="${X(0)}" x2="${X(0)}" y1="${Tp}" y2="${B}"/>`;
   h += `<text class="lab-t" x="${Rr}" y="${B + 28}" text-anchor="end">x₁</text><text class="lab-t" x="${L + 4}" y="${Tp + 4}">z</text>`;
-  const c = col(S.w[0]);
+  const c = col(S.w[0]), gh = S.ghost;
+  if (gh && !S.predicting) {
+    h += `<g class="ghost"><line x1="${X(-1)}" y1="${Y(-gh.w1 + gh.rest)}" x2="${X(1)}" y2="${Y(gh.w1 + gh.rest)}" stroke="#b0b4ba" stroke-width="2" stroke-dasharray="5 5"/>`;
+    h += `<circle cx="${X(gh.x1)}" cy="${Y(gh.z)}" r="6" fill="none" stroke="#b0b4ba" stroke-width="2"/></g>`;
+  }
   h += `<line x1="${X(-1)}" y1="${Y(-S.w[0] + rest)}" x2="${X(1)}" y2="${Y(S.w[0] + rest)}" stroke="${c}" stroke-width="3" stroke-linecap="round" filter="url(#glow2)"/>`;
   // rise over run triangle from x1=0 to x1=0.5
   const y0 = Y(rest), y5 = Y(rest + S.w[0] * 0.5);
   h += `<path d="M${X(0)} ${y0} H${X(0.5)} V${y5}" fill="none" stroke="#b0b4ba" stroke-dasharray="3 4"/>`;
   h += `<circle cx="${X(0)}" cy="${y0}" r="4.5" fill="#70b8ff"/>`;
   h += `<circle cx="${X(S.x[0])}" cy="${Y(R.z)}" r="7" fill="#edeef0" stroke="${c}" stroke-width="3"/>`;
-  h += `<text class="tk" x="${X(S.x[0]) + (S.x[0] > 0.5 ? -10 : 10)}" y="${Y(R.z) - 10}" text-anchor="${S.x[0] > 0.5 ? 'end' : 'start'}" style="fill:#edeef0;font-size:11px">z = ${d2(R.z)}</text>`;
+  h += `<text class="tk" x="${X(S.x[0]) + (S.x[0] > 0.5 ? -10 : 10)}" y="${Y(R.z) - 10}" text-anchor="${S.x[0] > 0.5 ? 'end' : 'start'}" style="fill:#edeef0;font-size:11px">z = ${S.predicting ? '?' : d2(R.z)}</text>`;
   plot.innerHTML = `<defs><filter id="glow2" filterUnits="userSpaceOnUse" x="0" y="0" width="360" height="236"><feGaussianBlur stdDeviation="2.5" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>` + h;
   const w1 = S.w[0];
+  if (S.predicting) { document.getElementById('slopeSentence').textContent = 'Numbers hidden while you predict.'; return; }
   document.getElementById('slopeSentence').innerHTML = w1 === 0
     ? `With <mark>w₁</mark> = 0 the line is flat: x₁ has no effect at all, z stays at <span class="n">${d2(rest)}</span>.`
     : `The <mark class="${w1 < 0 ? 'neg' : ''}">slope</mark> is w₁ = <span class="n">${d1(w1)}</span>: every +0.5 in x₁ ${w1 > 0 ? 'adds' : 'takes away'} <span class="n">${show(Math.abs(w1 * 0.5), 2)}</span>. The rest lifts the line to <span class="n">${d2(rest)}</span> at x₁ = 0.`;
@@ -442,7 +512,7 @@ print(w @ x + 3)</pre>
   }
   const ch = document.getElementById('chal');
   ch.className = 'live' + (solved && !S.touchedB ? ' ok' : '');
-  ch.textContent = S.touchedB ? 'You moved b. Press Reset to try again without it.' : solved ? 'Solved: z = 0.00 with the bias unchanged.' : 'Current z = ' + d2(R.z);
+  ch.textContent = S.touchedB ? 'You moved b. Press Reset to try again without it.' : solved ? 'Solved: z = 0.00 with the bias unchanged.' : 'Current z = ' + (S.predicting ? '?' : d2(R.z));
 }
 
 // ---------- play / step ----------
@@ -452,19 +522,20 @@ function stop() { S.playing = false; clearTimeout(timer); playBtn.textContent = 
 function go(step) { S.step = Math.max(0, Math.min(LAST, step)); render(); pulse(S.step); }
 function tick() {
   if (!S.playing) return;
-  if (S.step >= LAST) { stop(); render(); return; }
+  if (S.step >= LAST) { stop(); render(); scoreGuess(); return; }
   go(S.step + 1);
   timer = setTimeout(tick, 1700);
 }
 playBtn.onclick = () => {
   if (S.playing) { stop(); render(); return; }
-  panel.exit();
+  panel.exit(); S.focus = null;
   S.playing = true; playBtn.textContent = 'Pause';
   go(0); timer = setTimeout(tick, 1700);
 };
 function resetAll() {
-  panel.exit(); stop();
+  panel.exit(); stop(); markGhost();
   S.x = [...START.x]; S.w = [...START.w]; S.b = START.b; S.touchedB = false; S.step = LAST;
+  S.focus = null; S.predicting = false; S.broken = null; showPred(); showBreak('');
   render();
 }
 document.getElementById('reset').onclick = resetAll;
@@ -473,6 +544,112 @@ document.getElementById('prev').onclick = () => { stop(); go(S.step - 1); };
 document.getElementById('next').onclick = () => { stop(); go(S.step + 1); };
 const dots = document.getElementById('dots');
 for (let i = 0; i < NSTEPS; i++) dots.appendChild(document.createElement('i'));
+
+// ---------- linked highlighting ----------
+function setFocus(f) {
+  stop(); S.step = LAST;
+  S.focus = String(S.focus) === String(f) ? null : f === 'b' ? 'b' : +f;
+  render();
+}
+for (const id of ['math', 'tbl']) {
+  const e = document.getElementById(id);
+  e.addEventListener('click', ev => { const t = ev.target.closest('[data-f]'); if (t && t.dataset.f !== 'x') setFocus(t.dataset.f); });
+  e.addEventListener('keydown', ev => { const t = ev.target.closest('[data-f]'); if (t && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); setFocus(t.dataset.f); } });
+}
+
+// ---------- ghost trail: a faded copy of the old result while you change things ----------
+let ghostTimer = null;
+function markGhost() {
+  if (!S.ghost) {
+    const R = compute(S.x, S.w, S.b);
+    S.ghost = { z: R.z, w1: S.w[0], x1: S.x[0], rest: S.w[1] * S.x[1] + S.w[2] * S.x[2] + S.b };
+  }
+  clearTimeout(ghostTimer);
+  ghostTimer = setTimeout(() => { S.ghost = null; render(); }, 2200);
+}
+
+// ---------- tabs ----------
+for (const t of document.querySelectorAll('.tab-b')) t.addEventListener('click', () => {
+  for (const o of document.querySelectorAll('.tab-b')) {
+    const on = o === t;
+    o.setAttribute('aria-selected', String(on));
+    document.getElementById(o.dataset.tab).hidden = !on;
+  }
+});
+
+// ---------- predict, then reveal ----------
+const predOut = document.getElementById('predOut');
+function showPred() {
+  document.getElementById('predIdle').hidden = S.predicting;
+  document.getElementById('predAsk').hidden = !S.predicting;
+}
+document.getElementById('predStart').onclick = () => {
+  stop(); panel.exit(); S.focus = null; S.predicting = true; S.guess = null; S.step = LAST;
+  predOut.textContent = ''; showPred(); render();
+  document.getElementById('guess').value = ''; document.getElementById('guess').focus();
+};
+document.getElementById('predReveal').onclick = () => {
+  const g = parseFloat(document.getElementById('guess').value);
+  if (!Number.isFinite(g)) { predOut.className = 'live'; predOut.textContent = 'Type a number first, like 0.4 or -1.2.'; return; }
+  S.guess = g; S.predicting = false; showPred();
+  predOut.className = 'live'; predOut.textContent = 'Watch the neuron work it out…';
+  S.playing = true; playBtn.textContent = 'Pause';
+  go(0); timer = setTimeout(tick, 1100);
+};
+document.getElementById('guess').addEventListener('keydown', e => { if (e.key === 'Enter') document.getElementById('predReveal').click(); });
+function scoreGuess() {
+  if (S.guess === null) return;
+  const z = compute(S.x, S.w, S.b).z, off = Math.abs(S.guess - z);
+  const verdict = off < 0.005 ? 'Exact.' : off < 0.05 ? 'Very close.' : off < 0.2 ? 'Close.' : 'Not yet. Work out each product, then add them.';
+  predOut.className = 'live' + (off < 0.05 ? ' ok' : '');
+  predOut.textContent = `You said ${show(S.guess, 2)}. The real z is ${d2(z)}, off by ${show(off, 2)}. ${verdict}`;
+  S.guess = null;
+}
+
+// ---------- nudge: the derivative before it has a name ----------
+let nudgeK = 0;
+const pick = document.getElementById('nudgePick');
+pick.innerHTML = ['w₁', 'w₂', 'w₃', 'b'].map((t, i) => `<button class="chip-b" data-k="${i < 3 ? i : 'b'}" aria-pressed="${i === 0}">${t}</button>`).join('');
+pick.addEventListener('click', e => {
+  const b = e.target.closest('.chip-b'); if (!b) return;
+  nudgeK = b.dataset.k === 'b' ? 'b' : +b.dataset.k;
+  for (const o of pick.children) o.setAttribute('aria-pressed', String(o === b));
+});
+document.getElementById('nudgeGo').onclick = () => {
+  const h = 0.01, before = compute(S.x, S.w, S.b).z;
+  const w2 = [...S.w], b2 = nudgeK === 'b' ? S.b + h : S.b;
+  if (nudgeK !== 'b') w2[nudgeK] += h;
+  const after = compute(S.x, w2, b2).z, ratio = (after - before) / h;
+  const name = nudgeK === 'b' ? 'b' : 'w' + sub[nudgeK];
+  const why = nudgeK === 'b' ? 'z moves exactly as much as b, because b is added straight on.'
+    : `That is x${sub[nudgeK]} = ${d1(S.x[nudgeK])}. z moves x${sub[nudgeK]} times as fast as ${name}, because ${name} is multiplied by x${sub[nudgeK]}.`;
+  document.getElementById('nudgeOut').innerHTML =
+    `<div class="nrow"><span>z before</span><b>${show(before, 4)}</b></div>
+     <div class="nrow"><span>z after ${name} + 0.01</span><b>${show(after, 4)}</b></div>
+     <div class="nrow"><span>change</span><b>${py(after - before, 4, true).replace('-', '−')}</b></div>
+     <div class="nrow hl"><span>change ÷ 0.01</span><b>${show(ratio, 2)}</b></div>
+     <p>${why} This ratio has a name, the <b>derivative</b> ∂z/∂${name}. Part 2 uses it to train the neuron.</p>`;
+  stop(); S.step = LAST; S.focus = nudgeK; render();
+  pulse(nudgeK === 'b' ? 4 : nudgeK + 1);
+};
+
+// ---------- break it ----------
+const brkOut = document.getElementById('brkOut');
+function showBreak(msg) { brkOut.innerHTML = msg; document.getElementById('brkUndo').hidden = !S.broken; }
+function breakIt(change, msg) {
+  stop(); panel.exit(); markGhost();
+  if (!S.broken) S.broken = { x: [...S.x], w: [...S.w], b: S.b };
+  change(); S.focus = null; S.step = LAST; render(); showBreak(msg);
+}
+document.getElementById('brkBias').onclick = () => breakIt(() => { S.b = 0; S.x = [0, 0, 0]; },
+  '<b>No bias, and every input at 0.</b> z is stuck at 0.00. Now drag any weight slider: z will not move. A neuron without a bias must output 0 when its inputs are 0, like a regression line forced through the origin.');
+document.getElementById('brkW').onclick = () => breakIt(() => { S.w = [0, 0, 0]; },
+  '<b>All weights are 0.</b> Drag any x slider: z does not budge, it is just the bias. The weights are the only way inputs reach the output, so training is all about moving them.');
+document.getElementById('brkUndo').onclick = () => {
+  markGhost();
+  S.x = S.broken.x; S.w = S.broken.w; S.b = S.broken.b; S.broken = null;
+  render(); showBreak('Back to your numbers.');
+};
 
 let panel = null;
 function render() {
