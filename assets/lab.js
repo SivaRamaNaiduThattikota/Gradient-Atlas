@@ -118,5 +118,30 @@ const GA = (() => {
       <a href="${root}index.html#map">See the full roadmap ›</a></div>`;
   }
 
-  return { lessonNav, py, show, r1, sgn, col, esc, notes, tok, plain, codeHTML, runPython, codePanel };
+  // slider + number box. get() reads the value, set(v) stores it (already rounded and clamped)
+  function slider({ box, id, label, min, max, step = 0.1, full = false, tint = false, get, set }) {
+    const dec = String(step).split('.')[1]?.length || 0;
+    const snap = v => +(Math.round(Math.min(max, Math.max(min, v)) / step) * step).toFixed(dec) + 0;
+    const d = document.createElement('div');
+    d.className = 'sl' + (full ? ' full' : '');
+    d.innerHTML = `<label for="${id}"><span>${label}</span>
+        <input class="numin" type="number" id="${id}-n" min="${min}" max="${max}" step="${step}" aria-label="${label}, type a value from ${min} to ${max}"></label>
+      <input type="range" id="${id}" min="${min}" max="${max}" step="${step}">`;
+    const range = d.querySelector('input[type=range]'), num = d.querySelector('.numin');
+    range.addEventListener('input', () => set(snap(parseFloat(range.value))));
+    num.addEventListener('input', () => { const v = parseFloat(num.value); if (Number.isFinite(v)) set(snap(v)); });
+    num.addEventListener('change', () => sync(true));
+    num.addEventListener('keydown', e => { if (e.key === 'Enter') num.blur(); });
+    function sync(force) {
+      const v = get();
+      if (document.activeElement !== range) range.value = v;
+      if (force || document.activeElement !== num) num.value = v.toFixed(dec);
+      d.classList.remove('pos', 'neg');
+      if (tint && v !== 0) d.classList.add(v > 0 ? 'pos' : 'neg');
+    }
+    box.appendChild(d);
+    return { sync };
+  }
+
+  return { slider, lessonNav, py, show, r1, sgn, col, esc, notes, tok, plain, codeHTML, runPython, codePanel };
 })();

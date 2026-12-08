@@ -80,7 +80,7 @@ button.primary:hover { background: var(--amber-11); }
 .dots i.on { background: var(--amber-9); transform: scale(1.25); }
 
 .sliders { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 14px; }
-.sl label { display: flex; justify-content: space-between; font: 13px var(--mono); color: var(--slate-11); }
+.sl label { display: flex; justify-content: space-between; align-items: center; gap: 8px; font: 13px var(--mono); color: var(--slate-11); }
 .sl label b { color: var(--slate-12); font-weight: 600; }
 .sl.pos label b { color: var(--amber-9); }
 .sl.neg label b { color: var(--red-9); }
@@ -252,3 +252,19 @@ a.lcard:hover { border-color: var(--amber-9); }
 .lpart a { color: var(--slate-12); }
 .btn-start { display: inline-block; margin-top: 18px; background: var(--amber-9); color: #1d180f; font-weight: 600; text-decoration: none; padding: 10px 16px; border-radius: 10px; }
 .btn-start:hover { background: var(--amber-11); }
+
+/* type-a-value box next to each slider */
+.numin { width: 64px; padding: 3px 6px; border-radius: 7px; border: 1px solid var(--slate-7); background: var(--navy-1); color: var(--slate-12); font: 600 13px var(--mono); text-align: right; -moz-appearance: textfield; }
+.numin::-webkit-inner-spin-button, .numin::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.numin:focus { outline: none; border-color: var(--navy-11); box-shadow: 0 0 0 2px #70b8ff40; }
+.sl.pos .numin { color: var(--amber-9); }
+.sl.neg .numin { color: var(--red-9); }
+
+/* laptop: plot on the left, words and sliders on the right */
+@media (min-width: 900px) {
+  .slope { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); column-gap: 28px; align-items: start; }
+  .slope > * { grid-column: 2; }
+  .slope > .plot { grid-column: 1; grid-row: 1 / span 5; max-width: 560px; }
+  .slope .sentence { margin-top: 4px; }
+  .slope > button { justify-self: start; }
+}

@@ -84,6 +84,14 @@ for (const [id, , , href] of lessons) {
   await page.click('#reset');
   if ((await page.evaluate(() => __lab.terminal())) !== startOut) fails.push(`${id}: Reset did not restore the starting values`);
   if (!(await page.locator('#reset').isDisabled())) fails.push(`${id}: Reset should be disabled at the starting values`);
+  const box = page.locator('.lab input.numin').first(), rng = page.locator('.lab input[type=range]').first();
+  await box.fill('0.3');
+  if ((await rng.inputValue()) !== '0.3') fails.push(`${id}: typing 0.3 did not move the slider`);
+  await check('typed value');
+  await box.fill('-9'); await box.press('Enter');
+  if ((await rng.inputValue()) !== (await rng.getAttribute('min'))) fails.push(`${id}: typed -9 was not clamped to the slider min`);
+  if ((await box.inputValue()) !== (+(await rng.getAttribute('min'))).toFixed(1)) fails.push(`${id}: number box not tidied after Enter`);
+  await page.click('#reset');
   const here = path.dirname(path.join(SITE, href));
   for (const a of await page.locator('a[href]').all()) {
     const h = (await a.getAttribute('href')).split('#')[0];

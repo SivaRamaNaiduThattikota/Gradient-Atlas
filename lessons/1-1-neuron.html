@@ -53,7 +53,7 @@
 </div>
 
 <h2>4 · The <em>lab</em></h2>
-<p class="muted">Move any slider. The diagram, the formula, the code and the output all change together. Press Play to watch the neuron work one step at a time.</p>
+<p class="muted">Drag any slider, or tap its number and type an exact value. The diagram, the formula, the code and the output all change together. Press Play to watch the neuron work one step at a time.</p>
 
 <div class="lab">
   <div class="left card">
@@ -115,12 +115,12 @@
 
 <h2>5 · See the math: a weight is a <em>slope</em></h2>
 <p>Hold everything still and move only x₁. z changes along a <b>straight line</b>. The steepness of that line is w₁, and the other inputs and the bias only lift the whole line up or down. That straight-line shape is why a neuron is called <b>linear</b>.</p>
-<div class="card">
+<div class="card slope">
   <p class="sentence" id="slopeSentence" style="font-size:clamp(20px,5.4vw,26px);min-height:0"></p>
   <svg class="plot" id="plot" viewBox="0 0 360 236" role="img" aria-label="z plotted against x1"></svg>
   <div class="sliders two" id="sliders2"></div>
   <button class="ghost reset2" aria-label="Reset all sliders to the starting values" style="margin-top:10px">↺ Reset sliders</button>
-  <button class="i-btn" data-note="n-slope" aria-label="Why the line is straight" style="margin-top:10px">i</button> <span class="muted" style="font-size:14px">Why is it a straight line?</span>
+  <div style="margin-top:12px"><button class="i-btn" data-note="n-slope" aria-label="Why the line is straight">i</button> <span class="muted" style="font-size:14px">Why is it a straight line?</span></div>
   <div class="i-note" id="n-slope" hidden>
     <span class="t">Slope and intercept</span>
     <p>Group the formula: z = <b>w₁</b>·x₁ + <b>(w₂x₂ + w₃x₃ + b)</b>. With the other inputs fixed, the bracket is just one number. So z = (slope)·x₁ + (intercept), the same y = mx + c from school, and the same line Power BI draws as a trend line.</p>
@@ -197,33 +197,22 @@ function compute(x, w, b) {
 const sliders = [];
 const getV = (k, i) => (k === 'b' ? S.b : S[k][i]);
 function slider(box, k, i, lo, hi, full) {
-  const id = `s-${k}${i ?? ''}${box.id === 'sliders' ? '' : '-2'}`;
-  const d = document.createElement('div');
-  d.className = 'sl' + (full ? ' full' : '');
-  d.innerHTML = `<label for="${id}"><span>${k}${i === null ? '' : sub[i]}${k === 'b' ? ' (bias)' : ''}</span><b></b></label>
-    <input type="range" id="${id}" min="${lo}" max="${hi}" step="0.1" value="${getV(k, i)}">`;
-  const inp = d.querySelector('input');
-  inp.addEventListener('input', () => {
-    const v = r1(parseFloat(inp.value));
-    if (k === 'b') { S.b = v; S.touchedB = true; } else S[k][i] = v;
-    panel.exit(); stop(); S.step = LAST; render();
-  });
-  sliders.push({ d, inp, k, i });
-  box.appendChild(d);
+  sliders.push(GA.slider({
+    box, full, min: lo, max: hi, tint: k !== 'x',
+    id: `s-${k}${i ?? ''}${box.id === 'sliders' ? '' : '-2'}`,
+    label: `${k}${i === null ? '' : sub[i]}${k === 'b' ? ' (bias)' : ''}`,
+    get: () => getV(k, i),
+    set: v => {
+      if (k === 'b') { if (v !== S.b) S.touchedB = true; S.b = v; } else S[k][i] = v;
+      panel.exit(); stop(); S.step = LAST; render();
+    },
+  }));
 }
 const box1 = document.getElementById('sliders'), box2 = document.getElementById('sliders2');
 for (let i = 0; i < 3; i++) { slider(box1, 'x', i, -1, 1); slider(box1, 'w', i, -2, 2); }
 slider(box1, 'b', null, -2, 2, true);
 slider(box2, 'x', 0, -1, 1); slider(box2, 'w', 0, -2, 2); slider(box2, 'b', null, -2, 2, true);
-function renderSliders() {
-  for (const s of sliders) {
-    const v = getV(s.k, s.i);
-    s.d.querySelector('b').textContent = d1(v);
-    if (document.activeElement !== s.inp) s.inp.value = v;
-    s.d.classList.remove('pos', 'neg');
-    if (s.k !== 'x' && v !== 0) s.d.classList.add(sgn(v));
-  }
-}
+function renderSliders() { for (const s of sliders) s.sync(); }
 
 // ---------- diagram ----------
 const NS = 'http://www.w3.org/2000/svg';
