@@ -339,7 +339,7 @@ const GA = (() => {
         body.innerHTML = `<div class="vals">${chips(summary(R))}</div>`;
       } else {
         const [t, what, res] = steps[st];
-        head.innerHTML = `Step <b>${st + 1}</b> of ${N} · ${t}${st < LAST ? '<span>press › for the next</span>' : '<span>done</span>'}`;
+        head.innerHTML = `Step <b>${st + 1}</b> of ${N} · ${wt(t)}${st < LAST ? '<span>press › for the next</span>' : '<span>done</span>'}`;
         body.innerHTML = `<p>${wt(what)}</p><div class="vals">${chips(res(R))}</div>`;
       }
       card.classList.toggle('on', live && !predicting && !blocked);
@@ -347,10 +347,164 @@ const GA = (() => {
       list.innerHTML = steps.map(([t, what, res], i) => {
         const state = !live ? 'done' : i === st ? 'on' : i < st ? 'done' : 'todo';
         const vals = predicting || blocked ? '<span class="v">?</span>' : state === 'todo' ? '<em>not computed yet</em>' : chips(res(R));
-        return `<li data-s="${i}" class="${state}"><b>${i + 1} · ${t}</b><span>${wt(what)}</span><div class="vals">${vals}</div></li>`;
+        return `<li data-s="${i}" class="${state}"><b>${i + 1} · ${wt(t)}</b><span>${wt(what)}</span><div class="vals">${vals}</div></li>`;
       }).join('');
     };
   }
 
-  return { menu, anim, playButton, stepper, stepView, chips, zoomable, theory, slider, lessonNav, py, show, r1, sgn, col, esc, notes, tok, plain, codeHTML, runPython, codePanel };
+
+  // ---------- the shared lab machinery for Part 2 onwards ----------
+  // A lesson gives its numbers and pictures; the kit runs Play, ‹ ›, the step card, Predict, Nudge,
+  // Break it, the ghost trail, Reset, the code panel and the terminal the same way on every page.
+  // cfg: { S, id, file, nsteps, compute(), draw(R), sentence(R), steps, summary(R), codeLines(), codeHL{},
+  //        focusHL(f), output(R), shown[], reset(), atStart(), ghost(), snap(), restore(s), score(), compare(out),
+  //        blocked(R), tol: [exact, very close, close], onChange() }
+  function labKit(cfg) {
+    const S = cfg.S, N = cfg.nsteps, LAST = N - 1, $ = id => document.getElementById(id);
+    Object.assign(S, { step: LAST, playing: false, manual: false, fresh: -1, focus: null, predicting: false, guess: null, ghost: null, broken: null });
+    const playBtn = $('play'), term = $('term'), dots = $('dots'), predOut = $('predOut'), brkOut = $('brkOut');
+    let timer = null, panel = null, ghostTimer = null, nudgeSaved = null, drawSteps = null;
+    for (let i = 0; i < N; i++) dots.appendChild(document.createElement('i'));
+    const k = { LAST, get panel() { return panel; } };
+    k.live = () => S.playing || S.manual;
+    k.reached = st => !k.live() || S.step >= st;
+    k.hide = st => S.predicting || !k.reached(st);
+    k.stop = () => { S.playing = false; clearTimeout(timer); playBtn.textContent = 'Play'; };
+    k.renderTerm = R => {
+      if (S.predicting) { term.innerHTML = `<span class="prompt">$ python ${cfg.file}</span>\n<span class="prompt">(output hidden while you predict)</span>`; return; }
+      const all = cfg.output(R), shown = k.live() ? Math.min(all.length, cfg.shown[S.step]) : all.length;
+      const fresh = k.live() ? shown - 1 : -1;
+      term.innerHTML = `<span class="prompt">$ python ${cfg.file}</span>\n` +
+        all.slice(0, shown).map((l, i) => `<span class="out${i === fresh ? ' new' : ''}">${esc(l)}</span>`).join('') +
+        (shown < all.length ? '<span class="cursor"></span>' : '');
+    };
+    k.renderCode = () => {
+      const hl = S.focus !== null && cfg.focusHL ? cfg.focusHL(S.focus) : cfg.codeHL[S.step];
+      if (!panel || !panel.editing) $('code').innerHTML = codeHTML(cfg.codeLines(), hl);
+    };
+    k.render = () => {
+      const R = cfg.compute();
+      cfg.draw(R);
+      k.renderCode(); k.renderTerm(R);
+      $('sentence').innerHTML = cfg.sentence(R);
+      [...dots.children].forEach((d, i) => d.classList.toggle('on', i === S.step));
+      drawSteps(R, { st: S.step, live: k.live(), predicting: S.predicting, fresh: S.fresh, blocked: cfg.blocked ? cfg.blocked(R) : null });
+      for (const b of document.querySelectorAll('#reset, .reset2')) b.disabled = cfg.atStart();
+    };
+    k.go = st => { S.step = Math.max(0, Math.min(LAST, st)); S.fresh = S.step; k.render(); S.fresh = -1; };
+    const tick = () => {
+      if (!S.playing) return;
+      if (S.step >= LAST) { k.stop(); k.render(); score(); return; }
+      k.go(S.step + 1); timer = setTimeout(tick, cfg.stepMs || 1700);
+    };
+    k.full = () => { S.step = LAST; S.manual = false; };
+    k.changed = () => { panel.exit(); k.stop(); k.full(); k.render(); if (cfg.onChange) cfg.onChange(); };
+    k.markGhost = () => {
+      if (!S.ghost) S.ghost = cfg.ghost();
+      clearTimeout(ghostTimer);
+      ghostTimer = setTimeout(() => { S.ghost = null; k.render(); }, 2200);
+    };
+    k.setFocus = f => { k.stop(); k.full(); S.focus = S.focus === f ? null : f; k.render(); };
+    playBtn.onclick = () => {
+      if (S.playing) { k.stop(); k.render(); return; }
+      panel.exit(); S.focus = null; S.manual = false; S.playing = true; playBtn.textContent = 'Pause';
+      k.go(0); timer = setTimeout(tick, cfg.stepMs || 1700);
+    };
+    const walk = dir => {
+      k.stop(); S.focus = null; $('allSteps').open = false;
+      if (!S.manual) { S.manual = true; k.go(dir > 0 ? 0 : LAST - 1); } else k.go(S.step + dir);
+    };
+    $('prev').onclick = () => walk(-1);
+    $('next').onclick = () => walk(1);
+    const showPred = () => { $('predIdle').hidden = S.predicting; $('predAsk').hidden = !S.predicting; };
+    const showBreak = msg => { brkOut.innerHTML = msg; $('brkUndo').hidden = !S.broken; };
+    k.resetAll = () => {
+      panel.exit(); k.stop(); k.markGhost(); cfg.reset();
+      k.full(); S.focus = null; S.predicting = false; S.broken = null; showPred(); showBreak('');
+      k.render(); if (cfg.onChange) cfg.onChange();
+    };
+    for (const b of document.querySelectorAll('#reset, .reset2')) b.onclick = k.resetAll;
+    for (const t of document.querySelectorAll('.tab-b')) t.addEventListener('click', () => {
+      for (const o of document.querySelectorAll('.tab-b')) { const on = o === t; o.setAttribute('aria-selected', String(on)); $(o.dataset.tab).hidden = !on; }
+    });
+    $('predStart').onclick = () => {
+      k.stop(); panel.exit(); S.focus = null; S.predicting = true; S.guess = null; k.full();
+      predOut.textContent = ''; showPred(); k.render();
+      $('guess').value = ''; $('guess').focus();
+    };
+    $('predReveal').onclick = () => {
+      const g = parseFloat($('guess').value);
+      if (!Number.isFinite(g)) { predOut.className = 'live'; predOut.textContent = 'Type a number first.'; return; }
+      S.guess = g; S.predicting = false; showPred();
+      predOut.className = 'live'; predOut.textContent = 'Watch it being worked out…';
+      S.manual = false; S.playing = true; playBtn.textContent = 'Pause';
+      k.go(0); timer = setTimeout(tick, 1100);
+    };
+    $('guess').addEventListener('keydown', e => { if (e.key === 'Enter') $('predReveal').click(); });
+    const score = () => {
+      if (S.guess === null) return;
+      const [real, dg, name, hint] = cfg.score(), off = Math.abs(S.guess - real), [t0, t1, t2] = cfg.tol || [0.0005, 0.01, 0.05];
+      const verdict = off < t0 ? 'Exact.' : off < t1 ? 'Very close.' : off < t2 ? 'Close.' : 'Not yet. ' + hint;
+      predOut.className = 'live' + (off < t1 ? ' ok' : '');
+      predOut.textContent = `You said ${show(S.guess, dg)}. The real ${name} is ${show(real, dg)}, off by ${show(off, dg)}. ${verdict}`;
+      S.guess = null;
+    };
+    k.nudge = html => {
+      $('nudgeGo').onclick = () => {
+        if (!nudgeSaved) nudgeSaved = { step: S.step, focus: S.focus, manual: S.manual };
+        $('nudgeOut').innerHTML = html() + '<p class="nudge-note">Your values did not change: the nudge is a what-if. Undo clears it.</p>';
+        $('nudgeUndo').hidden = false;
+        k.stop(); k.full(); k.render();
+      };
+      $('nudgeUndo').onclick = () => {
+        $('nudgeOut').innerHTML = ''; $('nudgeUndo').hidden = true;
+        if (nudgeSaved) { S.step = nudgeSaved.step; S.focus = nudgeSaved.focus; S.manual = nudgeSaved.manual; nudgeSaved = null; }
+        k.render();
+      };
+    };
+    k.picker = (boxId, items, onPick, first = 0) => {
+      const box = $(boxId);
+      box.innerHTML = items.map(([v, t], i) => `<button class="chip-b" data-k="${v}" aria-pressed="${i === first}">${t}</button>`).join('');
+      box.addEventListener('click', e => {
+        const b = e.target.closest('.chip-b'); if (!b) return;
+        for (const o of box.children) o.setAttribute('aria-pressed', String(o === b));
+        onPick(b.dataset.k);
+      });
+    };
+    k.breakIt = (btnId, change, msg) => {
+      $(btnId).onclick = () => {
+        k.stop(); panel.exit(); k.markGhost();
+        if (!S.broken) S.broken = cfg.snap();
+        const before = cfg.compute(); change(); const after = cfg.compute();
+        S.focus = null; k.full(); k.render(); showBreak(msg(before, after));
+        if (cfg.onChange) cfg.onChange();
+      };
+    };
+    $('brkUndo').onclick = () => { k.markGhost(); cfg.restore(S.broken); S.broken = null; k.render(); showBreak('Back to your numbers.'); if (cfg.onChange) cfg.onChange(); };
+    for (const id of ['math', 'tbl']) {
+      const e = $(id); if (!e) continue;
+      const pickF = t => k.setFocus(cfg.focusKey ? cfg.focusKey(t.dataset.f) : t.dataset.f);
+      e.addEventListener('click', ev => { const t = ev.target.closest('[data-f]'); if (t) pickF(t); });
+      e.addEventListener('keydown', ev => { const t = ev.target.closest('[data-f]'); if (t && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); pickF(t); } });
+    }
+    k.start = () => {
+      drawSteps = stepView(cfg.steps, { jump: i => { k.stop(); S.focus = null; S.manual = true; k.go(i); }, summary: cfg.summary });
+      panel = codePanel({
+        editor: $('editor'), area: $('area'), runBtn: $('runpy'), editBtn: $('edit'), check: $('check'),
+        code: () => plain(cfg.codeLines()), expected: () => cfg.output(cfg.compute()),
+        showOutput: text => { term.innerHTML = `<span class="prompt">$ python ${cfg.file}</span>\n` + text.split('\n').map(l => `<span class="out">${esc(l)}</span>`).join(''); },
+        reset: k.render,
+      });
+      notes(); theory(); menu(cfg.id, '../'); lessonNav(cfg.id, '../');
+      k.render();
+      window.__lab = {
+        code: () => plain(cfg.codeLines()),
+        terminal: () => [...term.querySelectorAll('.out')].map(e => e.textContent).join('\n'),
+        compare: cfg.compare,
+      };
+    };
+    return k;
+  }
+
+  return { labKit, menu, anim, playButton, stepper, stepView, chips, zoomable, theory, slider, lessonNav, py, show, r1, sgn, col, esc, notes, tok, plain, codeHTML, runPython, codePanel };
 })();

@@ -23,7 +23,7 @@ window.ROADMAP = [
   { part: 2, title: 'Learning from', accent: 'mistakes', blurb: 'Loss, slopes, the chain rule and backpropagation.', lessons: [
     ['2.1', 'Loss: how wrong is the guess?', 'Turn "how wrong" into one number: MSE and MAE.', 'lessons/2-1-loss.html',
       'Errors drawn as real squares (MSE) and lines (MAE) on a scatter plot; drag the line and watch the squares grow and shrink.'],
-    ['2.2', 'The loss curve', 'Loss as a function of one weight: the valley we want the bottom of.', null,
+    ['2.2', 'The loss curve', 'Loss as a function of one weight: the valley we want the bottom of.', 'lessons/2-2-loss-curve.html',
       'Sweep a weight and the loss traces a valley underneath, point by point.'],
     ['2.3', 'The derivative is a slope you can see', 'The slope at a point, exactly and by rise over run.', null,
       'A tangent line rides the curve; shrink the run and watch the rise-over-run estimate close in on the exact slope.'],

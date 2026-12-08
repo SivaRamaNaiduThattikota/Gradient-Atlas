@@ -1,0 +1,658 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>2.2 The loss curve · Gradient Atlas</title>
+<meta name="description" content="Hold the data still and change one weight: the loss traces a valley. See it point by point, as the formula, as NumPy code and as the real output.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <a class="brand" href="../index.html">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 5 Q13 34 24 5" fill="none" stroke="#ffc53d" stroke-width="2.2" stroke-linecap="round"/><circle cx="13" cy="15.6" r="3.4" fill="#edeef0"/></svg>
+    Gradient <em>Atlas</em>
+  </a>
+  <a class="crumb" href="../index.html#map">All lessons ›</a>
+</header>
+
+<section class="hero">
+  <div class="kicker">Part 2 · Learning from mistakes</div>
+  <h1>The loss <em>curve</em></h1>
+  <p class="lede">Keep the data still and turn one weight. Every value of the weight gives one loss. Put them side by side and they draw a valley. Training is the search for the bottom of it.</p>
+  <div class="meta">
+    <div><b>Time</b><span>25 min</span></div>
+    <div><b>Level</b><span>After 2.1</span></div>
+    <div class="wide"><b>You will be able to</b><span>read a loss curve, find its bottom by eye and by formula, and explain why the valley has the shape it has</span></div>
+  </div>
+</section>
+
+<h2>1 · <em>Definition</em></h2>
+<div class="card defn">
+  <p>A <b>loss curve</b> (also called a loss landscape when there are many weights) shows the loss as a <b>function of a weight</b>. The data stays fixed. On the horizontal axis is the weight w, on the vertical axis the loss L(w) that this weight gets on the data.</p>
+  <p>The lowest point of the curve is the best weight. For MSE and a straight-line model the curve is always a smooth bowl, a parabola, with exactly one bottom.</p>
+  <p class="muted"><code>L(w) = (1/n) Σ (yᵢ − (w·xᵢ + b))²</code></p>
+</div>
+
+<h2>2 · Prerequisite <em>check</em></h2>
+<details><summary>In 2.1, what single number did the five squares turn into?</summary><div class="ans" id="pre1"></div></details>
+<details><summary>What shape does y = (x − 2)² make, and where is its lowest point?</summary><div class="ans">A U-shaped parabola. Its lowest point is at x = 2, where (x − 2)² = 0. Every MSE curve in this lesson is a parabola like this, just stretched and shifted.</div></details>
+<details><summary>In Power BI, what does a what-if parameter do?</summary><div class="ans">It gives you a slider for one number, and every measure that uses it recalculates. Sweeping w here is exactly that: a what-if parameter for the weight, with the loss as the measure.</div></details>
+
+<h2>3 · Every <em>symbol</em>, from scratch</h2>
+<div class="symbols">
+  <div class="sym"><div class="glyph">L(w)</div><div><h3>Loss as a function</h3><div class="say">say "L of w"</div><p class="muted" style="margin:4px 0 0">The loss you get when the weight is w. The brackets mean "depends on": change w and L changes, while the data stays the same.</p><div class="bi">a measure that reads a what-if parameter</div></div></div>
+  <div class="sym"><div class="glyph">w</div><div><h3>The weight we sweep</h3><div class="say">say "w"</div><p class="muted" style="margin:4px 0 0">The slope of the line, the one number we move. It runs along the bottom of the right-hand plot.</p><div class="bi">the what-if slider</div></div></div>
+  <div class="sym"><div class="glyph">b</div><div><h3>The bias, held still</h3><div class="say">say "b"</div><p class="muted" style="margin:4px 0 0">We fix the intercept so there is only one thing to change. Move it and the whole valley moves, because every loss on it changes.</p><div class="bi">a filter held constant</div></div></div>
+  <div class="sym"><div class="glyph">w*</div><div><h3>The best weight</h3><div class="say">say "w star"</div><p class="muted" style="margin:4px 0 0">The w at the very bottom of the valley. The star is the usual mark for "the optimum".</p><div class="bi">TOPN(1) by lowest loss</div></div></div>
+  <div class="sym"><div class="glyph">min</div><div><h3>Minimum</h3><div class="say">say "min" or "the minimum"</div><p class="muted" style="margin:4px 0 0">The smallest value a function reaches. L(w*) is the minimum loss. Training is called minimisation for this reason.</p><div class="bi">MINX over the sweep</div></div></div>
+  <div class="sym"><div class="glyph">A w²</div><div><h3>Quadratic</h3><div class="say">say "A w squared"</div><p class="muted" style="margin:4px 0 0">A formula whose biggest power of w is 2. Its graph is a parabola. The MSE of a line is one: A w² + B w + C.</p><div class="bi">a calculated column with POWER(w, 2)</div></div></div>
+</div>
+
+<h2>4 · The <em>lab</em></h2>
+<p class="muted">Left: the points and the line from 2.1. Right: the loss for every possible w. Drag on the right-hand plot to slide w and watch the line turn, or drag the line up and down to change b. Every w you visit leaves a dot, so the valley appears point by point.</p>
+
+<div class="lab lab2">
+  <div class="left card">
+    <p class="sentence" id="sentence" aria-live="polite"></p>
+    <div class="stage"><svg class="plot plane viz big" id="viz" style="--voff:360px;--vasp:2.0" viewBox="0 0 780 400" role="img" aria-label="Left: points and a line. Right: the loss for every weight, with the current weight marked"></svg></div>
+    <div class="lossro mini">
+      <div class="mse"><span id="roName">MSE</span><b id="roL"></b><i id="roLG"></i></div>
+      <div class="mae"><span>w</span><b id="roW"></b></div>
+      <p class="mode-hint">Drag on the right plot to slide w. Drag the line to move b. Tap a point to follow it.</p>
+    </div>
+    <div class="ctrl" style="margin-top:12px">
+      <button class="primary" id="play">Play</button>
+      <button id="prev" aria-label="Previous step">‹</button>
+      <button id="next" aria-label="Next step">›</button>
+      <button id="reset" class="ghost" aria-label="Reset to the starting values">↺ Reset</button>
+      <div class="dots" id="dots"></div>
+    </div>
+    <div class="sliders" id="sliders" style="margin-top:12px"></div>
+  </div>
+
+  <div class="right"><div class="rin">
+    <div class="math" id="math" aria-label="The formula with the current numbers"></div>
+    <div class="stepcard" id="stepCard" aria-live="polite"><div class="sc-h" id="stepHead"></div><div class="sc-b" id="stepBody"></div></div>
+    <details class="allsteps" id="allSteps"><summary>All 6 steps</summary><ol class="steps" id="steps" aria-label="Every step and what it gives"></ol></details>
+    <div class="tools">
+      <div class="tabs" role="tablist">
+        <button role="tab" class="tab-b" data-tab="t-pred" aria-selected="true">Predict</button>
+        <button role="tab" class="tab-b" data-tab="t-nudge" aria-selected="false">Nudge</button>
+        <button role="tab" class="tab-b" data-tab="t-break" aria-selected="false">Break it</button>
+        <button class="i-btn" data-note="n-tools" aria-label="What these tools are for">i</button>
+      </div>
+      <div class="i-note" id="n-tools" hidden>
+        <span class="t">How to use the lab</span>
+        <ul>
+          <li><b>Predict, then reveal:</b> press "Hide the loss and guess". The loss, the curve dot and the terminal turn into "?". Work out the loss for this w, type it and press Reveal. The lab builds it step by step and scores you.</li>
+          <li><b>Tap to follow:</b> tap a term in the formula or a point on the plot to light up that point's error. Tap a row of the sweep table to see that w's line on the left and its dot on the curve.</li>
+          <li><b>Nudge:</b> add 0.01 to w and see how far the loss moves. The ratio is the slope of the curve at your w, next to the formula for the same slope.</li>
+          <li><b>Break it:</b> "Add an outlier" pulls one point far up and the valley shifts. "Push b far away" moves the whole valley and lifts its floor. "Use MAE instead" swaps the smooth bowl for a valley with corners. Undo restores your values.</li>
+          <li><b>Ghost trail:</b> every w you visit leaves a small dot on the curve, so the valley builds up as you sweep. A dashed copy of the old line and an old dot stay for about 2 seconds after each change.</li>
+        </ul>
+      </div>
+      <div class="tab-p" id="t-pred" role="tabpanel">
+        <p class="muted">Pick any w, then hide the loss and work it out yourself.</p>
+        <div class="tool-row" id="predIdle"><button class="ghost" id="predStart">Hide the loss and guess</button></div>
+        <div class="tool-row" id="predAsk" hidden>
+          <label for="guess" class="muted">Your loss</label>
+          <input class="numin wide" id="guess" type="number" step="0.01" placeholder="0.00">
+          <button class="primary" id="predReveal">Reveal</button>
+        </div>
+        <p class="live" id="predOut" aria-live="polite"></p>
+      </div>
+      <div class="tab-p" id="t-nudge" role="tabpanel" hidden>
+        <p class="muted">Add 0.01 to w and see how steep the curve is here.</p>
+        <div class="tool-row"><button class="primary" id="nudgeGo">Nudge w +0.01</button><button class="ghost" id="nudgeUndo" hidden>↺ Undo nudge</button></div>
+        <div class="nudge-out" id="nudgeOut" aria-live="polite"></div>
+      </div>
+      <div class="tab-p" id="t-break" role="tabpanel" hidden>
+        <p class="muted">Change the data or the loss and watch the valley change shape.</p>
+        <div class="tool-row">
+          <button class="ghost brk" id="brkOutlier">Add an outlier</button>
+          <button class="ghost brk" id="brkB">Push b far away</button>
+          <button class="ghost brk" id="brkMae">Use MAE instead</button>
+          <button class="ghost" id="brkUndo" hidden>Undo</button>
+        </div>
+        <p class="live" id="brkOut" aria-live="polite"></p>
+      </div>
+    </div>
+    <div class="editor" id="editor">
+      <div class="bar"><span class="tab">loss_curve.py</span><span class="sp"></span><button id="edit">Edit</button><button class="i-btn" data-note="n-code" aria-label="About this code">i</button></div>
+      <div class="i-note" id="n-code" hidden>
+        <span class="t">Reading this code</span>
+        <ul>
+          <li><b>def mse(w):</b> wraps the whole of 2.1 into a function of one number. Give it a w, it gives back the loss. That is L(w).</li>
+          <li><b>The for loop</b> is the sweep: it tries seven weights and prints the loss for each, the same dots you see on the curve.</li>
+          <li><b>The last lines</b> find the bottom without searching: a formula from the theory section, (x · (y − b)).sum() / (x²).sum().</li>
+          <li><b>:+.1f</b> prints w with one decimal and its sign, <b>:.4f</b> prints four decimals.</li>
+        </ul>
+      </div>
+      <pre id="code"></pre>
+      <textarea id="area" hidden spellcheck="false" autocapitalize="off" aria-label="Edit the Python code"></textarea>
+    </div>
+    <div class="term">
+      <div class="bar"><span>Terminal</span><span class="sp"></span><button id="runpy">Run in real Python</button><button class="i-btn" data-note="n-py" aria-label="How the real Python works">i</button></div>
+      <div class="i-note" id="n-py" hidden>
+        <span class="t">How "Run in real Python" works</span>
+        <ul>
+          <li><b>Pyodide is Python compiled to WebAssembly</b>, so it runs inside the page. NumPy comes with it.</li>
+          <li><b>The first click downloads it</b> (about 10 MB), then the browser caches it.</li>
+          <li><b>It runs the exact code in the editor</b> and compares what Python prints with the terminal, line by line.</li>
+        </ul>
+        <p><b>Checked before publishing too:</b> the build runs this code for the starting values and 30 random slider states and refuses to publish on any difference.</p>
+      </div>
+      <pre id="term"></pre>
+      <div class="check" id="check">Numbers above are computed live. Press "Run in real Python" to check them yourself.</div>
+    </div>
+    <div class="card">
+      <h3 style="display:flex;justify-content:space-between;align-items:center">The sweep as a table <button class="i-btn" data-note="n-tbl" aria-label="About the table">i</button></h3>
+      <div class="i-note" id="n-tbl" hidden>
+        <span class="t">Why a table?</span>
+        <p>This is the curve as a Power BI table: one row per value of the what-if parameter w, and the loss measure next to it. Sort by loss and the top row is the best w on this grid. Tap a row to see its line.</p>
+      </div>
+      <div class="tblwrap"><table id="tbl"></table></div>
+    </div>
+  </div></div>
+</div>
+
+<h2>5 · See the math: the slope at the <em>bottom</em></h2>
+<p>Zoom into the valley. The yellow line touching the curve is its slope at your w. Left of the bottom the curve falls, so the slope is negative. Right of the bottom it rises, so the slope is positive. Exactly at the bottom the slope is 0. Play walks w across the bottom one step at a time so you can watch the sign flip.</p>
+<div class="card slope">
+  <p class="sentence" id="zSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="zoomv" viewBox="0 0 380 260" role="img" aria-label="The bottom of the loss valley with the slope at the current weight"></svg>
+  <div class="sliders two" id="sliders2"></div>
+  <div class="vplay-row"><button class="primary vplay" id="zPlay">▶ Play: walk across the bottom</button><button class="vstep" data-for="zPlay" data-dir="-1" aria-label="Step back">‹</button><button class="vstep" data-for="zPlay" data-dir="1" aria-label="Step forward">›</button><button class="ghost reset2" aria-label="Reset to the starting values">↺ Reset</button></div>
+  <div style="margin-top:12px"><button class="i-btn" data-note="n-zoom" aria-label="Why the slope is zero at the bottom">i</button> <span class="muted" style="font-size:calc(14px * var(--ts))">Why is the slope 0 at the bottom?</span></div>
+  <div class="i-note" id="n-zoom" hidden>
+    <span class="t">The bottom is where the slope is 0</span>
+    <p>On the way down the curve falls (negative slope), on the way up it rises (positive slope). Somewhere in between it has to stop falling and start rising, and at that moment it is flat. So "find the lowest point" becomes "find where the slope is 0", which is a question you can answer with algebra or chase step by step.</p>
+    <p>That second way, step by step, is gradient descent (Lesson 2.6): look at the slope, take a step against it, repeat.</p>
+  </div>
+</div>
+
+<h2>6 · Theory, in <em>depth</em></h2>
+<p class="muted">Open any card for the full story. Every number in them is computed from your sliders.</p>
+<div class="th-bar"><button class="ghost xall" data-scope="th22">Expand all</button></div>
+<div class="theory" id="th22">
+<details class="th"><summary><b>A loss is a function of the weights</b><span>The data is fixed, the weights move</span></summary>
+<div class="thb">
+<p>In 2.1 we treated the line as given and asked how wrong it is. Now flip it: the data is given, and the loss depends on the weights. Same formula, different thing changing. That is why we write L(w, b) and not L(x, y).</p>
+<p>This switch is the whole idea of training. The data is a fixed table. The weights are the only knobs. The loss tells us how good each setting of the knobs is, and we look for the setting with the smallest loss.</p>
+</div></details>
+<details class="th"><summary><b>Why the valley is a parabola</b><span>Expanding the square</span></summary>
+<div class="thb">
+<p>Write rᵢ = yᵢ − b for what is left of each y after the bias. Then each error is rᵢ − w·xᵢ, and squaring gives three kinds of terms:</p>
+<div class="deriv">(rᵢ − w xᵢ)² = xᵢ² w² − 2 xᵢ rᵢ w + rᵢ²
+L(w) = A w² + B w + C
+A = (1/n) Σ xᵢ²    B = −(2/n) Σ xᵢ rᵢ    C = (1/n) Σ rᵢ²</div>
+<p>With your b: A = <span class="mono" id="th-A"></span>, B = <span class="mono" id="th-B"></span>, C = <span class="mono" id="th-C"></span>. A is always positive (it is a sum of squares), so the parabola always opens upwards: there is always exactly one bottom.</p>
+</div></details>
+<details class="th"><summary><b>The bottom, from the formula</b><span>w* = Σ xᵢ(yᵢ − b) / Σ xᵢ²</span></summary>
+<div class="thb">
+<p>The slope of A w² + B w + C is 2A w + B. Set it to 0 and solve:</p>
+<div class="deriv">2A w + B = 0   ⇒   w* = −B / (2A) = Σ xᵢ (yᵢ − b) / Σ xᵢ²</div>
+<p>With your points and b: w* = <span class="mono" id="th-ws"></span> and the lowest loss is L(w*) = <span class="mono" id="th-Lmin"></span>. This is least squares for one weight. The terminal prints the same number from NumPy.</p>
+</div></details>
+<details class="th"><summary><b>How steep are the walls?</b><span>A, the curvature, and why input scale matters</span></summary>
+<div class="thb">
+<p>A sets how fast the loss grows as you leave the bottom: move w by d and the loss rises by A·d². With your data A = <span class="mono" id="th-A2"></span>, so being 0.5 off the best w costs <span class="mono" id="th-half"></span> extra loss.</p>
+<p>A is the average of xᵢ², so it depends on the scale of the input. Measure x in thousands instead of units and A grows a million times: the valley becomes a narrow canyon in w. This is one reason inputs are standardised before training (Lesson 1.1's theory card): it keeps the valley a reasonable shape for every weight.</p>
+</div></details>
+<details class="th"><summary><b>Smooth bowl or valley with corners</b><span>MSE against MAE, and convexity</span></summary>
+<div class="thb">
+<p>MSE of a line gives a parabola: smooth, with a slope everywhere. MAE gives a valley made of straight pieces, with a corner wherever the line passes exactly through a point. Try "Use MAE instead" in the lab.</p>
+<p>Both are <b>convex</b>: any straight line between two points on the curve stays above the curve, so there is one valley and no false bottoms. Neural networks lose this property. Their loss surfaces have many dips, flat plateaus and saddle points, which is why Part 3 needs more care.</p>
+</div></details>
+<details class="th"><summary><b>Why we cannot just sweep</b><span>Grid search and the curse of dimensions</span></summary>
+<div class="thb">
+<p>Sweeping is a grid search: try many values, keep the best. For one weight with steps of 0.1 from −1 to 2 that is 31 tries. For two weights it is 31 × 31 = <span class="mono" id="th-g2"></span>. For the 7 weights and bias of a tiny network it is 31⁸ = <span class="mono" id="th-g8"></span>.</p>
+<p>GPT-2 small has about 124 million weights, so the grid is unthinkable. Instead of looking everywhere we stand at one w, measure the slope, and step downhill. That is the rest of Part 2.</p>
+</div></details>
+<details class="th"><summary><b>Loss curve or learning curve?</b><span>Two plots people mix up</span></summary>
+<div class="thb">
+<p>This lesson plots loss against a <b>weight</b>. Training logs plot loss against <b>time</b> (steps or epochs): that is a learning curve, and it should go down as gradient descent walks down this valley. Lesson 3.x plots both side by side.</p>
+<p>In Power BI terms: a loss curve is a measure against a what-if parameter, a learning curve is a measure against a date axis.</p>
+</div></details>
+</div>
+
+<h2>7 · Step by step, in <em>words</em></h2>
+<ol id="walk" class="walk"></ol>
+
+<h2>8 · The Power BI / SQL <em>bridge</em></h2>
+<p>A loss curve is a what-if parameter for w and a loss measure that reads it. Generate the w values, cross them with the points, average per w.</p>
+<div class="bridge">
+  <pre><span class="c">-- DAX: w is a what-if parameter</span>
+W = GENERATESERIES ( -1, 2, 0.5 )
+
+Loss =
+VAR w = SELECTEDVALUE ( W[Value] )
+RETURN
+AVERAGEX ( Points,
+    ( Points[y] - ( w * Points[x] + [b] ) ) ^ 2 )</pre>
+  <pre><span class="c">-- SQL: one row per w</span>
+SELECT g.w,
+       AVG(POWER(p.y - (g.w * p.x + <span id="sqlb"></span>), 2)) AS loss
+FROM points p
+CROSS JOIN (VALUES (-1.0), (-0.5), (0.0), (0.5),
+                   (1.0), (1.5), (2.0)) AS g(w)
+GROUP BY g.w
+ORDER BY g.w;</pre>
+</div>
+<p class="muted" style="margin-top:10px">At your w the measure returns <b class="mono" id="bridgez"></b>, the same number as the terminal.</p>
+
+<h2>9 · Common <em>mistakes</em></h2>
+<ul class="tight">
+  <li><b>Thinking the x axis is the input x.</b> On a loss curve the horizontal axis is a weight. The input data is hidden inside every point of the curve.</li>
+  <li><b>Expecting the bottom to be at loss 0.</b> The bottom is the best this model can do on this data. With noisy points no straight line hits them all, so the floor is above 0.</li>
+  <li><b>Forgetting that the other weights are frozen.</b> This curve is for one b. Change b and you get a different valley. With both free you get a surface (Lesson 2.4).</li>
+</ul>
+
+<h2>10 · Where this shows up in <em>ML</em></h2>
+<ul class="tight">
+  <li><b>Least squares regression</b> solves "slope = 0" exactly, which is what <code>LinearRegression</code> in scikit-learn does.</li>
+  <li><b>Hyperparameter tuning</b> sweeps things like the learning rate the same way, plotting a validation score against the setting and picking the best.</li>
+  <li><b>Loss landscapes of deep networks</b> are studied by taking 1D and 2D slices through millions of weights, exactly this picture, to see why some models train smoothly and others do not.</li>
+</ul>
+
+<h2>11 · Practice <em>problems</em></h2>
+<div id="probs"></div>
+
+<h2>12 · Interview <em>questions</em></h2>
+<details><summary>Why is the MSE of a linear model guaranteed to have a single minimum?</summary><div class="ans">Because it is a quadratic in the weights with a positive curvature. For one weight, L(w) = A w² + B w + C with A = (1/n) Σ xᵢ², which is positive unless every x is 0. A parabola that opens upwards has exactly one lowest point. With many weights the same holds when XᵀX is positive definite, which is true unless some inputs are exact copies or combinations of others. In that case there is a whole flat line of equally good solutions, which is what regularisation fixes.</div></details>
+<details><summary>What is a loss landscape, and why can't we search it with a grid?</summary><div class="ans">It is the loss as a function of all the weights: one value for every possible setting of the model. A grid with k values per weight needs k^d evaluations for d weights. Ten values per weight and a million weights would need 10^1,000,000 tries. So instead of searching everywhere, training stands at one point, measures the slope (the gradient) and moves downhill. That only needs one gradient per step, whatever the number of weights.</div></details>
+
+<h2>13 · <em>Recap</em></h2>
+<ul class="tight">
+  <li>Fix the data, vary a weight: the loss traces a curve L(w).</li>
+  <li>For MSE and a line, the curve is a parabola A w² + B w + C with one bottom at w* = Σ xᵢ(yᵢ − b) / Σ xᵢ².</li>
+  <li>At the bottom the slope is 0. Finding the bottom by following the slope is the next three lessons.</li>
+</ul>
+
+<nav class="lnav" id="lnav" aria-label="Lesson navigation"></nav>
+</div>
+
+<script src="../roadmap.js"></script>
+<script src="../assets/lab.js"></script>
+<script>
+const { py, show, r1, sgn, col, tok: T } = GA;
+const X = [0.5, 1.0, 2.0, 2.5, 3.5], N = X.length, GRID = [-1.0, -0.5, 0.0, 0.5, 1.0, 1.5, 2.0];
+const START = { y: [1.0, 2.0, 1.5, 3.0, 3.0], w: 0.5, b: 1.0 };
+const S = { y: [...START.y], w: START.w, b: START.b, mae: false, trail: [] };
+const sub = ['₁', '₂', '₃', '₄', '₅'];
+const d1 = v => show(v, 1), d2 = v => show(v, 2), d4 = v => show(v, 4), sg2 = v => py(v, 2, true).replace('-', '−');
+const total = a => a.reduce((t, v) => t + v, 0);
+// numpy's mean and sum on a short float array add the first element to the sum of the rest
+const nsum = a => { let r = 0; for (let i = 1; i < a.length; i++) r += a[i]; return a[0] + r; };
+const mean = a => nsum(a) / a.length;
+const lname = () => (S.mae ? 'MAE' : 'MSE');
+function lossAt(w, b = S.b, y = S.y, mae = S.mae) {
+  const e = X.map((x, i) => y[i] - (w * x + b));
+  return mean(mae ? e.map(Math.abs) : e.map(v => v * v));
+}
+function bestW(b = S.b, y = S.y) { return nsum(X.map((x, i) => x * (y[i] - b))) / nsum(X.map(x => x * x)); }
+function compute() {
+  const yh = X.map(x => S.w * x + S.b), e = S.y.map((v, i) => v - yh[i]);
+  const s = e.map(v => v * v), a = e.map(Math.abs), L = mean(S.mae ? a : s);
+  const grid = GRID.map(w => lossAt(w)), ws = bestW();
+  return { yh, e, s, a, L, grid, ws, Lmin: lossAt(ws), slope: S.mae ? null : -2 / N * total(e.map((v, i) => v * X[i])) };
+}
+
+// ---------- the picture: scatter on the left, the loss curve on the right ----------
+const svg = document.getElementById('viz');
+const U = 64, PL = 42, PT = 14, X0 = -1, X1 = 5;              // scatter: x from -1 to 5, y from 0 to 5, same scale
+const SX = x => PL + (x - X0) * U, SY = y => PT + (5 - y) * U, SB = SY(0);
+// curve: w from -1 to 2. Side by side on wide screens, stacked (curve under the points) on a phone
+const STACK = svg.parentElement.clientWidth < 520;
+const CL = STACK ? PL : 492, CR = STACK ? PL + 6 * U : 770, CT = STACK ? SB + 70 : PT, CB = STACK ? SB + 70 + 260 : SB, W0 = -1, W1 = 2;
+if (STACK) { svg.setAttribute('viewBox', '0 0 440 690'); svg.style.setProperty('--vasp', '0.64'); }
+const CX = w => CL + (w - W0) / (W1 - W0) * (CR - CL);
+const nice = v => { const q = Math.pow(10, Math.floor(Math.log10(v))) / 2; return Math.ceil(v * 1.04 / q) * q; };
+let LMAX = 1;
+const CY = L => CB - Math.min(L, LMAX * 1.04) / LMAX * (CB - CT);
+function draw(R) {
+  const st = S.step, H = S.predicting, F = S.focus, live = K.live();
+  const at = k => !live || st >= k;
+  LMAX = nice(Math.max(lossAt(W0), lossAt(W1), R.L, 0.5));
+  const fp = typeof F === 'string' && F[0] === 'p' ? +F.slice(1) : null, fg = typeof F === 'string' && F[0] === 'g' ? +F.slice(1) : null;
+  const dim = i => (fp !== null && fp !== i ? 0.2 : 1);
+  let h = `<defs><clipPath id="cS"><rect x="${PL}" y="${PT}" width="${(X1 - X0) * U}" height="${5 * U}"/></clipPath><clipPath id="cC"><rect x="${CL}" y="${CT - 6}" width="${CR - CL}" height="${CB - CT + 6}"/></clipPath></defs>`;
+  // scatter axes
+  for (let v = 0; v <= 5; v++) h += `<line class="grid" x1="${SX(X0)}" x2="${SX(X1)}" y1="${SY(v)}" y2="${SY(v)}"/><text class="tk" x="${PL - 6}" y="${SY(v) + 4}" text-anchor="end">${v}</text>`;
+  for (let v = X0; v <= X1; v++) h += `<line class="grid" x1="${SX(v)}" x2="${SX(v)}" y1="${PT}" y2="${SB}"/><text class="tk" x="${SX(v)}" y="${SB + 21}" text-anchor="middle">${v}</text>`;
+  h += `<line class="ax" x1="${SX(X0)}" x2="${SX(X1)}" y1="${SB}" y2="${SB}"/><line class="ax" x1="${SX(0)}" x2="${SX(0)}" y1="${PT}" y2="${SB}"/>`;
+  h += `<text class="lab-t" x="${SX(X1)}" y="${SB + 46}" text-anchor="end">x</text><text class="lab-t" x="${SX(0) + 6}" y="${PT + 14}">y</text>`;
+  h += `<g clip-path="url(#cS)">`;
+  if (at(3) && !H) X.forEach((x, i) => {
+    const e = R.e[i], side = (S.mae ? 0 : Math.abs(e)) * U; if (!side) return;
+    h += `<rect${pop(3, i)} x="${x >= 2 ? SX(x) - side : SX(x)}" y="${SY(Math.max(S.y[i], R.yh[i]))}" width="${side}" height="${side}" fill="${col(e)}" fill-opacity=".15" stroke="${col(e)}" opacity="${dim(i)}"/>`;
+  });
+  const gh = S.ghost;
+  if (gh && !H && (gh.w !== S.w || gh.b !== S.b)) h += `<line class="trail" x1="${SX(X0)}" y1="${SY(gh.w * X0 + gh.b)}" x2="${SX(X1)}" y2="${SY(gh.w * X1 + gh.b)}" stroke="#b0b4ba" stroke-width="2" stroke-dasharray="6 6"/>`;
+  if (fg !== null) h += `<line x1="${SX(X0)}" y1="${SY(GRID[fg] * X0 + S.b)}" x2="${SX(X1)}" y2="${SY(GRID[fg] * X1 + S.b)}" stroke="#baa7ff" stroke-width="2.5" stroke-dasharray="8 5"/>`;
+  h += `<line${pop(0, 0, 'popx')} x1="${SX(X0)}" y1="${SY(S.w * X0 + S.b)}" x2="${SX(X1)}" y2="${SY(S.w * X1 + S.b)}" stroke="#70b8ff" stroke-width="3.5" stroke-linecap="round"/>`;
+  if (at(2) && !H) X.forEach((x, i) => { const e = R.e[i]; if (e) h += `<line${pop(2, i, 'popy')} x1="${SX(x)}" y1="${SY(S.y[i])}" x2="${SX(x)}" y2="${SY(R.yh[i])}" stroke="${col(e)}" stroke-width="${S.mae ? 4 : 2.5}" opacity="${dim(i)}"/>`; });
+  if (at(1) && !H) X.forEach((x, i) => { h += `<circle${pop(1, i)} cx="${SX(x)}" cy="${SY(R.yh[i])}" r="4.5" fill="#0d1520" stroke="#70b8ff" stroke-width="2"/>`; });
+  h += `</g>`;
+  X.forEach((x, i) => { h += `<g data-f="p${i}" style="cursor:pointer" opacity="${dim(i) === 1 ? 1 : 0.45}"><circle cx="${SX(x)}" cy="${SY(S.y[i])}" r="16" fill="transparent"/><circle cx="${SX(x)}" cy="${SY(S.y[i])}" r="${fp === i ? 8.5 : 7}" fill="#edeef0" stroke="${fp === i ? '#ffc53d' : '#0d1520'}" stroke-width="${fp === i ? 3 : 2}"/></g>`; });
+  // the loss read-out above the scatter, linked to the curve dot
+  const Ltxt = H || !at(4) ? '?' : d4(R.L);
+  h += `<text class="elab" x="${SX(0) + 28}" y="${PT + 20}" text-anchor="start" style="fill:#ffc53d;font-size:19px">${lname()} = ${Ltxt}</text>`;
+  // the curve
+  for (let i = 0; i <= 4; i++) { const L = LMAX * i / 4; h += `<line class="grid" x1="${CL}" x2="${CR}" y1="${CY(L)}" y2="${CY(L)}"/><text class="tk" x="${CL - 6}" y="${CY(L) + 4}" text-anchor="end">${show(L, LMAX < 2 ? 2 : LMAX < 20 ? 1 : 0)}</text>`; }
+  for (let w = W0; w <= W1 + 1e-9; w += 0.5) h += `<line class="grid" x1="${CX(w)}" x2="${CX(w)}" y1="${CT}" y2="${CB}"/><text class="tk" x="${CX(w)}" y="${CB + 21}" text-anchor="middle">${show(w, 1)}</text>`;
+  h += `<line class="ax" x1="${CL}" x2="${CR}" y1="${CB}" y2="${CB}"/><line class="ax" x1="${CL}" x2="${CL}" y1="${CT}" y2="${CB}"/>`;
+  h += `<text class="lab-t" x="${CR}" y="${CB + 46}" text-anchor="end">w</text><text class="lab-t" x="${CL + 8}" y="${CT + 14}">${lname()}(w)</text>`;
+  let path = '';
+  for (let k = 0; k <= 150; k++) { const w = W0 + (W1 - W0) * k / 150; path += `${k ? 'L' : 'M'}${CX(w).toFixed(1)} ${CY(lossAt(w)).toFixed(1)}`; }
+  h += `<g clip-path="url(#cC)"><path d="${path}" fill="none" stroke="#ffc53d" stroke-width="2.5" opacity="${H ? 0.25 : 0.9}"/>`;
+  if (!H) for (const t of S.trail) h += `<circle cx="${CX(t.w)}" cy="${CY(t.L)}" r="3.2" fill="#ffe7b3" opacity=".55"/>`;
+  if (!H && !S.mae) { h += `<line x1="${CX(R.ws)}" x2="${CX(R.ws)}" y1="${CY(R.Lmin)}" y2="${CB}" stroke="#71d083" stroke-dasharray="3 4"/><circle cx="${CX(R.ws)}" cy="${CY(R.Lmin)}" r="4" fill="#71d083"/>`; }
+  if (fg !== null && !H) h += `<circle cx="${CX(GRID[fg])}" cy="${CY(R.grid[fg])}" r="8" fill="none" stroke="#baa7ff" stroke-width="2.5"/>`;
+  if (gh && !H && gh.w !== S.w && gh.b === S.b) h += `<circle class="trail" cx="${CX(gh.w)}" cy="${CY(lossAt(gh.w))}" r="7" fill="none" stroke="#b0b4ba" stroke-width="2"/>`;
+  h += `</g>`;
+  if (at(5) && !H) {
+    const cx = CX(S.w), cy = CY(R.L);
+    h += `<line${pop(5)} x1="${cx}" x2="${cx}" y1="${cy}" y2="${CB}" stroke="#70b8ff" stroke-dasharray="4 4"/><line x1="${CL}" x2="${cx}" y1="${cy}" y2="${cy}" stroke="#70b8ff" stroke-dasharray="4 4" opacity=".6"/>`;
+    h += `<path${pop(5)} d="M${SX(2.4)} ${PT + 28} C ${SX(4)} ${PT + 28}, ${cx - 40} ${cy - 50}, ${cx - 9} ${cy - 6}" fill="none" stroke="#ffc53d" stroke-width="1.5" stroke-dasharray="3 4" opacity=".7"/>`;
+    h += `<circle${pop(5)} cx="${cx}" cy="${cy}" r="8.5" fill="#ffc53d" stroke="#0d1520" stroke-width="2.5"/>`;
+  }
+  // tap target to drag w along the curve panel
+  h += `<rect id="wpad" x="${CL}" y="${CT}" width="${CR - CL}" height="${CB - CT}" fill="transparent" style="cursor:ew-resize"/>`;
+  svg.innerHTML = h;
+  const gl = S.ghost && !H && S.ghost.L !== R.L ? 'was ' + d4(S.ghost.L) : '';
+  document.getElementById('roName').textContent = lname();
+  document.getElementById('roL').textContent = Ltxt;
+  const g = document.getElementById('roLG'); g.textContent = gl; g.classList.remove('ghost-t'); void g.offsetWidth; if (gl) g.classList.add('ghost-t');
+  document.getElementById('roW').textContent = d1(S.w);
+  renderMath(R); renderTable(R); renderWalk(R); renderZoom(R); renderProblems(R); renderTheory(R);
+  for (const s of sliders) s.sync();
+}
+const pop = (k, i = 0, c = 'pop') => (S.fresh === k ? ` class="${c}" style="animation-delay:${i * 90}ms"` : '');
+function addTrail() {
+  if (!S.trail.some(t => t.w === S.w)) S.trail.push({ w: S.w, L: lossAt(S.w) });
+  if (S.trail.length > 60) S.trail.shift();
+}
+function clearTrail() { S.trail = []; addTrail(); }
+
+// dragging: the right panel slides w, the line moves b, a point moves its y; a tap follows a point
+(function drag() {
+  let d = null;
+  const toUser = e => { const pt = svg.createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY; return pt.matrixTransform(svg.getScreenCTM().inverse()); };
+  svg.addEventListener('pointerdown', e => {
+    const q = toUser(e);
+    if (STACK ? q.y >= CT - 10 : q.x >= CL) { d = { kind: 'w' }; }
+    else {
+      const dx = (q.x - PL) / U + X0, dy = 5 - (q.y - PT) / U;
+      let best = -1, bd = 0.3; X.forEach((x, i) => { const dd = Math.hypot(x - dx, S.y[i] - dy); if (dd < bd) { bd = dd; best = i; } });
+      d = { kind: best >= 0 ? 'pt' : 'b', i: best, y0: dy, b0: S.b };
+    }
+    d.moved = false; d.cx = e.clientX; d.cy = e.clientY;
+    svg.setPointerCapture(e.pointerId);
+    if (d.kind === 'w') move(e);
+  });
+  function move(e) {
+    const q = toUser(e);
+    if (d.kind === 'w') { const v = r1(Math.max(W0, Math.min(W1, W0 + (q.x - CL) / (CR - CL) * (W1 - W0)))); if (v !== S.w) { K.markGhost(); S.w = v; addTrail(); K.changed(); } return; }
+    const dy = 5 - (q.y - PT) / U;
+    if (d.kind === 'pt') { const v = r1(Math.max(0, Math.min(5, dy))); if (v !== S.y[d.i]) { K.markGhost(); S.y[d.i] = v; clearTrail(); K.changed(); } }
+    else { const v = r1(Math.max(-1, Math.min(3, d.b0 + dy - d.y0))); if (v !== S.b) { K.markGhost(); S.b = v; clearTrail(); K.changed(); } }
+  }
+  svg.addEventListener('pointermove', e => {
+    if (!d) return;
+    if (!d.moved && Math.hypot(e.clientX - d.cx, e.clientY - d.cy) < 4) return;
+    d.moved = true; move(e);
+  });
+  svg.addEventListener('pointerup', () => { if (d && !d.moved && d.kind === 'pt') K.setFocus('p' + d.i); d = null; });
+  svg.addEventListener('pointercancel', () => { d = null; });
+})();
+
+// ---------- the formula ----------
+function renderMath(R) {
+  const H = S.predicting, F = S.focus, at = k => !K.live() || S.step >= k;
+  const tm = (i, html, v) => `<span class="tm tap ${v === undefined ? '' : sgn(v)}${F === 'p' + i ? ' hl' : ''}" data-f="p${i}" role="button" tabindex="0">${html}</span>`;
+  const sq = S.mae ? (a => `|${a}|`) : (a => `(${a})²`);
+  const nums = X.map((x, i) => tm(i, sq(`${d1(S.y[i])} − ${d1(S.w)}·${d1(x)} − ${d1(S.b)}`), H ? undefined : R.e[i])).join(' + ');
+  const vals = X.map((x, i) => tm(i, H || !at(3) ? '?' : S.mae ? d2(R.a[i]) : d4(R.s[i]), H ? undefined : R.e[i])).join(' + ');
+  const was = S.ghost && !H && S.ghost.L !== R.L && !K.live() ? ` <span class="ghost-t">(was ${d4(S.ghost.L)})</span>` : '';
+  document.getElementById('math').innerHTML =
+    `<div class="cap"><span>The math · tap a term</span><span>${lname()}(w) = (1/n) Σ ${S.mae ? '|yᵢ − (w xᵢ + b)|' : '(yᵢ − (w xᵢ + b))²'}</span></div>
+     <div class="row formula">${lname()}(${d1(S.w)}) = ⅕ [ ${X.map((_, i) => tm(i, S.mae ? `|e<sub>${i + 1}</sub>|` : `e<sub>${i + 1}</sub>²`)).join(' + ')} ]</div>
+     <div class="row">= ⅕ [ ${nums} ]</div>
+     <div class="row">= ⅕ [ ${vals} ]</div>
+     <div class="row res">= <span class="tm${S.step === K.LAST && F === null ? ' hl' : ''}" id="mathz">${H || !at(4) ? '?' : d4(R.L)}</span>${was}</div>
+     ${S.mae ? '' : `<div class="row" style="margin-top:6px">bottom: w* = Σ xᵢ(yᵢ − b) / Σ xᵢ² = <b>${H ? '?' : d4(R.ws)}</b>, ${lname()} = <b>${H ? '?' : d4(R.Lmin)}</b></div>`}`;
+}
+
+// ---------- sentence ----------
+function sentence(R) {
+  const st = S.step, n = v => `<span class="n">${v}</span>`, F = S.focus;
+  if (S.predicting) return `Your turn: with w = ${n(d1(S.w))}, what is the <mark>loss</mark>?`;
+  if (typeof F === 'string' && F[0] === 'g') { const i = +F.slice(1); return `At w = ${n(d1(GRID[i]))} the dashed line gives ${lname()} ${n(d4(R.grid[i]))}: one dot of the <mark>valley</mark>.`; }
+  if (typeof F === 'string' && F[0] === 'p') { const i = +F.slice(1); return `Point ${i + 1} misses by ${n(sg2(R.e[i]))}, adding ${n(S.mae ? d2(R.a[i]) : d4(R.s[i]))} before the average.`; }
+  if (!K.live()) {
+    if (S.mae) return `At w = ${n(d1(S.w))} the <mark>MAE</mark> is ${n(d4(R.L))}. The MAE valley is made of straight pieces.`;
+    const gap = S.w - R.ws;
+    return Math.abs(gap) < 0.05 ? `w = ${n(d1(S.w))} sits at the <mark>bottom</mark> of the valley: loss ${n(d4(R.L))}.`
+      : `w = ${n(d1(S.w))} gives loss ${n(d4(R.L))}. The bottom is to the <mark>${gap > 0 ? 'left' : 'right'}</mark>, at w* = ${n(d2(R.ws))}.`;
+  }
+  return [
+    `Pick a <mark>weight</mark>: w = ${n(d1(S.w))} turns the line to this slope.`,
+    `The line <mark>predicts</mark> each point: the hollow dots.`,
+    `Each <mark>error</mark> is truth minus guess, the vertical lines.`,
+    S.mae ? `Take each error's <mark>length</mark>, |e|.` : `<mark>Square</mark> each error: the squares.`,
+    `Average them: ${lname()} = ${n(d4(R.L))} for this <mark>one</mark> w.`,
+    `Plot it: the dot at (${n(d1(S.w))}, ${n(d4(R.L))}) is one point of the <mark>valley</mark>.`,
+  ][st];
+}
+
+// ---------- steps ----------
+const STEPS = [
+  ['Pick w', 'choose one value for the weight', R => [[`w = ${d1(S.w)}`, 'big blue'], [`b = ${d1(S.b)} (held)`, 'muted']]],
+  ['Predict', 'the line gives ŷ = w·x + b for every point', R => R.yh.map((v, i) => [`ŷ${sub[i]} ${d2(v)}`, 'blue'])],
+  ['Errors', 'truth minus guess, e = y − ŷ', R => R.e.map(v => [sg2(v), sgn(v)])],
+  [() => (S.mae ? 'Lengths' : 'Square'), () => (S.mae ? 'drop the signs, |e|' : 'square each error, e²'), R => (S.mae ? R.a.map((v, i) => [d2(v), sgn(R.e[i])]) : R.s.map((v, i) => [d4(v), sgn(R.e[i])]))],
+  ['Average', 'one number for this w', R => [[`${lname()} = ${d4(R.L)}`, 'big']]],
+  ['Plot it', 'put the dot (w, loss) on the curve', R => [[`(${d1(S.w)}, ${d4(R.L)})`, 'big'], ...(S.mae ? [] : [[`bottom at w* = ${d4(R.ws)}`, 'muted']])]],
+];
+
+// ---------- code + terminal ----------
+const num = v => T(v < 0 ? 'nu neg' : 'nu', v.toFixed(1));
+function codeLines() {
+  const arr = (k, a) => { const t = [T('', `${k} = np.`), T('f', 'array'), T('', '([')]; a.forEach((v, i) => { if (i) t.push(T('', ', ')); t.push(num(v)); }); t.push(T('', '])')); return t; };
+  const L = lname();
+  return [
+    [T('k', 'import'), T('', ' numpy '), T('k', 'as'), T('', ' np')],
+    [],
+    arr('x', X),
+    arr('y', S.y),
+    [T('', 'b = '), num(S.b), T('c', '  # intercept, held still')],
+    [],
+    [T('k', 'def'), T('f', ' loss'), T('', '(w):')],
+    [T('', '    err = y - (w * x + b)')],
+    S.mae ? [T('k', '    return'), T('', ' np.abs(err).mean()'), T('c', '  # MAE')] : [T('k', '    return'), T('', ' (err ** 2).mean()'), T('c', '  # MSE')],
+    [],
+    [T('', 'w = '), num(S.w), T('c', '  # your w')],
+    [T('f', 'print'), T('', '('), T('s', `f"your w = {w:+.1f}   ${L} = {loss(w):.4f}"`), T('', ')')],
+    [T('k', 'for'), T('', ' g '), T('k', 'in'), T('', ' ['), ...GRID.flatMap((v, i) => (i ? [T('', ', '), num(v)] : [num(v)])), T('', ']:')],
+    [T('', '    '), T('f', 'print'), T('', '('), T('s', `f"w = {g:+.1f}   ${L} = {loss(g):.4f}"`), T('', ')')],
+    ...(S.mae ? [] : [
+      [T('', 'best = (x * (y - b)).sum() / (x ** 2).sum()')],
+      [T('f', 'print'), T('', '('), T('s', 'f"bottom: w* = {best:.4f}   MSE = {loss(best):.4f}"'), T('', ')')],
+    ]),
+  ];
+}
+function output(R) {
+  const L = lname(), out = [`your w = ${py(S.w, 1, true)}   ${L} = ${py(R.L, 4)}`];
+  GRID.forEach((g, i) => out.push(`w = ${py(g, 1, true)}   ${L} = ${py(R.grid[i], 4)}`));
+  if (!S.mae) out.push(`bottom: w* = ${py(R.ws, 4)}   MSE = ${py(R.Lmin, 4)}`);
+  return out;
+}
+
+// ---------- table, walk, bridge ----------
+function renderTable(R) {
+  const H = S.predicting, fg = typeof S.focus === 'string' && S.focus[0] === 'g' ? +S.focus.slice(1) : null;
+  const bestG = R.grid.indexOf(Math.min(...R.grid));
+  document.getElementById('tbl').innerHTML = `<tr><th>w</th><th>${lname()}</th><th></th></tr>` +
+    GRID.map((g, i) => `<tr data-f="g${i}"${fg === i ? ' class="focus"' : ''} style="cursor:pointer"><td>${show(g, 1)}</td><td>${H ? '?' : d4(R.grid[i])}</td><td>${!H && i === bestG ? 'lowest on the grid' : ''}</td></tr>`).join('') +
+    `<tr class="total"><td>your w = ${d1(S.w)}</td><td id="tblz">${H ? '?' : d4(R.L)}</td><td></td></tr>` +
+    `<tr><th>point</th><th>error</th><th>${S.mae ? '|e|' : 'e²'}</th></tr>` +
+    X.map((x, i) => `<tr data-f="p${i}"${S.focus === 'p' + i ? ' class="focus"' : ''} style="cursor:pointer"><td>${i + 1}</td><td class="${H ? '' : sgn(R.e[i])}">${H ? '?' : sg2(R.e[i])}</td><td>${H ? '?' : S.mae ? d2(R.a[i]) : d4(R.s[i])}</td></tr>`).join('');
+  document.getElementById('sqlb').textContent = S.b.toFixed(1);
+  document.getElementById('bridgez').textContent = H ? '?' : d4(R.L);
+}
+function renderWalk(R) {
+  const el = document.getElementById('walk');
+  if (S.predicting) { el.innerHTML = '<li class="muted">Hidden while you predict. Press Reveal in the lab.</li>'; return; }
+  el.innerHTML = `<li>Fix the data and b = <span class="mono">${d1(S.b)}</span>. Pick w = <span class="mono">${d1(S.w)}</span>.</li>` +
+    `<li>Predict every point: <span class="mono">ŷ = ${R.yh.map(d2).join(', ')}</span>.</li>` +
+    `<li>Errors: <span class="mono">${R.e.map(sg2).join(', ')}</span>.</li>` +
+    `<li>${S.mae ? 'Lengths' : 'Squares'}: <span class="mono">${(S.mae ? R.a.map(d2) : R.s.map(d4)).join(', ')}</span>, average <span class="mono">${lname()} = ${d4(R.L)}</span>.</li>` +
+    `<li>That is one dot, <span class="mono">(${d1(S.w)}, ${d4(R.L)})</span>. Repeat for w = −1.0, −0.5, …, 2.0 and the dots draw the valley.</li>` +
+    (S.mae ? '' : `<li>The bottom, from the formula: <span class="mono">w* = ${d4(R.ws)}</span> with loss <span class="mono">${d4(R.Lmin)}</span>.</li>`);
+}
+
+// ---------- section 5: zoom into the bottom, with the slope at w ----------
+const zv = document.getElementById('zoomv'), ZW0 = -0.5, ZW1 = 1.7;
+function renderZoom(R) {
+  const L = 44, Rr = 366, Tp = 16, B = 222;
+  const ws = []; for (let k = 0; k <= 110; k++) ws.push(ZW0 + (ZW1 - ZW0) * k / 110);
+  const Ls = ws.map(w => lossAt(w)), lo = Math.min(...Ls), hi = Math.max(...Ls), pad = (hi - lo) * 0.08 || 0.1;
+  const ZX = w => L + (w - ZW0) / (ZW1 - ZW0) * (Rr - L), ZY = v => B - (v - (lo - pad)) / (hi - lo + 2 * pad) * (B - Tp);
+  let h = `<defs><clipPath id="cz"><rect x="${L}" y="${Tp}" width="${Rr - L}" height="${B - Tp}"/></clipPath></defs>`;
+  for (let k = 0; k <= 3; k++) { const v = lo - pad + (hi - lo + 2 * pad) * k / 3; h += `<line class="grid" x1="${L}" x2="${Rr}" y1="${ZY(v)}" y2="${ZY(v)}"/><text class="tk" x="${L - 6}" y="${ZY(v) + 4}" text-anchor="end">${show(v, 2)}</text>`; }
+  for (let w = -0.5; w <= 1.7 + 1e-9; w += 0.5) h += `<text class="tk" x="${ZX(w)}" y="${B + 16}" text-anchor="middle">${show(w, 1)}</text>`;
+  h += `<line class="ax" x1="${L}" x2="${Rr}" y1="${B}" y2="${B}"/><text class="lab-t" x="${Rr}" y="${B + 32}" text-anchor="end">w</text>`;
+  h += `<g clip-path="url(#cz)"><path d="${ws.map((w, k) => `${k ? 'L' : 'M'}${ZX(w).toFixed(1)} ${ZY(Ls[k]).toFixed(1)}`).join('')}" fill="none" stroke="#ffc53d" stroke-width="2.5"/>`;
+  const w = S.w, Lw = lossAt(w);
+  if (!S.mae) {
+    const g = R.slope, d = 0.35;
+    h += `<line x1="${ZX(w - d)}" y1="${ZY(Lw - g * d)}" x2="${ZX(w + d)}" y2="${ZY(Lw + g * d)}" stroke="${Math.abs(g) < 0.02 ? '#71d083' : g < 0 ? '#e5484d' : '#70b8ff'}" stroke-width="3" stroke-linecap="round"/>`;
+    h += `<line x1="${ZX(R.ws)}" x2="${ZX(R.ws)}" y1="${ZY(R.Lmin)}" y2="${B}" stroke="#71d083" stroke-dasharray="3 4"/>`;
+  }
+  h += `<circle cx="${ZX(w)}" cy="${ZY(Lw)}" r="7" fill="#edeef0" stroke="#0d1520" stroke-width="2"/></g>`;
+  if (w < ZW0 || w > ZW1) h += `<text class="tk" x="${(L + Rr) / 2}" y="${Tp + 16}" text-anchor="middle" style="fill:#edeef0">w = ${d1(w)} is outside this zoom</text>`;
+  zv.innerHTML = h;
+  const n = v => `<span class="n">${v}</span>`, zs = document.getElementById('zSentence');
+  if (S.predicting) { zs.textContent = 'Numbers hidden while you predict.'; return; }
+  if (S.mae) { zs.innerHTML = `With MAE the bottom is a <mark>corner</mark>: the slope jumps instead of passing smoothly through 0.`; return; }
+  const g = R.slope;
+  zs.innerHTML = Math.abs(g) < 0.02 ? `At w = ${n(d1(w))} the slope is ${n(show(g, 3))}: almost <mark>flat</mark>. This is the bottom.`
+    : `At w = ${n(d1(w))} the <mark class="${g < 0 ? 'neg' : ''}">slope</mark> is ${n(show(g, 3))}: the curve ${g < 0 ? 'falls, so the bottom is to the right' : 'rises, so the bottom is to the left'}.`;
+}
+let zBack = null;
+GA.stepper('zPlay', { ms: 5200, steps: 22, frame: (t, manual) => {
+  if (manual) zBack = null; else if (zBack === null) zBack = S.w;
+  K.stop(); K.panel.exit(); S.focus = null; K.full();
+  const v = r1(ZW0 + (ZW1 - ZW0) * t);
+  if (v !== S.w || manual) { S.w = v; addTrail(); K.render(); }
+}, end: () => { if (zBack !== null) { S.w = zBack; zBack = null; } K.render(); }, note: () => {
+  const R = compute();
+  return { title: `w = ${d1(S.w)}`, rows: [['w', S.w, 1], [lname(), R.L, 4, 'mse'], ...(S.mae ? [] : [['slope', R.slope, 3, 'mae']])],
+    text: S.mae ? 'With MAE the slope only takes a few fixed values, so it jumps at each corner.' : R.slope < -0.02 ? 'Still going down: a negative slope means the bottom is further right.' : R.slope > 0.02 ? 'Past the bottom: the slope is positive now, the curve climbs.' : 'At the bottom the slope is close to 0: the curve is flat here.' };
+} });
+
+// ---------- practice ----------
+function renderProblems(R) {
+  const probs = document.getElementById('probs');
+  if (!probs.dataset.built) {
+    probs.dataset.built = '1';
+    const y = START.y, b = START.b, L1 = lossAt(1.0, b, y, false), ws = bestW(b, y);
+    const A = mean(X.map(x => x * x)), Lws = lossAt(ws, b, y, false);
+    probs.innerHTML = `
+    <div class="prob"><div class="tag">By hand</div>
+      <p>With the starting points and b = 1.0, work out the MSE at w = 1.0. Start with the five predictions.</p>
+      <details><summary>Answer</summary><div class="ans">Predictions ŷ = ${X.map(x => d2(1 * x + b)).join(', ')}. Errors ${y.map((v, i) => sg2(v - (X[i] + b))).join(', ')}. MSE = ${d4(L1)}. Check it against the w = +1.0 row of the table after Reset.</div></details></div>
+    <div class="prob"><div class="tag">Slider challenge</div>
+      <p>Find the w with the lowest loss by sweeping only (no formula). Then compare with the green dot. How close can steps of 0.1 get you?</p>
+      <p class="live" id="chal"></p></div>
+    <div class="prob"><div class="tag">Read the curve</div>
+      <p>The curvature is A = (1/n) Σ xᵢ². Work it out for the starting points. How much does the loss rise if you stand 0.3 away from the bottom?</p>
+      <details><summary>Answer</summary><div class="ans">A = (${X.map(x => d2(x * x)).join(' + ')}) / 5 = ${d4(A)}. The rise is A × 0.3² = ${d4(A * 0.09)}, whichever side you are on. So L(w* ± 0.3) = ${d4(Lws)} + ${d4(A * 0.09)} = ${d4(Lws + A * 0.09)}.</div></details></div>
+    <div class="prob"><div class="tag">Code reading</div>
+      <p>What does this print?</p>
+      <pre>x = np.array([1.0, 2.0])
+y = np.array([2.0, 4.0])
+loss = lambda w: ((y - w * x) ** 2).mean()
+print(loss(1.0), loss(2.0))</pre>
+      <details><summary>Answer</summary><div class="ans"><code>${String(((2 - 1) ** 2 + (4 - 2) ** 2) / 2)} ${(0).toFixed(1)}</code>. At w = 1 the errors are 1 and 2, squares 1 and 4, mean 2.5. At w = 2 the line hits both points, so the loss is 0.0: this data has its bottom at w = 2 with no bias.</div></details></div>
+    <div class="prob"><div class="tag">ML</div>
+      <p>You tune the learning rate by training with 0.001, 0.01, 0.1 and 1, and plot the final validation loss for each. Is that a loss curve in the sense of this lesson? What is different?</p>
+      <details><summary>Answer</summary><div class="ans">It is the same idea, a sweep of one setting with the loss on the vertical axis, but the setting is a hyperparameter, not a weight. Each point needs a whole training run, so you can only afford a handful, usually spaced on a log scale. And the curve is not a neat parabola: too small trains too slowly, too big blows up.</div></details></div>
+    <div class="prob"><div class="tag">GenAI</div>
+      <p>An LLM has billions of weights. Researchers still draw "loss landscape" pictures like the one in this lab. How can a 2D picture show a billion-dimensional surface?</p>
+      <details><summary>Answer</summary><div class="ans">They take a slice. Pick the trained weights as the centre, pick one or two random directions in weight space, and walk along them: weights = trained + t × direction. The loss along t is a curve exactly like this lab's, a 1D slice of the huge surface. Two directions give a 2D surface (Lesson 2.4). Sharp, narrow valleys in these slices tend to go with models that generalise worse.</div></details></div>`;
+  }
+  const ch = document.getElementById('chal'), moved = S.y.some((v, i) => v !== START.y[i]) || S.b !== START.b || S.mae;
+  const near = Math.abs(S.w - R.ws) < 0.05 + 1e-9;
+  ch.className = 'live' + (!moved && near ? ' ok' : '');
+  ch.textContent = moved ? 'Reset first, so the points, b and the loss are the starting ones.' : S.predicting ? 'Current loss = ?' : near ? `Found it: w = ${d1(S.w)} gives ${d4(R.L)}, the exact bottom is ${d4(R.Lmin)} at w* = ${d4(R.ws)}.` : `w = ${d1(S.w)} gives ${d4(R.L)}. Keep sweeping.`;
+}
+
+// ---------- theory numbers ----------
+function renderTheory(R) {
+  const set = (id, v) => { document.getElementById(id).textContent = v; };
+  const r = S.y.map(v => v - S.b), A = mean(X.map(x => x * x)), B = -2 / N * total(X.map((x, i) => x * r[i])), C = mean(r.map(v => v * v));
+  set('th-A', d4(A)); set('th-B', d4(B)); set('th-C', d4(C)); set('th-A2', d4(A)); set('th-half', d4(A * 0.25));
+  set('th-ws', d4(bestW())); set('th-Lmin', d4(lossAt(bestW(), S.b, S.y, false)));
+  set('th-g2', (31 * 31).toLocaleString('en-US')); set('th-g8', Math.pow(31, 8).toLocaleString('en-US'));
+}
+
+// ---------- sliders ----------
+const sliders = [];
+function slider(box, k, label, lo, hi, full) {
+  sliders.push(GA.slider({ box, id: `s-${k}${box.id === 'sliders' ? '' : '-2'}`, label, min: lo, max: hi, tint: true, full,
+    get: () => S[k], set: v => { S[k] = v; if (k === 'w') addTrail(); else clearTrail(); K.changed(); }, before: () => K.markGhost() }));
+}
+const box1 = document.getElementById('sliders'), box2 = document.getElementById('sliders2');
+
+// ---------- the kit runs everything else ----------
+const K = GA.labKit({
+  S, id: '2.2', file: 'loss_curve.py', nsteps: 6, compute, draw, sentence, steps: STEPS,
+  summary: R => [[`${lname()} = ${d4(R.L)}`, 'big'], ...(S.mae ? [] : [[`bottom w* = ${d4(R.ws)}`, 'muted']])],
+  codeLines, codeHL: { 0: [10], 1: [7], 2: [7], 3: [8], 4: [8, 11], 5: [11, 12, 13] }, focusHL: () => [7, 8],
+  output, shown: [0, 0, 0, 0, 1, 99],
+  reset: () => { S.y = [...START.y]; S.w = START.w; S.b = START.b; S.mae = false; clearTrail(); },
+  atStart: () => S.w === START.w && S.b === START.b && !S.mae && S.y.every((v, i) => v === START.y[i]),
+  ghost: () => ({ w: S.w, b: S.b, L: compute().L }),
+  snap: () => ({ y: [...S.y], w: S.w, b: S.b, mae: S.mae }),
+  restore: s => { S.y = s.y; S.w = s.w; S.b = s.b; S.mae = s.mae; clearTrail(); },
+  score: () => [compute().L, 4, 'loss', 'Predict each point, find the errors, square them and average.'],
+  focusKey: f => f,
+  compare(out) {
+    const first = out.trim().split('\n')[0], v = first.split('= ').pop(), bad = [];
+    const seen = { 'formula': 'mathz', 'table': 'tblz', 'bridge': 'bridgez', 'read-out': 'roL' };
+    for (const [k, id] of Object.entries(seen)) { const t = document.getElementById(id).textContent.replace('−', '-'); if (t !== v) bad.push(`${k} shows ${t}, Python says ${v}`); }
+    return bad;
+  },
+});
+slider(box1, 'w', 'w (weight)', -1, 2); slider(box1, 'b', 'b (held still)', -1, 3);
+slider(box2, 'w', 'w (weight)', -1, 2); slider(box2, 'b', 'b (held still)', -1, 3);
+
+K.nudge(() => {
+  const R = compute(), h = 0.01, after = lossAt(S.w + h), ratio = (after - R.L) / h;
+  return `<div class="nrow"><span>${lname()} at w = ${d1(S.w)}</span><b>${d4(R.L)}</b></div>
+    <div class="nrow"><span>${lname()} at w + 0.01</span><b>${d4(after)}</b></div>
+    <div class="nrow hl"><span>change ÷ 0.01</span><b>${show(ratio, 4)}</b></div>
+    ${S.mae ? '' : `<div class="nrow"><span>formula −(2/n) Σ eᵢxᵢ</span><b>${show(R.slope, 4)}</b></div>`}
+    <p>That ratio is the <b>derivative</b> of the loss with respect to w: the slope of the curve right here. ${ratio < 0 ? 'It is negative, so a bigger w lowers the loss: the bottom is to the right.' : 'It is positive, so a bigger w raises the loss: the bottom is to the left.'} Lesson 2.3 shows why the two numbers are not quite equal.</p>`;
+});
+K.breakIt('brkOutlier', () => { S.y[4] = 5.0; clearTrail(); }, (A, B) =>
+  `<b>Point 5 is now at 5.0.</b> The bottom moved from w* = ${d4(A.ws)} to ${d4(B.ws)}, and the lowest loss rose from ${d4(A.Lmin)} to ${d4(B.Lmin)}. One point dragged the whole valley.`);
+K.breakIt('brkB', () => { S.b = 3.0; clearTrail(); }, (A, B) =>
+  `<b>b = 3.0.</b> The valley slid to w* = ${d4(B.ws)} and its floor rose to ${d4(B.Lmin)} (it was ${d4(A.Lmin)}). With b this wrong, no slope can fit well: we need to move b too (Lesson 2.4).`);
+K.breakIt('brkMae', () => { S.mae = true; clearTrail(); }, (A, B) =>
+  `<b>The same sweep with MAE.</b> The curve is now made of straight pieces with corners, one wherever the line passes through a point. Still one valley, but no smooth bottom and no simple formula for it.`);
+
+document.getElementById('pre1').textContent = 'One loss, the MSE. In this lesson we compute that number for many different weights.';
+clearTrail();
+K.start();
+</script>
+</body>
+</html>

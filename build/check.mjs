@@ -18,7 +18,9 @@ const { loadPyodide } = await import(pathToFileURL(TOOLS + '/Python Engineering 
 
 const ctx = { window: {} };
 vm.runInNewContext(fs.readFileSync(path.join(SITE, 'roadmap.js'), 'utf8'), ctx);
-const lessons = ctx.window.ROADMAP.flatMap(p => p.lessons).filter(l => l[3]);
+// GA_ONLY=2.2,2.3 checks just those lessons while building; a full run (no GA_ONLY) is needed before a push
+const only = process.env.GA_ONLY ? process.env.GA_ONLY.split(',') : null;
+const lessons = ctx.window.ROADMAP.flatMap(p => p.lessons).filter(l => l[3] && (!only || only.includes(l[0])));
 
 const pyo = await loadPyodide();
 await pyo.loadPackage('numpy', { messageCallback: () => {} });
