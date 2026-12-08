@@ -173,13 +173,40 @@ const GA = (() => {
         p.lessons.map(([lid, t, , href]) => lid === id ? `<span class="lm-l here">${lid} · ${t}</span>`
           : href ? `<a class="lm-l" href="${root}${href}">${lid} · ${t}</a>` : `<span class="lm-l soon">${lid} · ${t}</span>`).join('') + '</div>').join('') +
       '</div>';
-    spot.replaceWith(wrap);
+    const right = document.createElement('div');
+    right.className = 'top-right';
+    spot.replaceWith(right);
+    right.append(textSize(), wrap);
     const btn = wrap.querySelector('.lm-btn'), panel = wrap.querySelector('.lm-panel');
     const set = open => { panel.hidden = !open; btn.setAttribute('aria-expanded', String(open)); if (open) panel.querySelector('.here')?.scrollIntoView({ block: 'center' }); };
     btn.addEventListener('click', e => { e.stopPropagation(); set(panel.hidden); });
     document.addEventListener('click', e => { if (!wrap.contains(e.target)) set(false); });
     document.addEventListener('keydown', e => { if (e.key === 'Escape') set(false); });
     toTop();
+  }
+
+  // text size: Small / Standard / Large / Extra large, saved in this browser
+  const SIZES = [['Small', 0.9], ['Standard', 1], ['Large', 1.15], ['Extra large', 1.3]];
+  const savedSize = () => { const v = parseFloat(localStorage.getItem('ga-text-size')); return SIZES.some(s => s[1] === v) ? v : 1; };
+  const applySize = v => document.documentElement.style.setProperty('--ts', v);
+  applySize(savedSize());
+  function textSize() {
+    const box = document.createElement('div');
+    box.className = 'tsize';
+    box.innerHTML = `<button class="ts-btn" aria-label="Text size" aria-expanded="false" aria-haspopup="true">Aa</button>
+      <div class="ts-panel" hidden role="radiogroup" aria-label="Text size"><b>Text size</b>` +
+      SIZES.map(([n, v]) => `<button class="ts-opt" role="radio" data-size="${v}" aria-checked="false">${n}<span style="font-size:${Math.round(15 * v)}px">Aa</span></button>`).join('') + '</div>';
+    const btn = box.querySelector('.ts-btn'), panel = box.querySelector('.ts-panel');
+    const mark = () => { for (const o of panel.querySelectorAll('.ts-opt')) o.setAttribute('aria-checked', String(+o.dataset.size === savedSize())); };
+    const set = open => { panel.hidden = !open; btn.setAttribute('aria-expanded', String(open)); };
+    btn.addEventListener('click', e => { e.stopPropagation(); mark(); set(panel.hidden); });
+    panel.addEventListener('click', e => {
+      const o = e.target.closest('.ts-opt'); if (!o) return;
+      localStorage.setItem('ga-text-size', o.dataset.size); applySize(+o.dataset.size); mark();
+    });
+    document.addEventListener('click', e => { if (!box.contains(e.target)) set(false); });
+    document.addEventListener('keydown', e => { if (e.key === 'Escape') set(false); });
+    return box;
   }
 
   // a round arrow, bottom right, that appears once you scroll down and takes you back to the top

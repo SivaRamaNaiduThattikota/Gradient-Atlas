@@ -51,6 +51,16 @@ async function phone(url, name) {
     if (!(await page.locator('#' + id).isVisible())) fails.push(`${name}: (i) note ${id} did not open`);
     await b.click();
   }
+  if (await page.locator('.ts-btn').count()) {
+    await page.click('.ts-btn');
+    if (!(await page.locator('.ts-panel').isVisible())) fails.push(`${name}: text size menu did not open`);
+    await page.click('.ts-opt[data-size="1.3"]');
+    await page.waitForTimeout(200);
+    const wx = await page.evaluate(() => document.documentElement.scrollWidth);
+    if (wx > 390) fails.push(`${name}: page is ${wx}px wide on a 390px phone at Extra large text`);
+    await page.click('.ts-opt[data-size="1"]');
+    await page.keyboard.press('Escape');
+  } else fails.push(`${name}: no text size control`);
   if (await page.locator('.lm-btn').count()) {
     await page.click('.lm-btn');
     if (!(await page.locator('.lm-panel').isVisible())) fails.push(`${name}: lesson menu did not open`);

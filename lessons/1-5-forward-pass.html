@@ -162,11 +162,11 @@
 <h2>5 · See the math: the network's <em>decision</em></h2>
 <p>Every point of the plane goes through the same forward pass. Shading shows ŷ (yellow near 1, blue near 0) and the yellow curve is where ŷ = 0.5. The eight dots are the XOR points from Lesson 1.3. With ReLU the boundary bends around both yellow corners at once. Pick "none" in the lab and it snaps to a single straight line, whatever the weights.</p>
 <div class="card slope">
-  <p class="sentence" id="decSentence" style="font-size:clamp(20px,5.4vw,26px);min-height:0"></p>
+  <p class="sentence" id="decSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
   <svg class="plane" id="dec" viewBox="0 0 360 360" role="img" aria-label="The network's prediction over the whole plane, with the XOR points"></svg>
   <div class="sliders two" id="sliders2"></div>
   <div class="vplay-row"><button class="primary vplay" id="decPlay">▶ Play: walk x around a circle</button><button class="vstep" data-for="decPlay" data-dir="-1" aria-label="Step back">‹</button><button class="vstep" data-for="decPlay" data-dir="1" aria-label="Step forward">›</button><button class="ghost reset2" aria-label="Reset to the starting values">↺ Reset</button>
-    <button class="i-btn" data-note="n-dec" aria-label="How to read it">i</button> <span class="muted" style="font-size:14px">Drag the white point too</span></div>
+    <button class="i-btn" data-note="n-dec" aria-label="How to read it">i</button> <span class="muted" style="font-size:calc(14px * var(--ts))">Drag the white point too</span></div>
   <div class="i-note" id="n-dec" hidden>
     <span class="t">Reading the picture</span>
     <p>The white point is the input x from the lab: drag it and every number above follows. Each XOR dot is checked against the network: a red ring means the network gets it wrong. With the starting weights hidden neuron 1 fires in the top-right corner, hidden neuron 2 in the bottom-left, and the output adds them up, so both yellow corners land on the class 1 side.</p>
@@ -396,9 +396,9 @@ function renderMath(R) {
   const Hc2 = R.h.map(v => `<div class="mr"><span class="mc">${q(v, 2)}</span></div>`).join('');
   const was = S.ghost && !hide ? ` <span class="ghost-t">(was ${d4(S.ghost.yh)})</span>` : '';
   document.getElementById('math').innerHTML = `<div class="cap"><span>The math · tap a number</span><span>ŷ = σ(w2·f(W1x + b1) + b2)</span></div>
-    <div class="row muted" style="font-size:13px">Layer 1, hidden</div>
+    <div class="row muted" style="font-size:calc(13px * var(--ts))">Layer 1, hidden</div>
     <div class="mx-eq"><span class="mgrp">${mx(W1c, 'W1')}<span class="mop">·</span>${mx(Xc, 'x')}<span class="mop">+</span>${mx(B1c, 'b1')}</span><span class="mgrp"><span class="mop">=</span>${mx(Z1c, 'z1')}<span class="mop">→ ${ACT[S.f].name} →</span>${mx(Hc, 'h')}</span></div>
-    <div class="row muted" style="font-size:13px">Layer 2, output</div>
+    <div class="row muted" style="font-size:calc(13px * var(--ts))">Layer 2, output</div>
     <div class="mx-eq"><span class="mgrp">${mx(W2c, 'w2')}<span class="mop">·</span>${mx(Hc2, 'h')}<span class="mop">+</span>${mx(cell('b2', 0, 0, S.b2, outHL), 'b2')}</span><span class="mgrp"><span class="mop">=</span>${mx(`<span class="mc out${stepping() && st === 3 ? ' hl' : ''}" id="mo">${q(R.z2, 3)}</span>`, 'z2')}<span class="mop">→ σ →</span>${mx(`<span class="mc out${stepping() && st >= 4 ? ' hl' : ''}" id="my">${q(R.yh, 4, 4)}</span>`, 'ŷ')}</span></div>
     <div class="row">z2 = ${S.w2.map((v, i) => `(${d1(v)})(${q(R.h[i], 2)})`).join(' + ')} + (${d1(S.b2)}) = <b>${q(R.z2, 3)}</b></div>
     <div class="row">ŷ = ${q(R.yh, 4, 4)}${was}, class <b id="mc">${hide || !showNum(5) ? '?' : R.cls}</b> (1 if ŷ ≥ 0.5)</div>`;
