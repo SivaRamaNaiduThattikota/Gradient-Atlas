@@ -1,0 +1,756 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>1.5 The forward pass · Gradient Atlas</title>
+<meta name="description" content="Push numbers through a 2-3-1 network layer by layer, watch a hidden layer solve XOR, and see the whole network collapse into one line without activations.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <a class="brand" href="../index.html">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 5 Q13 34 24 5" fill="none" stroke="#ffc53d" stroke-width="2.2" stroke-linecap="round"/><circle cx="13" cy="15.6" r="3.4" fill="#edeef0"/></svg>
+    Gradient <em>Atlas</em>
+  </a>
+  <a class="crumb" href="../index.html#map">All lessons ›</a>
+</header>
+
+<section class="hero">
+  <div class="kicker">Part 1 · Lesson 1.5</div>
+  <h1>The forward <em>pass</em></h1>
+  <p class="lede">Feed the inputs into a layer, feed that layer's output into the next, and read the answer at the end. That one-way trip is the forward pass, and with a single hidden layer it already solves the XOR problem one neuron could not.</p>
+  <div class="meta">
+    <div><b>Time</b><span>30 min</span></div>
+    <div><b>Needs</b><span><a href="1-2-activations.html">1.2</a>, <a href="1-3-decision-line.html">1.3</a>, <a href="1-4-layer-matrix.html">1.4</a></span></div>
+    <div class="wide"><b>You will be able to</b><span>compute a 2-3-1 network by hand, explain what the hidden layer does, and prove why a network without activations is just one neuron</span></div>
+  </div>
+</section>
+
+<h2>1 · <em>Definition</em></h2>
+<div class="card defn">
+  <p>A <b>multi-layer network</b> chains layers: the output of one layer is the input of the next. The <b>forward pass</b> is computing them in order, from the inputs to the final output. Layers between the input and the output are called <b>hidden layers</b>, because nothing outside the network sees their values.</p>
+  <p class="muted">For this lesson's 2-3-1 network: z1 = W1·x + b1, h = f(z1), z2 = w2·h + b2, ŷ = σ(z2).</p>
+</div>
+
+<h2>2 · Prerequisite <em>check</em></h2>
+<details><summary>A layer has W of shape (3, 2). What shape is its output for one input?</summary><div class="ans">(3,): one number per neuron. That is the hidden layer of this lesson.</div></details>
+<details><summary>What is σ(0)?</summary><div class="ans" id="pre2"></div></details>
+<details><summary>Why could one neuron not classify the XOR points in Lesson 1.3?</summary><div class="ans">One neuron draws one straight line, and the XOR classes sit in opposite corners, so no single line separates them.</div></details>
+
+<h2>3 · Every <em>symbol</em>, from scratch</h2>
+<div class="symbols">
+  <div class="sym"><div class="glyph">W1, b1</div><div><h3>Layer 1 (hidden)</h3><div class="say">say "W one, b one"</div><p class="muted" style="margin:4px 0 0">The hidden layer's weights (3 × 2) and biases (3). Exactly the layer from Lesson 1.4.</p><div class="bi">the first Applied Step</div></div></div>
+  <div class="sym"><div class="glyph">h</div><div><h3>Hidden values</h3><div class="say">say "h"</div><p class="muted" style="margin:4px 0 0">h = f(z1), the three hidden neurons' activations. They are the input to the next layer.</p><div class="bi">an intermediate table nobody reports on</div></div></div>
+  <div class="sym"><div class="glyph">w2, b2</div><div><h3>Layer 2 (output)</h3><div class="say">say "w two, b two"</div><p class="muted" style="margin:4px 0 0">One output neuron: 3 weights (one per hidden neuron) and 1 bias.</p><div class="bi">the second Applied Step</div></div></div>
+  <div class="sym"><div class="glyph">z1, z2</div><div><h3>Weighted sums</h3><div class="say">say "z one, z two"</div><p class="muted" style="margin:4px 0 0">The number to subscript says which layer. z1 has 3 numbers, z2 has 1.</p><div class="bi">the measure before formatting</div></div></div>
+  <div class="sym"><div class="glyph">ŷ</div><div><h3>Prediction</h3><div class="say">say "y hat"</div><p class="muted" style="margin:4px 0 0">σ(z2), a number between 0 and 1: how sure the network is that the point is class 1.</p><div class="bi">a probability shown as a percent</div></div></div>
+  <div class="sym"><div class="glyph">→</div><div><h3>Forward</h3><div class="say">say "forward"</div><p class="muted" style="margin:4px 0 0">Values only flow one way, left to right. Training (Part 2) adds a backward pass that flows the other way.</p><div class="bi">Power Query steps, each reading the one before</div></div></div>
+</div>
+
+<h2>4 · The <em>lab</em></h2>
+<p class="muted">Move x₁ and x₂ and watch the values flow through. Tap any weight (a line in the diagram, or a number in the matrices) and edit it with the third slider. Press Play to go layer by layer.</p>
+
+<div class="lab">
+  <div class="left card">
+    <p class="sentence" id="sentence" aria-live="polite"></p>
+    <svg class="plot" id="net" viewBox="0 0 360 270" role="img" aria-label="A 2-3-1 network: two inputs, three hidden neurons, one output"></svg>
+    <div class="ctrl" style="margin-top:8px">
+      <button class="primary" id="play">Play</button>
+      <button id="prev" aria-label="Previous step">‹</button>
+      <button id="next" aria-label="Next step">›</button>
+      <button id="reset" class="ghost" aria-label="Reset to the starting values">↺ Reset</button>
+      <div class="dots" id="dots"></div>
+    </div>
+    <div class="fpick" id="fpick" role="group" aria-label="Choose the hidden layer's activation"></div>
+    <div class="sliders" id="sliders" style="margin-top:12px"></div>
+
+    <div class="tools">
+      <div class="tabs" role="tablist">
+        <button role="tab" class="tab-b" data-tab="t-pred" aria-selected="true">Predict</button>
+        <button role="tab" class="tab-b" data-tab="t-nudge" aria-selected="false">Nudge</button>
+        <button role="tab" class="tab-b" data-tab="t-break" aria-selected="false">Break it</button>
+        <button class="i-btn" data-note="n-tools" aria-label="How to use the lab">i</button>
+      </div>
+      <div class="i-note" id="n-tools" hidden>
+        <span class="t">How to use the lab</span>
+        <ul>
+          <li><b>Editing weights:</b> tap a line in the diagram or a number in the matrices on the right. It becomes the selected weight and the third slider edits it. Type an exact value in its box if you like.</li>
+          <li><b>Play</b> walks the forward pass: inputs, hidden z1, hidden h, output z2, prediction ŷ, then the class. ‹ and › step by hand and keep every number visible.</li>
+          <li><b>Predict, then reveal:</b> press "Hide the output and guess". Every hidden and output value turns into "?". Work out z2 layer by layer and press Reveal.</li>
+          <li><b>Tap to follow:</b> tapping a weight lights up its neuron in the diagram, its line of code and its row in the table.</li>
+          <li><b>Nudge:</b> add 0.01 to the selected weight and see how far z2 moves. For a hidden weight the answer is three numbers multiplied together: the chain rule, before it has a name.</li>
+          <li><b>Break it:</b> remove the activation and the network collapses to one line; silence the output weights; or switch every hidden neuron off. Undo restores your values.</li>
+          <li><b>Ghost trail:</b> while you change values the old prediction stays faded beside the new one for about 2 seconds.</li>
+        </ul>
+      </div>
+      <div class="tab-p" id="t-pred" role="tabpanel">
+        <p class="muted">Set x and the weights, then hide every computed value and work out z2 yourself.</p>
+        <div class="tool-row" id="predIdle"><button class="ghost" id="predStart">Hide the output and guess</button></div>
+        <div class="tool-row" id="predAsk" hidden>
+          <label for="guess" class="muted">z2</label>
+          <input class="numin wide" id="guess" type="number" step="0.01" placeholder="0.00">
+          <button class="primary" id="predReveal">Reveal</button>
+        </div>
+        <p class="live" id="predOut" aria-live="polite"></p>
+      </div>
+      <div class="tab-p" id="t-nudge" role="tabpanel" hidden>
+        <p class="muted">Add 0.01 to the selected weight and measure how far the output's z2 moves.</p>
+        <div class="tool-row"><button class="primary" id="nudgeGo">Nudge the selected weight +0.01</button></div>
+        <div class="nudge-out" id="nudgeOut" aria-live="polite"></div>
+      </div>
+      <div class="tab-p" id="t-break" role="tabpanel" hidden>
+        <p class="muted">Take a part away and watch what the network loses.</p>
+        <div class="tool-row">
+          <button class="ghost brk" id="brkNone">Remove the activation</button>
+          <button class="ghost brk" id="brkOut">Silence the output weights</button>
+          <button class="ghost brk" id="brkDead">Switch every hidden neuron off</button>
+          <button class="ghost" id="brkUndo" hidden>Undo</button>
+        </div>
+        <p class="live" id="brkMsg" aria-live="polite"></p>
+      </div>
+    </div>
+  </div>
+
+  <div class="right" style="display:grid;gap:14px">
+    <div class="math" id="math" aria-label="Both layers with the current numbers"></div>
+    <div class="editor" id="editor">
+      <div class="bar"><span class="tab">forward.py</span><span class="sp"></span><button id="edit">Edit</button><button class="i-btn" data-note="n-code" aria-label="About this code">i</button></div>
+      <div class="i-note" id="n-code" hidden>
+        <span class="t">Reading this code</span>
+        <ul>
+          <li>The first four arrays are all 13 parameters of the network: W1 and b1 for the hidden layer, w2 and b2 for the output.</li>
+          <li>The forward pass is four lines, one per arrow in the diagram: weighted sum, activation, weighted sum, sigmoid.</li>
+          <li><b>", ".join(f"{v:.2f}" for v in z1)</b> prints each number with two decimals, separated by commas.</li>
+          <li><b>int(y_hat &gt;= 0.5)</b> turns the probability into a class: True becomes 1, False becomes 0.</li>
+        </ul>
+      </div>
+      <pre id="code"></pre>
+      <textarea id="area" hidden spellcheck="false" autocapitalize="off" aria-label="Edit the Python code"></textarea>
+    </div>
+    <div class="term">
+      <div class="bar"><span>Terminal</span><span class="sp"></span><button id="runpy">Run in real Python</button><button class="i-btn" data-note="n-py" aria-label="How the real Python works">i</button></div>
+      <div class="i-note" id="n-py" hidden>
+        <span class="t">How "Run in real Python" works</span>
+        <ul>
+          <li><b>Pyodide is Python compiled to WebAssembly.</b> WebAssembly is a fast machine-code format that every modern browser can run, so Pyodide is a complete Python interpreter that works inside a web page. NumPy has been compiled the same way.</li>
+          <li><b>When you click the button</b>, the page downloads Pyodide from jsDelivr, a free public file host, about 10 MB the first time plus a few MB for NumPy. The browser then caches it.</li>
+          <li><b>The page runs the exact code shown in the editor</b> and compares what Python prints with the diagram, the matrices and the table.</li>
+          <li><b>Everything happens on your device.</b> Nothing is sent anywhere. Press Edit to run your own version.</li>
+        </ul>
+        <p><b>Power BI analogy:</b> like Power BI Desktop running the Mashup engine on your own laptop, rather than sending the query off to the Service.</p>
+      </div>
+      <pre id="term"></pre>
+      <div class="check" id="check">Numbers above are computed live. Press "Run in real Python" to check them yourself.</div>
+    </div>
+    <div class="card">
+      <h3 style="display:flex;justify-content:space-between;align-items:center">Layer by layer <button class="i-btn" data-note="n-tbl" aria-label="About the table">i</button></h3>
+      <div class="i-note" id="n-tbl" hidden>
+        <span class="t">Reading the table</span>
+        <p>One row per neuron, in the order the forward pass reaches them: the three hidden neurons, then the output. Each shows its weighted sum z and what its activation turned it into. Tap a hidden row to select that neuron's first weight.</p>
+      </div>
+      <div class="tblwrap"><table id="tbl"></table></div>
+    </div>
+  </div>
+</div>
+
+<h2>5 · See the math: the network's <em>decision</em></h2>
+<p>Every point of the plane goes through the same forward pass. Shading shows ŷ (yellow near 1, blue near 0) and the yellow curve is where ŷ = 0.5. The eight dots are the XOR points from Lesson 1.3. With ReLU the boundary bends around both yellow corners at once. Pick "none" in the lab and it snaps to a single straight line, whatever the weights.</p>
+<div class="card slope">
+  <p class="sentence" id="decSentence" style="font-size:clamp(20px,5.4vw,26px);min-height:0"></p>
+  <svg class="plane" id="dec" viewBox="0 0 360 360" role="img" aria-label="The network's prediction over the whole plane, with the XOR points"></svg>
+  <div class="vplay-row"><button class="primary vplay" id="decPlay">▶ Play: walk x around a circle</button><button class="vstep" data-for="decPlay" data-dir="-1" aria-label="Step back">‹</button><button class="vstep" data-for="decPlay" data-dir="1" aria-label="Step forward">›</button>
+    <button class="i-btn" data-note="n-dec" aria-label="How to read it">i</button> <span class="muted" style="font-size:14px">Drag the white point too</span></div>
+  <div class="i-note" id="n-dec" hidden>
+    <span class="t">Reading the picture</span>
+    <p>The white point is the input x from the lab: drag it and every number above follows. Each XOR dot is checked against the network: a red ring means the network gets it wrong. With the starting weights hidden neuron 1 fires in the top-right corner, hidden neuron 2 in the bottom-left, and the output adds them up, so both yellow corners land on the class 1 side.</p>
+  </div>
+</div>
+
+<h2>6 · Theory, in <em>depth</em></h2>
+<p class="muted">Open any card for the full story: where the idea comes from, the derivations, and what is used in practice today.</p>
+<div class="th-bar"><button class="ghost xall" data-scope="th15">Expand all</button></div>
+<div class="theory" id="th15">
+<details class="th"><summary><b>The forward pass, written out</b><span>Four lines, two layers, thirteen numbers</span></summary>
+<div class="thb">
+<div class="deriv">z1 = W1 · x + b1        (3 × 2)(2) + (3)  →  (3)
+h  = f(z1)              (3)
+z2 = w2 · h + b2        (3)·(3) + 1      →  one number
+ŷ  = σ(z2)              between 0 and 1</div>
+<p>The parameters: W1 has 3 × 2 = 6, b1 has 3, w2 has 3, b2 has 1, so <span id="th-np"></span> in total. A real image classifier has millions, a large language model billions, and the forward pass is exactly these lines repeated with bigger matrices.</p>
+</div></details>
+<details class="th"><summary><b>Why stacking linear layers collapses</b><span>The algebra, with your weights</span></summary>
+<div class="thb">
+<p>With no activation, h = z1, so</p>
+<div class="deriv">z2 = w2 · (W1 x + b1) + b2
+   = (w2 W1) · x + (w2 · b1 + b2)
+   = w_eff · x + b_eff</div>
+<p>That is a single neuron with weights w_eff and bias b_eff. With your current weights: <span id="th-eff"></span></p>
+<p>Any number of linear layers multiply out into one matrix, so a deep network without activations is never more powerful than one layer. The activation is what stops the multiplication from merging.</p>
+</div></details>
+<details class="th"><summary><b>How the hidden layer solves XOR</b><span>New coordinates in which one line works</span></summary>
+<div class="thb">
+<p>The output neuron is still a single neuron drawing a single line, exactly as in Lesson 1.3. The trick is what it draws that line in: not the original (x₁, x₂), but the hidden values (h₁, h₂, h₃). The hidden layer moves every point to a new place where the classes can be split by one line.</p>
+<p>With your current weights, here is where the XOR points land:</p>
+<div class="tblwrap"><table id="th-hid"></table></div>
+<p>With the starting weights, class 1 points end up with h₁ or h₂ above 0 and class 0 points with both at 0, so "h₁ + h₂ − 0.5 &gt; 0" separates them. Learning good hidden coordinates automatically is what training does (Part 2), and it is the core idea of all of deep learning.</p>
+</div></details>
+<details class="th"><summary><b>Width or depth?</b><span>One wide layer can do anything, in theory</span></summary>
+<div class="thb">
+<p>The universal approximation theorem (Lesson 1.2) says one hidden layer with enough neurons can approximate any continuous function. So why go deep? Because "enough" can be enormous. For some functions, results by Telgarsky (2016) and by Eldan and Shamir (2016) show that a deep network needs far fewer neurons than any shallow one.</p>
+<p>The intuition: later layers reuse what earlier layers built. In an image model, early layers find edges, middle layers combine edges into shapes, later layers combine shapes into objects (Part 7).</p>
+</div></details>
+<details class="th"><summary><b>The output layer gives a probability</b><span>Why the last activation is different</span></summary>
+<div class="thb">
+<p>Hidden layers use ReLU (or a cousin) for their bend. The output uses whatever fits the question: sigmoid here, because the answer is "how likely is class 1". ŷ = <span id="th-yh"></span> means the network gives this point a <span id="th-pct"></span> chance of class 1, and the class is 1 when ŷ ≥ 0.5, which is the same as z2 ≥ 0.</p>
+<p>How good a ŷ is depends on the true label: 0.9 is great for a class 1 point and terrible for a class 0 point. Turning that into a single number to minimise is the loss function, the first lesson of Part 2.</p>
+</div></details>
+<details class="th"><summary><b>The same network in PyTorch and Keras</b><span>Four lines each</span></summary>
+<div class="thb">
+<div class="deriv"># PyTorch
+model = nn.Sequential(
+    nn.Linear(2, 3), nn.ReLU(),
+    nn.Linear(3, 1), nn.Sigmoid())
+
+# Keras
+model = keras.Sequential([
+    keras.layers.Dense(3, activation="relu"),
+    keras.layers.Dense(1, activation="sigmoid")])</div>
+<p>Calling <code>model(x)</code> runs exactly the forward pass in this lesson. Part 6 rebuilds it in both and checks the numbers match NumPy.</p>
+</div></details>
+<details class="th"><summary><b>What a forward pass costs</b><span>About two operations per parameter</span></summary>
+<div class="thb">
+<p>Every weight is used once per input: one multiply and one add. So a forward pass costs roughly 2 × (number of parameters) arithmetic operations per input. This network: about <span id="th-flops"></span>. GPT-3 has 175 billion parameters, so generating each token costs roughly 350 billion operations, which is why serving large models needs so much hardware.</p>
+</div></details>
+</div>
+
+<h2>7 · Step by step, in <em>words</em></h2>
+<ol id="walk" class="tight" style="padding-left:22px"></ol>
+
+<h2>8 · The Power BI / SQL <em>bridge</em></h2>
+<p>A forward pass is a chain of steps where each step reads only the one before: in Power Query, Applied Steps; in SQL, a chain of CTEs. The hidden layer is one CTE, the output layer is the final SELECT.</p>
+<div class="bridge">
+  <pre><span class="c">-- SQL: one CTE per layer</span>
+WITH hidden AS (
+  SELECT w.neuron,
+         GREATEST(0, SUM(w.value * x.value)
+                     + b.value) AS h
+  FROM w1 w
+  JOIN inputs x ON x.input = w.input
+  JOIN b1 b ON b.neuron = w.neuron
+  GROUP BY w.neuron, b.value
+)
+SELECT 1 / (1 + EXP(-(SUM(v.value * hd.h)
+                      + <span id="sqlb2"></span>))) AS y_hat
+FROM hidden hd
+JOIN w2 v ON v.neuron = hd.neuron;</pre>
+  <pre><span class="c">-- Power Query: Applied Steps</span>
+Source        = inputs x1, x2
+Layer1        = Wx + b, per hidden neuron
+Activation    = ReLU on each value
+Layer2        = weighted sum of the three
+Prediction    = 1 / (1 + EXP(-Layer2))</pre>
+</div>
+<p class="muted" style="margin-top:10px" id="bridgeLine"></p>
+
+<h2>9 · Common <em>mistakes</em></h2>
+<ul class="tight">
+  <li><b>Forgetting the activation between layers.</b> The network silently becomes one linear layer. Section 5 shows it.</li>
+  <li><b>Mismatched sizes between layers.</b> w2 needs one weight per hidden neuron. Change the hidden width and the next layer's input size must change with it.</li>
+  <li><b>Reading the output of a hidden layer as an answer.</b> Hidden values are coordinates for the next layer, not predictions.</li>
+  <li><b>Assuming more layers is always better.</b> Deeper networks are harder to train (Part 3) and can memorise instead of learning.</li>
+</ul>
+
+<h2>10 · Where this shows up in <em>ML</em></h2>
+<ul class="tight">
+  <li><b>Every MLP</b> is this lesson with more neurons per layer and more layers.</li>
+  <li><b>Transformer blocks</b> contain exactly a 2-layer forward pass: expand to 4× the width with GELU, then project back.</li>
+  <li><b>Inference</b>, what happens when you call a deployed model, is only the forward pass. Training adds the backward pass.</li>
+  <li><b>Embeddings</b> are often the hidden values h of a trained network: the new coordinates it learned.</li>
+</ul>
+
+<h2>11 · Practice <em>problems</em></h2>
+<div id="probs"></div>
+
+<h2>12 · Interview <em>questions</em></h2>
+<details><summary>Walk me through a forward pass of a 2-layer MLP, with shapes.</summary><div class="ans">For an input x of n features and a hidden layer of m neurons: z1 = W1x + b1 with W1 of shape (m, n), giving m numbers; h = f(z1) elementwise, for example ReLU; then z2 = W2h + b2 with W2 of shape (k, m) for k outputs; finally an output activation such as sigmoid for one yes/no output or softmax for k classes. For a batch, x becomes a (B, n) matrix and every step keeps B as the first dimension. Nothing flows backwards: each step reads only the previous one, which is why inference is just this pass.</div></details>
+<details><summary>Why does a network without non-linear activations reduce to a single linear layer?</summary><div class="ans">Substitute one layer into the next: W2(W1x + b1) + b2 = (W2W1)x + (W2b1 + b2). The product W2W1 is just another matrix and W2b1 + b2 just another vector, so the two layers equal one layer with those parameters, and by induction any depth collapses the same way. Its decision boundary is therefore always a single hyperplane, so it cannot solve problems like XOR. A non-linear activation between the layers blocks the substitution, and that is what gives depth its power.</div></details>
+
+<h2>13 · <em>Recap</em></h2>
+<ul class="tight">
+  <li>The forward pass computes each layer in turn: z1 = W1x + b1, h = f(z1), z2 = w2·h + b2, ŷ = σ(z2).</li>
+  <li>The hidden layer moves the data into new coordinates where one line can split it, which is how XOR gets solved.</li>
+  <li>Without activations, any stack of layers multiplies out into one: w_eff = w2W1, b_eff = w2·b1 + b2.</li>
+  <li>That is Part 1. Part 2 is about choosing all these weights automatically.</li>
+</ul>
+
+<nav class="lnav" id="lnav" aria-label="Lesson navigation"></nav>
+</div>
+
+<script src="../roadmap.js"></script>
+<script src="../assets/lab.js"></script>
+<script>
+const { py, show, sgn, col, tok: T } = GA;
+const d1 = v => show(v, 1), d2 = v => show(v, 2), d4 = v => show(v, 4);
+const START = { x: [1.5, 1.5], W1: [[1.0, 1.0], [-1.0, -1.0], [0.0, 0.0]], b1: [-1.5, -1.5, 0.0], w2: [1.0, 1.0, 0.0], b2: -0.5, f: 'relu' };
+const XOR = [[1.5, 1.5, 1], [-1.5, -1.5, 1], [1.0, 2.2, 1], [-2.2, -1.0, 1], [1.5, -1.5, 0], [-1.5, 1.5, 0], [2.2, -1.0, 0], [-1.0, 2.2, 0]];
+const S = { x: [...START.x], W1: START.W1.map(r => [...r]), b1: [...START.b1], w2: [...START.w2], b2: START.b2, f: START.f,
+  sel: { k: 'W1', r: 0, c: 0 }, step: 5, playing: false, focus: null, predicting: false, guess: null, ghost: null, broken: null };
+const NSTEPS = 6, LAST = NSTEPS - 1, SUBS = ['₁', '₂', '₃'], HCOL = ['#ffc53d', '#baa7ff', '#71d083'];
+const ACT = {
+  none: { name: 'none', f: z => z, d: () => 1 },
+  relu: { name: 'ReLU', f: z => Math.max(0, z), d: z => (z > 0 ? 1 : 0) },
+  sigmoid: { name: 'sigmoid', f: z => 1 / (1 + Math.exp(-z)), d: z => { const s = 1 / (1 + Math.exp(-z)); return s * (1 - s); } },
+  tanh: { name: 'tanh', f: z => Math.tanh(z), d: z => 1 - Math.tanh(z) ** 2 },
+};
+const sig = z => 1 / (1 + Math.exp(-z));
+const H = () => S.predicting, showNum = k => !S.playing || S.step >= k, stepping = () => S.playing || S.step < LAST;
+
+// the forward pass (numpy order: row dot x, then + b; w2 @ h summed left to right, then + b2)
+function forward(x = S.x, P = S) {
+  const z1 = P.W1.map((r, i) => r[0] * x[0] + r[1] * x[1] + P.b1[i]), h = z1.map(ACT[P.f || S.f].f);
+  const z2 = P.w2[0] * h[0] + P.w2[1] * h[1] + P.w2[2] * h[2] + P.b2, yh = sig(z2);
+  return { z1, h, z2, yh, cls: yh >= 0.5 ? 1 : 0 };
+}
+const selName = (s = S.sel) => (s.k === 'W1' ? `W1${SUBS[s.r]}${SUBS[s.c]}` : s.k === 'b1' ? `b1${SUBS[s.r]}` : s.k === 'w2' ? `w2${SUBS[s.r]}` : 'b2');
+const getSel = () => (S.sel.k === 'W1' ? S.W1[S.sel.r][S.sel.c] : S.sel.k === 'b1' ? S.b1[S.sel.r] : S.sel.k === 'w2' ? S.w2[S.sel.r] : S.b2);
+function setSel(v, P = S) { if (S.sel.k === 'W1') P.W1[S.sel.r][S.sel.c] = v; else if (S.sel.k === 'b1') P.b1[S.sel.r] = v; else if (S.sel.k === 'w2') P.w2[S.sel.r] = v; else P.b2 = v; }
+const clone = () => ({ W1: S.W1.map(r => [...r]), b1: [...S.b1], w2: [...S.w2], b2: S.b2, f: S.f });
+
+// ---------- sliders + picker ----------
+const sliders = [], box1 = document.getElementById('sliders');
+for (const i of [0, 1]) sliders.push(GA.slider({ box: box1, id: `s-x${i}`, label: `x${SUBS[i]}`, min: -2.5, max: 2.5,
+  get: () => S.x[i], set: v => { S.x[i] = v; changed(); }, before: markGhost }));
+sliders.push(GA.slider({ box: box1, id: 's-sel', label: 'selected', min: -3, max: 3, tint: true, full: true,
+  get: getSel, set: v => { setSel(v); changed(); }, before: markGhost }));
+const selLabel = box1.querySelector('label[for="s-sel"] span');
+function changed() { stopDec(); panel.exit(); stop(); S.step = LAST; render(); }
+const fpick = document.getElementById('fpick');
+fpick.innerHTML = Object.entries(ACT).map(([k, v]) => `<button class="chip-b" data-pick="${k}" aria-pressed="false">${v.name}</button>`).join('');
+fpick.addEventListener('click', e => { const b = e.target.closest('[data-pick]'); if (b && b.dataset.pick !== S.f) { markGhost(); S.f = b.dataset.pick; changed(); } });
+const hidRow = k => (k === 'W1' || k === 'b1' || k === 'w2' ? S.sel.r : null);
+function select(k, r = 0, c = 0) {
+  const key = `${k}${r}${c}`, same = S.selKey === key && S.focus !== null;
+  S.sel = { k, r, c }; S.selKey = key; S.focus = same ? null : (k === 'b2' ? 'out' : r);
+  stop(); S.step = LAST; render();
+}
+
+// ---------- diagram ----------
+const IN = [[42, 95], [42, 180]], HID = [[180, 48], [180, 138], [180, 228]], OUT = [306, 138];
+function renderNet(R) {
+  const st = S.step, F = S.focus, hide = H();
+  const hidOn = i => (F !== null ? F === i || F === 'out' : stepping() ? st >= 1 && st <= 2 || st === 0 : true);
+  const outOn = () => (F !== null ? F === 'out' || typeof F === 'number' : stepping() ? st >= 3 : true);
+  let h = `<defs><filter id="ng" filterUnits="userSpaceOnUse" x="0" y="0" width="360" height="270"><feGaussianBlur stdDeviation="2.5" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>`;
+  const line = (x1, y1, x2, y2, w, cell, on, isSel) => `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${col(w)}" stroke-width="${(1.2 + 1.6 * Math.abs(w)).toFixed(2)}" opacity="${on ? 1 : 0.15}"
+    stroke-dasharray="${w === 0 ? '4 5' : 'none'}" ${isSel ? 'filter="url(#ng)"' : ''} data-cell="${cell}" style="cursor:pointer"/>`;
+  for (let i = 0; i < 3; i++) for (let j = 0; j < 2; j++)
+    h += line(IN[j][0] + 21, IN[j][1], HID[i][0] - 26, HID[i][1], S.W1[i][j], `W1-${i}-${j}`, hidOn(i) && (!stepping() || st <= 2 || F !== null), S.sel.k === 'W1' && S.sel.r === i && S.sel.c === j);
+  for (let i = 0; i < 3; i++)
+    h += line(HID[i][0] + 26, HID[i][1], OUT[0] - 28, OUT[1], S.w2[i], `w2-${i}-0`, outOn() && (F === null || F === 'out' || F === i), S.sel.k === 'w2' && S.sel.r === i);
+  for (let j = 0; j < 2; j++) h += `<circle cx="${IN[j][0]}" cy="${IN[j][1]}" r="21" class="node${stepping() && st === 0 ? ' lit' : ''}"/><text x="${IN[j][0]}" y="${IN[j][1]}" class="ntext">${d1(S.x[j])}</text><text x="${IN[j][0]}" y="${IN[j][1] - 28}" class="nlabel">x${SUBS[j]}</text>`;
+  for (let i = 0; i < 3; i++) {
+    const zs = hide || !showNum(1) ? '?' : d2(R.z1[i]), hs = hide || !showNum(2) ? '?' : d2(R.h[i]);
+    h += `<g data-cell="b1-${i}-0" style="cursor:pointer" opacity="${hidOn(i) ? 1 : 0.3}"><circle cx="${HID[i][0]}" cy="${HID[i][1]}" r="26" class="node${F === i ? ' lit' : ''}" style="stroke:${HCOL[i]}"/>
+      <text x="${HID[i][0]}" y="${HID[i][1] - 7}" class="ntext" style="font-size:10px;fill:#b0b4ba">z ${zs}</text>
+      <text x="${HID[i][0]}" y="${HID[i][1] + 9}" class="ntext" style="font-size:13px" id="nh${i}">${hs}</text></g>`;
+  }
+  const oz = hide || !showNum(3) ? '?' : d2(R.z2), oy = hide || !showNum(4) ? '?' : d4(R.yh), oc = hide || !showNum(5) ? '?' : R.cls;
+  h += `<g data-cell="b2-0-0" style="cursor:pointer" opacity="${outOn() ? 1 : 0.3}"><circle cx="${OUT[0]}" cy="${OUT[1]}" r="30" class="node${F === 'out' || stepping() && st >= 4 ? ' lit' : ''}"/>
+    <text x="${OUT[0]}" y="${OUT[1] - 9}" class="ntext" style="font-size:10px;fill:#b0b4ba">z ${oz}</text>
+    <text x="${OUT[0]}" y="${OUT[1] + 8}" class="ntext" style="font-size:13px" id="ny">${oy}</text></g>
+    <text x="${OUT[0]}" y="${OUT[1] + 50}" class="ntext" style="font-size:12px;fill:${oc === 1 ? '#ffc53d' : oc === 0 ? '#70b8ff' : '#b0b4ba'}" id="nc">class ${oc}</text>
+    <text x="${OUT[0]}" y="${OUT[1] - 40}" class="nlabel">ŷ</text>`;
+  if (S.ghost && !hide) h += `<text x="${OUT[0]}" y="${OUT[1] + 66}" class="ntext ghost-t" style="font-size:10px">was ${d4(S.ghost.yh)}</text>`;
+  h += `<text x="${IN[0][0]}" y="262" class="tk" text-anchor="middle">inputs</text><text x="${HID[0][0]}" y="262" class="tk" text-anchor="middle">hidden (${ACT[S.f].name})</text><text x="${OUT[0]}" y="262" class="tk" text-anchor="middle">output (σ)</text>`;
+  document.getElementById('net').innerHTML = h;
+}
+document.getElementById('net').addEventListener('click', e => { const c = e.target.closest('[data-cell]'); if (c) { const [k, r, cc] = c.dataset.cell.split('-'); select(k, +r, +cc); } });
+
+// ---------- both layers as matrices ----------
+function mx(cells, cap, cls = '') { return `<div class="mxw"><div class="mx ${cls}">${cells}</div><span class="mcap">${cap}</span></div>`; }
+function renderMath(R) {
+  const st = S.step, F = S.focus, hide = H(), q = (v, k, dd = 2) => (hide || !showNum(k) ? '?' : show(v, dd));
+  const isSel = (k, r, c) => S.sel.k === k && S.sel.r === r && (k !== 'W1' || S.sel.c === c);
+  const rowHL = i => F === i || (F === null && stepping() && st >= 1 && st <= 2);
+  const cell = (k, r, c, v, hl) => `<button class="mc tap ${sgn(v)}${isSel(k, r, c) ? ' sel' : ''}${hl ? ' hl' : ''}" data-cell="${k}-${r}-${c}" aria-label="${k} ${r + 1} ${c + 1}">${d1(v)}</button>`;
+  const W1c = S.W1.map((r, i) => `<div class="mr">${r.map((v, j) => cell('W1', i, j, v, rowHL(i))).join('')}</div>`).join('');
+  const Xc = S.x.map(v => `<div class="mr"><span class="mc ${sgn(v)}">${d1(v)}</span></div>`).join('');
+  const B1c = S.b1.map((v, i) => `<div class="mr">${cell('b1', i, 0, v, rowHL(i))}</div>`).join('');
+  const Z1c = R.z1.map((v, i) => `<div class="mr"><span class="mc out${stepping() && st === 1 || F === i ? ' hl' : ''}" id="mz${i}">${q(v, 1)}</span></div>`).join('');
+  const Hc = R.h.map((v, i) => `<div class="mr"><span class="mc out${stepping() && st === 2 || F === i ? ' hl' : ''}" id="mh${i}">${q(v, 2)}</span></div>`).join('');
+  const outHL = F === 'out' || (F === null && stepping() && st >= 3);
+  const W2c = `<div class="mr">${S.w2.map((v, i) => cell('w2', i, 0, v, outHL || F === i)).join('')}</div>`;
+  const Hc2 = R.h.map(v => `<div class="mr"><span class="mc">${q(v, 2)}</span></div>`).join('');
+  const was = S.ghost && !hide ? ` <span class="ghost-t">(was ${d4(S.ghost.yh)})</span>` : '';
+  document.getElementById('math').innerHTML = `<div class="cap"><span>The math · tap a number</span><span>ŷ = σ(w2·f(W1x + b1) + b2)</span></div>
+    <div class="row muted" style="font-size:13px">Layer 1, hidden</div>
+    <div class="mx-eq"><span class="mgrp">${mx(W1c, 'W1')}<span class="mop">·</span>${mx(Xc, 'x')}<span class="mop">+</span>${mx(B1c, 'b1')}</span><span class="mgrp"><span class="mop">=</span>${mx(Z1c, 'z1')}<span class="mop">→ ${ACT[S.f].name} →</span>${mx(Hc, 'h')}</span></div>
+    <div class="row muted" style="font-size:13px">Layer 2, output</div>
+    <div class="mx-eq"><span class="mgrp">${mx(W2c, 'w2')}<span class="mop">·</span>${mx(Hc2, 'h')}<span class="mop">+</span>${mx(cell('b2', 0, 0, S.b2, outHL), 'b2')}</span><span class="mgrp"><span class="mop">=</span>${mx(`<span class="mc out${stepping() && st === 3 ? ' hl' : ''}" id="mo">${q(R.z2, 3)}</span>`, 'z2')}<span class="mop">→ σ →</span>${mx(`<span class="mc out${stepping() && st >= 4 ? ' hl' : ''}" id="my">${q(R.yh, 4, 4)}</span>`, 'ŷ')}</span></div>
+    <div class="row">z2 = ${S.w2.map((v, i) => `(${d1(v)})(${q(R.h[i], 2)})`).join(' + ')} + (${d1(S.b2)}) = <b>${q(R.z2, 3)}</b></div>
+    <div class="row">ŷ = ${q(R.yh, 4, 4)}${was}, class <b id="mc">${hide || !showNum(5) ? '?' : R.cls}</b> (1 if ŷ ≥ 0.5)</div>`;
+}
+document.getElementById('math').addEventListener('click', e => { const c = e.target.closest('[data-cell]'); if (c) { const [k, r, cc] = c.dataset.cell.split('-'); select(k, +r, +cc); } });
+
+// ---------- sentence ----------
+function sentence(R) {
+  const n = v => `<span class="n">${v}</span>`, st = S.step, F = S.focus;
+  if (H()) return `Your turn: push x = (${n(d1(S.x[0]))}, ${n(d1(S.x[1]))}) through both layers. What is <mark>z2</mark>?`;
+  if (F !== null) {
+    const nm = selName(), v = n(d1(getSel()));
+    if (S.sel.k === 'W1') return `<mark>${nm}</mark> = ${v} carries input ${S.sel.c + 1} into hidden neuron ${S.sel.r + 1}, which then reaches the output through w2${SUBS[S.sel.r]}.`;
+    if (S.sel.k === 'b1') return `<mark>${nm}</mark> = ${v} is hidden neuron ${S.sel.r + 1}'s bias: it decides where that neuron's line sits.`;
+    if (S.sel.k === 'w2') return `<mark>${nm}</mark> = ${v} is how much the output listens to hidden neuron ${S.sel.r + 1}.`;
+    return `<mark>b2</mark> = ${v} shifts the output's z2, moving every prediction up or down together.`;
+  }
+  if (st === LAST && !S.playing) return `The forward pass gives <mark>ŷ</mark> = ${n(d4(R.yh))}, so the network says class ${n(R.cls)}.`;
+  if (st === 0) return `The inputs x = (${n(d1(S.x[0]))}, ${n(d1(S.x[1]))}) enter the <mark>hidden</mark> layer.`;
+  if (st === 1) return `Layer 1: z1 = W1·x + b1 = [${R.z1.map(v => n(d2(v))).join(', ')}].`;
+  if (st === 2) return `${ACT[S.f].name === 'none' ? 'No activation:' : `<mark>${ACT[S.f].name}</mark> bends them:`} h = [${R.h.map(v => n(d2(v))).join(', ')}].`;
+  if (st === 3) return `Layer 2 reads h: <mark>z2</mark> = w2·h + b2 = ${n(d2(R.z2))}.`;
+  if (st === 4) return `The output's sigmoid: <mark>ŷ</mark> = σ(${n(d2(R.z2))}) = ${n(d4(R.yh))}.`;
+  return `ŷ is ${R.yh >= 0.5 ? 'at least' : 'below'} 0.5, so the class is <mark>${R.cls}</mark>.`;
+}
+
+// ---------- code + terminal ----------
+const num = v => T(v < 0 ? 'nu neg' : 'nu', v.toFixed(1));
+let LN = {};
+function codeLines() {
+  const L = [], add = (key, line) => { if (key) LN[key] = (LN[key] || []).concat(L.length); L.push(line); };
+  LN = {};
+  add(null, [T('k', 'import'), T('', ' numpy '), T('k', 'as'), T('', ' np')]);
+  add(null, []);
+  add('x', [T('', 'x = np.'), T('f', 'array'), T('', '(['), num(S.x[0]), T('', ', '), num(S.x[1]), T('', '])')]);
+  add(null, []);
+  add('W1', [T('', 'W1 = np.'), T('f', 'array'), T('', '([')]);
+  S.W1.forEach((r, i) => add('W1r' + i, [T('', '    ['), num(r[0]), T('', ', '), num(r[1]), T('', '],'), T('c', `  # hidden ${i + 1}`)]));
+  add('W1', [T('', '])')]);
+  add('b1', [T('', 'b1 = np.'), T('f', 'array'), T('', '(['), num(S.b1[0]), T('', ', '), num(S.b1[1]), T('', ', '), num(S.b1[2]), T('', '])')]);
+  add('w2', [T('', 'w2 = np.'), T('f', 'array'), T('', '(['), num(S.w2[0]), T('', ', '), num(S.w2[1]), T('', ', '), num(S.w2[2]), T('', '])')]);
+  add('b2', [T('', 'b2 = '), num(S.b2)]);
+  add(null, []);
+  add('z1', [T('', 'z1 = W1 @ x + b1'), T('c', '  # layer 1: 3 numbers')]);
+  add('h', S.f === 'relu' ? [T('', 'h = np.'), T('f', 'maximum'), T('', '('), T('nu', '0.0'), T('', ', z1)'), T('c', '  # ReLU')]
+    : S.f === 'sigmoid' ? [T('', 'h = '), T('nu', '1'), T('', ' / ('), T('nu', '1'), T('', ' + np.'), T('f', 'exp'), T('', '(-z1))'), T('c', '  # sigmoid')]
+    : S.f === 'tanh' ? [T('', 'h = np.'), T('f', 'tanh'), T('', '(z1)')] : [T('', 'h = z1'), T('c', '  # no activation')]);
+  add('z2', [T('', 'z2 = w2 @ h + b2'), T('c', '  # layer 2: 1 number')]);
+  add('y', [T('', 'y_hat = '), T('nu', '1'), T('', ' / ('), T('nu', '1'), T('', ' + np.'), T('f', 'exp'), T('', '(-z2))')]);
+  add(null, []);
+  add('pz1', [T('f', 'print'), T('', '('), T('s', '"hidden z:"'), T('', ', '), T('s', '", "'), T('', '.join('), T('s', 'f"{v:.2f}"'), T('k', ' for'), T('', ' v '), T('k', 'in'), T('', ' z1))')]);
+  add('ph', [T('f', 'print'), T('', '('), T('s', '"hidden h:"'), T('', ', '), T('s', '", "'), T('', '.join('), T('s', 'f"{v:.2f}"'), T('k', ' for'), T('', ' v '), T('k', 'in'), T('', ' h))')]);
+  add('pz2', [T('f', 'print'), T('', '('), T('s', 'f"output z: {z2:.2f}"'), T('', ')')]);
+  add('py', [T('f', 'print'), T('', '('), T('s', 'f"y_hat: {y_hat:.4f}"'), T('', ')')]);
+  add('pc', [T('f', 'print'), T('', '('), T('s', 'f"class: {int(y_hat >= 0.5)}"'), T('', ')')]);
+  return L;
+}
+const plainCode = () => GA.plain(codeLines());
+function outputLines(R = forward()) {
+  return [`hidden z: ${R.z1.map(v => py(v)).join(', ')}`, `hidden h: ${R.h.map(v => py(v)).join(', ')}`, `output z: ${py(R.z2)}`, `y_hat: ${py(R.yh, 4)}`, `class: ${R.cls}`];
+}
+function renderCode() {
+  const L = codeLines(), st = S.step, F = S.focus;
+  const hl = F !== null ? (S.sel.k === 'W1' ? LN['W1r' + S.sel.r] : LN[S.sel.k]) : !stepping() ? [] :
+    st === 0 ? LN.x : st === 1 ? [...LN.z1, ...LN.pz1] : st === 2 ? [...LN.h, ...LN.ph] : st === 3 ? [...LN.z2, ...LN.pz2] : st === 4 ? [...LN.y, ...LN.py] : LN.pc;
+  if (!panel || !panel.editing) document.getElementById('code').innerHTML = GA.codeHTML(L, hl);
+}
+const term = document.getElementById('term');
+function renderTerm(R) {
+  if (H()) { term.innerHTML = `<span class="prompt">$ python forward.py</span>\n<span class="prompt">(output hidden while you predict)</span>`; return; }
+  const all = outputLines(R), st = S.step, shown = !S.playing ? 5 : st;
+  const mark = stepping() && st >= 1 ? st - 1 : S.focus === 'out' ? 2 : typeof S.focus === 'number' ? 0 : -1;
+  term.innerHTML = `<span class="prompt">$ python forward.py</span>\n` + all.slice(0, shown).map((l, i) => `<span class="out${i === mark ? ' new' : ''}">${GA.esc(l)}</span>`).join('') +
+    (shown < all.length ? '<span class="cursor"></span>' : '');
+}
+
+// ---------- table, walkthrough, bridge ----------
+function renderTable(R) {
+  const q = v => (H() ? '?' : d2(v)), F = S.focus;
+  document.getElementById('tbl').innerHTML = `<tr><th>neuron</th><th>z</th><th>after activation</th></tr>` +
+    R.z1.map((z, i) => `<tr data-row="${i}" class="${F === i ? 'focus' : ''}"><td style="color:${HCOL[i]}">hidden ${i + 1}</td><td class="${sgn(z)}" id="tz${i}">${q(z)}</td><td id="th${i}">h = ${q(R.h[i])}</td></tr>`).join('') +
+    `<tr data-row="out" class="total${F === 'out' ? ' focus' : ''}"><td>output</td><td id="tz2"><span id="tblz">${q(R.z2)}</span></td><td id="ty">ŷ = ${H() ? '?' : d4(R.yh)}</td></tr>`;
+}
+document.getElementById('tbl').addEventListener('click', e => { const r = e.target.closest('[data-row]'); if (!r) return; if (r.dataset.row === 'out') select('b2'); else select('W1', +r.dataset.row, 0); });
+function renderWalk(R) {
+  const el = document.getElementById('walk');
+  document.getElementById('sqlb2').textContent = S.b2.toFixed(1);
+  if (H()) { el.innerHTML = '<li class="muted">Hidden while you predict. Press Reveal in the lab.</li>'; document.getElementById('bridgeLine').textContent = ''; return; }
+  el.innerHTML = R.z1.map((z, i) => `<li>Hidden ${i + 1}: <span class="mono">(${d1(S.W1[i][0])})(${d1(S.x[0])}) + (${d1(S.W1[i][1])})(${d1(S.x[1])}) + (${d1(S.b1[i])}) = ${d2(z)}</span>, then ${ACT[S.f].name} gives <span class="mono">${d2(R.h[i])}</span>.</li>`).join('') +
+    `<li>Output: <span class="mono">${S.w2.map((v, i) => `(${d1(v)})(${d2(R.h[i])})`).join(' + ')} + (${d1(S.b2)}) = ${d2(R.z2)}</span>.</li>
+     <li>Sigmoid: <span class="mono">ŷ = ${d4(R.yh)}</span>, so the class is <span class="mono">${R.cls}</span>.</li>`;
+  document.getElementById('bridgeLine').innerHTML = `With your numbers the query returns y_hat = <b class="mono">${d4(R.yh)}</b>, the same as the terminal.`;
+}
+
+// ---------- the network's decision over the plane ----------
+const DL = { L: 30, T: 8, R: 352, B: 330, lo: -3, hi: 3 };
+const DX = v => DL.L + (v - DL.lo) / (DL.hi - DL.lo) * (DL.R - DL.L), DY = v => DL.T + (DL.hi - v) / (DL.hi - DL.lo) * (DL.B - DL.T);
+const decCanvas = document.createElement('canvas'); decCanvas.width = decCanvas.height = 80;
+function xorScore(P = S) { let k = 0; const wrong = XOR.map(p => { const c = forward([p[0], p[1]], P).cls; if (c === p[2]) k++; return c !== p[2]; }); return { k, wrong }; }
+function renderDec(R) {
+  const svgD = document.getElementById('dec'), hide = H();
+  let h = `<defs><clipPath id="dc"><rect x="${DL.L}" y="${DL.T}" width="${DL.R - DL.L}" height="${DL.B - DL.T}"/></clipPath></defs>
+    <rect x="${DL.L}" y="${DL.T}" width="${DL.R - DL.L}" height="${DL.B - DL.T}" fill="#0a111a" stroke="#ffffff14"/>`;
+  if (!hide) {
+    const g = decCanvas.getContext('2d'), img = g.createImageData(80, 80);
+    for (let j = 0; j < 80; j++) for (let i = 0; i < 80; i++) {
+      const x1 = DL.lo + (i + 0.5) / 80 * 6, x2 = DL.hi - (j + 0.5) / 80 * 6, p = forward([x1, x2]).yh, t = Math.abs(p - 0.5) * 2, o = (j * 80 + i) * 4, c = p >= 0.5 ? [255, 197, 61] : [0, 144, 255];
+      img.data[o] = c[0]; img.data[o + 1] = c[1]; img.data[o + 2] = c[2]; img.data[o + 3] = Math.round(20 + t * 60);
+    }
+    g.putImageData(img, 0, 0);
+    h += `<image href="${decCanvas.toDataURL()}" x="${DL.L}" y="${DL.T}" width="${DL.R - DL.L}" height="${DL.B - DL.T}" preserveAspectRatio="none"/>`;
+    // the ŷ = 0.5 boundary, traced with marching squares on z2 (ŷ = 0.5 exactly where z2 = 0)
+    const N = 90, cw = (DL.R - DL.L) / N, chh = (DL.B - DL.T) / N, V = [];
+    for (let j = 0; j <= N; j++) for (let i = 0; i <= N; i++) V.push(forward([DL.lo + i / N * 6, DL.hi - j / N * 6]).z2);
+    const at = (i, j) => V[j * (N + 1) + i], px = i => DL.L + i * cw, pyy = j => DL.T + j * chh;
+    let d = '';
+    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+      const c = [at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1)], pts = [];
+      const edge = (a, b, x1, y1, x2, y2) => { if ((a >= 0) !== (b >= 0)) { const t = a / (a - b); pts.push([x1 + (x2 - x1) * t, y1 + (y2 - y1) * t]); } };
+      edge(c[0], c[1], px(i), pyy(j), px(i + 1), pyy(j)); edge(c[1], c[2], px(i + 1), pyy(j), px(i + 1), pyy(j + 1));
+      edge(c[2], c[3], px(i + 1), pyy(j + 1), px(i), pyy(j + 1)); edge(c[3], c[0], px(i), pyy(j + 1), px(i), pyy(j));
+      for (let k = 0; k + 1 < pts.length; k += 2) d += `M${pts[k][0].toFixed(1)} ${pts[k][1].toFixed(1)}L${pts[k + 1][0].toFixed(1)} ${pts[k + 1][1].toFixed(1)}`;
+    }
+    h += `<path d="${d}" stroke="#ffc53d" stroke-width="2.2" fill="none" stroke-linecap="round"/>`;
+  }
+  for (const t of [-2, -1, 1, 2]) h += `<line class="grid" x1="${DX(t)}" x2="${DX(t)}" y1="${DL.T}" y2="${DL.B}"/><line class="grid" x1="${DL.L}" x2="${DL.R}" y1="${DY(t)}" y2="${DY(t)}"/>`;
+  h += `<line class="ax" x1="${DX(0)}" x2="${DX(0)}" y1="${DL.T}" y2="${DL.B}"/><line class="ax" x1="${DL.L}" x2="${DL.R}" y1="${DY(0)}" y2="${DY(0)}"/>`;
+  for (const t of [-3, -2, -1, 0, 1, 2, 3]) h += `<text class="tk" x="${DX(t)}" y="${DL.B + 14}" text-anchor="middle">${show(t, 0)}</text>`;
+  const sc = xorScore();
+  XOR.forEach((p, i) => {
+    if (!hide && sc.wrong[i]) h += `<circle cx="${DX(p[0])}" cy="${DY(p[1])}" r="11" fill="none" stroke="#e5484d" stroke-width="2.5"/>`;
+    h += `<circle cx="${DX(p[0])}" cy="${DY(p[1])}" r="6.5" fill="${p[2] ? '#ffc53d' : '#0090ff'}" stroke="#0d1520" stroke-width="2"/>`;
+  });
+  if (S.ghost && !hide) h += `<circle class="trail" cx="${DX(S.ghost.x[0])}" cy="${DY(S.ghost.x[1])}" r="9" fill="none" stroke="#b0b4ba" stroke-width="2" stroke-dasharray="3 3"/>`;
+  h += `<circle cx="${DX(S.x[0])}" cy="${DY(S.x[1])}" r="10" fill="#edeef0" stroke="#0d1520" stroke-width="3" style="cursor:grab"/>
+    <text class="tk" x="${DX(S.x[0]) + 14}" y="${DY(S.x[1]) - 10}" style="fill:#edeef0;font-size:12px;font-weight:600">x</text>`;
+  svgD.innerHTML = h;
+  const el = document.getElementById('decSentence'), n = v => `<span class="n">${v}</span>`;
+  if (hide) { el.textContent = 'Hidden while you predict.'; return; }
+  el.innerHTML = S.f === 'none'
+    ? (() => {
+      const we = [0, 1].map(j => S.w2[0] * S.W1[0][j] + S.w2[1] * S.W1[1][j] + S.w2[2] * S.W1[2][j]);
+      return Math.abs(we[0]) < 1e-9 && Math.abs(we[1]) < 1e-9
+        ? `With <mark class="neg">no activation</mark> the two layers merge into one neuron whose weights are [${n(d2(we[0]))}, ${n(d2(we[1]))}]: the hidden neurons cancel, so ŷ is the same everywhere. ${n(sc.k)} of 8 right.`
+        : `With <mark class="neg">no activation</mark> the boundary is one straight line: ${n(sc.k)} of 8 XOR points right, and no weights can do better than 6.`;
+    })()
+    : `With <mark>${ACT[S.f].name}</mark>: ${n(sc.k)} of 8 XOR points right. At x, ŷ = ${n(d4(R.yh))}.`;
+}
+(() => {   // drag x on the plane
+  const svgD = document.getElementById('dec');
+  let drag = false;
+  const move = e => {
+    const pt = svgD.createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY; const q = pt.matrixTransform(svgD.getScreenCTM().inverse());
+    const nx = [DL.lo + (q.x - DL.L) / (DL.R - DL.L) * 6, DL.hi - (q.y - DL.T) / (DL.B - DL.T) * 6].map(v => GA.r1(Math.max(-2.5, Math.min(2.5, v))));
+    if (nx[0] !== S.x[0] || nx[1] !== S.x[1]) { markGhost(); S.x = nx; changed(); }
+  };
+  svgD.addEventListener('pointerdown', e => { drag = true; svgD.setPointerCapture(e.pointerId); move(e); });
+  svgD.addEventListener('pointermove', e => { if (drag) move(e); });
+  svgD.addEventListener('pointerup', () => { drag = false; });
+  svgD.addEventListener('pointercancel', () => { drag = false; });
+})();
+let decBack = null;
+const decStep = GA.stepper('decPlay', { ms: 7000, steps: 24, frame: (t, manual) => {
+  if (manual) { decBack = null; stop(); panel.exit(); S.focus = null; S.step = LAST; }
+  else if (decBack === null) { decBack = [...S.x]; stop(); panel.exit(); S.focus = null; S.step = LAST; }
+  const a = Math.PI / 4 + 2 * Math.PI * t, nx = [GA.r1(2 * Math.cos(a)), GA.r1(2 * Math.sin(a))];
+  if (nx[0] !== S.x[0] || nx[1] !== S.x[1] || manual) { S.x = nx; render(); }
+}, end: () => { if (decBack !== null) { S.x = decBack; decBack = null; } render(); } });
+function stopDec() { decBack = null; if (decStep.running) decStep.stop(); }
+
+// ---------- practice ----------
+function renderProblems() {
+  const probs = document.getElementById('probs');
+  if (probs.dataset.built) return;
+  probs.dataset.built = '1';
+  const z1 = [1 * 1 + 0 * 2 - 1, 0 * 1 + 1 * 2 - 1], h1 = z1.map(v => Math.max(0, v)), z2 = 2 * h1[0] - 1 * h1[1] + 0.5;
+  probs.innerHTML = `
+  <div class="prob"><div class="tag">By hand</div>
+    <p>A 2-2-1 ReLU network: W1 = [[1, 0], [0, 1]], b1 = [−1, −1], w2 = [2, −1], b2 = 0.5. For x = (1, 2), compute z1, h, z2 and the class.</p>
+    <details><summary>Answer</summary><div class="ans">z1 = [1 − 1, 2 − 1] = [${z1.join(', ')}]. h = ReLU = [${h1.join(', ')}]. z2 = 2·${h1[0]} − 1·${h1[1]} + 0.5 = ${z2}. ŷ = σ(${z2}) = ${d4(sig(z2))}, so class ${sig(z2) >= 0.5 ? 1 : 0}.</div></details></div>
+  <div class="prob"><div class="tag">Slider challenge</div>
+    <p>Pick "none" in the lab, then change any weights you like and try to get more than 6 of the 8 XOR points right in section 5.</p>
+    <p class="live" id="chal"></p></div>
+  <div class="prob"><div class="tag">Count the parameters</div>
+    <p>An MNIST classifier goes 784 inputs → 128 hidden → 10 outputs. How many parameters?</p>
+    <details><summary>Answer</summary><div class="ans">Layer 1: 784 × 128 + 128 = ${(784 * 128 + 128).toLocaleString('en-US')}. Layer 2: 128 × 10 + 10 = ${(128 * 10 + 10).toLocaleString('en-US')}. Total ${(784 * 128 + 128 + 128 * 10 + 10).toLocaleString('en-US')}.</div></details></div>
+  <div class="prob"><div class="tag">Code reading</div>
+    <p>What does this print?</p>
+    <pre>h = np.maximum(0, np.array([-1., 2.]))
+print(h @ np.array([3., 4.]))</pre>
+    <details><summary>Answer</summary><div class="ans"><code>8.0</code>. ReLU turns [−1, 2] into [0, 2]; then 0·3 + 2·4 = ${0 * 3 + 2 * 4}. A tiny two-layer forward pass.</div></details></div>
+  <div class="prob"><div class="tag">ML / GenAI</div>
+    <p>A transformer MLP block goes 768 → 3072 → 768, with biases. How many parameters is that, and how many arithmetic operations per token, roughly?</p>
+    <details><summary>Answer</summary><div class="ans">${(768 * 3072 + 3072).toLocaleString('en-US')} + ${(3072 * 768 + 768).toLocaleString('en-US')} = ${(768 * 3072 + 3072 + 3072 * 768 + 768).toLocaleString('en-US')} parameters. At about 2 operations per parameter, roughly ${show(2 * (768 * 3072 + 3072 + 3072 * 768 + 768) / 1e6, 1)} million per token, in each of GPT-2 small's 12 blocks.</div></details></div>`;
+}
+function renderChal() {
+  const sc = xorScore(), ch = document.getElementById('chal'), ok = S.f === 'none' && sc.k > 6;
+  ch.className = 'live';
+  ch.textContent = H() ? 'Hidden while you predict.' : S.f !== 'none' ? `Pick "none" first. (With ${ACT[S.f].name}: ${sc.k} of 8.)` : ok ? `${sc.k} of 8 with no activation? Check again: it should be impossible.` : `Now ${sc.k} of 8. No straight line beats 6: the two yellow corners are on opposite sides.`;
+}
+
+// ---------- theory numbers ----------
+function renderTheory(R) {
+  const set = (id, v) => { document.getElementById(id).innerHTML = v; };
+  set('th-np', String(3 * 2 + 3 + 3 + 1));
+  const we = [0, 1].map(j => S.w2[0] * S.W1[0][j] + S.w2[1] * S.W1[1][j] + S.w2[2] * S.W1[2][j]);
+  const be = S.w2[0] * S.b1[0] + S.w2[1] * S.b1[1] + S.w2[2] * S.b1[2] + S.b2;
+  const Pn = clone(); Pn.f = 'none'; const zn = forward(S.x, Pn).z2, ze = we[0] * S.x[0] + we[1] * S.x[1] + be;
+  set('th-eff', `w_eff = [${d2(we[0])}, ${d2(we[1])}], b_eff = ${d2(be)}. Check at your x: the two-layer network with no activation gives z2 = ${d2(zn)}, and the single neuron gives ${d2(ze)}.`);
+  const hidTbl = `<tr><th>point</th><th>class</th><th>h₁</th><th>h₂</th><th>h₃</th></tr>` + XOR.map(p => { const r = forward([p[0], p[1]]); return `<tr><td>(${d1(p[0])}, ${d1(p[1])})</td><td>${p[2]}</td>${r.h.map(v => `<td>${H() ? '?' : d2(v)}</td>`).join('')}</tr>`; }).join('');
+  set('th-hid', hidTbl);
+  set('th-yh', H() ? '?' : d4(R.yh)); set('th-pct', H() ? '?' : `${show(R.yh * 100, 0)}%`);
+  set('th-flops', String(2 * (3 * 2 + 3 + 3 + 1)));
+}
+
+// ---------- play / step ----------
+let timer = null;
+const playBtn = document.getElementById('play');
+function stop() { S.playing = false; clearTimeout(timer); playBtn.textContent = 'Play'; }
+function go(step) { S.step = Math.max(0, Math.min(LAST, step)); render(); }
+function tick() {
+  if (!S.playing) return;
+  if (S.step >= LAST) { stop(); render(); scoreGuess(); return; }
+  go(S.step + 1); timer = setTimeout(tick, 1500);
+}
+function play(first = 1500) { stopDec(); panel.exit(); S.focus = null; S.playing = true; playBtn.textContent = 'Pause'; go(0); timer = setTimeout(tick, first); }
+playBtn.onclick = () => { if (S.playing) { stop(); render(); return; } play(); };
+document.getElementById('prev').onclick = () => { stop(); go(S.step - 1); };
+document.getElementById('next').onclick = () => { stop(); go(S.step + 1); };
+const dots = document.getElementById('dots');
+for (let i = 0; i < NSTEPS; i++) dots.appendChild(document.createElement('i'));
+function resetAll() {
+  stopDec(); panel.exit(); stop(); markGhost();
+  S.x = [...START.x]; S.W1 = START.W1.map(r => [...r]); S.b1 = [...START.b1]; S.w2 = [...START.w2]; S.b2 = START.b2; S.f = START.f;
+  S.sel = { k: 'W1', r: 0, c: 0 }; S.step = LAST; S.focus = null; S.predicting = false; S.broken = null; showPred(); showBreak(''); render();
+}
+document.getElementById('reset').onclick = resetAll;
+
+// ---------- ghost trail ----------
+let ghostTimer = null;
+function markGhost() {
+  if (!S.ghost) S.ghost = { yh: forward().yh, x: [...S.x] };
+  clearTimeout(ghostTimer);
+  ghostTimer = setTimeout(() => { S.ghost = null; render(); }, 2200);
+}
+
+// ---------- tabs ----------
+for (const t of document.querySelectorAll('.tab-b')) t.addEventListener('click', () => {
+  for (const o of document.querySelectorAll('.tab-b')) { o.setAttribute('aria-selected', String(o === t)); document.getElementById(o.dataset.tab).hidden = o !== t; }
+});
+
+// ---------- predict ----------
+const predOut = document.getElementById('predOut');
+function showPred() { document.getElementById('predIdle').hidden = S.predicting; document.getElementById('predAsk').hidden = !S.predicting; }
+document.getElementById('predStart').onclick = () => {
+  stopDec(); stop(); panel.exit(); S.focus = null; S.predicting = true; S.guess = null; S.step = LAST;
+  predOut.textContent = ''; showPred(); render();
+  const g = document.getElementById('guess'); g.value = ''; g.focus();
+};
+document.getElementById('predReveal').onclick = () => {
+  const g = parseFloat(document.getElementById('guess').value);
+  if (!Number.isFinite(g)) { predOut.className = 'live'; predOut.textContent = 'Type a number first, like 0.5 or -1.2.'; return; }
+  S.guess = g; S.predicting = false; showPred();
+  predOut.className = 'live'; predOut.textContent = 'Watch the network work it out…';
+  play(1100);
+};
+document.getElementById('guess').addEventListener('keydown', e => { if (e.key === 'Enter') document.getElementById('predReveal').click(); });
+function scoreGuess() {
+  if (S.guess === null) return;
+  const z2 = forward().z2, off = Math.abs(S.guess - z2), sideOk = (S.guess >= 0) === (z2 >= 0);
+  const verdict = off < 0.005 ? 'Exact.' : off < 0.05 ? 'Very close.' : sideOk ? 'Right class, keep working on the number.' : 'Wrong class. Check the activation step: ReLU turns negatives into 0.';
+  predOut.className = 'live' + (off < 0.05 ? ' ok' : '');
+  predOut.textContent = `You said ${d2(S.guess)}. The real z2 is ${d2(z2)}, off by ${d2(off)}. ${verdict}`;
+  S.guess = null;
+}
+
+// ---------- nudge: the chain rule before it has a name ----------
+document.getElementById('nudgeGo').onclick = () => {
+  const h = 0.01, R = forward(), P = clone(); setSel(getSel() + h, P);
+  const after = forward(S.x, P).z2, ratio = (after - R.z2) / h, k = S.sel.k, r = S.sel.r, fd = ACT[S.f].d(R.z1[r] ?? 0), nm = selName();
+  let formula, expl;
+  if (k === 'W1') { formula = S.w2[r] * fd * S.x[S.sel.c]; expl = `w2${SUBS[r]} × slope of ${ACT[S.f].name} at z1${SUBS[r]} × x${SUBS[S.sel.c]} = ${d1(S.w2[r])} × ${show(fd, 2)} × ${d1(S.x[S.sel.c])}`; }
+  else if (k === 'b1') { formula = S.w2[r] * fd; expl = `w2${SUBS[r]} × slope of ${ACT[S.f].name} at z1${SUBS[r]} = ${d1(S.w2[r])} × ${show(fd, 2)}`; }
+  else if (k === 'w2') { formula = R.h[r]; expl = `h${SUBS[r]} = ${d2(R.h[r])}, the value that w2${SUBS[r]} multiplies`; }
+  else { formula = 1; expl = '1, because b2 is added straight on'; }
+  const kink = S.f === 'relu' && (k === 'W1' || k === 'b1') && Math.abs(R.z1[r]) < 0.05;
+  document.getElementById('nudgeOut').innerHTML =
+    `<div class="nrow"><span>z2 before</span><b>${show(R.z2, 4)}</b></div>
+     <div class="nrow"><span>after ${nm} + 0.01</span><b>${show(after, 4)}</b></div>
+     <div class="nrow hl"><span>change ÷ 0.01</span><b>${show(ratio, 2)}</b></div>
+     <div class="nrow"><span>formula</span><b>${show(formula, 2)}</b></div>
+     <p>The formula is ${expl}. ${k === 'W1' || k === 'b1' ? 'The nudge has to travel through the hidden neuron to reach the output, so the rates along the way multiply. That is the <b>chain rule</b> (Lesson 2.5), and the ratio is the derivative ∂z2/∂' + nm + '.' : `That ratio is the derivative ∂z2/∂${nm}.`}${kink ? ' Here z1 sits right at ReLU\'s corner, so the nudge crosses it and the two numbers can disagree.' : ''}</p>`;
+  stop(); S.step = LAST; S.focus = k === 'b2' ? 'out' : r; render();
+};
+
+// ---------- break it ----------
+const brkMsg = document.getElementById('brkMsg');
+function showBreak(msg) { brkMsg.innerHTML = msg; document.getElementById('brkUndo').hidden = !S.broken; }
+function breakIt(change, msg) {
+  stopDec(); panel.exit(); stop(); markGhost();
+  if (!S.broken) S.broken = clone();
+  change(); S.focus = null; S.step = LAST; render(); showBreak(msg());
+}
+document.getElementById('brkNone').onclick = () => breakIt(() => { S.f = 'none'; },
+  () => `<b>No activation.</b> The two layers have merged into a single neuron (theory card 2 shows its weights), so section 5 can show at most one straight line, and only ${xorScore().k} of 8 XOR points are right. With these weights the hidden neurons even cancel each other out completely.`);
+document.getElementById('brkOut').onclick = () => breakIt(() => { S.w2 = [0, 0, 0]; },
+  () => `<b>Output weights silenced.</b> The hidden layer still computes, but the output ignores it: z2 = b2 for every input, so ŷ = ${d4(sig(S.b2))} everywhere and the plane is one flat colour.`);
+document.getElementById('brkDead').onclick = () => breakIt(() => { S.f = 'relu'; S.b1 = [-3, -3, -3]; },
+  () => `<b>Every hidden neuron pushed below 0.</b> With biases of −3, ReLU outputs 0 for almost every input, so h is all zeros and the output only sees b2. Nudge a hidden weight now: the change is 0, because ReLU's slope is 0. Dead neurons cannot learn.`);
+document.getElementById('brkUndo').onclick = () => {
+  markGhost(); const o = S.broken; S.W1 = o.W1; S.b1 = o.b1; S.w2 = o.w2; S.b2 = o.b2; S.f = o.f; S.broken = null;
+  render(); showBreak('Back to your values.');
+};
+
+let panel = null;
+function render() {
+  const R = forward();
+  selLabel.textContent = `selected: ${selName()}`;
+  for (const s of sliders) s.sync();
+  for (const b of fpick.children) b.setAttribute('aria-pressed', String(b.dataset.pick === S.f));
+  renderNet(R); renderMath(R); renderCode(); renderTerm(R); renderTable(R); renderWalk(R); renderDec(R); renderProblems(); renderChal(); renderTheory(R);
+  document.getElementById('sentence').innerHTML = sentence(R);
+  [...dots.children].forEach((d, i) => d.classList.toggle('on', i === S.step));
+  const atStart = S.f === START.f && S.b2 === START.b2 && S.x.every((v, i) => v === START.x[i]) && S.b1.every((v, i) => v === START.b1[i]) &&
+    S.w2.every((v, i) => v === START.w2[i]) && S.W1.every((r, i) => r.every((v, j) => v === START.W1[i][j]));
+  document.getElementById('reset').disabled = atStart;
+}
+panel = GA.codePanel({
+  editor: document.getElementById('editor'), area: document.getElementById('area'),
+  runBtn: document.getElementById('runpy'), editBtn: document.getElementById('edit'),
+  check: document.getElementById('check'), code: plainCode, expected: () => outputLines(),
+  showOutput: text => { term.innerHTML = `<span class="prompt">$ python forward.py</span>\n` + text.split('\n').map(l => `<span class="out">${GA.esc(l)}</span>`).join(''); },
+  reset: render,
+});
+document.getElementById('pre2').textContent = `${show(sig(0), 1)}. e⁰ = 1, so σ(0) = 1 / (1 + 1).`;
+GA.notes();
+GA.theory();
+GA.menu('1.5', '../');
+GA.lessonNav('1.5', '../');
+render();
+
+// used by build/check.mjs
+window.__lab = {
+  code: plainCode,
+  terminal: () => [...term.querySelectorAll('.out')].map(e => e.textContent).join('\n'),
+  compare(out) {
+    const L = out.trim().split('\n'), bad = [], t = id => document.getElementById(id).textContent.replace(/−/g, '-');
+    const z1 = (L[0] || '').replace('hidden z: ', '').split(', '), h = (L[1] || '').replace('hidden h: ', '').split(', ');
+    const z2 = (L[2] || '').replace('output z: ', ''), yh = (L[3] || '').replace('y_hat: ', ''), cls = (L[4] || '').replace('class: ', '');
+    for (let i = 0; i < 3; i++) {
+      for (const [id, want] of [[`mz${i}`, z1[i]], [`tz${i}`, z1[i]], [`mh${i}`, h[i]], [`nh${i}`, h[i]]]) if (t(id) !== want) bad.push(`${id} shows ${t(id)}, Python says ${want}`);
+      if (t(`th${i}`) !== `h = ${h[i]}`) bad.push(`table h${i + 1} shows ${t(`th${i}`)}, Python says ${h[i]}`);
+    }
+    for (const [id, want] of [['mo', z2], ['tblz', z2], ['my', yh], ['ny', yh], ['mc', cls]]) if (t(id) !== want) bad.push(`${id} shows ${t(id)}, Python says ${want}`);
+    if (t('ty') !== `ŷ = ${yh}`) bad.push(`table ŷ shows ${t('ty')}, Python says ${yh}`);
+    if (t('nc') !== `class ${cls}`) bad.push(`diagram class shows ${t('nc')}, Python says ${cls}`);
+    return bad;
+  },
+};
+</script>
+</body>
+</html>

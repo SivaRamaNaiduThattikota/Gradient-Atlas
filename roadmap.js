@@ -17,7 +17,7 @@ window.ROADMAP = [
       'A live coloured plane: rotate the boundary with the weights, slide it with the bias, tap to add your own points.'],
     ['1.4', 'A layer is a matrix multiply', 'Three neurons side by side become W x + b.', 'lessons/1-4-layer-matrix.html',
       'Matrix multiply animated row by column; each row of W lights up the neuron it belongs to.'],
-    ['1.5', 'The forward pass', 'Push numbers through a 2-3-1 network, and see why layers without activations collapse.', null,
+    ['1.5', 'The forward pass', 'Push numbers through a 2-3-1 network, and see why layers without activations collapse.', 'lessons/1-5-forward-pass.html',
       'Values travel through the network layer by layer; switch activations off and watch the whole network flatten into one line.'],
   ]},
   { part: 2, title: 'Learning from', accent: 'mistakes', blurb: 'Loss, slopes, the chain rule and backpropagation.', lessons: [
