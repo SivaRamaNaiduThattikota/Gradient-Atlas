@@ -6,7 +6,13 @@ const GA = (() => {
   // same text as Python's f"{v:.2f}" and f"{v:+.2f}"
   function py(v, digits = 2, plus = false) {
     const neg = v < 0 || Object.is(v, -0);
-    return (neg ? '-' : plus ? '+' : '') + Math.abs(v).toFixed(digits);
+    const [ip, fp] = Math.abs(v).toFixed(100).split('.');      // exact decimal value of the double
+    const keep = fp.slice(0, digits), rest = fp.slice(digits);
+    let up = rest[0] > '5' || (rest[0] === '5' && /[1-9]/.test(rest.slice(1)));
+    if (rest[0] === '5' && !/[1-9]/.test(rest.slice(1))) up = +(keep || ip).slice(-1) % 2 === 1;   // exact tie: to even
+    const n = (BigInt(ip + keep) + (up ? 1n : 0n)).toString().padStart(digits + 1, '0');
+    const out = digits ? n.slice(0, -digits) + '.' + n.slice(-digits) : n;
+    return (neg ? '-' : plus ? '+' : '') + out;
   }
   const show = (v, digits = 2) => py(v, digits).replace('-', '−');   // prose and diagrams
   const r1 = v => Math.round(v * 10) / 10 + 0;                        // slider value, never -0

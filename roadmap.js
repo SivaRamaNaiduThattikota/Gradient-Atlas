@@ -13,7 +13,7 @@ window.ROADMAP = [
       'Inputs flow along weight lines into a Σ node that keeps a running sum, while the formula fills in with the same numbers.'],
     ['1.2', 'Activation functions', 'Why networks need a bend, and the four common ones.', 'lessons/1-2-activations.html',
       'Drag z along step, sigmoid, tanh and ReLU curves at once; each shows its output and its slope at that point.'],
-    ['1.3', 'One neuron draws a line', 'A neuron with two inputs splits the plane into two classes.', null,
+    ['1.3', 'One neuron draws a line', 'A neuron with two inputs splits the plane into two classes.', 'lessons/1-3-decision-line.html',
       'A live coloured plane: rotate the boundary with the weights, slide it with the bias, tap to add your own points.'],
     ['1.4', 'A layer is a matrix multiply', 'Three neurons side by side become W x + b.', null,
       'Matrix multiply animated row by column; each row of W lights up the neuron it belongs to.'],

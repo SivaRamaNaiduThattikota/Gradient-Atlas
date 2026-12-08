@@ -1,0 +1,770 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>1.3 One neuron draws a line · Gradient Atlas</title>
+<meta name="description" content="A neuron with two inputs splits the plane in two. Turn its weights, slide its bias, add your own points, and see why one neuron cannot learn XOR.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <a class="brand" href="../index.html">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 5 Q13 34 24 5" fill="none" stroke="#ffc53d" stroke-width="2.2" stroke-linecap="round"/><circle cx="13" cy="15.6" r="3.4" fill="#edeef0"/></svg>
+    Gradient <em>Atlas</em>
+  </a>
+  <a class="crumb" href="../index.html#map">All lessons ›</a>
+</header>
+
+<section class="hero">
+  <div class="kicker">Part 1 · Lesson 1.3</div>
+  <h1>One neuron draws a <em>line</em></h1>
+  <p class="lede">Give a neuron two inputs and every point on a flat plane gets a z. Where z is positive the neuron says class 1, where it is negative it says class 0, and the border between them is a straight line.</p>
+  <div class="meta">
+    <div><b>Time</b><span>25 min</span></div>
+    <div><b>Needs</b><span><a href="1-1-neuron.html">1.1</a> and <a href="1-2-activations.html">1.2</a></span></div>
+    <div class="wide"><b>You will be able to</b><span>write a neuron's decision line, say which side a point falls on, and explain why one neuron cannot learn XOR</span></div>
+  </div>
+</section>
+
+<h2>1 · <em>Definition</em></h2>
+<div class="card defn">
+  <p>A <b>decision boundary</b> is the set of all inputs where the neuron is exactly undecided, z = 0. For a neuron with two inputs, w₁x₁ + w₂x₂ + b = 0 is a straight line. Points on one side get z &gt; 0 and are called <b>class 1</b>; points on the other side get z &lt; 0, <b>class 0</b>. A neuron used like this is a <b>linear classifier</b>.</p>
+  <p class="muted">Rule: predicted class = 1 if z ≥ 0, otherwise 0. That is the step function from Lesson 1.2.</p>
+</div>
+
+<h2>2 · Prerequisite <em>check</em></h2>
+<details><summary>For w = [1, 2], b = −1, what is z at the point (x₁, x₂) = (3, 1)?</summary><div class="ans" id="pre1"></div></details>
+<details><summary>Rearrange 2x₁ + x₂ − 4 = 0 into the form x₂ = …</summary><div class="ans" id="pre2"></div></details>
+
+<h2>3 · Every <em>symbol</em>, from scratch</h2>
+<div class="symbols">
+  <div class="sym"><div class="glyph">x₁, x₂</div><div><h3>The two inputs, as a point</h3><div class="say">say "x one, x two"</div><p class="muted" style="margin:4px 0 0">Two numbers about one example become one dot on a plane: x₁ across, x₂ up.</p><div class="bi">one row plotted on a scatter chart</div></div></div>
+  <div class="sym"><div class="glyph">y</div><div><h3>True class (label)</h3><div class="say">say "y"</div><p class="muted" style="margin:4px 0 0">What the point really is: 1 or 0. Yellow dots are class 1, blue dots class 0.</p><div class="bi">the legend field on the scatter chart</div></div></div>
+  <div class="sym"><div class="glyph">ŷ</div><div><h3>Predicted class</h3><div class="say">say "y hat"</div><p class="muted" style="margin:4px 0 0">What the neuron says: 1 if z ≥ 0, else 0. The hat marks a guess.</p><div class="bi">a calculated column IF(z &gt;= 0, 1, 0)</div></div></div>
+  <div class="sym"><div class="glyph">w</div><div><h3>Weight vector</h3><div class="say">say "w"</div><p class="muted" style="margin:4px 0 0">The pair [w₁, w₂], drawn as an arrow. It points across the line, towards class 1, and turning it turns the line.</p><div class="bi">two multiplier columns, one per axis</div></div></div>
+  <div class="sym"><div class="glyph">‖w‖</div><div><h3>Length of w</h3><div class="say">say "the norm of w"</div><p class="muted" style="margin:4px 0 0">√(w₁² + w₂²), the arrow's length (Pythagoras). Used to turn z into a distance.</p><div class="bi">SQRT(w1^2 + w2^2)</div></div></div>
+  <div class="sym"><div class="glyph">acc</div><div><h3>Accuracy</h3><div class="say">say "accuracy"</div><p class="muted" style="margin:4px 0 0">Correct predictions ÷ all points. 11 of 12 correct is 0.92.</p><div class="bi">AVERAGEX over a 1/0 "correct" column</div></div></div>
+</div>
+
+<h2>4 · The <em>lab</em></h2>
+<p class="muted">Turn the line with w₁ and w₂, slide it with b. Tap a dot to make it point P, or switch to an Add mode and tap the plane to add your own points. Press Play to watch one point get classified.</p>
+
+<div class="lab">
+  <div class="left card">
+    <p class="sentence" id="sentence" aria-live="polite"></p>
+    <svg class="plane" id="plane" viewBox="0 0 360 360" role="img" aria-label="Points on a plane, coloured by the neuron's decision, with the decision line and the weight arrow"></svg>
+    <div class="fpick" id="mode" role="group" aria-label="What a tap on the plane does">
+      <button class="chip-b" data-mode="sel" aria-pressed="true">Tap selects P</button>
+      <button class="chip-b" data-mode="1" aria-pressed="false">● Add class 1</button>
+      <button class="chip-b" data-mode="0" aria-pressed="false">● Add class 0</button>
+      <button class="chip-b" id="delP">Delete P</button>
+    </div>
+    <div class="math" id="math" aria-label="The formula with the current numbers"></div>
+    <div class="ctrl" style="margin-top:12px">
+      <button class="primary" id="play">Play</button>
+      <button id="prev" aria-label="Previous step">‹</button>
+      <button id="next" aria-label="Next step">›</button>
+      <button id="reset" class="ghost" aria-label="Reset to the starting values and points">↺ Reset</button>
+      <div class="dots" id="dots"></div>
+    </div>
+    <div class="sliders" id="sliders" style="margin-top:12px"></div>
+
+    <div class="tools">
+      <div class="tabs" role="tablist">
+        <button role="tab" class="tab-b" data-tab="t-pred" aria-selected="true">Predict</button>
+        <button role="tab" class="tab-b" data-tab="t-nudge" aria-selected="false">Nudge</button>
+        <button role="tab" class="tab-b" data-tab="t-break" aria-selected="false">Break it</button>
+        <button class="i-btn" data-note="n-tools" aria-label="How to use the lab">i</button>
+      </div>
+      <div class="i-note" id="n-tools" hidden>
+        <span class="t">How to use the lab</span>
+        <ul>
+          <li><b>Moving the line:</b> w₁ and w₂ turn it (the arrow w always points across it, towards class 1), b slides it without turning. Type exact values in the boxes.</li>
+          <li><b>Points:</b> "Tap selects P" makes the dot you tap point P, the one the formula and Play follow. The two Add modes put a new class 1 or class 0 dot where you tap (up to 30). "Delete P" removes point P. A red ring marks every point the neuron gets wrong.</li>
+          <li><b>Predict, then reveal:</b> press "Hide the answer and guess". The shading, the line, every z and the accuracy turn into "?". Work out P's z from the numbers, type it and press Reveal to be scored.</li>
+          <li><b>Tap to follow:</b> tap w₁, w₂, b, P or z in the formula. It lights up on the plane, in the code and in the table, and the big sentence explains it.</li>
+          <li><b>Nudge:</b> add 0.01 to w₁, w₂ or b and see how far P's z moves and where the line goes.</li>
+          <li><b>Break it:</b> remove the bias, zero both weights, flip every sign, or load XOR points that no straight line can split. Undo brings your setup back.</li>
+          <li><b>Ghost trail:</b> while you move a slider, a dashed copy of the old line stays for about 2 seconds.</li>
+        </ul>
+      </div>
+      <div class="tab-p" id="t-pred" role="tabpanel">
+        <p class="muted">Pick a point P, then hide the answer and work out its z yourself.</p>
+        <div class="tool-row" id="predIdle"><button class="ghost" id="predStart">Hide the answer and guess</button></div>
+        <div class="tool-row" id="predAsk" hidden>
+          <label for="guess" class="muted">P's z</label>
+          <input class="numin wide" id="guess" type="number" step="0.01" placeholder="0.00">
+          <button class="primary" id="predReveal">Reveal</button>
+        </div>
+        <p class="live" id="predOut" aria-live="polite"></p>
+      </div>
+      <div class="tab-p" id="t-nudge" role="tabpanel" hidden>
+        <p class="muted">Pick one number, add 0.01, and see how P's z and the line respond.</p>
+        <div class="tool-row" id="nudgePick"></div>
+        <div class="tool-row"><button class="primary" id="nudgeGo">Nudge +0.01</button></div>
+        <div class="nudge-out" id="nudgeOut" aria-live="polite"></div>
+      </div>
+      <div class="tab-p" id="t-break" role="tabpanel" hidden>
+        <p class="muted">Take a part away, or give the neuron a job it cannot do.</p>
+        <div class="tool-row">
+          <button class="ghost brk" id="brkBias">Remove the bias</button>
+          <button class="ghost brk" id="brkW">Zero both weights</button>
+          <button class="ghost brk" id="brkFlip">Flip every sign</button>
+          <button class="ghost brk" id="brkXor">Load XOR points</button>
+          <button class="ghost" id="brkUndo" hidden>Undo</button>
+        </div>
+        <p class="live" id="brkOut" aria-live="polite"></p>
+      </div>
+    </div>
+  </div>
+
+  <div class="right" style="display:grid;gap:14px">
+    <div class="editor" id="editor">
+      <div class="bar"><span class="tab">classify.py</span><span class="sp"></span><button id="edit">Edit</button><button class="i-btn" data-note="n-code" aria-label="About this code">i</button></div>
+      <div class="i-note" id="n-code" hidden>
+        <span class="t">Reading this code</span>
+        <ul>
+          <li><b>X</b> is a table with one row per point and two columns, x₁ and x₂. Its shape is (number of points, 2).</li>
+          <li><b>X @ w + b</b> computes z for every point at once: each row times w, plus b. One line replaces a loop.</li>
+          <li><b>(z &gt;= 0)</b> gives True or False per point; <b>.astype(int)</b> turns that into 1 or 0.</li>
+          <li><b>(pred == y).mean()</b> is the share of points where the guess matches the label, which is accuracy.</li>
+          <li>The last lines rearrange w₁x₁ + w₂x₂ + b = 0 into x₂ = slope · x₁ + intercept, the line you see.</li>
+        </ul>
+      </div>
+      <pre id="code"></pre>
+      <textarea id="area" hidden spellcheck="false" autocapitalize="off" aria-label="Edit the Python code"></textarea>
+    </div>
+    <div class="term">
+      <div class="bar"><span>Terminal</span><span class="sp"></span><button id="runpy">Run in real Python</button><button class="i-btn" data-note="n-py" aria-label="How the real Python works">i</button></div>
+      <div class="i-note" id="n-py" hidden>
+        <span class="t">How "Run in real Python" works</span>
+        <ul>
+          <li><b>Pyodide is Python compiled to WebAssembly.</b> WebAssembly is a fast machine-code format that every modern browser can run, so Pyodide is a complete Python interpreter that works inside a web page. NumPy has been compiled the same way.</li>
+          <li><b>When you click the button</b>, the page downloads Pyodide from jsDelivr, a free public file host. That is about 10 MB the first time, and NumPy adds a few MB more. The browser then caches it.</li>
+          <li><b>The page runs the exact code shown in the editor</b>, including every point you added, and compares what Python prints with the plane, the formula and the table.</li>
+          <li><b>Everything happens on your device.</b> Nothing is sent anywhere. Press Edit to run your own version.</li>
+        </ul>
+        <p><b>Power BI analogy:</b> like Power BI Desktop running the Mashup engine on your own laptop, rather than sending the query off to the Service.</p>
+      </div>
+      <pre id="term"></pre>
+      <div class="check" id="check">Numbers above are computed live. Press "Run in real Python" to check them yourself.</div>
+    </div>
+    <div class="card">
+      <h3 style="display:flex;justify-content:space-between;align-items:center">Every point as a table <button class="i-btn" data-note="n-tbl" aria-label="About the table">i</button></h3>
+      <div class="i-note" id="n-tbl" hidden>
+        <span class="t">Reading the table</span>
+        <p>One row per point, like a Power BI table visual: the two inputs, the true class y, the neuron's z, its guess ŷ and whether it is right. Accuracy is the average of the last column. Tap a row to make that point P.</p>
+      </div>
+      <div class="tblwrap"><table id="tbl"></table></div>
+    </div>
+  </div>
+</div>
+
+<h2>5 · See the math: z is a <em>distance</em></h2>
+<p>Drop a straight line from P onto the boundary. Its length d is how far P is from being undecided, and z is just that distance stretched by the length of w: z = ‖w‖ × d. Double every weight and the bias, and the line does not move at all, but every z doubles.</p>
+<div class="card slope">
+  <p class="sentence" id="distSentence" style="font-size:clamp(20px,5.4vw,26px);min-height:0"></p>
+  <svg class="plot" id="geo" viewBox="0 0 360 300" role="img" aria-label="Point P, its distance to the decision line, and the weight arrow"></svg>
+  <div class="tool-row" style="margin-top:12px"><button class="ghost" id="dbl">× 2 weights and bias</button><button class="ghost" id="half">÷ 2</button></div>
+  <div style="margin-top:4px"><button class="i-btn" data-note="n-geo" aria-label="Why z equals length times distance">i</button> <span class="muted" style="font-size:14px">Why is z = ‖w‖ × d?</span></div>
+  <div class="i-note" id="n-geo" hidden>
+    <span class="t">The short proof</span>
+    <p>Moving from the line straight towards P means moving along w. Every step of length 1 in that direction changes z by w · (w/‖w‖) = ‖w‖²/‖w‖ = ‖w‖. On the line z is 0, so after a distance d it is ‖w‖ × d. Points on the class 0 side have a negative d.</p>
+  </div>
+</div>
+
+<h2>6 · Theory, in <em>depth</em></h2>
+<p class="muted">Open any card for the full story: where the idea comes from, the derivations, and what is used in practice today.</p>
+<div class="th-bar"><button class="ghost xall" data-scope="th13">Expand all</button></div>
+<div class="theory" id="th13">
+<details class="th"><summary><b>The perceptron and its learning rule</b><span>The first neuron that learned its own line, 1958</span></summary>
+<div class="thb">
+<p>Frank Rosenblatt's perceptron (1958) was exactly this lab: weighted inputs, a bias, the step rule, and a line. What made it famous was a rule for learning w and b from examples. Go through the points; whenever one is wrong, move the line towards fixing it:</p>
+<div class="deriv">w ← w + η · (y − ŷ) · x
+b ← b + η · (y − ŷ)</div>
+<p>η (eta) is a small step size, the learning rate. If the point is right, y − ŷ = 0 and nothing changes. If a class 1 point was called 0, y − ŷ = 1 and w moves towards the point.</p>
+<p><b>Worked on your P</b> with η = 0.1: <span id="th-perc"></span></p>
+<p><b>The guarantee.</b> If some straight line can separate the two classes, this rule is proven to find one in a finite number of updates (the perceptron convergence theorem, Novikoff 1962). If no such line exists, it never settles.</p>
+</div></details>
+<details class="th"><summary><b>Linear separability and the XOR problem</b><span>The limit that caused the first AI winter</span></summary>
+<div class="thb">
+<p>Two classes are <b>linearly separable</b> when one straight line (a plane, in more dimensions) can put every class 1 point on one side and every class 0 point on the other. The default points in the lab are, and you can get 12 of 12.</p>
+<p><b>XOR</b> ("exclusive or") is the classic case that is not: class 1 when exactly one of x₁, x₂ is positive. The two class 1 corners sit diagonally opposite each other, and any line that captures both also captures a class 0 corner. Try "Load XOR points" in Break it.</p>
+<p>In 1969 Marvin Minsky and Seymour Papert proved this limit for single-layer perceptrons in their book <i>Perceptrons</i>. Funding and interest in neural networks collapsed for over a decade. The fix was already known in principle: add a hidden layer of neurons, which Lesson 1.5 does, and learn its weights with backpropagation (Lesson 2.7), which became practical in the 1980s.</p>
+</div></details>
+<details class="th"><summary><b>Deriving the line's equation</b><span>From w₁x₁ + w₂x₂ + b = 0 to slope and intercept</span></summary>
+<div class="thb">
+<p>Start from the boundary and solve for x₂:</p>
+<div class="deriv">w₁x₁ + w₂x₂ + b = 0
+w₂x₂ = −w₁x₁ − b
+x₂ = (−w₁ / w₂) · x₁ + (−b / w₂)</div>
+<p>So the slope is −w₁/w₂ and the line crosses the x₂ axis at −b/w₂. With your sliders: <span id="th-line"></span></p>
+<p><b>Edge cases.</b> If w₂ = 0 the line is vertical, x₁ = −b/w₁. If both weights are 0 there is no line at all: z = b everywhere, so every point gets the same class.</p>
+</div></details>
+<details class="th"><summary><b>Why w is perpendicular to the line</b><span>A two-line proof with the dot product</span></summary>
+<div class="thb">
+<p>Take any two points A and B on the line. Both have z = 0:</p>
+<div class="deriv">w · A + b = 0
+w · B + b = 0
+subtract:  w · (B − A) = 0</div>
+<p>B − A is an arrow lying along the line, and its dot product with w is 0. A dot product of 0 means the two arrows are at right angles (Lesson 4.2). So w crosses the line at 90°, and it points to the side where z grows, class 1.</p>
+<p>The line's distance from the origin is |b| / ‖w‖. With your sliders: <span id="th-dist"></span></p>
+</div></details>
+<details class="th"><summary><b>From a hard line to a probability</b><span>The shading is logistic regression</span></summary>
+<div class="thb">
+<p>Put z through a sigmoid instead of a step and every point gets a probability of class 1, σ(z). The shading in the lab is exactly that: deep yellow near 1, deep blue near 0, and fading to plain at the line, where σ(0) = <span id="th-half"></span>.</p>
+<p>Lines of equal probability are all parallel to the boundary. For example the 90% line is where σ(z) = 0.9, which is z = ln(0.9 / 0.1) = <span id="th-z90"></span>, so it sits <span id="th-d90"></span> from the boundary with your weights. Bigger weights squeeze those lines together and make the neuron more confident.</p>
+<p>This model, a neuron plus a sigmoid trained on labelled points, is <b>logistic regression</b>, one of the most used classifiers in industry.</p>
+</div></details>
+<details class="th"><summary><b>More than two inputs</b><span>Lines become planes, then hyperplanes</span></summary>
+<div class="thb">
+<p>With three inputs, w₁x₁ + w₂x₂ + w₃x₃ + b = 0 is a flat plane cutting 3D space in two. With n inputs it is a <b>hyperplane</b>: flat, one dimension less than the space, and still split by the sign of z. Every idea on this page carries over unchanged: w is perpendicular to it, z = ‖w‖ × distance, and XOR-like patterns still defeat it.</p>
+<p><b>In GenAI</b> this is called a <b>linear probe</b>: train one neuron on an LLM's 4096-number embeddings to detect, say, sentiment. If it reaches high accuracy, the model has arranged that idea so a single hyperplane can split it.</p>
+</div></details>
+<details class="th"><summary><b>Accuracy is not the whole story</b><span>Why 95% can be useless</span></summary>
+<div class="thb">
+<p>Imagine 100 emails, 5 of them spam. A "neuron" that says "not spam" for every email is right <span id="th-imb"></span> of the time and catches no spam at all. When classes are unbalanced, accuracy hides the failure. Precision and recall (how many flagged emails are really spam, and how much spam gets caught) fix this; they come with the loss functions in Part 2 and Part 5.</p>
+</div></details>
+</div>
+
+<h2>7 · Step by step, in <em>words</em></h2>
+<ol id="walk" class="tight" style="padding-left:22px"></ol>
+
+<h2>8 · The Power BI / SQL <em>bridge</em></h2>
+<p>A linear classifier is two calculated columns and one measure. Your Points table already has x1, x2 and a label.</p>
+<div class="bridge">
+  <pre id="daxBox"></pre>
+  <pre id="sqlBox"></pre>
+</div>
+<p class="muted" style="margin-top:10px" id="bridgeLine"></p>
+
+<h2>9 · Common <em>mistakes</em></h2>
+<ul class="tight">
+  <li><b>Thinking w points along the line.</b> It points straight across it, towards class 1. Turning w turns the line by the same angle.</li>
+  <li><b>Thinking bigger weights move the line.</b> Multiplying all weights and the bias by the same positive number leaves the line exactly where it is. Only the ratios matter for the line; the size sets how confident the neuron is.</li>
+  <li><b>Forgetting the bias.</b> Without it the line must pass through the origin (0, 0). Try "Remove the bias" in Break it.</li>
+  <li><b>Trusting accuracy on unbalanced data.</b> See the last theory card.</li>
+</ul>
+
+<h2>10 · Where this shows up in <em>ML</em></h2>
+<ul class="tight">
+  <li><b>Logistic regression</b>: exactly this neuron with a sigmoid, used for credit scoring, churn and click prediction.</li>
+  <li><b>Linear SVMs</b> draw the same kind of line, but choose the one with the widest gap to the nearest points.</li>
+  <li><b>The last layer of almost every classifier</b>, including CNNs and LLM classification heads, is a set of these lines drawn in the space the earlier layers built.</li>
+  <li><b>Linear probes</b> test what an LLM's embeddings know, one hyperplane at a time.</li>
+</ul>
+
+<h2>11 · Practice <em>problems</em></h2>
+<div id="probs"></div>
+
+<h2>12 · Interview <em>questions</em></h2>
+<details><summary>What does "linearly separable" mean, and why can't a single neuron learn XOR?</summary><div class="ans">A dataset is linearly separable when one hyperplane (a line in 2D) can put all points of one class on one side and all of the other class on the other side. A single neuron can only ever draw one such hyperplane, because its decision is the sign of w · x + b. In XOR the two class 1 points are diagonally opposite corners and the two class 0 points are the other diagonal, so any line that has both class 1 points on its positive side must also include at least one class 0 point. Solving it needs a hidden layer: two neurons draw two lines, and a third combines them.</div></details>
+<details><summary>Why is the weight vector perpendicular to the decision boundary, and what does |b| / ‖w‖ tell you?</summary><div class="ans">For any two points A and B on the boundary, w · A + b = 0 and w · B + b = 0, so w · (B − A) = 0. B − A runs along the boundary, and a zero dot product means a right angle, so w is perpendicular to it and points towards the positive side. |b| / ‖w‖ is the distance from the origin to the boundary, and more generally z / ‖w‖ is the signed distance of any point from it. That is why scaling w and b together does not move the line but does scale z, which is what a sigmoid reads as confidence.</div></details>
+
+<h2>13 · <em>Recap</em></h2>
+<ul class="tight">
+  <li>With two inputs, z = 0 is a straight line; the sign of z picks the class.</li>
+  <li>w points across the line towards class 1; b slides the line; scaling both together changes confidence, not the line.</li>
+  <li>z = ‖w‖ × distance from the line.</li>
+  <li>One neuron can only split data that one straight line can split. XOR needs more neurons.</li>
+</ul>
+
+<nav class="lnav" id="lnav" aria-label="Lesson navigation"></nav>
+</div>
+
+<script src="../roadmap.js"></script>
+<script src="../assets/lab.js"></script>
+<script>
+const { py, show, sgn, col, tok: T } = GA;
+const d1 = v => show(v, 1), d2 = v => show(v, 2);
+const BASE = [[1.5, 1.2, 1], [2.0, 0.4, 1], [0.8, 1.9, 1], [1.1, 0.6, 1], [2.4, 1.6, 1], [0.3, 1.4, 1],
+  [-1.2, -0.6, 0], [-0.4, -1.5, 0], [-1.8, 0.4, 0], [-0.6, 0.3, 0], [-2.2, -1.4, 0], [0.6, -0.9, 0]];
+const XOR = [[1.5, 1.5, 1], [-1.5, -1.5, 1], [1.0, 2.2, 1], [-2.2, -1.0, 1], [1.5, -1.5, 0], [-1.5, 1.5, 0], [2.2, -1.0, 0], [-1.0, 2.2, 0]];
+const START = { w: [1.0, 0.2], b: -0.4, P: 11 };
+const S = { pts: BASE.map(p => [...p]), w: [...START.w], b: START.b, P: START.P, mode: 'sel', step: 4, playing: false,
+  focus: null, predicting: false, guess: null, ghost: null, broken: null };
+const NSTEPS = 5, LAST = NSTEPS - 1, sub = ['₁', '₂'];
+const H = () => S.predicting;
+
+// the one computation everything uses (same order as numpy: x1*w1 + x2*w2, then + b)
+function compute(pts = S.pts, w = S.w, b = S.b) {
+  const z = pts.map(p => p[0] * w[0] + p[1] * w[1] + b), pred = z.map(v => (v >= 0 ? 1 : 0));
+  const right = pred.map((c, i) => c === pts[i][2]), k = right.filter(Boolean).length;
+  return { z, pred, right, k, n: pts.length, acc: k / pts.length };
+}
+function boundaryText(w = S.w, b = S.b) {
+  if (w[1] !== 0) return `boundary: x2 = ${py(-w[0] / w[1])} * x1 + ${py(-b / w[1])}`;
+  if (w[0] !== 0) return `boundary: x1 = ${py(-b / w[0])}`;
+  return 'boundary: none (both weights are 0)';
+}
+
+// ---------- sliders ----------
+const sliders = [];
+const box1 = document.getElementById('sliders');
+for (const [k, i, lab] of [['w', 0, 'w₁'], ['w', 1, 'w₂'], ['b', null, 'b (bias)']])
+  sliders.push(GA.slider({ box: box1, id: `s-${k}${i ?? ''}`, label: lab, min: -3, max: 3, tint: true, full: k === 'b',
+    get: () => (k === 'b' ? S.b : S.w[i]), set: v => { if (k === 'b') S.b = v; else S.w[i] = v; changed(); }, before: markGhost }));
+function changed() { panel.exit(); stop(); S.step = LAST; render(); }
+
+// ---------- the plane ----------
+const NS = 'http://www.w3.org/2000/svg';
+const PL = { L: 30, T: 8, R: 352, B: 330 };
+const PX = x => PL.L + (x + 3) / 6 * (PL.R - PL.L), PY = y => PL.T + (3 - y) / 6 * (PL.B - PL.T);
+const heat = document.createElement('canvas'); heat.width = heat.height = 64;
+function heatURL(w, b) {
+  const g = heat.getContext('2d'), img = g.createImageData(64, 64);
+  for (let j = 0; j < 64; j++) for (let i = 0; i < 64; i++) {
+    const x = -3 + (i + 0.5) / 64 * 6, y = 3 - (j + 0.5) / 64 * 6, p = 1 / (1 + Math.exp(-(w[0] * x + w[1] * y + b)));
+    const t = Math.abs(p - 0.5) * 2, o = (j * 64 + i) * 4, c = p >= 0.5 ? [255, 197, 61] : [0, 144, 255];
+    img.data[o] = c[0]; img.data[o + 1] = c[1]; img.data[o + 2] = c[2]; img.data[o + 3] = Math.round(t * 70);
+  }
+  g.putImageData(img, 0, 0);
+  return heat.toDataURL();
+}
+function linePts(w, b) {     // two far points on w1 x1 + w2 x2 + b = 0, or null
+  const n2 = w[0] * w[0] + w[1] * w[1];
+  if (!n2) return null;
+  const fx = -b * w[0] / n2, fy = -b * w[1] / n2, n = Math.sqrt(n2), dx = -w[1] / n, dy = w[0] / n;
+  return { fx, fy, dx, dy, n, a: [fx - 12 * dx, fy - 12 * dy], c: [fx + 12 * dx, fy + 12 * dy] };
+}
+function arrow(x1, y1, x2, y2, color, w = 2.5) {
+  const a = Math.atan2(y2 - y1, x2 - x1), h = 9;
+  return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${color}" stroke-width="${w}"/>` +
+    `<path d="M${x2} ${y2} L${x2 - h * Math.cos(a - 0.4)} ${y2 - h * Math.sin(a - 0.4)} L${x2 - h * Math.cos(a + 0.4)} ${y2 - h * Math.sin(a + 0.4)} Z" fill="${color}"/>`;
+}
+function renderPlane(R) {
+  const F = S.focus, st = S.step, hide = H();
+  let h = `<defs><clipPath id="pc"><rect x="${PL.L}" y="${PL.T}" width="${PL.R - PL.L}" height="${PL.B - PL.T}"/></clipPath>
+    <filter id="pg" filterUnits="userSpaceOnUse" x="0" y="0" width="360" height="360"><feGaussianBlur stdDeviation="2.5" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>`;
+  h += `<rect x="${PL.L}" y="${PL.T}" width="${PL.R - PL.L}" height="${PL.B - PL.T}" fill="#0a111a" stroke="#ffffff14"/>`;
+  if (!hide) h += `<image href="${heatURL(S.w, S.b)}" x="${PL.L}" y="${PL.T}" width="${PL.R - PL.L}" height="${PL.B - PL.T}" preserveAspectRatio="none"/>`;
+  for (const t of [-2, -1, 1, 2]) h += `<line class="grid" x1="${PX(t)}" x2="${PX(t)}" y1="${PL.T}" y2="${PL.B}"/><line class="grid" x1="${PL.L}" x2="${PL.R}" y1="${PY(t)}" y2="${PY(t)}"/>`;
+  h += `<line class="ax" x1="${PX(0)}" x2="${PX(0)}" y1="${PL.T}" y2="${PL.B}"/><line class="ax" x1="${PL.L}" x2="${PL.R}" y1="${PY(0)}" y2="${PY(0)}"/>`;
+  for (const t of [-3, -2, -1, 0, 1, 2, 3]) h += `<text class="tk" x="${PX(t)}" y="${PL.B + 14}" text-anchor="middle">${show(t, 0)}</text>`;
+  for (const t of [-2, 0, 2]) h += `<text class="tk" x="${PL.L - 6}" y="${PY(t) + 3}" text-anchor="end">${show(t, 0)}</text>`;
+  h += `<text class="lab-t" x="${PL.R - 2}" y="${PY(0) - 6}" text-anchor="end">x₁</text><text class="lab-t" x="${PX(0) + 6}" y="${PL.T + 14}">x₂</text>`;
+  if (S.ghost && !hide) { const g = linePts(S.ghost.w, S.ghost.b); if (g) h += `<line class="trail" x1="${PX(g.a[0])}" y1="${PY(g.a[1])}" x2="${PX(g.c[0])}" y2="${PY(g.c[1])}" stroke="#b0b4ba" stroke-width="2" stroke-dasharray="6 5" clip-path="url(#pc)"/>`; }
+  const ln = linePts(S.w, S.b);
+  if (ln && !hide) {
+    const hl = F === 'b';
+    h += `<line x1="${PX(ln.a[0])}" y1="${PY(ln.a[1])}" x2="${PX(ln.c[0])}" y2="${PY(ln.c[1])}" stroke="#ffc53d" stroke-width="${hl ? 4 : 3}" clip-path="url(#pc)"${hl ? ' filter="url(#pg)"' : ''}/>`;
+    const len = Math.min(1.6, Math.max(0.6, ln.n * 0.6)), ux = S.w[0] / ln.n, uy = S.w[1] / ln.n;
+    const fx = Math.max(-2.6, Math.min(2.6, ln.fx)), fy = Math.max(-2.6, Math.min(2.6, ln.fy));
+    const hw = F === 'w1' || F === 'w2';
+    h += `<g clip-path="url(#pc)"${hw ? ' filter="url(#pg)"' : ''}>${arrow(PX(fx), PY(fy), PX(fx + ux * len), PY(fy + uy * len), hw ? '#ffe7b3' : '#edeef0', hw ? 3.5 : 2.5)}</g>`;
+    h += `<text class="lab-t" x="${PX(fx + ux * len) + 6}" y="${PY(fy + uy * len) - 4}" style="fill:#edeef0">w</text>`;
+  }
+  S.pts.forEach((p, i) => {
+    const c = p[2] ? '#ffc53d' : '#0090ff', isP = i === S.P, wrong = !hide && !R.right[i] && (st === LAST || isP && st >= 3);
+    if (wrong) h += `<circle cx="${PX(p[0])}" cy="${PY(p[1])}" r="11" fill="none" stroke="#e5484d" stroke-width="2.5"/>`;
+    h += `<circle cx="${PX(p[0])}" cy="${PY(p[1])}" r="${isP ? 7.5 : 6}" fill="${c}" stroke="#0d1520" stroke-width="2" data-pt="${i}"/>`;
+    if (isP) {
+      h += `<circle cx="${PX(p[0])}" cy="${PY(p[1])}" r="15" fill="none" stroke="${F === 'p' || F === 'z' ? '#ffe7b3' : '#edeef0'}" stroke-width="2" stroke-dasharray="4 3"/>`;
+      const right = PX(p[0]) < 250, tx = PX(p[0]) + (right ? 20 : -20);
+      h += `<text class="tk" x="${tx}" y="${PY(p[1]) - 4}" text-anchor="${right ? 'start' : 'end'}" style="fill:#edeef0;font-size:12px;font-weight:600">P</text>`;
+      if (st >= 1) h += `<text class="tk" x="${tx}" y="${PY(p[1]) + 10}" text-anchor="${right ? 'start' : 'end'}" style="fill:#edeef0;font-size:11px">z = ${hide ? '?' : d2(R.z[i])}</text>`;
+    }
+  });
+  document.getElementById('plane').innerHTML = h;
+}
+document.getElementById('plane').addEventListener('click', e => {
+  const svg = e.currentTarget, pt = svg.createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY;
+  const q = pt.matrixTransform(svg.getScreenCTM().inverse()), x = (q.x - PL.L) / (PL.R - PL.L) * 6 - 3, y = 3 - (q.y - PL.T) / (PL.B - PL.T) * 6;
+  if (x < -3 || x > 3 || y < -3 || y > 3) return;
+  if (S.mode === 'sel') {
+    let best = -1, bd = 0.45;
+    S.pts.forEach((p, i) => { const d = Math.hypot(p[0] - x, p[1] - y); if (d < bd) { bd = d; best = i; } });
+    if (best >= 0) { S.P = best; changed(); }
+    return;
+  }
+  if (S.pts.length >= 30) { flash('That is 30 points, the most this lab holds. Delete one first.'); return; }
+  S.pts.push([GA.r1(x), GA.r1(y), +S.mode]); S.P = S.pts.length - 1; changed();
+});
+const modeBox = document.getElementById('mode');
+modeBox.addEventListener('click', e => {
+  const b = e.target.closest('[data-mode]'); if (!b) return;
+  S.mode = b.dataset.mode;
+  for (const o of modeBox.querySelectorAll('[data-mode]')) o.setAttribute('aria-pressed', String(o === b));
+});
+document.getElementById('delP').onclick = () => {
+  if (S.pts.length <= 2) { flash('Keep at least 2 points.'); return; }
+  S.pts.splice(S.P, 1); S.P = Math.min(S.P, S.pts.length - 1); changed();
+};
+function flash(msg) { const s = document.getElementById('sentence'); s.textContent = msg; }
+
+// ---------- formula ----------
+function renderMath(R) {
+  const p = S.pts[S.P], z = R.z[S.P], st = S.step, F = S.focus, hide = H();
+  const on = key => (F !== null ? F === key : st === 0 ? key === 'p' : st === 1 ? key === 'z' : false);
+  const tm = (key, html, cls = '') => `<span class="tm tap ${cls}${on(key) ? ' hl' : ''}" data-f="${key}" role="button" tabindex="0">${html}</span>`;
+  const Z = st >= 1 && !hide ? d2(z) : '?', C = st >= 2 && !hide ? R.pred[S.P] : '?';
+  const bt = hide ? '?' : S.w[1] !== 0 ? `x₂ = ${d2(-S.w[0] / S.w[1])}·x₁ + ${d2(-S.b / S.w[1])}` : S.w[0] !== 0 ? `x₁ = ${d2(-S.b / S.w[0])}` : 'none (both weights are 0)';
+  document.getElementById('math').innerHTML = `<div class="cap"><span>The math · tap a term</span><span>z = w₁x₁ + w₂x₂ + b</span></div>
+    <div class="row formula"><i>z</i> = ${tm('w1', 'w₁', sgn(S.w[0]))}${tm('p', 'x₁')} + ${tm('w2', 'w₂', sgn(S.w[1]))}${tm('p', 'x₂')} + ${tm('b', 'b', sgn(S.b))}</div>
+    <div class="row">= ${tm('w1', `(${d1(S.w[0])})`, sgn(S.w[0]))}${tm('p', `(${d1(p[0])})`)} + ${tm('w2', `(${d1(S.w[1])})`, sgn(S.w[1]))}${tm('p', `(${d1(p[1])})`)} + ${tm('b', `(${d1(S.b)})`, sgn(S.b))}</div>
+    <div class="row res">= <span class="tm tap${on('z') ? ' hl' : ''}" data-f="z" role="button" tabindex="0" id="mathz">${Z}</span></div>
+    <div class="row">ŷ = 1 if z ≥ 0 → <b id="mathc">${C}</b>, true y = ${p[2]}</div>
+    <div class="row">line: <span id="mathl">${bt}</span></div>
+    <div class="row">correct: <b id="matha">${st === LAST && !hide ? `${R.k} of ${R.n} = ${d2(R.acc)}` : '?'}</b></div>`;
+}
+
+// ---------- sentence ----------
+function sentence(R) {
+  const p = S.pts[S.P], z = R.z[S.P], n = v => `<span class="n">${v}</span>`, F = S.focus, st = S.step;
+  if (H()) return `Your turn: P is at (${n(d1(p[0]))}, ${n(d1(p[1]))}). What is its <mark>z</mark>?`;
+  if (F === 'w1') return `<mark>w₁</mark> = ${n(d1(S.w[0]))} sets how much x₁ counts. Change it and the line turns.`;
+  if (F === 'w2') return `<mark>w₂</mark> = ${n(d1(S.w[1]))} sets how much x₂ counts. Change it and the line turns.`;
+  if (F === 'b') return `<mark>b</mark> = ${n(d1(S.b))} slides the line without turning it.`;
+  if (F === 'p') return `Point <mark>P</mark> sits at (${n(d1(p[0]))}, ${n(d1(p[1]))}) and is really class ${n(p[2])}.`;
+  if (F === 'z') return `P's <mark>z</mark> is ${n(d2(z))}: ${z >= 0 ? 'on the class 1 side' : 'on the class 0 side'} of the line.`;
+  if (st === 0) return `Point <mark>P</mark> sits at (${n(d1(p[0]))}, ${n(d1(p[1]))}). Its true class is ${n(p[2])}.`;
+  if (st === 1) return `Work out its <mark>z</mark>: ${n(d2(z))}.`;
+  if (st === 2) return `z is ${z >= 0 ? 'at least 0' : 'below 0'}, so the neuron says <mark>class ${R.pred[S.P]}</mark>.`;
+  if (st === 3) return R.right[S.P] ? `The true class is ${n(p[2])}, so P is <mark>right</mark>.` : `The true class is ${n(p[2])}, so P is <mark class="neg">wrong</mark>: it sits on the wrong side.`;
+  return `Do that for every point: <mark>${R.k} of ${R.n}</mark> are right, accuracy ${n(d2(R.acc))}.`;
+}
+
+// ---------- code + terminal ----------
+const num = v => T(v < 0 ? 'nu neg' : 'nu', v.toFixed(1));
+let LN = {};
+function codeLines() {
+  const L = [], add = (key, line) => { if (key) LN[key] = (LN[key] || []).concat(L.length); L.push(line); };
+  LN = {};
+  add(null, [T('k', 'import'), T('', ' numpy '), T('k', 'as'), T('', ' np')]);
+  add(null, []);
+  add('X', [T('', 'X = np.'), T('f', 'array'), T('', '([')]);
+  for (let i = 0; i < S.pts.length; i += 3) {
+    const row = [T('', '    ')];
+    S.pts.slice(i, i + 3).forEach((p, j) => { row.push(T('', '['), num(p[0]), T('', ', '), num(p[1]), T('', ']'), T('', ',')); if (j < 2) row.push(T('', ' ')); });
+    add('X', row);
+  }
+  add('X', [T('', '])'), T('c', '  # one row per point: x1, x2')]);
+  add('y', [T('', 'y = np.'), T('f', 'array'), T('', '([')]);
+  for (let i = 0; i < S.pts.length; i += 12) add('y', [T('', '    ' + S.pts.slice(i, i + 12).map(p => p[2]).join(', ') + ',')]);
+  add('y', [T('', '])'), T('c', '  # true class of each point')]);
+  add(null, []);
+  add('w', [T('', 'w = np.'), T('f', 'array'), T('', '(['), num(S.w[0]), T('', ', '), num(S.w[1]), T('', '])')]);
+  add('b', [T('', 'b = '), num(S.b)]);
+  add('p', [T('', 'p = '), T('nu', String(S.P)), T('c', '  # which row is point P')]);
+  add(null, []);
+  add('z', [T('', 'z = X @ w + b'), T('c', '  # one z per point')]);
+  add('pred', [T('', 'pred = (z >= '), T('nu', '0'), T('', ').astype('), T('f', 'int'), T('', ')')]);
+  add(null, []);
+  add('outP', [T('f', 'print'), T('', '('), T('s', 'f"point P: z = {z[p]:.2f} -> class {pred[p]}"'), T('', ')')]);
+  add('outA', [T('f', 'print'), T('', '('), T('s', 'f"correct: {(pred == y).sum()} of {len(y)}"'), T('', ')')]);
+  add('outA', [T('f', 'print'), T('', '('), T('s', 'f"accuracy: {(pred == y).mean():.2f}"'), T('', ')')]);
+  add('line', [T('k', 'if'), T('', ' w['), T('nu', '1'), T('', '] != '), T('nu', '0'), T('', ':')]);
+  add('line', [T('', '    m, c = -w['), T('nu', '0'), T('', '] / w['), T('nu', '1'), T('', '], -b / w['), T('nu', '1'), T('', ']'), T('c', '  # slope, intercept')]);
+  add('line', [T('', '    '), T('f', 'print'), T('', '('), T('s', 'f"boundary: x2 = {m:.2f} * x1 + {c:.2f}"'), T('', ')')]);
+  add('line', [T('k', 'elif'), T('', ' w['), T('nu', '0'), T('', '] != '), T('nu', '0'), T('', ':')]);
+  add('line', [T('', '    '), T('f', 'print'), T('', '('), T('s', 'f"boundary: x1 = {-b / w[0]:.2f}"'), T('', ')')]);
+  add('line', [T('k', 'else'), T('', ':')]);
+  add('line', [T('', '    '), T('f', 'print'), T('', '('), T('s', '"boundary: none (both weights are 0)"'), T('', ')')]);
+  return L;
+}
+const plainCode = () => GA.plain(codeLines());
+function outputLines(R = compute()) {
+  return [`point P: z = ${py(R.z[S.P])} -> class ${R.pred[S.P]}`, `correct: ${R.k} of ${R.n}`, `accuracy: ${py(R.acc)}`, boundaryText()];
+}
+function renderCode() {
+  const lines = codeLines(), F = S.focus, st = S.step;
+  const hl = F === 'w1' || F === 'w2' ? LN.w : F === 'b' ? LN.b : F === 'p' ? LN.p : F === 'z' ? LN.z
+    : st === 0 ? LN.p : st === 1 ? LN.z : st === 2 ? LN.pred : st === 3 ? LN.outP : [...LN.outA, ...LN.line];
+  if (!panel || !panel.editing) document.getElementById('code').innerHTML = GA.codeHTML(lines, hl);
+}
+const term = document.getElementById('term');
+function renderTerm(R) {
+  if (H()) { term.innerHTML = `<span class="prompt">$ python classify.py</span>\n<span class="prompt">(output hidden while you predict)</span>`; return; }
+  const all = outputLines(R), st = S.step, shown = st >= LAST ? 4 : st >= 2 ? 1 : 0;
+  const mark = S.playing ? shown - 1 : S.focus === 'z' || S.focus === 'p' ? 0 : -1;
+  term.innerHTML = `<span class="prompt">$ python classify.py</span>\n` + all.slice(0, shown).map((l, i) => `<span class="out${i === mark ? ' new' : ''}">${GA.esc(l)}</span>`).join('') +
+    (shown < all.length ? '<span class="cursor"></span>' : '');
+}
+
+// ---------- table, walkthrough, bridge ----------
+function renderTable(R) {
+  const hide = H(), F = S.focus;
+  document.getElementById('tbl').innerHTML = `<tr><th>#</th><th>x₁</th><th>x₂</th><th>y</th><th>z</th><th>ŷ</th><th>ok</th></tr>` +
+    S.pts.map((p, i) => {
+      const me = i === S.P;
+      return `<tr data-row="${i}" class="${me ? 'sel' : ''}${me && F !== null ? ' focus' : ''}"><td>${me ? 'P' : i}</td>
+        <td${F === 'w1' ? ' class="focus"' : ''}>${d1(p[0])}</td><td${F === 'w2' ? ' class="focus"' : ''}>${d1(p[1])}</td><td>${p[2]}</td>
+        <td class="${hide ? '' : sgn(R.z[i])}"${me ? ' id="tblz"' : ''}>${hide ? '?' : d2(R.z[i])}</td><td>${hide ? '?' : R.pred[i]}</td>
+        <td class="${hide ? '' : R.right[i] ? 'pos' : 'neg'}">${hide ? '?' : R.right[i] ? '✓' : '✗'}</td></tr>`;
+    }).join('') +
+    `<tr class="total"><td colspan="6">accuracy</td><td id="tblacc">${hide ? '?' : d2(R.acc)}</td></tr>`;
+}
+document.getElementById('tbl').addEventListener('click', e => { const r = e.target.closest('[data-row]'); if (r) { S.P = +r.dataset.row; changed(); } });
+function renderWalk(R) {
+  const p = S.pts[S.P], z = R.z[S.P];
+  if (H()) { document.getElementById('walk').innerHTML = '<li class="muted">Hidden while you predict. Press Reveal in the lab.</li>'; document.getElementById('bridgeLine').textContent = ''; }
+  else document.getElementById('walk').innerHTML =
+    `<li>Point P is (<span class="mono">${d1(p[0])}, ${d1(p[1])}</span>), true class <span class="mono">${p[2]}</span>.</li>
+     <li>z = <span class="mono">(${d1(S.w[0])})(${d1(p[0])}) + (${d1(S.w[1])})(${d1(p[1])}) + (${d1(S.b)}) = ${d2(z)}</span>.</li>
+     <li>z is ${z >= 0 ? 'at least 0' : 'below 0'}, so ŷ = <span class="mono">${R.pred[S.P]}</span>, which is ${R.right[S.P] ? 'right' : 'wrong'}.</li>
+     <li>Over all ${R.n} points, ${R.k} are right: accuracy <span class="mono">${d2(R.acc)}</span>.</li>
+     <li>The line itself: <span class="mono">${GA.esc(boundaryText().replace('boundary: ', ''))}</span>.</li>`;
+  const f = v => v.toFixed(1);
+  document.getElementById('daxBox').innerHTML = `<span class="c">-- DAX: two calculated columns and a measure</span>
+z     = ${f(S.w[0])} * Points[x1] + ${f(S.w[1])} * Points[x2] + ${f(S.b)}
+class = IF ( Points[z] >= 0, 1, 0 )
+
+Accuracy =
+AVERAGEX ( Points,
+    IF ( Points[class] = Points[label], 1, 0 ) )`;
+  document.getElementById('sqlBox').innerHTML = `<span class="c">-- SQL</span>
+SELECT AVG(CASE WHEN
+         (CASE WHEN ${f(S.w[0])}*x1 + ${f(S.w[1])}*x2 + ${f(S.b)} >= 0
+               THEN 1 ELSE 0 END) = label
+       THEN 1.0 ELSE 0.0 END) AS accuracy
+FROM points;`;
+  if (!H()) document.getElementById('bridgeLine').innerHTML = `On the current points both return <b class="mono" id="bridgeacc">${d2(R.acc)}</b>, the same accuracy as the terminal.`;
+}
+
+// ---------- z is a distance ----------
+function renderGeo(R) {
+  const p = S.pts[S.P], z = R.z[S.P], ln = linePts(S.w, S.b), el = document.getElementById('distSentence'), n = v => `<span class="n">${v}</span>`;
+  const L = 30, Rr = 350, Tp = 8, B = 292, X = x => L + (x + 3) / 6 * (Rr - L), Y = y => Tp + (3 - y) / 6 * (B - Tp);
+  let h = `<defs><clipPath id="gc"><rect x="${L}" y="${Tp}" width="${Rr - L}" height="${B - Tp}"/></clipPath></defs>
+    <rect x="${L}" y="${Tp}" width="${Rr - L}" height="${B - Tp}" fill="#0a111a" stroke="#ffffff14"/>
+    <line class="ax" x1="${X(0)}" x2="${X(0)}" y1="${Tp}" y2="${B}"/><line class="ax" x1="${L}" x2="${Rr}" y1="${Y(0)}" y2="${Y(0)}"/>`;
+  if (!ln || H()) {
+    document.getElementById('geo').innerHTML = h + `<circle cx="${X(p[0])}" cy="${Y(p[1])}" r="7" fill="${p[2] ? '#ffc53d' : '#0090ff'}"/>`;
+    el.innerHTML = H() ? 'Hidden while you predict.' : 'Both weights are 0, so there is no line and no distance. Move w₁ or w₂.';
+    return;
+  }
+  const d = z / ln.n, fx = p[0] - d * S.w[0] / ln.n, fy = p[1] - d * S.w[1] / ln.n;
+  h += `<line x1="${X(ln.a[0])}" y1="${Y(ln.a[1])}" x2="${X(ln.c[0])}" y2="${Y(ln.c[1])}" stroke="#ffc53d" stroke-width="3" clip-path="url(#gc)"/>`;
+  if (S.ghost) { const g = linePts(S.ghost.w, S.ghost.b); if (g) h += `<line class="trail" x1="${X(g.a[0])}" y1="${Y(g.a[1])}" x2="${X(g.c[0])}" y2="${Y(g.c[1])}" stroke="#b0b4ba" stroke-width="2" stroke-dasharray="6 5" clip-path="url(#gc)"/>`; }
+  h += `<g clip-path="url(#gc)"><line x1="${X(p[0])}" y1="${Y(p[1])}" x2="${X(fx)}" y2="${Y(fy)}" stroke="#70b8ff" stroke-width="2.5" stroke-dasharray="5 4"/>`;
+  h += `<circle cx="${X(fx)}" cy="${Y(fy)}" r="4" fill="#70b8ff"/>`;
+  const ux = S.w[0] / ln.n, uy = S.w[1] / ln.n, gx = Math.max(-2.5, Math.min(2.5, ln.fx)), gy = Math.max(-2.5, Math.min(2.5, ln.fy));
+  h += arrow(X(gx), Y(gy), X(gx + ux), Y(gy + uy), '#edeef0') + '</g>';
+  h += `<circle cx="${X(p[0])}" cy="${Y(p[1])}" r="7.5" fill="${p[2] ? '#ffc53d' : '#0090ff'}" stroke="#0d1520" stroke-width="2"/>`;
+  h += `<text class="tk" x="${(X(p[0]) + X(fx)) / 2 + 8}" y="${(Y(p[1]) + Y(fy)) / 2}" style="fill:#70b8ff;font-size:12px">d = ${d2(d)}</text>`;
+  h += `<text class="tk" x="${X(p[0]) + 12}" y="${Y(p[1]) - 10}" style="fill:#edeef0;font-size:12px;font-weight:600">P</text>`;
+  document.getElementById('geo').innerHTML = h;
+  el.innerHTML = `P is ${n(d2(Math.abs(d)))} from the line${d < 0 ? ' on the class 0 side' : ''}. ‖w‖ = ${n(d2(ln.n))}, and ${n(d2(ln.n))} × ${n(d2(d))} = ${n(d2(ln.n * d))}, which is P's z.`;
+}
+function scaleAll(f) {
+  const nw = S.w.map(v => GA.r1(v * f)), nb = GA.r1(S.b * f);
+  if ([...nw, nb].some(v => Math.abs(v) > 3)) { document.getElementById('distSentence').textContent = 'That would go past the slider range of ±3. Make the numbers smaller first.'; return; }
+  if (f < 1 && [...S.w, S.b].some(v => Math.abs(GA.r1(v * f) * 2 - v) > 1e-9)) { document.getElementById('distSentence').textContent = 'Halving these would need more than one decimal. Try values that are even in the first decimal, like 1.2 or −0.4.'; return; }
+  markGhost(); S.w = nw; S.b = nb; changed();
+}
+document.getElementById('dbl').onclick = () => scaleAll(2);
+document.getElementById('half').onclick = () => scaleAll(0.5);
+
+// ---------- practice ----------
+function renderProblems(R) {
+  const probs = document.getElementById('probs');
+  if (!probs.dataset.built) {
+    probs.dataset.built = '1';
+    const w = [2, -1], b = 1, zA = w[0] * 0 + w[1] * 0 + b, zB = w[0] * -1 + w[1] * 1 + b;
+    probs.innerHTML = `
+    <div class="prob"><div class="tag">By hand</div>
+      <p>w = [2, −1], b = 1. Write the line as x₂ = …, then say which class the points (0, 0) and (−1, 1) get.</p>
+      <details><summary>Answer</summary><div class="ans">2x₁ − x₂ + 1 = 0, so x₂ = ${-w[0] / w[1]}x₁ + ${-b / w[1]}. At (0, 0): z = ${zA}, class ${zA >= 0 ? 1 : 0}. At (−1, 1): z = 2(−1) − 1 + 1 = ${zB}, class ${zB >= 0 ? 1 : 0}.</div></details></div>
+    <div class="prob"><div class="tag">Slider challenge</div>
+      <p>On the original points (press Reset), find weights and a bias that get all 12 right.</p>
+      <p class="live" id="chal"></p></div>
+    <div class="prob"><div class="tag">Read the geometry</div>
+      <p>Press "× 2 weights and bias" in section 5. What happens to the line, to P's z and to P's distance d? Explain before you press.</p>
+      <details><summary>Answer</summary><div class="ans">The line stays exactly where it was, because 2w₁x₁ + 2w₂x₂ + 2b = 0 is the same equation. d stays the same too. z doubles, because ‖w‖ doubles and z = ‖w‖ × d. A sigmoid on top would become more confident.</div></details></div>
+    <div class="prob"><div class="tag">Code reading</div>
+      <p>What does this print?</p>
+      <pre>import numpy as np
+print((np.array([0.5, -0.2, 0.0]) >= 0).astype(int))</pre>
+      <details><summary>Answer</summary><div class="ans"><code>[1 0 1]</code>. 0.5 and 0.0 are at least 0, −0.2 is not. Note 0.0 counts as class 1, because the rule is z ≥ 0. NumPy prints integer arrays without commas.</div></details></div>
+    <div class="prob"><div class="tag">ML / GenAI</div>
+      <p>You train a linear probe (one neuron) on 4096-number LLM embeddings to tell positive from negative reviews. How many parameters does it learn, and what does 94% test accuracy tell you?</p>
+      <details><summary>Answer</summary><div class="ans">${4096} weights + 1 bias = ${4096 + 1} parameters. 94% means a single hyperplane in the embedding space separates most positive from negative reviews, so the model has laid out sentiment almost linearly. It says nothing about why, and a non-linear probe scoring higher would mean part of the signal is not linear.</div></details></div>`;
+  }
+  const isBase = S.pts.length === BASE.length && S.pts.every((p, i) => p.every((v, j) => v === BASE[i][j]));
+  const ch = document.getElementById('chal');
+  ch.className = 'live' + (isBase && R.k === R.n ? ' ok' : '');
+  ch.textContent = H() ? 'Hidden while you predict.' : !isBase ? 'The points have changed. Press Reset to bring back the original 12.' : R.k === R.n ? `Solved: all 12 right with w = [${d1(S.w[0])}, ${d1(S.w[1])}], b = ${d1(S.b)}.` : `Now ${R.k} of 12 right.`;
+}
+
+// ---------- theory numbers ----------
+function renderTheory(R) {
+  const set = (id, v) => { document.getElementById(id).innerHTML = v; };
+  const p = S.pts[S.P], y = p[2], yh = R.pred[S.P], e = 0.1, dlt = y - yh;
+  if (!dlt) set('th-perc', `P is already right (y = ${y}, ŷ = ${yh}), so y − ŷ = 0 and nothing changes. Pick a red-ringed point to see an update.`);
+  else {
+    const nw = [S.w[0] + e * dlt * p[0], S.w[1] + e * dlt * p[1]], nb = S.b + e * dlt, nz = nw[0] * p[0] + nw[1] * p[1] + nb;
+    set('th-perc', `y − ŷ = ${dlt}, so w becomes [${d2(nw[0])}, ${d2(nw[1])}] and b becomes ${d2(nb)}. P's z moves from ${d2(R.z[S.P])} to ${d2(nz)}${(nz >= 0 ? 1 : 0) === y ? ', now on the right side' : ', closer to the right side'}.`);
+  }
+  set('th-line', H() ? 'hidden while you predict.' : S.w[1] !== 0 ? `slope ${d2(-S.w[0] / S.w[1])}, intercept ${d2(-S.b / S.w[1])}.` : S.w[0] !== 0 ? `w₂ is 0, so the line is vertical at x₁ = ${d2(-S.b / S.w[0])}.` : 'both weights are 0, so there is no line.');
+  const n = Math.hypot(S.w[0], S.w[1]);
+  set('th-dist', n ? `‖w‖ = ${d2(n)}, so the line is ${d2(Math.abs(S.b) / n)} from the origin.` : 'both weights are 0, so there is no line.');
+  set('th-half', show(1 / (1 + Math.exp(0)), 1));
+  const z90 = Math.log(0.9 / 0.1);
+  set('th-z90', show(z90, 2)); set('th-d90', n ? `${d2(z90 / n)}` : 'nowhere (no line)');
+  set('th-imb', `${show(95 / 100 * 100, 0)}%`);
+}
+
+// ---------- play / step ----------
+let timer = null;
+const playBtn = document.getElementById('play');
+function stop() { S.playing = false; clearTimeout(timer); playBtn.textContent = 'Play'; }
+function go(step) { S.step = Math.max(0, Math.min(LAST, step)); render(); }
+function tick() {
+  if (!S.playing) return;
+  if (S.step >= LAST) { stop(); render(); scoreGuess(); return; }
+  go(S.step + 1); timer = setTimeout(tick, 1500);
+}
+function play(first = 1500) { panel.exit(); S.focus = null; S.playing = true; playBtn.textContent = 'Pause'; go(0); timer = setTimeout(tick, first); }
+playBtn.onclick = () => { if (S.playing) { stop(); render(); return; } play(); };
+document.getElementById('prev').onclick = () => { stop(); go(S.step - 1); };
+document.getElementById('next').onclick = () => { stop(); go(S.step + 1); };
+const dots = document.getElementById('dots');
+for (let i = 0; i < NSTEPS; i++) dots.appendChild(document.createElement('i'));
+function resetAll() {
+  panel.exit(); stop(); markGhost();
+  S.pts = BASE.map(p => [...p]); S.w = [...START.w]; S.b = START.b; S.P = START.P; S.step = LAST;
+  S.focus = null; S.predicting = false; S.broken = null; showPred(); showBreak(''); render();
+}
+document.getElementById('reset').onclick = resetAll;
+
+// ---------- tap to follow ----------
+function setFocus(f) { stop(); S.step = LAST; S.focus = S.focus === f ? null : f; render(); }
+const mathEl = document.getElementById('math');
+mathEl.addEventListener('click', ev => { const t = ev.target.closest('[data-f]'); if (t) setFocus(t.dataset.f); });
+mathEl.addEventListener('keydown', ev => { const t = ev.target.closest('[data-f]'); if (t && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); setFocus(t.dataset.f); } });
+
+// ---------- ghost trail ----------
+let ghostTimer = null;
+function markGhost() {
+  if (!S.ghost) S.ghost = { w: [...S.w], b: S.b };
+  clearTimeout(ghostTimer);
+  ghostTimer = setTimeout(() => { S.ghost = null; render(); }, 2200);
+}
+
+// ---------- tabs ----------
+for (const t of document.querySelectorAll('.tab-b')) t.addEventListener('click', () => {
+  for (const o of document.querySelectorAll('.tab-b')) { o.setAttribute('aria-selected', String(o === t)); document.getElementById(o.dataset.tab).hidden = o !== t; }
+});
+
+// ---------- predict ----------
+const predOut = document.getElementById('predOut');
+function showPred() { document.getElementById('predIdle').hidden = S.predicting; document.getElementById('predAsk').hidden = !S.predicting; }
+document.getElementById('predStart').onclick = () => {
+  stop(); panel.exit(); S.focus = null; S.predicting = true; S.guess = null; S.step = LAST;
+  predOut.textContent = ''; showPred(); render();
+  const g = document.getElementById('guess'); g.value = ''; g.focus();
+};
+document.getElementById('predReveal').onclick = () => {
+  const g = parseFloat(document.getElementById('guess').value);
+  if (!Number.isFinite(g)) { predOut.className = 'live'; predOut.textContent = 'Type a number first, like 0.5 or -1.2.'; return; }
+  S.guess = g; S.predicting = false; showPred();
+  predOut.className = 'live'; predOut.textContent = 'Watch the neuron work it out…';
+  play(1100);
+};
+document.getElementById('guess').addEventListener('keydown', e => { if (e.key === 'Enter') document.getElementById('predReveal').click(); });
+function scoreGuess() {
+  if (S.guess === null) return;
+  const R = compute(), z = R.z[S.P], off = Math.abs(S.guess - z), sideOk = (S.guess >= 0) === (z >= 0);
+  const verdict = off < 0.005 ? 'Exact.' : off < 0.05 ? 'Very close.' : sideOk ? 'Right side of the line, keep working on the number.' : 'Wrong side of the line. Check the signs.';
+  predOut.className = 'live' + (off < 0.05 ? ' ok' : '');
+  predOut.textContent = `You said ${d2(S.guess)}. The real z is ${d2(z)}, off by ${d2(off)}. ${verdict}`;
+  S.guess = null;
+}
+
+// ---------- nudge ----------
+let nudgeK = 'w1';
+const pick = document.getElementById('nudgePick');
+pick.innerHTML = [['w1', 'w₁'], ['w2', 'w₂'], ['b', 'b']].map(([k, t], i) => `<button class="chip-b" data-k="${k}" aria-pressed="${i === 0}">${t}</button>`).join('');
+pick.addEventListener('click', e => {
+  const b = e.target.closest('[data-k]'); if (!b) return;
+  nudgeK = b.dataset.k; for (const o of pick.children) o.setAttribute('aria-pressed', String(o === b));
+});
+document.getElementById('nudgeGo').onclick = () => {
+  const h = 0.01, w2 = [...S.w], b2 = nudgeK === 'b' ? S.b + h : S.b;
+  if (nudgeK === 'w1') w2[0] += h; if (nudgeK === 'w2') w2[1] += h;
+  const p = S.pts[S.P], before = compute().z[S.P], after = compute(S.pts, w2, b2).z[S.P], ratio = (after - before) / h;
+  const name = { w1: 'w₁', w2: 'w₂', b: 'b' }[nudgeK], why = { w1: `x₁ of P = ${d1(p[0])}`, w2: `x₂ of P = ${d1(p[1])}`, b: '1, because b is added straight on' }[nudgeK];
+  document.getElementById('nudgeOut').innerHTML =
+    `<div class="nrow"><span>P's z before</span><b>${show(before, 4)}</b></div>
+     <div class="nrow"><span>after ${name} + 0.01</span><b>${show(after, 4)}</b></div>
+     <div class="nrow hl"><span>change ÷ 0.01</span><b>${show(ratio, 2)}</b></div>
+     <div class="nrow"><span>line before</span><b>${GA.esc(boundaryText().replace('boundary: ', ''))}</b></div>
+     <div class="nrow"><span>line after</span><b>${GA.esc(boundaryText(w2, b2).replace('boundary: ', ''))}</b></div>
+     <p>The ratio equals ${why}: that is ∂z/∂${name}, the derivative. ${nudgeK === 'b' ? 'The line slid a little without turning.' : 'The line turned a little.'} Training (Part 2) makes thousands of moves like this, each in the direction that fixes mistakes.</p>`;
+  stop(); S.step = LAST; S.focus = nudgeK; render();
+};
+
+// ---------- break it ----------
+const brkOut = document.getElementById('brkOut');
+function showBreak(msg) { brkOut.innerHTML = msg; document.getElementById('brkUndo').hidden = !S.broken; }
+function breakIt(change, msg) {
+  panel.exit(); stop(); markGhost();
+  if (!S.broken) S.broken = { pts: S.pts.map(p => [...p]), w: [...S.w], b: S.b, P: S.P };
+  change(); S.focus = null; S.step = LAST; render(); showBreak(msg());
+}
+document.getElementById('brkBias').onclick = () => breakIt(() => { S.b = 0; },
+  () => `<b>No bias.</b> The line now has to pass through (0, 0). Turn w₁ and w₂ as you like: it can rotate but never slide. With these points you get ${compute().k} of ${S.pts.length}; data that is not centred on the origin often needs the bias to be split at all.`);
+document.getElementById('brkW').onclick = () => breakIt(() => { S.w = [0, 0]; },
+  () => `<b>Both weights are 0.</b> z = b for every point, so there is no line and every point gets class ${S.b >= 0 ? 1 : 0}. Accuracy is just the share of that class: ${d2(compute().acc)}.`);
+document.getElementById('brkFlip').onclick = () => breakIt(() => { S.w = S.w.map(v => -v + 0); S.b = -S.b + 0; },
+  () => { const R = compute(); return `<b>Every sign flipped.</b> The line is in the same place, but w now points the other way, so the two sides swap classes. Accuracy went to ${d2(R.acc)}, which is 1 minus what it was. The direction of w is what says which side is class 1.`; });
+document.getElementById('brkXor').onclick = () => breakIt(() => { S.pts = XOR.map(p => [...p]); S.P = 0; },
+  () => `<b>XOR points.</b> Yellow sits in two opposite corners, blue in the other two. Try every slider: no single straight line gets all 8 right. Right now ${compute().k} of 8. This is the limit of one neuron; Lesson 1.5 solves it with a hidden layer.`);
+document.getElementById('brkUndo').onclick = () => {
+  markGhost(); const o = S.broken; S.pts = o.pts; S.w = o.w; S.b = o.b; S.P = o.P; S.broken = null;
+  render(); showBreak('Back to your setup.');
+};
+
+let panel = null;
+function render() {
+  const R = compute();
+  for (const s of sliders) s.sync();
+  renderPlane(R); renderMath(R); renderCode(); renderTerm(R); renderTable(R); renderWalk(R); renderGeo(R); renderProblems(R); renderTheory(R);
+  document.getElementById('sentence').innerHTML = sentence(R);
+  [...dots.children].forEach((d, i) => d.classList.toggle('on', i === S.step));
+  const atStart = S.b === START.b && S.w.every((v, i) => v === START.w[i]) && S.P === START.P &&
+    S.pts.length === BASE.length && S.pts.every((p, i) => p.every((v, j) => v === BASE[i][j]));
+  document.getElementById('reset').disabled = atStart;
+}
+panel = GA.codePanel({
+  editor: document.getElementById('editor'), area: document.getElementById('area'),
+  runBtn: document.getElementById('runpy'), editBtn: document.getElementById('edit'),
+  check: document.getElementById('check'), code: plainCode, expected: () => outputLines(),
+  showOutput: text => { term.innerHTML = `<span class="prompt">$ python classify.py</span>\n` + text.split('\n').map(l => `<span class="out">${GA.esc(l)}</span>`).join(''); },
+  reset: render,
+});
+document.getElementById('pre1').textContent = `z = 1·3 + 2·1 − 1 = ${1 * 3 + 2 * 1 - 1}.`;
+document.getElementById('pre2').textContent = `x₂ = −2x₁ + 4. Move everything except x₂ to the other side and flip the signs. This is how the lab turns a neuron into a line.`;
+GA.notes();
+GA.theory();
+GA.lessonNav('1.3', '../');
+render();
+
+// used by build/check.mjs
+window.__lab = {
+  code: plainCode,
+  terminal: () => [...term.querySelectorAll('.out')].map(e => e.textContent).join('\n'),
+  compare(out) {
+    const L = out.trim().split('\n'), bad = [], t = id => document.getElementById(id).textContent.replace(/−/g, '-');
+    const mz = L[0].match(/z = (\S+) -> class (\d)/), ma = L[1].match(/correct: (\d+) of (\d+)/), acc = L[2].split(': ')[1];
+    if (!mz || !ma) return ['could not read the Python output'];
+    if (t('mathz') !== mz[1]) bad.push(`formula z shows ${t('mathz')}, Python says ${mz[1]}`);
+    if (t('tblz') !== mz[1]) bad.push(`table z shows ${t('tblz')}, Python says ${mz[1]}`);
+    if (t('mathc') !== mz[2]) bad.push(`formula class shows ${t('mathc')}, Python says ${mz[2]}`);
+    if (t('matha') !== `${ma[1]} of ${ma[2]} = ${acc}`) bad.push(`formula accuracy shows ${t('matha')}, Python says ${ma[1]} of ${ma[2]} = ${acc}`);
+    if (t('tblacc') !== acc) bad.push(`table accuracy shows ${t('tblacc')}, Python says ${acc}`);
+    if (t('bridgeacc') !== acc) bad.push(`bridge accuracy shows ${t('bridgeacc')}, Python says ${acc}`);
+    const line = L[3].replace('boundary: ', '').replace(' * x1 + ', '·x₁ + ').replace('x2 = ', 'x₂ = ').replace('x1 = ', 'x₁ = ');
+    if (t('mathl') !== line) bad.push(`formula line shows ${t('mathl')}, Python says ${line}`);
+    return bad;
+  },
+};
+</script>
+</body>
+</html>

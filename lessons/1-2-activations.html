@@ -495,7 +495,7 @@ function slopeLine(k, z, a, s) {
 const IDX = { step: 0, sigmoid: 1, tanh: 2, relu: 3, none: 4 };
 function codeLines() {
   const zt = T(S.z < 0 ? 'nu neg' : 'nu', S.z.toFixed(1));
-  const pr = (label, a, slope) => [T('f', 'print'), T('', '('), T('s', `f"${label} a = {${a}:.4f}   slope = ${slope}"`), T('', ')')];
+  const pr = (label, a, slope) => [T('f', 'print'), T('', '('), T('s', `f"${label} {${a}:.4f}  ${slope}"`), T('', ')')];
   return [
     [T('k', 'import'), T('', ' numpy '), T('k', 'as'), T('', ' np')],
     [],
@@ -507,26 +507,32 @@ function codeLines() {
     [T('', 'a_relu    = '), T('f', 'max'), T('', '('), T('nu', '0.0'), T('', ', z)')],
     [T('', 'a_none    = z'), T('c', '  # no activation')],
     [],
+    [T('', 's_sigmoid = a_sigmoid * ('), T('nu', '1'), T('', ' - a_sigmoid)'), T('c', '  # slopes')],
+    [T('', 's_tanh    = '), T('nu', '1'), T('', ' - a_tanh**'), T('nu', '2')],
+    [T('', 's_relu    = '), T('nu', '1.0'), T('k', ' if'), T('', ' z > '), T('nu', '0'), T('k', ' else'), T('nu', ' 0.0')],
+    [],
+    [T('f', 'print'), T('', '('), T('s', '"name    a       slope"'), T('', ')')],
     pr('step   ', 'a_step', '0.0000'),
-    pr('sigmoid', 'a_sigmoid', '{a_sigmoid * (1 - a_sigmoid):.4f}'),
-    pr('tanh   ', 'a_tanh', '{1 - a_tanh**2:.4f}'),
-    pr('relu   ', 'a_relu', '{1.0 if z > 0 else 0.0:.4f}'),
+    pr('sigmoid', 'a_sigmoid', '{s_sigmoid:.4f}'),
+    pr('tanh   ', 'a_tanh', '{s_tanh:.4f}'),
+    pr('relu   ', 'a_relu', '{s_relu:.4f}'),
     pr('none   ', 'a_none', '1.0000'),
   ];
 }
 const plainCode = () => GA.plain(codeLines());
 function outputLines() {
-  return ORDER.map(k => { const { a, s } = val(k, S.z); return `${k.padEnd(7)} a = ${py(a, 4)}   slope = ${py(s, 4)}`; });
+  return ['name    a       slope', ...ORDER.map(k => { const { a, s } = val(k, S.z); return `${k.padEnd(7)} ${py(a, 4)}  ${py(s, 4)}`; })];
 }
 function renderCode() {
   const i = IDX[S.f], F = S.focus;
-  const hl = F === 'z' ? [2] : F === 'mid' || F === 'a' ? [4 + i] : F === 's' ? [10 + i] : S.step === 0 ? [2] : S.step < 3 ? [4 + i] : [10 + i];
+  const sl = i >= 1 && i <= 3 ? [9 + i, 15 + i] : [15 + i];
+  const hl = F === 'z' ? [2] : F === 'mid' || F === 'a' ? [4 + i] : F === 's' ? sl : S.step === 0 ? [2] : S.step < 3 ? [4 + i] : sl;
   if (!panel || !panel.editing) document.getElementById('code').innerHTML = GA.codeHTML(codeLines(), hl);
 }
 const term = document.getElementById('term');
 function renderTerm() {
   if (H()) { term.innerHTML = `<span class="prompt">$ python activations.py</span>\n<span class="prompt">(output hidden while you predict)</span>`; return; }
-  const show_ = S.step >= 2, mark = S.playing || S.focus === 'a' || S.focus === 's' ? IDX[S.f] : -1;
+  const show_ = S.step >= 2, mark = S.playing || S.focus === 'a' || S.focus === 's' ? IDX[S.f] + 1 : -1;
   term.innerHTML = `<span class="prompt">$ python activations.py</span>\n` +
     (show_ ? outputLines().map((l, i) => `<span class="out${i === mark ? ' new' : ''}">${GA.esc(l)}</span>`).join('') : '<span class="cursor"></span>');
 }
@@ -825,7 +831,7 @@ window.__lab = {
   code: plainCode,
   terminal: () => [...term.querySelectorAll('.out')].map(e => e.textContent).join('\n'),
   compare(out) {
-    const bad = [], rows = Object.fromEntries(out.trim().split('\n').map(l => { const m = l.match(/^(\w+)\s+a = (\S+)\s+slope = (\S+)$/); return m ? [m[1], [m[2], m[3]]] : [l, null]; }));
+    const bad = [], rows = Object.fromEntries(out.trim().split('\n').map(l => { const m = l.match(/^(\w+)\s+(\S+)\s+(\S+)$/); return m ? [m[1], [m[2], m[3]]] : [l, null]; }));
     const t = id => document.getElementById(id).textContent.replace('−', '-');
     for (const k of ORDER) {
       if (!rows[k]) { bad.push(`no Python line for ${k}`); continue; }
