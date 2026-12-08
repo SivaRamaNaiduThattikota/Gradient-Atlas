@@ -204,8 +204,9 @@ for (const [id, , , href] of lessons) {
   if (Math.min(fitL.left, fitL.right) < 0.85 * Math.max(fitL.left, fitL.right)) fails.push(`${id}: lab columns end ${Math.abs(fitL.left - fitL.right)}px apart on a laptop, leaving an empty gap`);
   // the main visual must grow until it fills the column or the lab fills the screen, never sit small with space around it
   const viz = await desk.evaluate(() => { const L = document.querySelector('.lab .left'), v = L && L.querySelector('.viz'); if (!v) return null;
-    return { vw: v.getBoundingClientRect().width, cw: L.getBoundingClientRect().width - 32, lh: L.getBoundingClientRect().height }; });
+    const r = v.getBoundingClientRect(); return { vw: r.width, vh: r.height, cw: L.getBoundingClientRect().width - 32, lh: L.getBoundingClientRect().height }; });
   if (!viz) fails.push(`${id}: the lab's main visual is not marked .viz`);
+  else if (viz.vw / viz.vh > 1.05 && viz.vw < 0.78 * viz.cw) fails.push(`${id}: lab visual is only ${Math.round(viz.vw)}px of a ${Math.round(viz.cw)}px column: make it wider, not taller`);
   else if (viz.vw < 0.95 * viz.cw && viz.lh < 640) fails.push(`${id}: lab visual is only ${Math.round(viz.vw)}px wide in a ${Math.round(viz.cw)}px column while the lab has room to grow`);
   if (fitL.sym > 140) fails.push(`${id}: a symbol card is ${fitL.sym}px tall on a laptop (max 140)`);
   for (const i of bare) fails.push(`${id}: visual card #${i} below the lab has no sliders`);
