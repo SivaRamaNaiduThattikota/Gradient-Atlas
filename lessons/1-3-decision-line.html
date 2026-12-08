@@ -172,7 +172,7 @@
 <div class="card slope">
   <p class="sentence" id="distSentence" style="font-size:clamp(20px,5.4vw,26px);min-height:0"></p>
   <svg class="plot" id="geo" viewBox="0 0 360 300" role="img" aria-label="Point P, its distance to the decision line, and the weight arrow"></svg>
-  <div class="tool-row" style="margin-top:12px"><button class="primary vplay" id="geoPlay">▶ Play: walk across the line</button><button class="ghost" id="dbl">× 2 weights and bias</button><button class="ghost" id="half">÷ 2</button></div>
+  <div class="tool-row" style="margin-top:12px"><button class="primary vplay" id="geoPlay">▶ Play: walk across the line</button><button class="vstep" data-for="geoPlay" data-dir="-1" aria-label="Step back">‹</button><button class="vstep" data-for="geoPlay" data-dir="1" aria-label="Step forward">›</button><button class="ghost" id="dbl">× 2 weights and bias</button><button class="ghost" id="half">÷ 2</button></div>
   <div style="margin-top:4px"><button class="i-btn" data-note="n-geo" aria-label="Why z equals length times distance">i</button> <span class="muted" style="font-size:14px">Why is z = ‖w‖ × d?</span></div>
   <div class="i-note" id="n-geo" hidden>
     <span class="t">The short proof</span>
@@ -578,7 +578,8 @@ function drawGeoAnim(t) {
   const q = v => `<span class="n">${show(v, 2)}</span>`;
   document.getElementById('distSentence').innerHTML = `The walker is ${q(Math.abs(s))} from the line on the class ${s >= 0 ? 1 : 0} side, so z = ${q(n)} × ${q(s)} = ${q(n * s)}. It is exactly 0 on the line.`;
 }
-GA.playButton(document.getElementById('geoPlay'), 3000, t => drawGeoAnim(t), () => { drawGeoAnim(null); render(); });
+let geoT = null;
+GA.stepper('geoPlay', { ms: 3000, steps: 20, frame: t => { geoT = t; drawGeoAnim(t); }, end: () => { geoT = null; render(); } });
 
 function scaleAll(f) {
   const nw = S.w.map(v => GA.r1(v * f)), nb = GA.r1(S.b * f);
@@ -755,6 +756,7 @@ function render() {
   const R = compute();
   for (const s of sliders) s.sync();
   renderPlane(R); renderMath(R); renderCode(); renderTerm(R); renderTable(R); renderWalk(R); renderGeo(R); renderProblems(R); renderTheory(R);
+  if (geoT !== null) drawGeoAnim(geoT);
   document.getElementById('sentence').innerHTML = sentence(R);
   [...dots.children].forEach((d, i) => d.classList.toggle('on', i === S.step));
   const atStart = S.b === START.b && S.w.every((v, i) => v === START.w[i]) && S.P === START.P &&

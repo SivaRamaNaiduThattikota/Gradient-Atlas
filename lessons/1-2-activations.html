@@ -165,7 +165,7 @@
 <div class="card">
   <div class="tiles" id="tiles"></div>
   <div class="sliders" id="sliders2" style="margin-top:14px"></div>
-  <div class="tool-row" style="margin-top:10px"><button class="ghost" id="sweep">▶ Sweep z from −6 to 6</button>
+  <div class="tool-row" style="margin-top:10px"><button class="primary vplay" id="sweep">▶ Sweep z from −6 to 6</button><button class="vstep" data-for="sweep" data-dir="-1" aria-label="Step back">‹</button><button class="vstep" data-for="sweep" data-dir="1" aria-label="Step forward">›</button>
     <button class="i-btn" data-note="n-tiles" aria-label="What to look for">i</button> <span class="muted" style="font-size:14px">What to look for</span></div>
   <div class="i-note" id="n-tiles" hidden>
     <span class="t">What to look for</span>
@@ -183,7 +183,7 @@
   <p class="sentence" id="chainSentence" style="font-size:clamp(20px,5.4vw,26px);min-height:0"></p>
   <svg class="plot" id="chain" viewBox="0 0 360 236" role="img" aria-label="Output of two neurons against x"></svg>
   <div class="sliders two" id="sliders3"></div>
-  <div class="vplay-row"><button class="primary vplay" id="chainPlay">▶ Play: trace x from −3 to 3</button></div>
+  <div class="vplay-row"><button class="primary vplay" id="chainPlay">▶ Play: trace x from −3 to 3</button><button class="vstep" data-for="chainPlay" data-dir="-1" aria-label="Step back">‹</button><button class="vstep" data-for="chainPlay" data-dir="1" aria-label="Step forward">›</button></div>
   <div style="margin-top:12px"><button class="i-btn" data-note="n-chain" aria-label="Why no activation gives a line">i</button> <span class="muted" style="font-size:14px">Why does "none" give a straight line?</span></div>
   <div class="i-note" id="n-chain" hidden>
     <span class="t">The algebra</span>
@@ -619,7 +619,8 @@ function drawChainAnim(t) {
   const n = v => `<span class="n">${show(v, 2)}</span>`;
   document.getElementById('chainSentence').innerHTML = `x = ${n(x)}: neuron 1 gives ${n(n1)}, neuron 2 gives ${n(n2)}, so out = ${n(out)}.`;
 }
-GA.playButton(document.getElementById('chainPlay'), 4500, t => drawChainAnim(t), () => { drawChainAnim(null); render(); });
+let chainT = null;
+GA.stepper('chainPlay', { ms: 4500, steps: 24, frame: t => { chainT = t; drawChainAnim(t); }, end: () => { chainT = null; render(); } });
 
 // ---------- practice problems ----------
 function renderProblems() {
@@ -676,23 +677,14 @@ function resetAll() {
 }
 document.getElementById('reset').onclick = resetAll;
 
-// ---------- sweep ----------
-let sweepT = null, sweepBack = null;
-function stopSweep() {
-  if (!sweepT) return;
-  clearInterval(sweepT); sweepT = null; S.z = sweepBack;
-  document.getElementById('sweep').textContent = '▶ Sweep z from −6 to 6';
-}
-document.getElementById('sweep').onclick = () => {
-  if (sweepT) { stopSweep(); render(); return; }
-  stop(); sweepBack = S.z; let z = -6;
-  document.getElementById('sweep').textContent = '■ Stop';
-  sweepT = setInterval(() => {
-    S.z = GA.r1(z); S.step = LAST; render();
-    z += 0.1;
-    if (z > 6.05) { stopSweep(); render(); }
-  }, 40);
-};
+// ---------- sweep: Play plus manual steps of 0.5 ----------
+let sweepBack = null;
+const sweeper = GA.stepper('sweep', { ms: 5000, steps: 24, frame: (t, manual) => {
+  if (manual) sweepBack = null; else if (sweepBack === null) { sweepBack = S.z; stop(); }
+  const z = GA.r1(-6 + 12 * t);
+  if (z !== S.z || S.step !== LAST) { S.z = z; S.step = LAST; render(); }
+}, end: () => { if (sweepBack !== null) { S.z = sweepBack; sweepBack = null; } render(); } });
+function stopSweep() { sweepBack = null; if (sweeper.running) sweeper.stop(); }
 
 // ---------- tap to follow ----------
 function setFocus(f) { stop(); S.step = LAST; S.focus = S.focus === f ? null : f; render(); }
@@ -823,6 +815,7 @@ function render() {
   for (const s of sliders) s.sync();
   for (const b of fpick.children) b.setAttribute('aria-pressed', String(b.dataset.pick === S.f));
   renderPlot(); renderMath(); renderCode(); renderTerm(); renderTable(); renderTiles(); renderWalk(); renderChain(); renderProblems(); renderTheory();
+  if (chainT !== null) drawChainAnim(chainT);
   document.getElementById('sentence').innerHTML = sentence();
   [...dots.children].forEach((d, i) => d.classList.toggle('on', i === S.step));
   const atStart = S.z === START.z && S.f === START.f && Object.keys(START.ch).every(k => S.ch[k] === START.ch[k]);

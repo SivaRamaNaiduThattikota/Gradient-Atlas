@@ -116,6 +116,10 @@ for (const [id, , , href] of lessons) {
     await page.click('#brkUndo'); await check('undo');
     if (await page.locator('#reset').isEnabled()) await page.click('#reset');
   }
+  for (const b of await page.locator('.vstep').all()) { await b.scrollIntoViewIfNeeded(); await b.click(); }
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight)); await page.waitForTimeout(300);
+  if (!(await page.locator('.totop').isVisible())) fails.push(`${id}: no back-to-top arrow after scrolling down`);
+  else { await page.click('.totop'); await page.waitForTimeout(1200); if (await page.evaluate(() => window.scrollY) > 50) fails.push(`${id}: back-to-top arrow did not scroll up`); }
   for (const b of await page.locator('.vplay').all()) {
     await b.scrollIntoViewIfNeeded(); await b.click(); await page.waitForTimeout(500);
     if (!/Stop/.test(await b.innerText())) fails.push(`${id}: visual Play did not start`);

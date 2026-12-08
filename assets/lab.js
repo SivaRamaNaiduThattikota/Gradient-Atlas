@@ -166,8 +166,9 @@ const GA = (() => {
     const all = ROADMAP.flatMap(p => p.lessons), built = all.filter(l => l[3]).length;
     const wrap = document.createElement('div');
     wrap.className = 'lmenu';
-    wrap.innerHTML = `<button class="lm-btn" aria-expanded="false" aria-haspopup="true">${built} / ${all.length} lessons <span aria-hidden="true">▾</span></button>
-      <div class="lm-panel" hidden><a class="lm-home" href="${root}index.html">Home and full roadmap</a>` +
+    const me = all.find(l => l[0] === id), label = me ? `${me[0]} · ${me[1]}` : 'All lessons';
+    wrap.innerHTML = `<button class="lm-btn" aria-expanded="false" aria-haspopup="true" title="${label}"><span class="lm-cur">${label}</span> <span aria-hidden="true">▾</span></button>
+      <div class="lm-panel" hidden><a class="lm-home" href="${root}index.html">Home and full roadmap</a><div class="lm-count">${built} of ${all.length} lessons built</div>` +
       ROADMAP.map(p => `<div class="lm-part"><b>Part ${p.part} · ${p.title} <em>${p.accent}</em></b>` +
         p.lessons.map(([lid, t, , href]) => lid === id ? `<span class="lm-l here">${lid} · ${t}</span>`
           : href ? `<a class="lm-l" href="${root}${href}">${lid} · ${t}</a>` : `<span class="lm-l soon">${lid} · ${t}</span>`).join('') + '</div>').join('') +
@@ -178,6 +179,18 @@ const GA = (() => {
     btn.addEventListener('click', e => { e.stopPropagation(); set(panel.hidden); });
     document.addEventListener('click', e => { if (!wrap.contains(e.target)) set(false); });
     document.addEventListener('keydown', e => { if (e.key === 'Escape') set(false); });
+    toTop();
+  }
+
+  // a round arrow, bottom right, that appears once you scroll down and takes you back to the top
+  function toTop() {
+    if (document.querySelector('.totop')) return;
+    const b = document.createElement('button');
+    b.className = 'totop'; b.setAttribute('aria-label', 'Back to the top'); b.textContent = '↑'; b.hidden = true;
+    b.addEventListener('click', () => window.scrollTo({ top: 0, behavior: 'smooth' }));
+    document.body.appendChild(b);
+    const show = () => { b.hidden = window.scrollY < 500; };
+    window.addEventListener('scroll', show, { passive: true }); show();
   }
 
   // run onFrame(t) for t from 0 to 1 over ms; returns a stop function
@@ -204,5 +217,25 @@ const GA = (() => {
     });
   }
 
-  return { menu, anim, playButton, theory, slider, lessonNav, py, show, r1, sgn, col, esc, notes, tok, plain, codeHTML, runPython, codePanel };
+  // Play plus manual ‹ › for a visual. frame(t, manual) draws position t (0…1); end() runs when Play
+  // finishes or is stopped. The ‹ › buttons are any .vstep[data-for=<play id>].
+  function stepper(playId, { ms, steps, frame, end }) {
+    const btn = document.getElementById(playId), label = btn.textContent;
+    let stopFn = null, pos = null;
+    btn.addEventListener('click', () => {
+      if (stopFn) { stopFn(); return; }
+      btn.textContent = '■ Stop';
+      stopFn = anim(ms, t => { pos = t; frame(t, false); }, () => { stopFn = null; btn.textContent = label; end(); });
+    });
+    for (const s of document.querySelectorAll(`.vstep[data-for="${playId}"]`)) s.addEventListener('click', () => {
+      const dir = +s.dataset.dir;
+      if (stopFn) stopFn();
+      const k = pos === null ? (dir > 0 ? 0 : steps) : Math.round(pos * steps);
+      pos = Math.max(0, Math.min(steps, k + dir)) / steps;
+      frame(pos, true);
+    });
+    return { stop() { if (stopFn) stopFn(); }, get running() { return !!stopFn; } };
+  }
+
+  return { menu, anim, playButton, stepper, theory, slider, lessonNav, py, show, r1, sgn, col, esc, notes, tok, plain, codeHTML, runPython, codePanel };
 })();

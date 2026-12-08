@@ -163,7 +163,7 @@
   <p class="sentence" id="slopeSentence" style="font-size:clamp(20px,5.4vw,26px);min-height:0"></p>
   <svg class="plot" id="plot" viewBox="0 0 360 236" role="img" aria-label="z plotted against x1"></svg>
   <div class="sliders two" id="sliders2"></div>
-  <div class="vplay-row"><button class="primary vplay" id="slopePlay">▶ Play: slide x₁</button><button class="ghost reset2" aria-label="Reset all sliders to the starting values">↺ Reset sliders</button></div>
+  <div class="vplay-row"><button class="primary vplay" id="slopePlay">▶ Play: slide x₁</button><button class="vstep" data-for="slopePlay" data-dir="-1" aria-label="Step back">‹</button><button class="vstep" data-for="slopePlay" data-dir="1" aria-label="Step forward">›</button><button class="ghost reset2" aria-label="Reset all sliders to the starting values">↺ Reset sliders</button></div>
   <div style="margin-top:12px"><button class="i-btn" data-note="n-slope" aria-label="Why the line is straight">i</button> <span class="muted" style="font-size:14px">Why is it a straight line?</span></div>
   <div class="i-note" id="n-slope" hidden>
     <span class="t">Slope and intercept</span>
@@ -530,13 +530,14 @@ function renderPlot(R) {
 
 // Play drives the real x1 from -1 to 1 in slider steps, so the lab, the code and the output all move with it
 let slopeBack = null;
-GA.playButton(document.getElementById('slopePlay'), 4200, t => {
-  if (slopeBack === null) { slopeBack = S.x[0]; stop(); panel.exit(); S.focus = null; S.step = LAST; }
+GA.stepper('slopePlay', { ms: 4200, steps: 20, frame: (t, manual) => {
+  if (manual) { slopeBack = null; stop(); panel.exit(); S.focus = null; S.step = LAST; }
+  else if (slopeBack === null) { slopeBack = S.x[0]; stop(); panel.exit(); S.focus = null; S.step = LAST; }
   const x = GA.r1(-1 + 2 * t);
   if (x !== S.x[0]) { S.x[0] = x; render(); }
   const R = compute(S.x, S.w, S.b), rest = S.w[1] * S.x[1] + S.w[2] * S.x[2] + S.b;
   document.getElementById('slopeSentence').innerHTML = `x₁ = <span class="n">${d1(x)}</span>, so z = ${d1(S.w[0])} × ${d1(x)} + (${d2(rest)}) = <span class="n">${d2(R.z)}</span>. Each step of 0.1 to the right adds ${show(S.w[0] * 0.1, 2)}: the slope at work.`;
-}, () => { if (slopeBack !== null) { S.x[0] = slopeBack; slopeBack = null; } render(); });
+}, end: () => { if (slopeBack !== null) { S.x[0] = slopeBack; slopeBack = null; } render(); } });
 
 // ---------- practice problems (answers computed, not typed) ----------
 function renderProblems(R) {

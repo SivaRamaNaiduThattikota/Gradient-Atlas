@@ -163,7 +163,7 @@
 <div class="card slope">
   <p class="sentence" id="regSentence" style="font-size:clamp(20px,5.4vw,26px);min-height:0"></p>
   <svg class="plane" id="reg" viewBox="0 0 360 360" role="img" aria-label="Three lines, one per neuron, and the input point x"></svg>
-  <div class="vplay-row"><button class="primary vplay" id="regPlay">▶ Play: walk x around a circle</button>
+  <div class="vplay-row"><button class="primary vplay" id="regPlay">▶ Play: walk x around a circle</button><button class="vstep" data-for="regPlay" data-dir="-1" aria-label="Step back">‹</button><button class="vstep" data-for="regPlay" data-dir="1" aria-label="Step forward">›</button>
     <button class="i-btn" data-note="n-reg" aria-label="How to read the colours">i</button> <span class="muted" style="font-size:14px">How to read the colours</span></div>
   <div class="i-note" id="n-reg" hidden>
     <span class="t">Reading the picture</span>
@@ -500,19 +500,13 @@ function renderReg(R) {
   svg.addEventListener('pointercancel', () => { drag = false; });
 })();
 let regBack = null;
-function stopReg() { if (regStop) regStop(); }
-let regStop = null;
-document.getElementById('regPlay').addEventListener('click', () => {
-  const btn = document.getElementById('regPlay');
-  if (regStop) { regStop(); return; }
-  regBack = [...S.x]; stop(); panel.exit(); S.focus = null; S.step = LAST;
-  btn.textContent = '■ Stop';
-  const stopFn = GA.anim(6000, t => {
-    const a = 2 * Math.PI * t, nx = [GA.r1(1.6 * Math.cos(a)), GA.r1(1.6 * Math.sin(a))];
-    if (nx[0] !== S.x[0] || nx[1] !== S.x[1]) { S.x = nx; render(); }
-  }, () => { regStop = null; btn.textContent = '▶ Play: walk x around a circle'; S.x = regBack; render(); });
-  regStop = stopFn;
-});
+const regStep = GA.stepper('regPlay', { ms: 6000, steps: 24, frame: (t, manual) => {
+  if (manual) regBack = null; else if (regBack === null) { regBack = [...S.x]; stop(); panel.exit(); S.focus = null; S.step = LAST; }
+  if (manual) { stop(); panel.exit(); S.focus = null; S.step = LAST; }
+  const a = 2 * Math.PI * t, nx = [GA.r1(1.6 * Math.cos(a)), GA.r1(1.6 * Math.sin(a))];
+  if (nx[0] !== S.x[0] || nx[1] !== S.x[1] || manual) { S.x = nx; render(); }
+}, end: () => { if (regBack !== null) { S.x = regBack; regBack = null; } render(); } });
+function stopReg() { regBack = null; if (regStep.running) regStep.stop(); }
 
 // ---------- practice ----------
 function renderProblems() {
