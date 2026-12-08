@@ -35,7 +35,7 @@ window.ROADMAP = [
       'A ball rolls down the loss curve, with every step written out using the real numbers.'],
     ['2.7', 'Backpropagation step by step', 'Every partial derivative of a 2-2-1 network, in order.', 'lessons/2-7-backprop.html',
       'A computation graph: forward values flow one way in blue, gradients flow back in red, every number shown.'],
-    ['2.8', 'Backprop as matrices', 'The same thing vectorised, and how to check it.', null,
+    ['2.8', 'Backprop as matrices', 'The same thing vectorised, and how to check it.', 'lessons/2-8-backprop-matrices.html',
       'Side by side: backprop gradients against nudge-measured gradients, with the gap shown digit by digit.'],
   ]},
   { part: 3, title: 'Training for', accent: 'real', blurb: 'The loop, the knobs, and a full network from scratch.', lessons: [

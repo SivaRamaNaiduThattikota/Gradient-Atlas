@@ -1,0 +1,610 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>2.8 Backprop as matrices · Gradient Atlas</title>
+<meta name="description" content="The 2-2-1 network on a whole batch at once, with matrix shapes, and backprop's gradients checked against nudge-measured gradients digit by digit.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <a class="brand" href="../index.html">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 5 Q13 34 24 5" fill="none" stroke="#ffc53d" stroke-width="2.2" stroke-linecap="round"/><circle cx="13" cy="15.6" r="3.4" fill="#edeef0"/></svg>
+    Gradient <em>Atlas</em>
+  </a>
+  <a class="crumb" href="../index.html#map">All lessons ›</a>
+</header>
+
+<section class="hero">
+  <div class="kicker">Part 2 · Learning from mistakes</div>
+  <h1>Backprop as <em>matrices</em></h1>
+  <p class="lede">Real training does not push one example at a time. It stacks a whole batch into a matrix and runs every step of 2.7 as one matrix operation. Then it needs a way to be sure the gradients are right. Here is both: the vectorised backward pass, and a check that compares it with nudging, digit by digit.</p>
+  <div class="meta">
+    <div><b>Time</b><span>35 min</span></div>
+    <div><b>Level</b><span>After 2.7</span></div>
+    <div class="wide"><b>You will be able to</b><span>write the backward pass with matrix shapes that line up, and catch a wrong gradient with a numerical check</span></div>
+  </div>
+</section>
+
+<h2>1 · <em>Definition</em></h2>
+<div class="card defn">
+  <p><b>Vectorised backpropagation</b> computes the gradients for a whole batch at once. Each example is a row of the input matrix X, every forward and backward step is one matrix operation, and the per-example gradients are averaged by the matrix products themselves.</p>
+  <p>A <b>gradient check</b> verifies the result: nudge each weight a tiny amount up and down, measure the change in loss (the central difference from 2.3), and compare with backprop. They should agree to many digits. If they do not, the backward code has a bug.</p>
+  <p class="muted"><code>∂L/∂W1 = (∂L/∂Z1)ᵀ X</code>     <code>check: [L(θ + h eᵢ) − L(θ − h eᵢ)] / 2h</code></p>
+</div>
+
+<h2>2 · Prerequisite <em>check</em></h2>
+<details><summary>A is 4 × 2 and B is 2 × 2. What shape is A @ B, and can you compute B @ A?</summary><div class="ans">A @ B is 4 × 2: inner sizes 2 and 2 match, outer sizes give the result. B @ A needs B's columns (2) to match A's rows (4), so it fails. Lesson 1.4's shape rule is all you need here.</div></details>
+<details><summary>In 2.7, what was ∂L/∂W1 for one example?</summary><div class="ans">The outer product δ ⊗ x: each hidden neuron's delta times each input. With a batch, the same products are summed over the examples, and that sum is exactly a matrix product.</div></details>
+
+<h2>3 · Every <em>symbol</em>, from scratch</h2>
+<div class="symbols">
+  <div class="sym"><div class="glyph">X</div><div><h3>Batch of inputs</h3><div class="say">say "big X"</div><p class="muted" style="margin:4px 0 0">A matrix with one example per row: here 4 rows (examples) and 2 columns (inputs).</p><div class="bi">a table with one row per record</div></div></div>
+  <div class="sym"><div class="glyph">Aᵀ</div><div><h3>Transpose</h3><div class="say">say "A transpose"</div><p class="muted" style="margin:4px 0 0">Rows become columns. A 4 × 2 matrix turns into a 2 × 4 one. In NumPy, <code>A.T</code>.</p><div class="bi">unpivoting a table, then pivoting the other way</div></div></div>
+  <div class="sym"><div class="glyph">n</div><div><h3>Batch size</h3><div class="say">say "n"</div><p class="muted" style="margin:4px 0 0">The number of examples in the batch, 4 here. The loss is a mean, so every gradient carries a 1/n.</p><div class="bi">COUNTROWS of the batch</div></div></div>
+  <div class="sym"><div class="glyph">θ</div><div><h3>All the weights</h3><div class="say">say "theta"</div><p class="muted" style="margin:4px 0 0">Every weight and bias flattened into one list, 9 numbers here. The gradient check nudges them one at a time.</p><div class="bi">one long parameter table</div></div></div>
+  <div class="sym"><div class="glyph">eᵢ</div><div><h3>Unit nudge</h3><div class="say">say "e i"</div><p class="muted" style="margin:4px 0 0">A list of zeros with a 1 in position i. θ + h·eᵢ moves only weight i, by h.</p><div class="bi">changing one cell and nothing else</div></div></div>
+  <div class="sym"><div class="glyph">Σₙ</div><div><h3>Sum over the batch</h3><div class="say">say "sum over examples"</div><p class="muted" style="margin:4px 0 0">Gradients of shared weights add up across examples. A matrix product with Xᵀ or Hᵀ does that sum for you.</p><div class="bi">SUMX over the batch table</div></div></div>
+</div>
+
+<h2>4 · The <em>lab</em></h2>
+<p class="muted">Every matrix of the forward pass (blue, top) and the backward pass (red, bottom) for a batch of 4 examples, with its shape. Press › to run the steps one at a time: the matrices used in the step light up and the new one fills in. The last step checks backprop against nudging. Change example 1 or two of the weights with the sliders.</p>
+
+<div class="lab lab2">
+  <div class="left card">
+    <p class="sentence" id="sentence" aria-live="polite"></p>
+    <div class="stage"><svg class="plot plane viz big" id="viz" style="--voff:440px;--vasp:1.71" viewBox="0 0 720 420" role="img" aria-label="The forward and backward matrices of the network for a batch of four examples"></svg></div>
+    <div class="lossro mini">
+      <div class="mse"><span>L</span><b id="roL"></b></div>
+      <div class="mae"><span>∂L/∂W1₁₁</span><b id="roG"></b><i id="roGG"></i></div>
+      <div class="mae"><span>check</span><b id="roC"></b></div>
+    </div>
+    <div class="ctrl" style="margin-top:12px">
+      <button class="primary" id="play">Play</button>
+      <button id="prev" aria-label="Previous step">‹</button>
+      <button id="next" aria-label="Next step">›</button>
+      <button id="reset" class="ghost" aria-label="Reset to the starting values">↺ Reset</button>
+      <div class="dots" id="dots"></div>
+    </div>
+    <div class="sliders four" id="sliders" style="margin-top:12px"></div>
+  </div>
+
+  <div class="right"><div class="rin">
+    <div class="math" id="math" aria-label="The step's matrix formula with shapes"></div>
+    <div class="stepcard" id="stepCard" aria-live="polite"><div class="sc-h" id="stepHead"></div><div class="sc-b" id="stepBody"></div></div>
+    <details class="allsteps" id="allSteps"><summary>All 10 steps</summary><ol class="steps" id="steps" aria-label="Every step and what it gives"></ol></details>
+    <div class="tools">
+      <div class="tabs" role="tablist">
+        <button role="tab" class="tab-b" data-tab="t-pred" aria-selected="true">Predict</button>
+        <button role="tab" class="tab-b" data-tab="t-nudge" aria-selected="false">Nudge</button>
+        <button role="tab" class="tab-b" data-tab="t-break" aria-selected="false">Break it</button>
+        <button class="i-btn" data-note="n-tools" aria-label="What these tools are for">i</button>
+      </div>
+      <div class="i-note" id="n-tools" hidden>
+        <span class="t">How to use the lab</span>
+        <ul>
+          <li><b>Predict, then reveal:</b> press "Hide the gradients and guess". ∂L/∂b2 is the sum of the four ∂L/∂ŷ values, each 2(ŷ − y)/4. Work it out from the ŷ and y columns, type it and press Reveal.</li>
+          <li><b>Tap to follow:</b> tap a weight's row in the table to light up its backprop value and its nudge value side by side.</li>
+          <li><b>Nudge:</b> add 0.01 to W1₁₁ and compare the measured change in L ÷ 0.01 with backprop.</li>
+          <li><b>Break it:</b> each button plants a real bug that people write: forgetting the 1/n, forgetting the sigmoid's slope, transposing the wrong matrix. Watch the check catch it. Undo removes the bug.</li>
+          <li><b>Ghost trail:</b> after a change, "was …" under ∂L/∂W1₁₁ shows the old value for about 2 seconds.</li>
+        </ul>
+      </div>
+      <div class="tab-p" id="t-pred" role="tabpanel">
+        <p class="muted">Read the ŷ and y columns, then hide the gradients and work out ∂L/∂b2 yourself.</p>
+        <div class="tool-row" id="predIdle"><button class="ghost" id="predStart">Hide the gradients and guess</button></div>
+        <div class="tool-row" id="predAsk" hidden>
+          <label for="guess" class="muted">Your ∂L/∂b2</label>
+          <input class="numin wide" id="guess" type="number" step="0.01" placeholder="0.00">
+          <button class="primary" id="predReveal">Reveal</button>
+        </div>
+        <p class="live" id="predOut" aria-live="polite"></p>
+      </div>
+      <div class="tab-p" id="t-nudge" role="tabpanel" hidden>
+        <p class="muted">Add 0.01 to W1₁₁ and compare with backprop.</p>
+        <div class="tool-row"><button class="primary" id="nudgeGo">Nudge W1₁₁ +0.01</button><button class="ghost" id="nudgeUndo" hidden>↺ Undo nudge</button></div>
+        <div class="nudge-out" id="nudgeOut" aria-live="polite"></div>
+      </div>
+      <div class="tab-p" id="t-break" role="tabpanel" hidden>
+        <p class="muted">Plant a bug in the backward pass and see if the check notices.</p>
+        <div class="tool-row">
+          <button class="ghost brk" id="brkN">Forget the 1/n</button>
+          <button class="ghost brk" id="brkS">Forget the sigmoid slope</button>
+          <button class="ghost brk" id="brkT">Transpose the wrong matrix</button>
+          <button class="ghost" id="brkUndo" hidden>Undo</button>
+        </div>
+        <p class="live" id="brkOut" aria-live="polite"></p>
+      </div>
+    </div>
+    <div class="editor" id="editor">
+      <div class="bar"><span class="tab">backprop_batch.py</span><span class="sp"></span><button id="edit">Edit</button><button class="i-btn" data-note="n-code" aria-label="About this code">i</button></div>
+      <div class="i-note" id="n-code" hidden>
+        <span class="t">Reading this code</span>
+        <ul>
+          <li><b>X @ W1.T + b1</b> runs both hidden neurons on all four examples at once. b1 is added to every row (broadcasting).</li>
+          <li><b>H.T @ d_yhat</b> and <b>d_Z1.T @ X</b> are the per-example outer products of 2.7, summed over the batch in one go.</li>
+          <li><b>loss(t)</b> unpacks a flat list of 9 weights, so the check can nudge any one of them with <code>t + e</code>.</li>
+          <li><b>{name:8}</b> pads the name to 8 characters so the columns line up.</li>
+        </ul>
+      </div>
+      <pre id="code"></pre>
+      <textarea id="area" hidden spellcheck="false" autocapitalize="off" aria-label="Edit the Python code"></textarea>
+    </div>
+    <div class="term">
+      <div class="bar"><span>Terminal</span><span class="sp"></span><button id="runpy">Run in real Python</button><button class="i-btn" data-note="n-py" aria-label="How the real Python works">i</button></div>
+      <div class="i-note" id="n-py" hidden>
+        <span class="t">How "Run in real Python" works</span>
+        <ul>
+          <li><b>Pyodide is Python compiled to WebAssembly</b>, running inside the page with NumPy.</li>
+          <li><b>It runs the exact code in the editor</b> and compares the output with the terminal line by line.</li>
+        </ul>
+        <p><b>Checked before publishing too:</b> the build runs this code for the starting values and 30 random slider states.</p>
+      </div>
+      <pre id="term"></pre>
+      <div class="check" id="check">Numbers above are computed live. Press "Run in real Python" to check them yourself.</div>
+    </div>
+    <div class="card">
+      <h3 style="display:flex;justify-content:space-between;align-items:center">Backprop against nudging <button class="i-btn" data-note="n-tbl" aria-label="About the table">i</button></h3>
+      <div class="i-note" id="n-tbl" hidden>
+        <span class="t">Why a table?</span>
+        <p>This is the gradient check as a reconciliation report: two ways of getting the same nine numbers, side by side, and the difference. In finance you would reconcile two systems the same way, and a non-zero difference column means one of them is wrong.</p>
+      </div>
+      <div class="tblwrap"><table id="tbl"></table></div>
+    </div>
+  </div></div>
+</div>
+
+<h2>5 · See the math: agreement, digit by <em>digit</em></h2>
+<p>Here are backprop's nine gradients next to the nudge estimates for a nudge size h. Digits that agree are green, the first digit that differs is red. Play shrinks h from 10⁻¹ to 10⁻¹². The agreement grows as h shrinks, until rounding error (2.3) takes over and it gets worse again.</p>
+<div class="card slope">
+  <p class="sentence" id="cSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="digits" viewBox="0 0 400 300" role="img" aria-label="Backprop gradients next to nudge estimates, with matching digits marked"></svg>
+  <div class="sliders two" id="sliders2"></div>
+  <div class="vplay-row"><button class="primary vplay" id="cPlay">▶ Play: shrink the nudge</button><button class="vstep" data-for="cPlay" data-dir="-1" aria-label="Step back">‹</button><button class="vstep" data-for="cPlay" data-dir="1" aria-label="Step forward">›</button><button class="ghost reset2" aria-label="Reset to the starting values">↺ Reset</button></div>
+  <div style="margin-top:12px"><button class="i-btn" data-note="n-dig" aria-label="Which nudge size to use">i</button> <span class="muted" style="font-size:calc(14px * var(--ts))">Which nudge size should a real check use?</span></div>
+  <div class="i-note" id="n-dig" hidden>
+    <span class="t">About 10⁻⁵, in float64</span>
+    <p>The central difference's error from the curve's bend shrinks like h², and the rounding error grows like 10⁻¹⁶ / h. They balance around h ≈ 10⁻⁵ to 10⁻⁶, where you usually see 9 or 10 matching digits. That is why the lab's code uses 10⁻⁵, and why gradient checks are always run in 64-bit floats: in 32-bit floats the rounding error is a billion times bigger.</p>
+  </div>
+</div>
+
+<h2>6 · Theory, in <em>depth</em></h2>
+<p class="muted">Open any card for the full story. Every number in them is computed from your sliders.</p>
+<div class="th-bar"><button class="ghost xall" data-scope="th28">Expand all</button></div>
+<div class="theory" id="th28">
+<details class="th"><summary><b>Why stack examples into a matrix</b><span>Batches and hardware</span></summary>
+<div class="thb">
+<p>Running four examples one by one means four small calculations. Stacking them into X lets one matrix multiply do all of them. GPUs are built for exactly this: thousands of multiply-adds in parallel. A typical training step multiplies batches of hundreds or thousands of rows.</p>
+<p>The batch also smooths the gradient: averaging over many examples gives a better estimate of the direction that helps the whole dataset (mini-batch descent, 2.6).</p>
+</div></details>
+<details class="th"><summary><b>The shape rule for gradients</b><span>A gradient has the shape of its weight</span></summary>
+<div class="thb">
+<p>∂L/∂W1 must be 2 × 2 because W1 is. That one fact tells you how to arrange the product: ∂L/∂Z1 is 4 × 2 and X is 4 × 2, so the only way to get 2 × 2 is (∂L/∂Z1)ᵀ X, (2 × 4)(4 × 2).</p>
+<div class="deriv">Z1 = X W1ᵀ + b1          (4×2)(2×2) → 4×2
+∂L/∂W1 = (∂L/∂Z1)ᵀ X     (2×4)(4×2) → 2×2
+∂L/∂w2 = Hᵀ ∂L/∂ŷ        (2×4)(4)   → 2
+∂L/∂H  = ∂L/∂ŷ w2ᵀ       (4)(2)     → 4×2</div>
+<p>When a backward formula will not line up, check the shapes first. "Make the shapes work" finds the right transpose almost every time.</p>
+</div></details>
+<details class="th"><summary><b>Where the 1/n comes from</b><span>The loss is a mean</span></summary>
+<div class="thb">
+<p>L = (1/n) Σ (ŷₙ − yₙ)², so ∂L/∂ŷₙ = 2(ŷₙ − yₙ)/n. Every later gradient is built from these, so they all inherit the 1/n. With your batch ∂L/∂ŷ = <span class="mono" id="th-dy"></span>.</p>
+<p>Leave it out and every gradient is n times too big. Training still points the right way, but the effective learning rate silently changes with the batch size. Try "Forget the 1/n": the check fails on all nine weights by exactly a factor of <span class="mono" id="th-n"></span>.</p>
+</div></details>
+<details class="th"><summary><b>How to judge a gradient check</b><span>Relative error</span></summary>
+<div class="thb">
+<p>Compare backprop's a with the estimate b using the relative error |a − b| / max(|a|, |b|), so tiny and huge gradients are judged fairly. In float64 with h = 10⁻⁵:</p>
+<div class="deriv">below 1e-7   correct
+1e-7 to 1e-4 look closer, maybe a kink (ReLU) nearby
+above 1e-4   almost certainly a bug</div>
+<p>With your numbers the largest relative error is <span class="mono" id="th-rel"></span>.</p>
+</div></details>
+<details class="th"><summary><b>Bugs the check catches</b><span>The three in "Break it", and more</span></summary>
+<div class="thb">
+<p>A missing 1/n scales every gradient. A missing activation slope breaks every layer below it but leaves the output layer right, so the check passes for w2 and b2 and fails for W1 and b1, which tells you where to look. A wrong transpose swaps entries, often only visible on non-square weights.</p>
+<p>The check cannot catch a bug that is also in the forward pass (both sides would agree on the wrong loss), and it is far too slow to run on a full model: one forward pass per weight. It is run once, on a tiny model, when the backward code is written.</p>
+</div></details>
+<details class="th"><summary><b>Rounding: why not use h = 10⁻¹⁵?</b><span>2.3's lesson, at scale</span></summary>
+<div class="thb">
+<p>L(θ + h eᵢ) and L(θ − h eᵢ) differ in about the last digits only. Subtracting them keeps mostly rounding noise, about 10⁻¹⁶ × |L|, and dividing by 2h magnifies it. With your loss of <span class="mono" id="th-L"></span>, the noise is about <span class="mono" id="th-noise10"></span> at h = 10⁻¹⁰ and <span class="mono" id="th-noise5"></span> at h = 10⁻⁵. Section 5 shows the agreement first improving, then collapsing.</p>
+</div></details>
+<details class="th"><summary><b>The same check in PyTorch</b><span>torch.autograd.gradcheck</span></summary>
+<div class="thb">
+<div class="deriv">from torch.autograd import gradcheck
+inputs = torch.randn(4, 2, dtype=torch.float64, requires_grad=True)
+gradcheck(my_layer, (inputs,), eps=1e-6, atol=1e-4)</div>
+<p>It does exactly what this lab does: compares autograd's gradients with central differences, entry by entry, in float64. People run it when writing a custom layer with its own backward function.</p>
+</div></details>
+</div>
+
+<h2>7 · Step by step, in <em>words</em></h2>
+<ol id="walk" class="walk"></ol>
+
+<h2>8 · The Power BI / SQL <em>bridge</em></h2>
+<p>A gradient check is a reconciliation: compute the same figure two independent ways and report the difference. Matrix products over the batch are sums over its rows.</p>
+<div class="bridge">
+  <pre><span class="c">-- DAX: one weight's gradient over the batch,</span>
+<span class="c">-- a SUMX of per-row products</span>
+dL dW1 11 =
+SUMX ( Batch, Batch[dZ1 1] * Batch[x1] )
+
+Check gap =
+ABS ( [dL dW1 11] - [Nudge dW1 11] )</pre>
+  <pre><span class="c">-- SQL: (dZ1)ᵀ X is a GROUP BY over the batch</span>
+SELECT SUM(dz1_1 * x1) AS dW1_11,
+       SUM(dz1_1 * x2) AS dW1_12,
+       SUM(dz1_2 * x1) AS dW1_21,
+       SUM(dz1_2 * x2) AS dW1_22
+FROM batch_backward;</pre>
+</div>
+<p class="muted" style="margin-top:10px">With your batch dW1_11 = <b class="mono" id="bridgez"></b>, the same as the terminal.</p>
+
+<h2>9 · Common <em>mistakes</em></h2>
+<ul class="tight">
+  <li><b>Matching shapes by luck.</b> With square matrices a wrong transpose still runs. Test with non-square shapes, or run the gradient check.</li>
+  <li><b>Running the check in float32.</b> The rounding noise is so large that correct code looks wrong. Use float64 for checks.</li>
+  <li><b>Checking at a kink.</b> ReLU has no slope at exactly 0. If a nudge crosses it the estimate is off, which looks like a bug but is not.</li>
+</ul>
+
+<h2>10 · Where this shows up in <em>ML</em></h2>
+<ul class="tight">
+  <li><b>Every framework's layers</b> are written as these matrix formulas, forward and backward, and tested with gradient checks.</li>
+  <li><b>Custom CUDA kernels</b> and fused operations for transformers are verified the same way before use.</li>
+  <li><b>Interviews</b> often ask for exactly this: write the backward pass of a two-layer network in NumPy, with the shapes.</li>
+</ul>
+
+<h2>11 · Practice <em>problems</em></h2>
+<div id="probs"></div>
+
+<h2>12 · Interview <em>questions</em></h2>
+<details><summary>Write the backward pass of a two-layer network in matrix form, with shapes.</summary><div class="ans">With X (n × d), W1 (h × d), b1 (h), w2 (h), Z1 = X W1ᵀ + b1 (n × h), H = σ(Z1), ŷ = H w2 + b2 (n), L = mean((ŷ − y)²): ∂L/∂ŷ = 2(ŷ − y)/n (n). ∂L/∂w2 = Hᵀ ∂L/∂ŷ (h), ∂L/∂b2 = Σ ∂L/∂ŷ. ∂L/∂H = ∂L/∂ŷ w2ᵀ (n × h). ∂L/∂Z1 = ∂L/∂H ⊙ H ⊙ (1 − H) (n × h). ∂L/∂W1 = (∂L/∂Z1)ᵀ X (h × d), ∂L/∂b1 = column sums of ∂L/∂Z1 (h). Every gradient has the shape of its parameter.</div></details>
+<details><summary>How do you verify a hand-written backward pass?</summary><div class="ans">A gradient check. For each parameter, compute the central difference [L(θ + h eᵢ) − L(θ − h eᵢ)] / (2h) with h around 10⁻⁵ in float64, and compare with the analytic gradient using relative error |a − b| / max(|a|, |b|). Below about 10⁻⁷ is correct, above 10⁻⁴ is a bug. Use a tiny model and a few random inputs, avoid kinks like ReLU at 0, and remember it cannot catch bugs that are in the forward pass too.</div></details>
+
+<h2>13 · <em>Recap</em></h2>
+<ul class="tight">
+  <li>Stack the batch into X and every step of backprop becomes one matrix operation. Each gradient has the shape of its weight, which fixes where the transposes go.</li>
+  <li>The mean over the batch puts 1/n into ∂L/∂ŷ, and matrix products with Xᵀ and Hᵀ sum the examples.</li>
+  <li>A central-difference gradient check confirms the backward pass to about 10 digits. Part 2 is done: you can now compute, check and use the gradients of a network.</li>
+</ul>
+
+<nav class="lnav" id="lnav" aria-label="Lesson navigation"></nav>
+</div>
+
+<script src="../roadmap.js"></script>
+<script src="../assets/lab.js"></script>
+<script>
+const { py, show, r1, sgn, col, tok: T } = GA;
+const START = { X: [[1.0, 0.5], [-0.5, 1.0], [0.0, -1.0], [1.5, 0.5]], y: [1.0, 0.0, 0.5, 1.5], W1: [[0.5, -0.3], [0.2, 0.8]], b1: [0.1, -0.1], w2: [0.7, -0.4], b2: 0.2, bug: null };
+const clone = P => ({ X: P.X.map(r => [...r]), y: [...P.y], W1: P.W1.map(r => [...r]), b1: [...P.b1], w2: [...P.w2], b2: P.b2, bug: P.bug });
+const S = clone(START);
+const NB = 4, SUB = ['₁', '₂'], NAMES = ['W1[0,0]', 'W1[0,1]', 'W1[1,0]', 'W1[1,1]', 'b1[0]', 'b1[1]', 'w2[0]', 'w2[1]', 'b2'];
+const d2 = v => show(v, 2), d4 = v => show(v, 4), s6 = v => py(v, 6, true).replace('-', '−');
+const sig = z => 1 / (1 + Math.exp(-z));
+const seqsum = a => { let r = a[0]; for (let i = 1; i < a.length; i++) r += a[i]; return r; };   // numpy .sum() / .mean() on a short 1D array
+const sum0 = a => { let r = 0; for (const v of a) r += v; return r; };                              // matrix products and sum(axis=0) start from +0
+const flat = P => [P.W1[0][0], P.W1[0][1], P.W1[1][0], P.W1[1][1], P.b1[0], P.b1[1], P.w2[0], P.w2[1], P.b2];
+function lossT(t, P = S) {
+  const W1 = [[t[0], t[1]], [t[2], t[3]]], b1 = [t[4], t[5]], w2 = [t[6], t[7]], b2 = t[8];
+  const sq = P.X.map((x, n) => { const H = [0, 1].map(i => sig(x[0] * W1[i][0] + x[1] * W1[i][1] + b1[i])); const e = H[0] * w2[0] + H[1] * w2[1] + b2 - P.y[n]; return e * e; });
+  return seqsum(sq) / NB;
+}
+function forwardBack(P = S) {
+  const Z1 = P.X.map(x => [0, 1].map(i => x[0] * P.W1[i][0] + x[1] * P.W1[i][1] + P.b1[i]));
+  const H = Z1.map(r => r.map(z => 1 / (1 + Math.exp(-z)))), yh = H.map(h => h[0] * P.w2[0] + h[1] * P.w2[1] + P.b2);
+  const L = seqsum(yh.map((v, n) => { const e = v - P.y[n]; return e * e; })) / NB;
+  const dy = yh.map((v, n) => (P.bug === 'n' ? 2 * (v - P.y[n]) : 2 * (v - P.y[n]) / NB));
+  const dw2 = [0, 1].map(j => sum0(H.map((h, n) => h[j] * dy[n]))), db2 = seqsum(dy);
+  const dH = dy.map(d => P.w2.map(w => d * w));
+  const dZ1 = P.bug === 's' ? dH.map(r => [...r]) : dH.map((r, n) => r.map((v, i) => v * H[n][i] * (1 - H[n][i])));
+  const dW1 = [0, 1].map(i => [0, 1].map(j => P.bug === 't' ? sum0(P.X.map((x, n) => x[i] * dZ1[n][j])) : sum0(dZ1.map((r, n) => r[i] * P.X[n][j]))));
+  const db1 = [0, 1].map(i => sum0(dZ1.map(r => r[i])));
+  const grad = [dW1[0][0], dW1[0][1], dW1[1][0], dW1[1][1], db1[0], db1[1], dw2[0], dw2[1], db2];
+  return { Z1, H, yh, L, dy, dw2, db2, dH, dZ1, dW1, db1, grad };
+}
+function numGrad(h, P = S) {
+  const t = flat(P);
+  return t.map((_, i) => { const tp = [...t], tm = [...t]; tp[i] = t[i] + h; tm[i] = t[i] - h; return (lossT(tp, P) - lossT(tm, P)) / (2 * h); });
+}
+function compute() {
+  const R = forwardBack(), num = numGrad(1e-5), gap = Math.max(...R.grad.map((g, i) => Math.abs(g - num[i])));
+  return { ...R, num, gap, ok: gap < 1e-8 };
+}
+
+// ---------- the matrices ----------
+const svg = document.getElementById('viz');
+const CW = 54, CH = 27;
+const pop = (k, i = 0, c = 'pop') => (S.fresh === k ? ` class="${c}" style="animation-delay:${i * 90}ms"` : '');
+function mat(x0, y0, M, name, shape, color, state, k) {
+  // state: 'off' (not computed yet), 'on' (used or made in this step), 'done'
+  const rows = M.length, cols = M[0].length, H = S.predicting && color === '#e5484d';
+  let h = `<g${state === 'new' ? pop(k) : ''} opacity="${state === 'off' ? 0.25 : 1}">`;
+  h += `<text class="elab" x="${x0 + cols * CW / 2}" y="${y0 - 22}" text-anchor="middle" style="fill:${color};font-size:15px">${name}</text><text class="tk" x="${x0 + cols * CW / 2}" y="${y0 - 6}" text-anchor="middle">${shape}</text>`;
+  M.forEach((r, i) => r.forEach((v, j) => {
+    const a = Math.min(1, Math.abs(v) / 1.2), fill = v >= 0 ? `rgba(255,197,61,${(0.1 + 0.35 * a).toFixed(2)})` : `rgba(229,72,77,${(0.1 + 0.4 * a).toFixed(2)})`;
+    h += `<rect x="${x0 + j * CW}" y="${y0 + i * CH}" width="${CW - 2}" height="${CH - 2}" rx="4" fill="${state === 'off' ? '#111927' : fill}" stroke="${state === 'on' || state === 'new' ? color : '#363a3f'}" stroke-width="${state === 'on' || state === 'new' ? 1.8 : 1}"/>`;
+    h += `<text class="tk" x="${x0 + j * CW + CW / 2 - 1}" y="${y0 + i * CH + 18}" text-anchor="middle" style="fill:#edeef0;font-size:14px">${state === 'off' || H ? '?' : show(v, 2)}</text>`;
+  }));
+  return h + '</g>';
+}
+function draw(R) {
+  const st = K.live() ? S.step : 9, live = K.live();
+  const state = (made, used = []) => (!live ? 'done' : st === made ? 'new' : used.includes(st) ? 'on' : st > made ? 'done' : 'off');
+  const col1 = v => v.map(x => [x]);
+  const W1T = [[S.W1[0][0], S.W1[1][0]], [S.W1[0][1], S.W1[1][1]]];
+  let h = `<text class="tk" x="710" y="16" text-anchor="end">forward →</text><text class="tk" x="10" y="236" style="fill:#ff9592">← backward</text>`;
+  const FY = 52, BY = 272;
+  h += mat(10, FY, S.X, 'X', '4 × 2', '#70b8ff', live ? (st === 0 || st === 8 ? 'on' : 'done') : 'done', -1);
+  h += `<text class="lab-t" x="125" y="${FY + 52}" text-anchor="middle">·</text>`;
+  h += mat(138, FY, W1T, 'W1ᵀ', '2 × 2', '#70b8ff', live ? (st === 0 ? 'on' : 'done') : 'done', -1);
+  h += `<text class="lab-t" x="262" y="${FY + 52}" text-anchor="middle">→</text>`;
+  h += mat(280, FY, R.Z1, 'Z1', '4 × 2', '#70b8ff', state(0, [1]), 0);
+  h += `<text class="lab-t" x="400" y="${FY + 52}" text-anchor="middle">σ</text>`;
+  h += mat(418, FY, R.H, 'H', '4 × 2', '#70b8ff', state(1, [2, 5, 7]), 1);
+  h += `<text class="lab-t" x="538" y="${FY + 52}" text-anchor="middle">→</text>`;
+  h += mat(556, FY, col1(R.yh), 'ŷ', '4', '#70b8ff', state(2, [3, 4]), 2);
+  h += mat(620, FY, col1(S.y), 'y', '4', '#b0b4ba', live ? (st === 3 || st === 4 ? 'on' : 'done') : 'done', -1);
+  h += `<text class="elab" x="556" y="${FY + 134}" style="fill:#ffc53d;font-size:17px">L = ${!live || st >= 3 ? d4(R.L) : '?'}</text>`;
+  h += mat(556, BY, col1(R.dy), '∂L/∂ŷ', '4', '#e5484d', state(4, [5, 6]), 4);
+  h += mat(650, BY, col1(R.dw2), '∂L/∂w2', '2', '#e5484d', state(5), 5);
+  h += `<text class="tk" x="556" y="${BY + 128}" style="fill:#ff9592">∂L/∂b2 ${!live || st >= 5 ? (S.predicting ? '?' : d4(R.db2)) : '?'}</text>`;
+  h += mat(418, BY, R.dH, '∂L/∂H', '4 × 2', '#e5484d', state(6, [7]), 6);
+  h += mat(280, BY, R.dZ1, '∂L/∂Z1', '4 × 2', '#e5484d', state(7, [8]), 7);
+  h += mat(138, BY, R.dW1, '∂L/∂W1', '2 × 2', '#e5484d', state(8), 8);
+  h += `<text class="tk" x="190" y="${BY + 66}" text-anchor="middle" style="fill:#ff9592">∂L/∂b1 ${!live || st >= 8 ? (S.predicting ? '?' : `[${R.db1.map(d2).join(', ')}]`) : '?'}</text>`;
+  if (!live || st >= 9) h += `<g${pop(9)}><rect x="10" y="${BY + 90}" width="${S.predicting ? 220 : 260}" height="34" rx="10" fill="${R.ok ? '#0f2a1a' : '#3b1219'}" stroke="${R.ok ? '#71d083' : '#e5484d'}"/><text class="elab" x="22" y="${BY + 112}" style="fill:${R.ok ? '#71d083' : '#ff9592'};font-size:15px">${S.predicting ? 'check: ?' : R.ok ? 'check vs nudging: all 9 agree' : 'check vs nudging: MISMATCH'}</text></g>`;
+  for (const [x, y1, y2] of [[582, FY + 100, BY - 30], [306, BY - 30, FY + 100], [444, BY - 30, FY + 100]]) h += `<line x1="${x}" x2="${x}" y1="${y1}" y2="${y2}" stroke="#43484e" stroke-dasharray="3 4"/>`;
+  svg.innerHTML = h;
+  const H = S.predicting;
+  document.getElementById('roL').textContent = !live || st >= 3 ? d4(R.L) : '?';
+  document.getElementById('roG').textContent = H || (live && st < 8) ? '?' : d4(R.dW1[0][0]);
+  document.getElementById('roC').textContent = H || (live && st < 9) ? '?' : R.ok ? 'pass' : 'FAIL';
+  const gg = document.getElementById('roGG'), gt = S.ghost && !H && !live && S.ghost.g !== R.dW1[0][0] ? 'was ' + d4(S.ghost.g) : '';
+  gg.textContent = gt; gg.classList.remove('ghost-t'); void gg.offsetWidth; if (gt) gg.classList.add('ghost-t');
+  renderMath(R); renderTable(R); renderWalk(R); renderDigits(); renderProblems(); renderTheory(R);
+  for (const s of sliders) s.sync();
+}
+
+const FORM = [
+  ['Z1 = X W1ᵀ + b1', '(4 × 2)(2 × 2) + (2) → 4 × 2', 'both hidden neurons, all four examples at once'],
+  ['H = σ(Z1)', 'element by element → 4 × 2', 'the sigmoid of every entry'],
+  ['ŷ = H w2 + b2', '(4 × 2)(2) + 1 → 4', 'one prediction per example'],
+  ['L = mean((ŷ − y)²)', '4 → 1', 'the batch loss'],
+  ['∂L/∂ŷ = 2(ŷ − y) / n', '4', 'where the backward pass starts, with the 1/n of the mean'],
+  ['∂L/∂w2 = Hᵀ ∂L/∂ŷ,  ∂L/∂b2 = Σ ∂L/∂ŷ', '(2 × 4)(4) → 2', 'the output weights, summed over examples'],
+  ['∂L/∂H = ∂L/∂ŷ w2ᵀ', '(4) outer (2) → 4 × 2', 'send it back through the output weights'],
+  ['∂L/∂Z1 = ∂L/∂H ⊙ H ⊙ (1 − H)', '4 × 2', 'through the sigmoid, entry by entry'],
+  ['∂L/∂W1 = (∂L/∂Z1)ᵀ X,  ∂L/∂b1 = column sums', '(2 × 4)(4 × 2) → 2 × 2', 'the first layer, summed over examples'],
+  ['check: [L(θ + h eᵢ) − L(θ − h eᵢ)] / 2h', '9 nudges up, 9 down', 'compare every gradient with nudging, h = 10⁻⁵'],
+];
+function renderMath(R) {
+  const st = K.live() ? S.step : 9, [f, shp, what] = FORM[st];
+  const bugTxt = { n: 'bug planted: the 1/n is missing', s: 'bug planted: the sigmoid slope is missing', t: 'bug planted: X and ∂L/∂Z1 are swapped' }[S.bug];
+  document.getElementById('math').innerHTML =
+    `<div class="cap"><span>The math · step ${st + 1} of 10</span><span>${st < 4 ? 'forward' : st < 9 ? 'backward' : 'check'}</span></div>
+     <div class="row formula">${f}</div>
+     <div class="row">shapes: ${shp}</div>
+     <div class="row">${what}</div>
+     <div class="row res">∂L/∂W1₁₁: backprop <span class="tm tap hl" data-f="0" role="button" tabindex="0" id="mathz">${S.predicting ? '?' : d4(R.dW1[0][0])}</span>, nudging ${S.predicting ? '?' : d4(R.num[0])}</div>
+     ${bugTxt ? `<div class="row" style="color:var(--red-11)">${bugTxt}</div>` : ''}`;
+}
+function sentence(R) {
+  const n = v => `<span class="n">${v}</span>`;
+  if (S.predicting) return `Your turn: ŷ = [${R.yh.map(d2).join(', ')}], y = [${S.y.map(v => show(v, 1)).join(', ')}]. What is <mark>∂L/∂b2</mark>?`;
+  if (typeof S.focus === 'string' && S.focus !== '') { const i = +S.focus; return `<mark>${NAMES[i]}</mark>: backprop ${n(s6(R.grad[i]))}, nudging ${n(s6(R.num[i]))}, gap ${n(Math.abs(R.grad[i] - R.num[i]).toExponential(1))}.`; }
+  if (!K.live()) return R.ok ? `Backprop and nudging <mark>agree</mark> on all nine gradients: the largest gap is ${n(R.gap.toExponential(1))}.`
+    : `The check <mark class="neg">fails</mark>: the largest gap is ${n(R.gap.toExponential(1))}. The backward pass has a bug.`;
+  return [
+    `<mark>Z1</mark> = X W1ᵀ + b1: two hidden sums for each of the four examples.`,
+    `<mark>H</mark> = σ(Z1): every entry squashed, still 4 × 2.`,
+    `<mark>ŷ</mark> = H w2 + b2: four predictions, [${R.yh.map(v => n(d2(v))).join(', ')}].`,
+    `<mark>L</mark> = the mean squared error over the batch, ${n(d4(R.L))}.`,
+    `Backward starts: <mark>∂L/∂ŷ</mark> = 2(ŷ − y)/4 = [${R.dy.map(v => n(d2(v))).join(', ')}].`,
+    `<mark>∂L/∂w2</mark> = Hᵀ ∂L/∂ŷ = [${R.dw2.map(v => n(d4(v))).join(', ')}]: summed over the batch by the product.`,
+    `<mark>∂L/∂H</mark> = ∂L/∂ŷ w2ᵀ, back through the output weights.`,
+    `<mark>∂L/∂Z1</mark> = ∂L/∂H ⊙ H(1 − H), back through the sigmoid.`,
+    `<mark>∂L/∂W1</mark> = (∂L/∂Z1)ᵀ X, a 2 × 2 matrix, the shape of W1.`,
+    R.ok ? `<mark>Check</mark>: nudging each weight agrees with backprop to about ${n(Math.floor(-Math.log10(Math.max(R.gap, 1e-16))))} decimals.` : `<mark class="neg">Check</mark>: nudging disagrees by up to ${n(R.gap.toExponential(1))}. A bug.`,
+  ][S.step];
+}
+const STEPS = [
+  ['Z1', 'X W1ᵀ + b1', R => [[`row 1: [${R.Z1[0].map(d2).join(', ')}]`, 'blue'], ['4 × 2', 'muted']]],
+  ['H', 'σ of every entry', R => [[`row 1: [${R.H[0].map(d2).join(', ')}]`, 'blue'], ['4 × 2', 'muted']]],
+  ['ŷ', 'H w2 + b2', R => R.yh.map(v => [d4(v), 'blue'])],
+  ['L', 'mean of (ŷ − y)²', R => [[`L = ${d4(R.L)}`, 'big']]],
+  ['∂L/∂ŷ', '2(ŷ − y)/n', R => R.dy.map(v => [show(v, 4), sgn(v)])],
+  ['∂L/∂w2', 'Hᵀ ∂L/∂ŷ', R => [...R.dw2.map((v, i) => [`w2${SUB[i]}: ${d4(v)}`, sgn(v)]), [`b2: ${d4(R.db2)}`, 'muted']]],
+  ['∂L/∂H', '∂L/∂ŷ w2ᵀ', R => [[`row 1: [${R.dH[0].map(d4).join(', ')}]`, 'neg'], ['4 × 2', 'muted']]],
+  ['∂L/∂Z1', '∂L/∂H ⊙ H(1 − H)', R => [[`row 1: [${R.dZ1[0].map(d4).join(', ')}]`, 'neg'], ['4 × 2', 'muted']]],
+  ['∂L/∂W1', '(∂L/∂Z1)ᵀ X', R => R.dW1.flatMap((r, i) => r.map((v, j) => [`W1${SUB[i]}${SUB[j]}: ${d4(v)}`, sgn(v)]))],
+  ['Check', 'backprop against nudging', R => [[R.ok ? 'all 9 agree' : 'MISMATCH', R.ok ? 'pos' : 'neg'], [`max gap ${R.gap.toExponential(1)}`, 'muted']]],
+];
+
+// ---------- code + terminal ----------
+const num = v => T(v < 0 ? 'nu neg' : 'nu', v.toFixed(1));
+const row = r => [T('', '['), num(r[0]), T('', ', '), num(r[1]), T('', ']')];
+function codeLines() {
+  const dy = S.bug === 'n' ? [T('', 'd_yhat = '), T('nu', '2'), T('', ' * (y_hat - y)'), T('c', '  # bug: no / n')] : [T('', 'd_yhat = '), T('nu', '2'), T('', ' * (y_hat - y) / '), T('f', 'len'), T('', '(y)')];
+  const dz = S.bug === 's' ? [T('', 'd_Z1 = d_H'), T('c', '  # bug: no sigmoid slope')] : [T('', 'd_Z1 = d_H * H * ('), T('nu', '1'), T('', ' - H)')];
+  const dw = S.bug === 't' ? [T('', 'd_W1 = X.T @ d_Z1')] : [T('', 'd_W1 = d_Z1.T @ X')];
+  return [
+    [T('k', 'import'), T('', ' numpy '), T('k', 'as'), T('', ' np')],
+    [],
+    [T('', 'X = np.'), T('f', 'array'), T('', '(['), ...row(S.X[0]), T('', ', '), ...row(S.X[1]), T('', ', '), ...row(S.X[2]), T('', ', '), ...row(S.X[3]), T('', '])')],
+    [T('', 'y = np.'), T('f', 'array'), T('', '(['), ...S.y.flatMap((v, i) => (i ? [T('', ', '), num(v)] : [num(v)])), T('', '])')],
+    [T('', 'W1 = np.'), T('f', 'array'), T('', '(['), ...row(S.W1[0]), T('', ', '), ...row(S.W1[1]), T('', '])')],
+    [T('', 'b1 = np.'), T('f', 'array'), T('', '('), ...row(S.b1), T('', ')')],
+    [T('', 'w2 = np.'), T('f', 'array'), T('', '('), ...row(S.w2), T('', '); b2 = '), num(S.b2)],
+    [],
+    [T('', 'Z1 = X @ W1.T + b1'), T('c', '  # forward, whole batch')],
+    [T('', 'H = '), T('nu', '1'), T('', ' / ('), T('nu', '1'), T('', ' + np.exp(-Z1))')],
+    [T('', 'y_hat = H @ w2 + b2')],
+    [T('', 'L = ((y_hat - y) ** '), T('nu', '2'), T('', ').mean()')],
+    dy,
+    [T('', 'd_w2 = H.T @ d_yhat; d_b2 = d_yhat.sum()')],
+    [T('', 'd_H = np.outer(d_yhat, w2)')],
+    dz,
+    [...dw, T('', '; d_b1 = d_Z1.sum(axis='), T('nu', '0'), T('', ')'), ...(S.bug === 't' ? [T('c', '  # bug: wrong transpose')] : [])],
+    [T('', 'grad = np.concatenate([d_W1.ravel(), d_b1, d_w2, [d_b2]])')],
+    [],
+    [T('k', 'def'), T('f', ' loss'), T('', '(t):'), T('c', '  # the same forward pass from a flat list of 9 weights')],
+    [T('', '    H = '), T('nu', '1'), T('', ' / ('), T('nu', '1'), T('', ' + np.exp(-(X @ t[:'), T('nu', '4'), T('', '].reshape('), T('nu', '2'), T('', ', '), T('nu', '2'), T('', ').T + t['), T('nu', '4'), T('', ':'), T('nu', '6'), T('', '])))')],
+    [T('k', '    return'), T('', ' ((H @ t['), T('nu', '6'), T('', ':'), T('nu', '8'), T('', '] + t['), T('nu', '8'), T('', '] - y) ** '), T('nu', '2'), T('', ').mean()')],
+    [T('', 'theta = np.concatenate([W1.ravel(), b1, w2, [b2]])')],
+    [T('', 'num = np.zeros('), T('nu', '9'), T('', ')')],
+    [T('k', 'for'), T('', ' i '), T('k', 'in'), T('f', ' range'), T('', '('), T('nu', '9'), T('', '):')],
+    [T('', '    e = np.zeros('), T('nu', '9'), T('', '); e[i] = '), T('nu', '1e-5')],
+    [T('', '    num[i] = (loss(theta + e) - loss(theta - e)) / '), T('nu', '2e-5')],
+    [],
+    [T('f', 'print'), T('', '('), T('s', 'f"L = {L:.6f}"'), T('', ')')],
+    [T('f', 'print'), T('', '('), T('s', '"weight    backprop     nudging"'), T('', ')')],
+    [T('k', 'for'), T('', ' name, g, m '), T('k', 'in'), T('f', ' zip'), T('', '(['), ...NAMES.flatMap((nm, i) => (i ? [T('', ', '), T('s', `"${nm}"`)] : [T('s', `"${nm}"`)])), T('', '], grad, num):')],
+    [T('', '    '), T('f', 'print'), T('', '('), T('s', 'f"{name:8} {g:+.6f}  {m:+.6f}"'), T('', ')')],
+    [T('f', 'print'), T('', '('), T('s', 'f"max gap below 1e-8: {np.abs(grad - num).max() < 1e-8}"'), T('', ')')],
+  ];
+}
+function output(R) {
+  return [`L = ${py(R.L, 6)}`, 'weight    backprop     nudging'].concat(NAMES.map((nm, i) => `${nm.padEnd(8)} ${py(R.grad[i], 6, true)}  ${py(R.num[i], 6, true)}`), [`max gap below 1e-8: ${R.ok ? 'True' : 'False'}`]);
+}
+
+// ---------- table, walk, bridge ----------
+function renderTable(R) {
+  const H = S.predicting, F = S.focus, q = v => (H ? '?' : v);
+  document.getElementById('tbl').innerHTML = `<tr><th>weight</th><th>backprop</th><th>nudging</th><th>gap</th></tr>` +
+    NAMES.map((nm, i) => { const gap = Math.abs(R.grad[i] - R.num[i]), bad = gap >= 1e-8;
+      return `<tr data-f="${i}"${F === String(i) ? ' class="focus"' : ''} style="cursor:pointer"><td>${nm}</td><td${i === 0 ? ' id="tblz"' : ''}>${q(s6(R.grad[i]))}</td><td>${q(s6(R.num[i]))}</td><td style="color:${bad ? 'var(--red-11)' : 'var(--grass-11, #71d083)'}">${q(gap.toExponential(1))}</td></tr>`; }).join('');
+  document.getElementById('bridgez').textContent = H ? '?' : s6(R.grad[0]);
+}
+function renderWalk(R) {
+  const el = document.getElementById('walk');
+  if (S.predicting) { el.innerHTML = '<li class="muted">Hidden while you predict. Press Reveal in the lab.</li>'; return; }
+  el.innerHTML = `<li>Forward on the whole batch: <span class="mono">Z1 = X W1ᵀ + b1</span> (4 × 2), <span class="mono">H = σ(Z1)</span>, <span class="mono">ŷ = [${R.yh.map(d4).join(', ')}]</span>.</li>` +
+    `<li>Loss: the mean of the four squared errors, <span class="mono">L = ${d4(R.L)}</span>.</li>` +
+    `<li>Start backward with the 1/n of the mean: <span class="mono">∂L/∂ŷ = 2(ŷ − y)/4 = [${R.dy.map(d4).join(', ')}]</span>.</li>` +
+    `<li>Output layer: <span class="mono">∂L/∂w2 = Hᵀ ∂L/∂ŷ = [${R.dw2.map(d4).join(', ')}]</span>, <span class="mono">∂L/∂b2 = ${d4(R.db2)}</span>.</li>` +
+    `<li>Back through w2 and the sigmoid: <span class="mono">∂L/∂Z1 = (∂L/∂ŷ w2ᵀ) ⊙ H(1 − H)</span>, 4 × 2.</li>` +
+    `<li>First layer: <span class="mono">∂L/∂W1 = (∂L/∂Z1)ᵀ X = [[${R.dW1[0].map(d4).join(', ')}], [${R.dW1[1].map(d4).join(', ')}]]</span>.</li>` +
+    `<li>Check: nudging each of the 9 weights by ±10⁻⁵ gives the same numbers, largest gap <span class="mono">${R.gap.toExponential(1)}</span>: <b>${R.ok ? 'pass' : 'fail'}</b>.</li>`;
+}
+
+// ---------- section 5: digit by digit ----------
+const dv = document.getElementById('digits');
+const S2 = { k: -5 };
+function agreeDigits(a, b) {
+  const sa = a.toFixed(12), sb = b.toFixed(12); let i = 0; while (i < sa.length && sa[i] === sb[i]) i++;
+  return { sa, sb, i };
+}
+function renderDigits() {
+  const R = forwardBack(), num = numGrad(Math.pow(10, S2.k));
+  let h = `<text class="tk" x="12" y="16">weight</text><text class="tk" x="92" y="16" style="fill:#ffc53d">backprop</text><text class="tk" x="248" y="16" style="fill:#70b8ff">nudging, h = 10^${S2.k}</text>`;
+  let worst = 99;
+  NAMES.forEach((nm, r) => {
+    const y = 40 + r * 27, { sa, sb, i } = agreeDigits(R.grad[r], num[r]), dot = sa.indexOf('.'), good = Math.max(0, i - dot - 1);
+    worst = Math.min(worst, i >= sa.length ? 12 : good);
+    h += `<text class="tk" x="12" y="${y}">${nm}</text>`;
+    const draw1 = (s, x, base) => [...s].map((c, k) => `<tspan style="fill:${k < i ? '#71d083' : k === i ? '#ff9592' : base}">${c}</tspan>`).join('');
+    h += `<text x="92" y="${y}" style="font:12px var(--mono)">${draw1(sa, 92, '#b0b4ba')}</text><text x="248" y="${y}" style="font:12px var(--mono)">${draw1(sb, 248, '#b0b4ba')}</text>`;
+  });
+  dv.innerHTML = h;
+  const n = v => `<span class="n">${v}</span>`;
+  document.getElementById('cSentence').innerHTML = `With h = 10^${n(S2.k)} every gradient agrees to at least ${n(worst)} decimals. ${S2.k <= -9 ? 'Rounding noise is <mark class="neg">eating</mark> the digits.' : S2.k >= -3 ? 'The nudge is too <mark>big</mark>: the curve bends within it.' : 'This is the <mark>sweet spot</mark>.'}`;
+  return worst;
+}
+GA.stepper('cPlay', { ms: 6600, steps: 11, frame: t => { S2.k = -1 - Math.round(t * 11); for (const s of sliders) s.sync(); renderDigits(); }, end: () => {}, note: () => {
+  const worst = renderDigits(), R = forwardBack(), num = numGrad(Math.pow(10, S2.k)), gap = Math.max(...R.grad.map((g, i) => Math.abs(g - num[i])));
+  return { title: `h = 10^${S2.k}`, rows: [['matching decimals (worst)', worst, 0, 'mse'], ['largest gap', gap.toExponential(1), 0]],
+    text: S2.k >= -4 ? 'Shrinking h removes the error from the curve bending, about h² per step.' : S2.k >= -7 ? 'Near the best balance between bending error and rounding error.' : 'Now rounding error grows like 10⁻¹⁶ / h: smaller h is worse.' };
+} });
+
+// ---------- practice ----------
+function renderProblems() {
+  const probs = document.getElementById('probs');
+  if (probs.dataset.built) return;
+  probs.dataset.built = '1';
+  probs.innerHTML = `
+  <div class="prob"><div class="tag">Shapes</div>
+    <p>X is 32 × 10, W1 is 64 × 10, the output weights w2 have 64 entries. Give the shapes of Z1, H, ŷ, ∂L/∂Z1 and ∂L/∂W1.</p>
+    <details><summary>Answer</summary><div class="ans">Z1 = X W1ᵀ: (32 × 10)(10 × 64) = 32 × 64. H: 32 × 64. ŷ = H w2: 32. ∂L/∂Z1: 32 × 64. ∂L/∂W1 = (∂L/∂Z1)ᵀ X: (64 × 32)(32 × 10) = 64 × 10, the shape of W1.</div></details></div>
+  <div class="prob"><div class="tag">By hand</div>
+    <p>A batch of 2 gives ŷ = [0.5, 1.5] with y = [1, 1]. What is ∂L/∂ŷ and ∂L/∂b2?</p>
+    <details><summary>Answer</summary><div class="ans">∂L/∂ŷ = 2(ŷ − y)/2 = [${show(2 * (0.5 - 1) / 2, 1)}, ${show(2 * (1.5 - 1) / 2, 1)}]. ∂L/∂b2 is their sum, ${show(0, 1)}: one prediction too low and one too high by the same amount cancel out for the bias.</div></details></div>
+  <div class="prob"><div class="tag">Read the check</div>
+    <p>Your check passes for w2 and b2 but fails for W1 and b1. Where is the bug most likely?</p>
+    <details><summary>Answer</summary><div class="ans">Between ∂L/∂H and ∂L/∂Z1, or in ∂L/∂W1 itself: the output layer is right, so ∂L/∂ŷ is right. A missing or wrong activation slope is the classic cause. Try "Forget the sigmoid slope" in the lab to see this exact pattern.</div></details></div>
+  <div class="prob"><div class="tag">Code reading</div>
+    <p>What does this print?</p>
+    <pre>dZ = np.array([[1.0, 0.0], [0.0, 2.0], [1.0, 1.0]])
+X = np.array([[1.0, 2.0], [3.0, 4.0], [5.0, 6.0]])
+print(dZ.T @ X)</pre>
+    <details><summary>Answer</summary><div class="ans"><code>[[ 6.  8.]<br> [11. 14.]]</code>. Row 1: 1·[1, 2] + 0·[3, 4] + 1·[5, 6] = [6, 8]. Row 2: 0·[1, 2] + 2·[3, 4] + 1·[5, 6] = [11, 14]. Each gradient row sums its neuron's delta times the inputs over the batch.</div></details></div>
+  <div class="prob"><div class="tag">ML</div>
+    <p>Why should you not run a gradient check on a full ResNet before every training run?</p>
+    <details><summary>Answer</summary><div class="ans">It needs two forward passes per weight. A ResNet-50 has about 25 million weights, so 50 million forward passes. Check a tiny version of each custom layer once, when you write its backward code, and trust the framework for the standard ones.</div></details></div>
+  <div class="prob"><div class="tag">GenAI</div>
+    <p>You write a custom attention kernel for a transformer. Name two things the gradient check must be careful about.</p>
+    <details><summary>Answer</summary><div class="ans">Run it in float64 (production kernels use float16 or bfloat16, whose rounding noise would swamp the check), and use small random sizes so it finishes. Also watch for kinks and masking: masked positions should get exactly zero gradient, and softmax over large scores can saturate.</div></details></div>`;
+}
+
+// ---------- theory numbers ----------
+function renderTheory(R) {
+  const set = (id, v) => { document.getElementById(id).textContent = v; };
+  set('th-dy', `[${R.dy.map(d4).join(', ')}]`); set('th-n', String(NB));
+  const rel = Math.max(...R.grad.map((g, i) => Math.abs(g - R.num[i]) / Math.max(Math.abs(g), Math.abs(R.num[i]), 1e-12)));
+  set('th-rel', rel.toExponential(1)); set('th-L', d4(R.L));
+  set('th-noise10', (1.1e-16 * R.L / 2e-10).toExponential(1)); set('th-noise5', (1.1e-16 * R.L / 2e-5).toExponential(1));
+}
+
+// ---------- sliders + kit ----------
+const sliders = [];
+const box1 = document.getElementById('sliders'), box2 = document.getElementById('sliders2');
+const mkx = (box, id, label, lo, hi, get, set, tint) => sliders.push(GA.slider({ box, id, label, min: lo, max: hi, tint, get, set: v => { set(v); K.changed(); }, before: () => K.markGhost() }));
+const K = GA.labKit({
+  S, id: '2.8', file: 'backprop_batch.py', nsteps: 10, compute, draw, sentence, steps: STEPS, stepMs: 1400,
+  summary: R => [[`L = ${d4(R.L)}`, 'big'], [R.ok ? 'check: pass' : 'check: FAIL', R.ok ? 'pos' : 'neg']],
+  codeLines, codeHL: { 0: [8], 1: [9], 2: [10], 3: [11], 4: [12], 5: [13], 6: [14], 7: [15], 8: [16, 17], 9: [22, 23, 24, 25, 26] },
+  focusHL: () => [17, 26],
+  output, shown: [1, 1, 1, 1, 1, 1, 1, 1, 1, 12],
+  reset: () => { Object.assign(S, clone(START)); S2.k = -5; },
+  atStart: () => JSON.stringify(clone(S)) === JSON.stringify(clone(START)),
+  ghost: () => ({ g: forwardBack().dW1[0][0] }),
+  snap: () => clone(S), restore: s => { Object.assign(S, clone(s)); },
+  score: () => [forwardBack().db2, 4, '∂L/∂b2', 'Add up the four values 2(ŷ − y)/4.'],
+  tol: [0.0005, 0.005, 0.03],
+  focusKey: f => f,
+  compare(out) {
+    const L = out.trim().split('\n'), g = L[2].trim().split(/\s+/)[1].replace('+', ''), bad = [];
+    for (const [k, id] of Object.entries({ table: 'tblz', bridge: 'bridgez' })) { const t = document.getElementById(id).textContent.replace('−', '-').replace('+', ''); if (t !== g) bad.push(`${k} shows ${t}, Python says ${g}`); }
+    const ok = L[L.length - 1].endsWith('True'), t = document.getElementById('roC').textContent; if (t !== '?' && (t === 'pass') !== ok) bad.push(`read-out check shows ${t}, Python says ${ok}`);
+    return bad;
+  },
+});
+mkx(box1, 's-x1', 'x₁ of example 1', -2, 2, () => S.X[0][0], v => { S.X[0][0] = v; }, false);
+mkx(box1, 's-y1', 'y of example 1', -1, 2, () => S.y[0], v => { S.y[0] = v; }, false);
+mkx(box1, 's-W11', 'W1₁₁', -2, 2, () => S.W1[0][0], v => { S.W1[0][0] = v; }, true);
+mkx(box1, 's-w21', 'w2₁', -2, 2, () => S.w2[0], v => { S.w2[0] = v; }, true);
+sliders.push(GA.slider({ box: box2, id: 's-k-2', label: 'h = 10^k, k', min: -12, max: -1, step: 1, get: () => S2.k, set: v => { S2.k = v; renderDigits(); } }));
+mkx(box2, 's-W11-2', 'W1₁₁', -2, 2, () => S.W1[0][0], v => { S.W1[0][0] = v; }, true);
+K.nudge(() => {
+  const R = compute(), P = clone(S); P.W1[0][0] += 0.01; const L2 = forwardBack(P).L, ratio = (L2 - R.L) / 0.01;
+  return `<div class="nrow"><span>L now</span><b>${d4(R.L)}</b></div>
+    <div class="nrow"><span>L after W1₁₁ + 0.01</span><b>${d4(L2)}</b></div>
+    <div class="nrow hl"><span>change ÷ 0.01</span><b>${show(ratio, 4)}</b></div>
+    <div class="nrow"><span>backprop's ∂L/∂W1₁₁</span><b>${show(R.dW1[0][0], 4)}</b></div>
+    <p>A one-sided nudge of 0.01 already lands near backprop's <b>derivative</b>. The check in the code uses ±10⁻⁵ on both sides, which brings the agreement to about ten digits.</p>`;
+});
+K.breakIt('brkN', () => { S.bug = 'n'; }, (A, B) =>
+  `<b>Bug: d_yhat without the / n.</b> Every backprop gradient is now ${NB} times too big: ∂L/∂W1₁₁ = ${d4(B.grad[0])} against nudging's ${d4(B.num[0])}. The check prints False. Training would still go downhill, but with a learning rate secretly ${NB} times larger.`);
+K.breakIt('brkS', () => { S.bug = 's'; }, (A, B) =>
+  `<b>Bug: the sigmoid slope is missing.</b> The output layer still matches (w2 and b2 gaps are about ${Math.abs(B.grad[6] - B.num[6]).toExponential(0)}), but every W1 and b1 gradient is wrong: ∂L/∂W1₁₁ = ${d4(B.grad[0])} against ${d4(B.num[0])}. The pattern tells you where the bug is.`);
+K.breakIt('brkT', () => { S.bug = 't'; }, (A, B) =>
+  `<b>Bug: d_W1 = X.T @ d_Z1.</b> It still runs, because every matrix here is 2 wide, but it gives the transpose: ∂L/∂W1₁₂ = ${d4(B.grad[1])} where nudging says ${d4(B.num[1])}. With non-square weights this bug would crash, here only the check catches it.`);
+
+K.start();
+</script>
+</body>
+</html>

@@ -137,7 +137,7 @@ for (const [id, , , href] of lessons) {
     await page.locator('.lab').scrollIntoViewIfNeeded(); await page.click('#next');
     if (!/Step 1 /.test(await page.locator('#stepHead').innerText())) fails.push(`${id}: › did not start the step walk at step 1`);
     if (!(await page.locator('#steps li.todo').count())) fails.push(`${id}: stepping shows every step's result at once`);
-    for (let k = 0; k < 8; k++) await page.click('#next');
+    for (let k = 0; k < 12; k++) await page.click('#next');
     await check('after stepping to the end');
   } else fails.push(`${id}: no step list under the lab controls`);
   for (const n of await page.locator('.slope').all()) if (await n.locator('.vstep').count() && !(await n.locator('.stepnote').count())) fails.push(`${id}: a visual card has ‹ › but no step note`);
