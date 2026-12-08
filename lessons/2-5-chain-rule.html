@@ -1,0 +1,587 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>2.5 The chain rule you can see · Gradient Atlas</title>
+<meta name="description" content="How rates multiply through nested functions. Connected gears: turn the first and the rates multiply through to the last.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <a class="brand" href="../index.html">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 5 Q13 34 24 5" fill="none" stroke="#ffc53d" stroke-width="2.2" stroke-linecap="round"/><circle cx="13" cy="15.6" r="3.4" fill="#edeef0"/></svg>
+    Gradient <em>Atlas</em>
+  </a>
+  <a class="crumb" href="../index.html#map">All lessons ›</a>
+</header>
+
+<section class="hero">
+  <div class="kicker">Part 2 · Learning from mistakes</div>
+  <h1>The chain rule you can <em>see</em></h1>
+  <p class="lede">A neuron is a chain: the weight sets z, z sets the activation, the activation sets the loss. Turn the first link a little and every link after it turns too, each by its own rate. The rate from the first link to the last is all the rates multiplied.</p>
+  <div class="meta">
+    <div><b>Time</b><span>30 min</span></div>
+    <div><b>Level</b><span>After 2.4</span></div>
+    <div class="wide"><b>You will be able to</b><span>split a nested formula into links, find each link's local rate, and multiply them into the derivative of the whole chain</span></div>
+  </div>
+</section>
+
+<h2>1 · <em>Definition</em></h2>
+<div class="card defn">
+  <p>When one quantity depends on another through a chain of steps, the <b>chain rule</b> says the overall rate of change is the <b>product of the local rates</b> of each step.</p>
+  <p>For one neuron with a sigmoid and a squared error, w changes z, z changes a, and a changes L. So the slope of the loss with respect to w is three small slopes multiplied together.</p>
+  <p class="muted"><code>dL/dw = dL/da · da/dz · dz/dw = 2(a − y) · a(1 − a) · x</code></p>
+</div>
+
+<h2>2 · Prerequisite <em>check</em></h2>
+<details><summary>1 USD buys 0.9 EUR and 1 EUR buys 0.85 GBP. How many GBP does 1 USD buy?</summary><div class="ans" id="pre1"></div></details>
+<details><summary>What is σ(0), the sigmoid of 0, and its slope there?</summary><div class="ans" id="pre2"></div></details>
+<details><summary>In 2.3, what was the derivative of e² with respect to e?</summary><div class="ans">2e. That was already a small chain: L depends on e, e depends on w. This lesson makes the chain longer and draws it.</div></details>
+
+<h2>3 · Every <em>symbol</em>, from scratch</h2>
+<div class="symbols">
+  <div class="sym"><div class="glyph">z</div><div><h3>Weighted sum</h3><div class="say">say "z"</div><p class="muted" style="margin:4px 0 0">z = w·x + b, the neuron of Lesson 1.1 with one input. The first link of the chain.</p><div class="bi">a calculated column</div></div></div>
+  <div class="sym"><div class="glyph">a</div><div><h3>Activation</h3><div class="say">say "a"</div><p class="muted" style="margin:4px 0 0">a = σ(z), the sigmoid of Lesson 1.2: a number between 0 and 1, the neuron's prediction.</p><div class="bi">a measure built on the column</div></div></div>
+  <div class="sym"><div class="glyph">L</div><div><h3>Loss</h3><div class="say">say "L"</div><p class="muted" style="margin:4px 0 0">L = (a − y)², the squared error for this one example with true answer y.</p><div class="bi">the KPI at the end</div></div></div>
+  <div class="sym"><div class="glyph">da/dz</div><div><h3>Local rate</h3><div class="say">say "d a by d z"</div><p class="muted" style="margin:4px 0 0">How fast one link changes when the link just before it changes. Each link only needs to know its own.</p><div class="bi">one exchange rate in a chain of conversions</div></div></div>
+  <div class="sym"><div class="glyph">f∘g</div><div><h3>Composition</h3><div class="say">say "f after g"</div><p class="muted" style="margin:4px 0 0">Do g first, then feed the result into f. A network is many functions composed: layer after layer.</p><div class="bi">a measure that uses another measure</div></div></div>
+  <div class="sym"><div class="glyph">σ′</div><div><h3>Sigmoid slope</h3><div class="say">say "sigma prime"</div><p class="muted" style="margin:4px 0 0">σ′(z) = σ(z)(1 − σ(z)) = a(1 − a). At most 0.25, at z = 0.</p><div class="bi">the slope of an S-curve</div></div></div>
+</div>
+
+<h2>4 · The <em>lab</em></h2>
+<p class="muted">Four gears for w, z, a and L. Each gear's angle shows its value. Drag the w gear round (or move the w slider) and watch the others turn: by how much depends on the rate written between each pair. The rate from the first gear to the last is the three rates multiplied.</p>
+
+<div class="lab lab2">
+  <div class="left card">
+    <p class="sentence" id="sentence" aria-live="polite"></p>
+    <div class="stage"><svg class="plot plane viz big" id="viz" style="--voff:420px;--vasp:2.15" viewBox="0 0 800 380" role="img" aria-label="Four connected gears for w, z, a and the loss, with the rate between each pair"></svg></div>
+    <div class="lossro mini">
+      <div class="mse"><span>dL/dw</span><b id="roG"></b><i id="roGG"></i></div>
+      <div class="mae"><span>L</span><b id="roL"></b></div>
+      <p class="mode-hint">Drag the first gear to turn w.</p>
+    </div>
+    <div class="ctrl" style="margin-top:12px">
+      <button class="primary" id="play">Play</button>
+      <button id="prev" aria-label="Previous step">‹</button>
+      <button id="next" aria-label="Next step">›</button>
+      <button id="reset" class="ghost" aria-label="Reset to the starting values">↺ Reset</button>
+      <div class="dots" id="dots"></div>
+    </div>
+    <div class="sliders four" id="sliders" style="margin-top:12px"></div>
+  </div>
+
+  <div class="right"><div class="rin">
+    <div class="math" id="math" aria-label="The chain with the current numbers"></div>
+    <div class="stepcard" id="stepCard" aria-live="polite"><div class="sc-h" id="stepHead"></div><div class="sc-b" id="stepBody"></div></div>
+    <details class="allsteps" id="allSteps"><summary>All 7 steps</summary><ol class="steps" id="steps" aria-label="Every step and what it gives"></ol></details>
+    <div class="tools">
+      <div class="tabs" role="tablist">
+        <button role="tab" class="tab-b" data-tab="t-pred" aria-selected="true">Predict</button>
+        <button role="tab" class="tab-b" data-tab="t-nudge" aria-selected="false">Nudge</button>
+        <button role="tab" class="tab-b" data-tab="t-break" aria-selected="false">Break it</button>
+        <button class="i-btn" data-note="n-tools" aria-label="What these tools are for">i</button>
+      </div>
+      <div class="i-note" id="n-tools" hidden>
+        <span class="t">How to use the lab</span>
+        <ul>
+          <li><b>Predict, then reveal:</b> press "Hide dL/dw and guess". Multiply the three rates yourself, type the answer and press Reveal.</li>
+          <li><b>Tap to follow:</b> tap one of the three rates in the formula or the table, and the pair of gears it connects lights up.</li>
+          <li><b>Nudge:</b> pick w or b, add 0.01, and compare the measured change in L ÷ 0.01 with the chain product.</li>
+          <li><b>Break it:</b> "Saturate the sigmoid" jams the middle gear. "Input of zero" disconnects the first gear. "Aim at the other class" turns the last gear the other way. Undo restores your values.</li>
+          <li><b>Ghost trail:</b> after each change, faded copies of the old gear marks and "was …" under dL/dw stay for about 2 seconds.</li>
+        </ul>
+      </div>
+      <div class="tab-p" id="t-pred" role="tabpanel">
+        <p class="muted">Set the sliders, then hide the answer and multiply the rates yourself.</p>
+        <div class="tool-row" id="predIdle"><button class="ghost" id="predStart">Hide dL/dw and guess</button></div>
+        <div class="tool-row" id="predAsk" hidden>
+          <label for="guess" class="muted">Your dL/dw</label>
+          <input class="numin wide" id="guess" type="number" step="0.01" placeholder="0.00">
+          <button class="primary" id="predReveal">Reveal</button>
+        </div>
+        <p class="live" id="predOut" aria-live="polite"></p>
+      </div>
+      <div class="tab-p" id="t-nudge" role="tabpanel" hidden>
+        <p class="muted">Pick w or b, add 0.01, and check the chain against a real measurement.</p>
+        <div class="tool-row" id="nudgePick"></div>
+        <div class="tool-row"><button class="primary" id="nudgeGo">Nudge +0.01</button><button class="ghost" id="nudgeUndo" hidden>↺ Undo nudge</button></div>
+        <div class="nudge-out" id="nudgeOut" aria-live="polite"></div>
+      </div>
+      <div class="tab-p" id="t-break" role="tabpanel" hidden>
+        <p class="muted">Make one link's rate 0 or flip its sign, and watch the whole chain.</p>
+        <div class="tool-row">
+          <button class="ghost brk" id="brkSat">Saturate the sigmoid</button>
+          <button class="ghost brk" id="brkX">Input of zero</button>
+          <button class="ghost brk" id="brkY">Aim at the other class</button>
+          <button class="ghost" id="brkUndo" hidden>Undo</button>
+        </div>
+        <p class="live" id="brkOut" aria-live="polite"></p>
+      </div>
+    </div>
+    <div class="editor" id="editor">
+      <div class="bar"><span class="tab">chain.py</span><span class="sp"></span><button id="edit">Edit</button><button class="i-btn" data-note="n-code" aria-label="About this code">i</button></div>
+      <div class="i-note" id="n-code" hidden>
+        <span class="t">Reading this code</span>
+        <ul>
+          <li><b>The forward pass</b> computes z, a and L in order, exactly the gears from left to right.</li>
+          <li><b>The three rates</b> are each link's own slope. None of them needs to know about the others.</li>
+          <li><b>dL_dw</b> multiplies them: the chain rule in one line.</li>
+          <li><b>The nudge check</b> moves w by a millionth and measures, to show the product is right.</li>
+        </ul>
+      </div>
+      <pre id="code"></pre>
+      <textarea id="area" hidden spellcheck="false" autocapitalize="off" aria-label="Edit the Python code"></textarea>
+    </div>
+    <div class="term">
+      <div class="bar"><span>Terminal</span><span class="sp"></span><button id="runpy">Run in real Python</button><button class="i-btn" data-note="n-py" aria-label="How the real Python works">i</button></div>
+      <div class="i-note" id="n-py" hidden>
+        <span class="t">How "Run in real Python" works</span>
+        <ul>
+          <li><b>Pyodide is Python compiled to WebAssembly</b>, running inside the page with NumPy.</li>
+          <li><b>It runs the exact code in the editor</b> and compares the output with the terminal line by line.</li>
+        </ul>
+        <p><b>Checked before publishing too:</b> the build runs this code for the starting values and 30 random slider states.</p>
+      </div>
+      <pre id="term"></pre>
+      <div class="check" id="check">Numbers above are computed live. Press "Run in real Python" to check them yourself.</div>
+    </div>
+    <div class="card">
+      <h3 style="display:flex;justify-content:space-between;align-items:center">The same thing as a table <button class="i-btn" data-note="n-tbl" aria-label="About the table">i</button></h3>
+      <div class="i-note" id="n-tbl" hidden>
+        <span class="t">Why a table?</span>
+        <p>Each link of the chain is one row: what it computes, its value, and its local rate. The bottom row multiplies the rate column, like a running product in Power BI (PRODUCTX).</p>
+      </div>
+      <div class="tblwrap"><table id="tbl"></table></div>
+    </div>
+  </div></div>
+</div>
+
+<h2>5 · See the math: turn the first gear by a <em>notch</em></h2>
+<p>Each press of › adds 0.1 to w. The four number lines below show how far each quantity moved on that step, all drawn at the same scale. The arrow for z is x times the arrow for w, the arrow for a is that times σ′(z), and the arrow for L is that times 2(a − y). Small rates shrink the arrows, negative rates flip them.</p>
+<div class="card slope">
+  <p class="sentence" id="nSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="lines" viewBox="0 0 400 270" role="img" aria-label="How far w, z, a and L moved on the last step"></svg>
+  <div class="sliders two" id="sliders2"></div>
+  <div class="vplay-row"><button class="primary vplay" id="nPlay">▶ Play: turn w notch by notch</button><button class="vstep" data-for="nPlay" data-dir="-1" aria-label="Step back">‹</button><button class="vstep" data-for="nPlay" data-dir="1" aria-label="Step forward">›</button><button class="ghost reset2" aria-label="Reset to the starting values">↺ Reset</button></div>
+  <div style="margin-top:12px"><button class="i-btn" data-note="n-notch" aria-label="Why the measured ratio drifts">i</button> <span class="muted" style="font-size:calc(14px * var(--ts))">Why is ΔL ÷ Δw only close to the product?</span></div>
+  <div class="i-note" id="n-notch" hidden>
+    <span class="t">Big notches, curved links</span>
+    <p>The rates are slopes at one point. A notch of 0.1 is a real step, and over that step the sigmoid bends, so its slope is not quite constant. The measured ΔL ÷ Δw is the average rate over the notch, the product is the rate at its start. Shrink the notch (the code uses a millionth) and they agree to many digits, the same story as 2.3.</p>
+  </div>
+</div>
+
+<h2>6 · Theory, in <em>depth</em></h2>
+<p class="muted">Open any card for the full story. Every number in them is computed from your sliders.</p>
+<div class="th-bar"><button class="ghost xall" data-scope="th25">Expand all</button></div>
+<div class="theory" id="th25">
+<details class="th"><summary><b>The chain rule, formally</b><span>Leibniz, 1676</span></summary>
+<div class="thb">
+<p>If y = f(u) and u = g(x), then y = f(g(x)) and</p>
+<div class="deriv">dy/dx = dy/du · du/dx     or     (f ∘ g)′(x) = f′(g(x)) · g′(x)</div>
+<p>Leibniz wrote it in 1676. His notation makes it look like fractions cancelling, du on top and bottom. They are not really fractions, but the picture is a reliable way to remember which rates to multiply. Our chain has three links, so three rates.</p>
+</div></details>
+<details class="th"><summary><b>Why rates multiply</b><span>Currency conversion</span></summary>
+<div class="thb">
+<p>If 1 USD buys 0.9 EUR and 1 EUR buys 0.85 GBP, then 1 more USD gives 0.9 more EUR, which gives 0.9 × 0.85 = 0.765 more GBP. A small change passes through each link and gets scaled by that link's rate.</p>
+<p>The gears do the same. With your sliders: turn w by 0.01, z turns by <span class="mono" id="th-dz"></span>, a by <span class="mono" id="th-da"></span>, L by <span class="mono" id="th-dl"></span>. Each step is the previous one times a rate.</p>
+</div></details>
+<details class="th"><summary><b>The sigmoid's slope, derived</b><span>σ′(z) = σ(z)(1 − σ(z))</span></summary>
+<div class="thb">
+<p>Write σ(z) = (1 + e⁻ᶻ)⁻¹ and use the chain rule on itself: the outside is u⁻¹ with slope −u⁻², the inside is 1 + e⁻ᶻ with slope −e⁻ᶻ.</p>
+<div class="deriv">σ′(z) = −(1 + e⁻ᶻ)⁻² · (−e⁻ᶻ) = e⁻ᶻ / (1 + e⁻ᶻ)²
+      = σ(z) · (1 − σ(z))</div>
+<p>At your z = <span class="mono" id="th-z"></span> it is <span class="mono" id="th-sp"></span>. It is never above 0.25, which matters for the next card.</p>
+</div></details>
+<details class="th"><summary><b>Long chains and vanishing gradients</b><span>A product of small numbers</span></summary>
+<div class="thb">
+<p>A deep network is a long chain. If every link contains a sigmoid, each contributes a factor of at most 0.25. Ten such links give at most 0.25¹⁰ = <span class="mono" id="th-v10"></span>. The first layers get almost no gradient and barely learn. This was a main reason deep networks were hard to train before about 2010.</p>
+<p>The fixes all keep the factors near 1: ReLU (slope exactly 1 for positive z), careful initialisation, residual connections that add a shortcut path with rate 1, and normalisation layers.</p>
+</div></details>
+<details class="th"><summary><b>When paths branch, add them</b><span>The multivariable chain rule</span></summary>
+<div class="thb">
+<p>If w reaches L through two different paths, the total rate is the sum of the two path products:</p>
+<div class="deriv">dL/dw = (rate along path 1) + (rate along path 2)</div>
+<p>In a network, a weight early on reaches the loss through every neuron after it, so backpropagation (Lesson 2.7) multiplies along each path and adds across paths. Multiply along, add across: that is the whole algorithm.</p>
+</div></details>
+<details class="th"><summary><b>Which end to start from</b><span>Forward and reverse mode</span></summary>
+<div class="thb">
+<p>The three rates can be multiplied left to right, starting from w (forward mode), or right to left, starting from L (reverse mode). For one weight it makes no difference. For a million weights and one loss, reverse mode wins: start at L once, and every weight's derivative falls out on the way back. That is backpropagation.</p>
+<p>With your numbers, right to left: 2(a − y) = <span class="mono" id="th-r1"></span>, times a(1 − a) gives <span class="mono" id="th-r2"></span> (this is dL/dz), times x gives <span class="mono" id="th-r3"></span>.</p>
+</div></details>
+<details class="th"><summary><b>Each link only needs its neighbours</b><span>Why the rule makes autograd possible</span></summary>
+<div class="thb">
+<p>The rate da/dz only needs z. The rate dL/da only needs a and y. No link needs to know the whole formula. So a framework can give every operation (multiply, add, sigmoid, square) a small rule for its own local rate, and chain them automatically for any model you write.</p>
+<p>In PyTorch, writing <code>loss.backward()</code> runs exactly this: it walks the recorded operations from L back to w, multiplying local rates.</p>
+</div></details>
+</div>
+
+<h2>7 · Step by step, in <em>words</em></h2>
+<ol id="walk" class="walk"></ol>
+
+<h2>8 · The Power BI / SQL <em>bridge</em></h2>
+<p>Converting a sales figure through two currencies is a chain. How much the final figure moves per extra dollar is the two exchange rates multiplied, just as dL/dw is the three local rates multiplied.</p>
+<div class="bridge">
+  <pre><span class="c">-- DAX: a chain of conversions</span>
+Sales GBP =
+[Sales USD] * [USD to EUR] * [EUR to GBP]
+
+-- the chain rule for the neuron
+dL dw =
+2 * ( [a] - [y] )        -- dL/da
+  * [a] * ( 1 - [a] )    -- da/dz
+  * [x]                  -- dz/dw</pre>
+  <pre><span class="c">-- SQL</span>
+SELECT 2 * (a - y)      AS dl_da,
+       a * (1 - a)      AS da_dz,
+       x                AS dz_dw,
+       2 * (a - y) * a * (1 - a) * x AS dl_dw
+FROM (SELECT x, y,
+        1 / (1 + EXP(-(<span id="sqlw"></span> * x + <span id="sqlb"></span>))) AS a
+      FROM example) t;</pre>
+</div>
+<p class="muted" style="margin-top:10px">With your sliders the last column is <b class="mono" id="bridgez"></b>, the same as the terminal.</p>
+
+<h2>9 · Common <em>mistakes</em></h2>
+<ul class="tight">
+  <li><b>Adding the rates instead of multiplying.</b> Along one path, rates multiply. You only add when separate paths meet.</li>
+  <li><b>Evaluating a rate at the wrong point.</b> σ′ must be taken at this example's z, not at 0 or at the input x.</li>
+  <li><b>Forgetting the sign.</b> 2(a − y) is negative when the prediction is too low. Drop the sign and training walks uphill.</li>
+</ul>
+
+<h2>10 · Where this shows up in <em>ML</em></h2>
+<ul class="tight">
+  <li><b>Backpropagation</b> is the chain rule applied to every weight of a network, from the loss backwards (Lessons 2.7 and 2.8).</li>
+  <li><b>Logistic regression</b>'s gradient comes from exactly this chain, with cross-entropy in place of the squared error (Lesson 5.4).</li>
+  <li><b>Transformers</b> use residual connections and layer normalisation largely to keep these chain products near 1 across dozens of layers.</li>
+</ul>
+
+<h2>11 · Practice <em>problems</em></h2>
+<div id="probs"></div>
+
+<h2>12 · Interview <em>questions</em></h2>
+<details><summary>Explain the vanishing gradient problem using the chain rule.</summary><div class="ans">The gradient for an early weight is a product of one local rate per layer between it and the loss. If those rates are mostly below 1, as they are for saturated sigmoids or tanh (sigmoid's slope is at most 0.25), the product shrinks exponentially with depth: twenty layers of 0.25 is about 10⁻¹². Early layers then get almost no learning signal. ReLU activations, residual connections, good initialisation and normalisation all keep the factors near 1 so the product does not collapse.</div></details>
+<details><summary>Why is backpropagation reverse-mode differentiation and not forward mode?</summary><div class="ans">A network has millions of inputs to differentiate (the weights) and one output (the loss). Forward mode carries the derivative with respect to one input forward through the whole graph, so it needs one pass per weight. Reverse mode starts from the single output and carries dL/d(node) backwards, giving the derivative for every weight in one backward pass. When there are many inputs and few outputs, reverse mode costs about the same as one extra forward pass.</div></details>
+
+<h2>13 · <em>Recap</em></h2>
+<ul class="tight">
+  <li>A nested formula is a chain of links. Each link has its own local rate.</li>
+  <li>The rate from the start of the chain to the end is the product: dL/dw = 2(a − y) · a(1 − a) · x.</li>
+  <li>A rate of 0 anywhere stops the gradient, small rates shrink it, negative rates flip it. Next: use the gradient to walk downhill.</li>
+</ul>
+
+<nav class="lnav" id="lnav" aria-label="Lesson navigation"></nav>
+</div>
+
+<script src="../roadmap.js"></script>
+<script src="../assets/lab.js"></script>
+<script>
+const { py, show, r1, sgn, col, tok: T } = GA;
+const START = { w: 0.4, b: -0.2, x: 1.5, y: 1.0 };
+const S = { ...START };
+const d1 = v => show(v, 1), d2 = v => show(v, 2), d4 = v => show(v, 4);
+const sig = z => 1 / (1 + Math.exp(-z));
+function forward(w = S.w, b = S.b, x = S.x, y = S.y) {
+  const z = w * x + b, a = sig(z), d = a - y, L = d * d;
+  return { z, a, L, dLa: 2 * (a - y), daz: a * (1 - a), dzw: x };
+}
+function compute() {
+  const R = forward(), g = R.dLa * R.daz * R.dzw;
+  const h = 1e-6, a2 = sig((S.w + h) * S.x + S.b), d2_ = a2 - S.y, check = (d2_ * d2_ - R.L) / h;
+  return { ...R, g, check };
+}
+
+// ---------- gears ----------
+const svg = document.getElementById('viz');
+const GX = [100, 300, 500, 700], GY = 112, GR = 72, TEETH = 14, DEG = 300;   // 0.1 of a value turns a gear 30 degrees
+function gearPath(r) {
+  let p = '';
+  for (let k = 0; k < TEETH * 4; k++) {
+    const t = (k / (TEETH * 4)) * 2 * Math.PI, rr = k % 4 < 2 ? r : r - 11;
+    p += `${k ? 'L' : 'M'}${(rr * Math.cos(t)).toFixed(1)} ${(rr * Math.sin(t)).toFixed(1)}`;
+  }
+  return p + 'Z';
+}
+const GEAR = gearPath(GR);
+const NAMES = ['w', 'z', 'a', 'L'], COLS = ['#70b8ff', '#baa7ff', '#71d083', '#ffc53d'];
+const pop = (k, i = 0, c = 'pop') => (S.fresh === k ? ` class="${c}" style="animation-delay:${i * 90}ms"` : '');
+function draw(R) {
+  const st = S.step, H = S.predicting, F = S.focus, at = k => !K.live() || st >= k;
+  const vals = [S.w, R.z, R.a, R.L], gh = S.ghost;
+  const show_ = [true, at(0), at(1), at(2)];
+  const rates = [['dz/dw = x', R.dzw, 5, 'zw'], ['da/dz = a(1 − a)', R.daz, 4, 'az'], ['dL/da = 2(a − y)', R.dLa, 3, 'La']];
+  let h = '';
+  for (let i = 0; i < 4; i++) {
+    const on = F === null || (F === 'zw' && i <= 1) || (F === 'az' && (i === 1 || i === 2)) || (F === 'La' && i >= 2) || F === 'g';
+    const ang = vals[i] * DEG, gAng = gh ? [gh.w, gh.z, gh.a, gh.L][i] * DEG : null;
+    h += `<g opacity="${on ? 1 : 0.3}" transform="translate(${GX[i]} ${GY})">`;
+    h += `<path d="${GEAR}" fill="#111927" stroke="${COLS[i]}" stroke-width="2.5" transform="rotate(${ang.toFixed(1)})"/>`;
+    h += `<circle r="${GR - 30}" fill="#0d1520" stroke="${COLS[i]}" stroke-opacity=".4"/>`;
+    if (gh && !H && gAng !== ang) h += `<line class="trail" x1="0" y1="0" x2="${(GR - 18) * Math.cos(gAng * Math.PI / 180)}" y2="${(GR - 18) * Math.sin(gAng * Math.PI / 180)}" stroke="#b0b4ba" stroke-width="3" stroke-linecap="round"/>`;
+    h += `<line x1="0" y1="0" x2="${(GR - 18) * Math.cos(ang * Math.PI / 180)}" y2="${(GR - 18) * Math.sin(ang * Math.PI / 180)}" stroke="${COLS[i]}" stroke-width="4" stroke-linecap="round"/><circle r="6" fill="${COLS[i]}"/>`;
+    h += `</g>`;
+    h += `<text class="lab-t" x="${GX[i]}" y="${GY - GR - 14}" text-anchor="middle" style="fill:${COLS[i]}">${NAMES[i]}</text>`;
+    const vtxt = i === 0 ? d2(S.w) : H && i === 3 ? '?' : show_[i] ? d4(vals[i]) : '?';
+    h += `<text class="elab" x="${GX[i]}" y="${GY + GR + 26}" text-anchor="middle" style="fill:#edeef0">${vtxt}</text>`;
+  }
+  rates.forEach(([lab, v, k, key], i) => {
+    const x = (GX[i] + GX[i + 1]) / 2, vis = at(k) && !H, hl = F === key;
+    h += `<g${pop(k)} opacity="${F === null || hl || F === 'g' ? 1 : 0.35}"><rect x="${x - 58}" y="${GY + GR + 52}" width="116" height="36" rx="10" fill="${hl ? '#302008' : '#0d1520'}" stroke="${hl ? '#ffc53d' : '#43484e'}"/>
+      <text class="elab" x="${x}" y="${GY + GR + 76}" text-anchor="middle" style="fill:${v < 0 ? '#ff9592' : '#ffca16'}">× ${vis ? show(v, 3) : '?'}</text></g>
+      <text class="tk" x="${x}" y="${GY + GR + 106}" text-anchor="middle">${lab}</text>
+      <path d="M${GX[i] + GR - 6} ${GY + GR + 70} L${x - 60} ${GY + GR + 70} M${x + 60} ${GY + GR + 70} L${GX[i + 1] - GR + 6} ${GY + GR + 70}" stroke="#43484e" stroke-dasharray="3 4"/>`;
+  });
+  const prod = at(6) && !H;
+  h += `<text${pop(6)} class="elab" x="400" y="${GY + GR + 138}" text-anchor="middle" style="fill:#ffc53d;font-size:19px">dL/dw = ${at(5) && !H ? show(R.dzw, 2) : '?'} × ${at(4) && !H ? show(R.daz, 4) : '?'} × ${at(3) && !H ? show(R.dLa, 4) : '?'} = ${prod ? d4(R.g) : '?'}</text>`;
+  h += `<rect id="wpad" x="${GX[0] - GR - 10}" y="${GY - GR - 10}" width="${2 * GR + 20}" height="${2 * GR + 20}" fill="transparent" style="cursor:grab"/>`;
+  svg.innerHTML = h;
+  document.getElementById('roG').textContent = prod ? d4(R.g) : '?';
+  document.getElementById('roL').textContent = H || !at(2) ? '?' : d4(R.L);
+  const g = document.getElementById('roGG'), gt = gh && !H && gh.g !== R.g && !K.live() ? 'was ' + d4(gh.g) : '';
+  g.textContent = gt; g.classList.remove('ghost-t'); void g.offsetWidth; if (gt) g.classList.add('ghost-t');
+  renderMath(R); renderTable(R); renderWalk(R); renderLines(); renderProblems(); renderTheory(R);
+  for (const s of sliders) s.sync();
+}
+(function drag() {
+  let d = null;
+  const user = e => { const pt = svg.createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY; return pt.matrixTransform(svg.getScreenCTM().inverse()); };
+  const angle = q => Math.atan2(q.y - GY, q.x - GX[0]) * 180 / Math.PI;
+  svg.addEventListener('pointerdown', e => { if (e.target.id !== 'wpad') return; d = { a0: angle(user(e)), w0: S.w }; svg.setPointerCapture(e.pointerId); });
+  svg.addEventListener('pointermove', e => {
+    if (!d) return;
+    let da = angle(user(e)) - d.a0; if (da > 180) da -= 360; if (da < -180) da += 360;
+    const v = r1(Math.max(-3, Math.min(3, d.w0 + da / DEG)));
+    if (v !== S.w) { K.markGhost(); S.w = v; K.changed(); }
+  });
+  svg.addEventListener('pointerup', () => { d = null; });
+})();
+
+// ---------- the formula ----------
+function renderMath(R) {
+  const H = S.predicting, F = S.focus, at = k => !K.live() || S.step >= k, q = (k, v) => (H || !at(k) ? '?' : v);
+  const tm = (k, html) => `<span class="tm tap${F === k ? ' hl' : ''}" data-f="${k}" role="button" tabindex="0">${html}</span>`;
+  document.getElementById('math').innerHTML =
+    `<div class="cap"><span>The math · tap a rate</span><span>dL/dw = dL/da · da/dz · dz/dw</span></div>
+     <div class="row">forward: z = ${d1(S.w)} × ${d1(S.x)} + ${d1(S.b)} = ${q(0, d4(R.z))},  a = σ(z) = ${q(1, d4(R.a))},  L = (a − ${d1(S.y)})² = ${q(2, d4(R.L))}</div>
+     <div class="row formula">dL/dw = ${tm('La', `2(a − y)`)} · ${tm('az', `a(1 − a)`)} · ${tm('zw', 'x')}</div>
+     <div class="row">= ${tm('La', q(3, d4(R.dLa)))} × ${tm('az', q(4, d4(R.daz)))} × ${tm('zw', q(5, d4(R.dzw)))}</div>
+     <div class="row res">= ${tm('g', `<span id="mathz">${q(6, d4(R.g))}</span>`)}</div>
+     <div class="row">nudge check (w + 0.000001): ${q(6, d4(R.check))}</div>`;
+}
+function sentence(R) {
+  const n = v => `<span class="n">${v}</span>`, F = S.focus;
+  if (S.predicting) return `Your turn: multiply the three <mark>rates</mark>. What is dL/dw?`;
+  const fm = { zw: `<mark>dz/dw</mark> = x = ${n(d2(R.dzw))}: z moves x times as fast as w.`,
+    az: `<mark>da/dz</mark> = a(1 − a) = ${n(d4(R.daz))}: the sigmoid's slope at z = ${n(d2(R.z))}.`,
+    La: `<mark>dL/da</mark> = 2(a − y) = ${n(d4(R.dLa))}: ${R.dLa < 0 ? 'a is below y, so raising a lowers L' : 'a is above y, so raising a raises L'}.`,
+    g: `All three multiplied: <mark>dL/dw</mark> = ${n(d4(R.g))}.` };
+  if (F && fm[F]) return fm[F];
+  if (!K.live()) return Math.abs(R.g) < 1e-4 ? `The chain is <mark>stuck</mark>: one rate is about 0, so turning w does nothing to L.`
+    : `Turn w by 0.01 and L moves by about ${n(show(R.g * 0.01, 5))}: <mark>dL/dw</mark> = ${n(d4(R.g))}.`;
+  return [
+    `Forward: <mark>z</mark> = w·x + b = ${n(d4(R.z))}.`,
+    `Then <mark>a</mark> = σ(z) = ${n(d4(R.a))}, the prediction.`,
+    `Then the <mark>loss</mark> L = (a − y)² = ${n(d4(R.L))}.`,
+    `Backward, last link first: <mark>dL/da</mark> = 2(a − y) = ${n(d4(R.dLa))}.`,
+    `Next link: <mark>da/dz</mark> = a(1 − a) = ${n(d4(R.daz))}.`,
+    `First link: <mark>dz/dw</mark> = x = ${n(d2(R.dzw))}.`,
+    `Multiply along the chain: <mark>dL/dw</mark> = ${n(d4(R.g))}.`,
+  ][S.step];
+}
+const STEPS = [
+  ['z = w·x + b', 'the first gear turns the second', R => [[`z = ${d4(R.z)}`, 'blue']]],
+  ['a = σ(z)', 'the sigmoid squashes z', R => [[`a = ${d4(R.a)}`, 'blue']]],
+  ['L = (a − y)²', 'how wrong this prediction is', R => [[`L = ${d4(R.L)}`, 'big']]],
+  ['dL/da', 'the last link\'s rate: 2(a − y)', R => [[`${d4(R.dLa)}`, R.dLa < 0 ? 'neg' : 'pos']]],
+  ['da/dz', 'the middle link\'s rate: a(1 − a)', R => [[`${d4(R.daz)}`, 'pos']]],
+  ['dz/dw', 'the first link\'s rate: x', R => [[`${d4(R.dzw)}`, sgn(R.dzw)]]],
+  ['Multiply', 'the chain rule', R => [[`dL/dw = ${d4(R.g)}`, 'big']]],
+];
+
+// ---------- code + terminal ----------
+const num = v => T(v < 0 ? 'nu neg' : 'nu', v.toFixed(1));
+function codeLines() {
+  return [
+    [T('k', 'import'), T('', ' numpy '), T('k', 'as'), T('', ' np')],
+    [],
+    [T('', 'x = '), num(S.x), T('', '; y = '), num(S.y), T('c', '  # one example')],
+    [T('', 'w = '), num(S.w), T('', '; b = '), num(S.b)],
+    [],
+    [T('', 'z = w * x + b'), T('c', '  # forward, link by link')],
+    [T('', 'a = '), T('nu', '1'), T('', ' / ('), T('nu', '1'), T('', ' + np.exp(-z))')],
+    [T('', 'L = (a - y) ** '), T('nu', '2')],
+    [],
+    [T('', 'dL_da = '), T('nu', '2'), T('', ' * (a - y)'), T('c', '  # each link\'s own rate')],
+    [T('', 'da_dz = a * ('), T('nu', '1'), T('', ' - a)')],
+    [T('', 'dz_dw = x')],
+    [T('', 'dL_dw = dL_da * da_dz * dz_dw'), T('c', '  # the chain rule')],
+    [],
+    [T('', 'h = '), T('nu', '1e-6'), T('c', '  # check by nudging w')],
+    [T('', 'a2 = '), T('nu', '1'), T('', ' / ('), T('nu', '1'), T('', ' + np.exp(-((w + h) * x + b)))')],
+    [T('', 'check = ((a2 - y) ** '), T('nu', '2'), T('', ' - L) / h')],
+    [T('k', 'for'), T('', ' name, v '), T('k', 'in'), T('', ' [('), T('s', '"z"'), T('', ', z), ('), T('s', '"a"'), T('', ', a), ('), T('s', '"L"'), T('', ', L),')],
+    [T('', '                ('), T('s', '"dL/da"'), T('', ', dL_da), ('), T('s', '"da/dz"'), T('', ', da_dz), ('), T('s', '"dz/dw"'), T('', ', dz_dw)]:')],
+    [T('', '    '), T('f', 'print'), T('', '('), T('s', 'f"{name:6} = {v:.4f}"'), T('', ')')],
+    [T('f', 'print'), T('', '('), T('s', 'f"chain  = {dL_da:.4f} x {da_dz:.4f} x {dz_dw:.4f} = {dL_dw:.4f}"'), T('', ')')],
+    [T('f', 'print'), T('', '('), T('s', 'f"check  = {check:.4f}"'), T('', ')')],
+  ];
+}
+function output(R) {
+  const pad = s => s.padEnd(6);
+  return [['z', R.z], ['a', R.a], ['L', R.L], ['dL/da', R.dLa], ['da/dz', R.daz], ['dz/dw', R.dzw]].map(([k, v]) => `${pad(k)} = ${py(v, 4)}`)
+    .concat([`chain  = ${py(R.dLa, 4)} x ${py(R.daz, 4)} x ${py(R.dzw, 4)} = ${py(R.g, 4)}`, `check  = ${py(R.check, 4)}`]);
+}
+
+// ---------- table, walk, bridge ----------
+function renderTable(R) {
+  const H = S.predicting, F = S.focus, q = v => (H ? '?' : v);
+  const rows = [['link', 'value', 'rate'], ['z = w·x + b', d4(R.z), ['zw', `dz/dw = ${d2(R.dzw)}`]], ['a = σ(z)', d4(R.a), ['az', `da/dz = ${d4(R.daz)}`]], ['L = (a − y)²', d4(R.L), ['La', `dL/da = ${d4(R.dLa)}`]]];
+  document.getElementById('tbl').innerHTML = `<tr><th>link</th><th>value</th><th>local rate</th></tr>` +
+    rows.slice(1).map(([a, v, [k, r]]) => `<tr data-f="${k}"${F === k ? ' class="focus"' : ''} style="cursor:pointer"><td>${a}</td><td>${q(v)}</td><td>${q(r)}</td></tr>`).join('') +
+    `<tr class="total${F === 'g' ? ' focus' : ''}" data-f="g"><td colspan="2">product of the rates</td><td id="tblz">${q(d4(R.g))}</td></tr>`;
+  document.getElementById('sqlw').textContent = S.w.toFixed(1); document.getElementById('sqlb').textContent = S.b.toFixed(1);
+  document.getElementById('bridgez').textContent = H ? '?' : d4(R.g);
+}
+function renderWalk(R) {
+  const el = document.getElementById('walk');
+  if (S.predicting) { el.innerHTML = '<li class="muted">Hidden while you predict. Press Reveal in the lab.</li>'; return; }
+  el.innerHTML = `<li>Forward: <span class="mono">z = ${d1(S.w)} × ${d1(S.x)} + ${d1(S.b)} = ${d4(R.z)}</span>.</li>` +
+    `<li><span class="mono">a = σ(${d4(R.z)}) = ${d4(R.a)}</span>.</li>` +
+    `<li><span class="mono">L = (${d4(R.a)} − ${d1(S.y)})² = ${d4(R.L)}</span>.</li>` +
+    `<li>Backward: <span class="mono">dL/da = 2 × (${d4(R.a)} − ${d1(S.y)}) = ${d4(R.dLa)}</span>.</li>` +
+    `<li><span class="mono">da/dz = ${d4(R.a)} × (1 − ${d4(R.a)}) = ${d4(R.daz)}</span>.</li>` +
+    `<li><span class="mono">dz/dw = x = ${d2(R.dzw)}</span>.</li>` +
+    `<li>Multiply: <span class="mono">${d4(R.dLa)} × ${d4(R.daz)} × ${d2(R.dzw)} = ${d4(R.g)}</span>. Nudging w by a millionth measures <span class="mono">${d4(R.check)}</span>.</li>`;
+}
+
+// ---------- section 5: one notch through the chain ----------
+const lv = document.getElementById('lines');
+let notchPrev = null;
+function renderLines() {
+  const R = forward(), cur = [S.w, R.z, R.a, R.L], prev = notchPrev;
+  const L = 70, Rr = 380, U = 260, ys = [36, 96, 156, 216];
+  let h = '';
+  cur.forEach((v, i) => {
+    const y = ys[i], c = (L + Rr) / 2, X = t => c + (t - v) * U;
+    h += `<line class="ax" x1="${L}" x2="${Rr}" y1="${y}" y2="${y}"/><text class="lab-t" x="${L - 14}" y="${y + 6}" text-anchor="end" style="fill:${COLS[i]}">${NAMES[i]}</text>`;
+    if (prev) {
+      const pv = prev[i], dx = X(pv);
+      h += `<circle cx="${dx}" cy="${y}" r="5" fill="none" stroke="#b0b4ba" stroke-width="2"/>`;
+      if (Math.abs(c - dx) > 2) h += `<line x1="${dx}" y1="${y - 10}" x2="${c}" y2="${y - 10}" stroke="${COLS[i]}" stroke-width="3"/><path d="M${c} ${y - 10} l${c > dx ? -7 : 7} -5 v10 z" fill="${COLS[i]}"/>`;
+      h += `<text class="tk" x="${Rr}" y="${y + 18}" text-anchor="end" style="fill:${COLS[i]}">Δ ${py(v - pv, 4, true).replace('-', '−')}</text>`;
+    }
+    h += `<circle cx="${c}" cy="${y}" r="6.5" fill="${COLS[i]}" stroke="#0d1520" stroke-width="2"/><text class="tk" x="${L}" y="${y + 18}">${show(v, 4)}</text>`;
+  });
+  lv.innerHTML = h;
+  const n = v => `<span class="n">${v}</span>`, el = document.getElementById('nSentence');
+  if (S.predicting) { el.textContent = 'Numbers hidden while you predict.'; return; }
+  if (!prev) { el.innerHTML = `Press <mark>›</mark> to turn w by 0.1 and see how far each link moves.`; return; }
+  const dw = cur[0] - prev[0], dl = cur[3] - prev[3];
+  el.innerHTML = dw ? `w moved ${n(show(dw, 1))}, L moved ${n(show(dl, 4))}: ΔL ÷ Δw = ${n(show(dl / dw, 4))}, close to the chain product ${n(d4(compute().g))}.` : `w did not move on this step.`;
+}
+let nBack = null;
+GA.stepper('nPlay', { ms: 5200, steps: 20, frame: (t, manual) => {
+  if (manual) nBack = null; else if (nBack === null) nBack = S.w;
+  K.stop(); K.panel.exit(); S.focus = null; K.full();
+  const v = r1(-1 + 2 * t), R = forward();
+  if (v !== S.w || manual) { notchPrev = [S.w, R.z, R.a, R.L]; S.w = v; K.render(); }
+}, end: () => { if (nBack !== null) { S.w = nBack; nBack = null; } notchPrev = null; K.render(); }, note: () => {
+  const R = compute();
+  return { title: `w = ${d1(S.w)}`, rows: [['w', S.w, 1], ['z', R.z, 4], ['a', R.a, 4], ['L', R.L, 4, 'mse'], ['dL/dw', R.g, 4, 'mae']],
+    text: `Each link scales the change from the link before: × ${d2(R.dzw)}, then × ${d4(R.daz)}, then × ${d4(R.dLa)}.` };
+} });
+
+// ---------- practice ----------
+function renderProblems() {
+  const probs = document.getElementById('probs');
+  if (probs.dataset.built) return;
+  probs.dataset.built = '1';
+  const z = 0, a = sig(z), g = 2 * (a - 1) * a * (1 - a) * 2;
+  probs.innerHTML = `
+  <div class="prob"><div class="tag">By hand</div>
+    <p>x = 2, y = 1, w = 0, b = 0. Compute z, a, L, the three rates and dL/dw.</p>
+    <details><summary>Answer</summary><div class="ans">z = 0, a = σ(0) = ${show(a, 1)}, L = (0.5 − 1)² = ${show((a - 1) ** 2, 2)}. dL/da = 2(0.5 − 1) = ${show(2 * (a - 1), 0)}, da/dz = 0.5 × 0.5 = ${show(a * (1 - a), 2)}, dz/dw = 2. dL/dw = −1 × 0.25 × 2 = ${show(g, 1)}.</div></details></div>
+  <div class="prob"><div class="tag">A longer chain</div>
+    <p>u = 3w, v = u², L = 5v. What is dL/dw at w = 1? Find each link's rate first.</p>
+    <details><summary>Answer</summary><div class="ans">At w = 1: u = 3, v = 9. du/dw = 3, dv/du = 2u = 6, dL/dv = 5. dL/dw = 5 × 6 × 3 = ${5 * 6 * 3}. Check directly: L = 5(3w)² = 45w², slope 90w = 90 at w = 1.</div></details></div>
+  <div class="prob"><div class="tag">Slider challenge</div>
+    <p>Find settings where dL/dw is exactly 0 but the loss is not 0. Which gear is jammed?</p>
+    <details><summary>Answer</summary><div class="ans">Set x = 0. Then dz/dw = 0, the first gear is disconnected, and no change in w reaches z at all, whatever the loss is. (A huge |z| gets dL/dw very close to 0 too, by jamming the sigmoid gear, but never exactly 0.)</div></details></div>
+  <div class="prob"><div class="tag">Code reading</div>
+    <p>What does this print?</p>
+    <pre>import math
+s = lambda z: 1 / (1 + math.exp(-z))
+print(round(s(0) * (1 - s(0)), 4), round(s(4) * (1 - s(4)), 4))</pre>
+    <details><summary>Answer</summary><div class="ans"><code>${Math.round(sig(0) * (1 - sig(0)) * 1e4) / 1e4} ${Math.round(sig(4) * (1 - sig(4)) * 1e4) / 1e4}</code>. The sigmoid's slope is 0.25 at z = 0 and only about 0.018 at z = 4: a chain through a saturated sigmoid gets fourteen times weaker.</div></details></div>
+  <div class="prob"><div class="tag">ML</div>
+    <p>A 10-layer network uses sigmoid everywhere and the first layer's weights barely change during training. Explain with the chain rule, and give two fixes.</p>
+    <details><summary>Answer</summary><div class="ans">The first layer's gradient is a product of about ten local rates, each including a sigmoid slope of at most 0.25, so it is at most around 0.25¹⁰ ≈ ${show(Math.pow(0.25, 10) * 1e6, 2)} × 10⁻⁶ of the last layer's. Fixes: use ReLU (slope 1 for active units), add residual connections, use careful initialisation, or add normalisation layers.</div></details></div>
+  <div class="prob"><div class="tag">GenAI</div>
+    <p>Transformers stack 30 to 100 blocks. Each block computes x + f(x) instead of just f(x). What does that do to the chain rule's product?</p>
+    <details><summary>Answer</summary><div class="ans">The derivative of x + f(x) is 1 + f′(x). Even if f′ is small, each factor is close to 1 instead of close to 0, so the product over 100 blocks does not vanish. The "+ x" is a residual or skip connection: a gear with rate exactly 1 running alongside each block.</div></details></div>`;
+}
+
+// ---------- theory numbers ----------
+function renderTheory(R) {
+  const set = (id, v) => { document.getElementById(id).textContent = v; };
+  set('th-dz', show(0.01 * R.dzw, 5)); set('th-da', show(0.01 * R.dzw * R.daz, 6)); set('th-dl', show(0.01 * R.g, 6));
+  set('th-z', d4(R.z)); set('th-sp', d4(R.daz)); set('th-v10', Math.pow(0.25, 10).toExponential(2));
+  set('th-r1', d4(R.dLa)); set('th-r2', d4(R.dLa * R.daz)); set('th-r3', d4(R.g));
+}
+
+// ---------- sliders + kit ----------
+const sliders = [];
+const box1 = document.getElementById('sliders'), box2 = document.getElementById('sliders2');
+const mk = (box, k, label, lo, hi) => sliders.push(GA.slider({ box, id: `s-${k}${box === box1 ? '' : '-2'}`, label, min: lo, max: hi, tint: k === 'w' || k === 'b',
+  get: () => S[k], set: v => { S[k] = v; notchPrev = null; K.changed(); }, before: () => K.markGhost() }));
+let nudgeK = 'w';
+const K = GA.labKit({
+  S, id: '2.5', file: 'chain.py', nsteps: 7, compute, draw, sentence, steps: STEPS,
+  summary: R => [[`dL/dw = ${d4(R.g)}`, 'big'], [`L = ${d4(R.L)}`, 'muted']],
+  codeLines, codeHL: { 0: [5], 1: [6], 2: [7], 3: [9], 4: [10], 5: [11], 6: [12, 20] },
+  focusHL: f => ({ zw: [11], az: [10], La: [9], g: [12] }[f] || []),
+  output, shown: [1, 2, 3, 4, 5, 6, 8],
+  reset: () => { Object.assign(S, START); notchPrev = null; },
+  atStart: () => Object.keys(START).every(k => S[k] === START[k]),
+  ghost: () => { const R = compute(); return { w: S.w, z: R.z, a: R.a, L: R.L, g: R.g }; },
+  snap: () => ({ w: S.w, b: S.b, x: S.x, y: S.y }), restore: s => { Object.assign(S, s); notchPrev = null; },
+  score: () => [compute().g, 4, 'dL/dw', 'Work out the three rates, then multiply them.'],
+  tol: [0.0005, 0.005, 0.03],
+  compare(out) {
+    const line = out.trim().split('\n').find(l => l.startsWith('chain')), v = line.split('= ').pop(), bad = [];
+    for (const [k, id] of Object.entries({ formula: 'mathz', table: 'tblz', 'read-out': 'roG', bridge: 'bridgez' })) {
+      const t = document.getElementById(id).textContent.replace('−', '-'); if (t !== v) bad.push(`${k} shows ${t}, Python says ${v}`);
+    }
+    return bad;
+  },
+});
+mk(box1, 'w', 'w', -3, 3); mk(box1, 'b', 'b', -3, 3); mk(box1, 'x', 'x (input)', -2, 2); mk(box1, 'y', 'y (target)', 0, 1);
+mk(box2, 'w', 'w', -3, 3); mk(box2, 'x', 'x (input)', -2, 2);
+K.picker('nudgePick', [['w', 'w'], ['b', 'b']], k => { nudgeK = k; });
+K.nudge(() => {
+  const R = compute(), h = 0.01, F2 = nudgeK === 'w' ? forward(S.w + h) : forward(S.w, S.b + h), ratio = (F2.L - R.L) / h;
+  const chain = nudgeK === 'w' ? R.g : R.dLa * R.daz;
+  return `<div class="nrow"><span>L now</span><b>${d4(R.L)}</b></div>
+    <div class="nrow"><span>L after ${nudgeK} + 0.01</span><b>${d4(F2.L)}</b></div>
+    <div class="nrow hl"><span>change ÷ 0.01</span><b>${show(ratio, 4)}</b></div>
+    <div class="nrow"><span>chain: ${nudgeK === 'w' ? '2(a − y) · a(1 − a) · x' : '2(a − y) · a(1 − a) · 1'}</span><b>${show(chain, 4)}</b></div>
+    <p>The measured ratio is the <b>derivative</b> dL/d${nudgeK}, and the chain rule predicts it from local rates alone. ${nudgeK === 'b' ? 'For b the first rate is 1 instead of x, because b is added straight on.' : 'For w the first rate is x.'}</p>`;
+});
+K.breakIt('brkSat', () => { S.w = 3.0; S.b = 3.0; }, (A, B) =>
+  `<b>w = 3, b = 3, so z = ${d2(B.z)}.</b> The sigmoid is flat out at a = ${d4(B.a)}, its rate a(1 − a) is only ${d4(B.daz)}, and dL/dw fell to ${d4(B.g)}. The middle gear is jammed: this is a saturated neuron, the start of vanishing gradients.`);
+K.breakIt('brkX', () => { S.x = 0; }, (A, B) =>
+  `<b>x = 0.</b> dz/dw = 0, so turning w does not move z at all and dL/dw = ${d4(B.g)}. The loss is still ${d4(B.L)}, but w cannot help. b still can: dL/db = ${d4(B.dLa * B.daz)}.`);
+K.breakIt('brkY', () => { S.y = 0; }, (A, B) =>
+  `<b>y = 0 instead of 1.</b> Now a is above the target, 2(a − y) = ${d4(B.dLa)} turned positive, and dL/dw flipped from ${d4(A.g)} to ${d4(B.g)}. One sign in the chain flips the whole gradient, so training now pushes w the other way.`);
+
+document.getElementById('pre1').textContent = `${show(0.9 * 0.85, 3)} GBP. The two rates multiply: 0.9 × 0.85. The chain rule works exactly like this.`;
+document.getElementById('pre2').textContent = `σ(0) = ${show(sig(0), 1)} and its slope is 0.5 × (1 − 0.5) = ${show(sig(0) * (1 - sig(0)), 2)}, the steepest the sigmoid ever gets.`;
+K.start();
+</script>
+</body>
+</html>

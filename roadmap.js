@@ -29,7 +29,7 @@ window.ROADMAP = [
       'A tangent line rides the curve; shrink the run and watch the rise-over-run estimate close in on the exact slope.'],
     ['2.4', 'Partial derivatives and the gradient', 'Two weights, two slopes, one arrow.', 'lessons/2-4-gradient.html',
       'A rotatable 3D loss surface beside its contour map, with the gradient arrow pointing uphill.'],
-    ['2.5', 'The chain rule you can see', 'How rates multiply through nested functions.', null,
+    ['2.5', 'The chain rule you can see', 'How rates multiply through nested functions.', 'lessons/2-5-chain-rule.html',
       'Connected gears: turn the first and the rates multiply through to the last.'],
     ['2.6', 'Gradient descent', 'Step downhill: new weight = weight minus learning rate times slope.', null,
       'A ball rolls down the loss curve, with every step written out using the real numbers.'],
