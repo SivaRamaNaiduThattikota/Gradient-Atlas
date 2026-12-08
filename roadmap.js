@@ -15,7 +15,7 @@ window.ROADMAP = [
       'Drag z along step, sigmoid, tanh and ReLU curves at once; each shows its output and its slope at that point.'],
     ['1.3', 'One neuron draws a line', 'A neuron with two inputs splits the plane into two classes.', 'lessons/1-3-decision-line.html',
       'A live coloured plane: rotate the boundary with the weights, slide it with the bias, tap to add your own points.'],
-    ['1.4', 'A layer is a matrix multiply', 'Three neurons side by side become W x + b.', null,
+    ['1.4', 'A layer is a matrix multiply', 'Three neurons side by side become W x + b.', 'lessons/1-4-layer-matrix.html',
       'Matrix multiply animated row by column; each row of W lights up the neuron it belongs to.'],
     ['1.5', 'The forward pass', 'Push numbers through a 2-3-1 network, and see why layers without activations collapse.', null,
       'Values travel through the network layer by layer; switch activations off and watch the whole network flatten into one line.'],

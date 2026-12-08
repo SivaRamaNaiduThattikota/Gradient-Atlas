@@ -1,0 +1,699 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>1.4 A layer is a matrix multiply · Gradient Atlas</title>
+<meta name="description" content="Three neurons side by side are one matrix multiply, z = Wx + b. Watch it row by column, see each row draw its own line, and learn the shape rule.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <a class="brand" href="../index.html">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 5 Q13 34 24 5" fill="none" stroke="#ffc53d" stroke-width="2.2" stroke-linecap="round"/><circle cx="13" cy="15.6" r="3.4" fill="#edeef0"/></svg>
+    Gradient <em>Atlas</em>
+  </a>
+  <a class="crumb" href="../index.html#map">All lessons ›</a>
+</header>
+
+<section class="hero">
+  <div class="kicker">Part 1 · Lesson 1.4</div>
+  <h1>A layer is a <em>matrix</em> multiply</h1>
+  <p class="lede">Put three neurons side by side, all reading the same inputs. Stack their weights into a grid and the whole layer becomes one line of maths, z = Wx + b, and one line of NumPy.</p>
+  <div class="meta">
+    <div><b>Time</b><span>25 min</span></div>
+    <div><b>Needs</b><span><a href="1-1-neuron.html">1.1</a> to <a href="1-3-decision-line.html">1.3</a></span></div>
+    <div class="wide"><b>You will be able to</b><span>compute Wx + b row by column, read what every entry of W means, and predict the shape of any layer's output</span></div>
+  </div>
+</section>
+
+<h2>1 · <em>Definition</em></h2>
+<div class="card defn">
+  <p>A <b>layer</b> is a group of neurons that all read the same inputs. Write each neuron's weights as one row of a grid called the <b>weight matrix W</b>, and their biases as a list <b>b</b>. Then all the weighted sums at once are the <b>matrix multiply</b> Wx plus b, and the layer's output is a = f(Wx + b).</p>
+  <p class="muted">Shape rule: W has one row per neuron and one column per input. (3 neurons, 2 inputs) means W is 3 × 2, and z has 3 numbers.</p>
+</div>
+
+<h2>2 · Prerequisite <em>check</em></h2>
+<details><summary>What is the dot product of [2, 3] and [4, −1]?</summary><div class="ans" id="pre1"></div></details>
+<details><summary>A neuron has w = [0.5, −0.4] and b = 0.1. What is z for x = [1, 2]?</summary><div class="ans" id="pre2"></div></details>
+
+<h2>3 · Every <em>symbol</em>, from scratch</h2>
+<div class="symbols">
+  <div class="sym"><div class="glyph">W</div><div><h3>Weight matrix</h3><div class="say">say "capital W"</div><p class="muted" style="margin:4px 0 0">A grid of weights. Row i holds neuron i's weights, column j holds the weights that read input j.</p><div class="bi">a matrix visual: neurons on rows, inputs on columns</div></div></div>
+  <div class="sym"><div class="glyph">Wᵢⱼ</div><div><h3>One entry</h3><div class="say">say "W i j"</div><p class="muted" style="margin:4px 0 0">The weight on the line from input j into neuron i. Row first, column second, always. W₂₁ is "into neuron 2, from input 1".</p><div class="bi">one cell: row 2, column 1</div></div></div>
+  <div class="sym"><div class="glyph">x</div><div><h3>Input vector</h3><div class="say">say "x"</div><p class="muted" style="margin:4px 0 0">The inputs as one column of numbers, shared by every neuron in the layer.</p><div class="bi">one row of your table, stood on its end</div></div></div>
+  <div class="sym"><div class="glyph">b</div><div><h3>Bias vector</h3><div class="say">say "b"</div><p class="muted" style="margin:4px 0 0">One bias per neuron, so as many numbers as rows of W.</p><div class="bi">a per-row constant</div></div></div>
+  <div class="sym"><div class="glyph">Wx</div><div><h3>Matrix times vector</h3><div class="say">say "W x"</div><p class="muted" style="margin:4px 0 0">Each row of W dotted with x: multiply matching positions, add them up. One answer per row.</p><div class="bi">SUMX per row of the matrix</div></div></div>
+  <div class="sym"><div class="glyph">(3, 2)</div><div><h3>Shape</h3><div class="say">say "three by two"</div><p class="muted" style="margin:4px 0 0">(rows, columns). NumPy reports it as <code>W.shape</code>. A list of 3 numbers has shape (3,).</p><div class="bi">the size of a table: rows by columns</div></div></div>
+</div>
+
+<h2>4 · The <em>lab</em></h2>
+<p class="muted">Tap any number in W or b to select it, then drag its slider or type a value. Move the inputs with x₁ and x₂. Press Play to watch the multiply go row by column.</p>
+
+<div class="lab">
+  <div class="left card">
+    <p class="sentence" id="sentence" aria-live="polite"></p>
+    <svg class="plot" id="net" viewBox="0 0 360 250" role="img" aria-label="Two inputs connected to three neurons; each line is one entry of W"></svg>
+    <div class="ctrl" style="margin-top:8px">
+      <button class="primary" id="play">Play</button>
+      <button id="prev" aria-label="Previous step">‹</button>
+      <button id="next" aria-label="Next step">›</button>
+      <button id="reset" class="ghost" aria-label="Reset to the starting values">↺ Reset</button>
+      <div class="dots" id="dots"></div>
+    </div>
+    <div class="fpick" id="fpick" role="group" aria-label="Choose the layer's activation"></div>
+    <div class="sliders" id="sliders" style="margin-top:12px"></div>
+
+    <div class="tools">
+      <div class="tabs" role="tablist">
+        <button role="tab" class="tab-b" data-tab="t-pred" aria-selected="true">Predict</button>
+        <button role="tab" class="tab-b" data-tab="t-nudge" aria-selected="false">Nudge</button>
+        <button role="tab" class="tab-b" data-tab="t-break" aria-selected="false">Break it</button>
+        <button class="i-btn" data-note="n-tools" aria-label="How to use the lab">i</button>
+      </div>
+      <div class="i-note" id="n-tools" hidden>
+        <span class="t">How to use the lab</span>
+        <ul>
+          <li><b>Editing W and b:</b> tap any number in the W or b grid at the top of the right column (or a line in the diagram). It becomes the selected entry, and the third slider edits it. Type an exact value in its box if you prefer.</li>
+          <li><b>Play</b> goes row by column: neuron 1's row of W meets x, then neuron 2's, then neuron 3's, then the activation. ‹ and › step through it by hand.</li>
+          <li><b>Predict, then reveal:</b> press "Hide z and guess". Every z and a turns into "?". Work out z for the neuron of the selected entry, type it and press Reveal.</li>
+          <li><b>Tap to follow:</b> tapping an entry also lights up its neuron in the diagram, its row in the code, its line in the terminal and its row in the table.</li>
+          <li><b>Nudge:</b> add 0.01 to the selected entry and see which neurons move. Only one does.</li>
+          <li><b>Break it:</b> remove the activation, copy one row into all three, or use W the wrong way round and watch the shapes refuse to line up. Undo restores your values.</li>
+          <li><b>Ghost trail:</b> while you change values, the old z values stay faded beside the new ones for about 2 seconds.</li>
+        </ul>
+      </div>
+      <div class="tab-p" id="t-pred" role="tabpanel">
+        <p class="muted">Tap an entry to pick a neuron, then hide the answers and work out its z.</p>
+        <div class="tool-row" id="predIdle"><button class="ghost" id="predStart">Hide z and guess</button></div>
+        <div class="tool-row" id="predAsk" hidden>
+          <label for="guess" class="muted" id="guessLabel">z</label>
+          <input class="numin wide" id="guess" type="number" step="0.01" placeholder="0.00">
+          <button class="primary" id="predReveal">Reveal</button>
+        </div>
+        <p class="live" id="predOut" aria-live="polite"></p>
+      </div>
+      <div class="tab-p" id="t-nudge" role="tabpanel" hidden>
+        <p class="muted">Add 0.01 to the selected entry and see what each neuron's z does.</p>
+        <div class="tool-row"><button class="primary" id="nudgeGo">Nudge the selected entry +0.01</button></div>
+        <div class="nudge-out" id="nudgeOut" aria-live="polite"></div>
+      </div>
+      <div class="tab-p" id="t-break" role="tabpanel" hidden>
+        <p class="muted">Break the layer and see what each part was doing.</p>
+        <div class="tool-row">
+          <button class="ghost brk" id="brkNone">Remove the activation</button>
+          <button class="ghost brk" id="brkCopy">Copy row 1 into every row</button>
+          <button class="ghost brk" id="brkT">Use W the wrong way round</button>
+          <button class="ghost" id="brkUndo" hidden>Undo</button>
+        </div>
+        <p class="live" id="brkOut" aria-live="polite"></p>
+      </div>
+    </div>
+  </div>
+
+  <div class="right" style="display:grid;gap:14px">
+    <div class="math" id="math" aria-label="The matrix equation with the current numbers"></div>
+    <div class="editor" id="editor">
+      <div class="bar"><span class="tab">layer.py</span><span class="sp"></span><button id="edit">Edit</button><button class="i-btn" data-note="n-code" aria-label="About this code">i</button></div>
+      <div class="i-note" id="n-code" hidden>
+        <span class="t">Reading this code</span>
+        <ul>
+          <li><b>np.array([[…], […], […]])</b> is a list of lists: a matrix with one inner list per row, one row per neuron.</li>
+          <li><b>W @ x</b> is the matrix multiply: every row of W dotted with x, all at once. Adding <b>b</b> adds each neuron's bias to its own z.</li>
+          <li><b>np.maximum(0.0, z)</b> applies ReLU to all three z values in one go.</li>
+          <li><b>.shape</b> gives the size of an array: (3, 2) is 3 rows by 2 columns, (2,) is a plain list of 2.</li>
+        </ul>
+      </div>
+      <pre id="code"></pre>
+      <textarea id="area" hidden spellcheck="false" autocapitalize="off" aria-label="Edit the Python code"></textarea>
+    </div>
+    <div class="term">
+      <div class="bar"><span>Terminal</span><span class="sp"></span><button id="runpy">Run in real Python</button><button class="i-btn" data-note="n-py" aria-label="How the real Python works">i</button></div>
+      <div class="i-note" id="n-py" hidden>
+        <span class="t">How "Run in real Python" works</span>
+        <ul>
+          <li><b>Pyodide is Python compiled to WebAssembly.</b> WebAssembly is a fast machine-code format that every modern browser can run, so Pyodide is a complete Python interpreter that works inside a web page. NumPy has been compiled the same way.</li>
+          <li><b>When you click the button</b>, the page downloads Pyodide from jsDelivr, a free public file host, about 10 MB the first time plus a few MB for NumPy. The browser then caches it.</li>
+          <li><b>The page runs the exact code shown in the editor</b> and compares what Python prints with the matrices, the diagram and the table.</li>
+          <li><b>Everything happens on your device.</b> Nothing is sent anywhere. Press Edit to run your own version.</li>
+        </ul>
+        <p><b>Power BI analogy:</b> like Power BI Desktop running the Mashup engine on your own laptop, rather than sending the query off to the Service.</p>
+      </div>
+      <pre id="term"></pre>
+      <div class="check" id="check">Numbers above are computed live. Press "Run in real Python" to check them yourself.</div>
+    </div>
+    <div class="card">
+      <h3 style="display:flex;justify-content:space-between;align-items:center">The layer as a table <button class="i-btn" data-note="n-tbl" aria-label="About the table">i</button></h3>
+      <div class="i-note" id="n-tbl" hidden>
+        <span class="t">Reading the table</span>
+        <p>One row per neuron, like a Power BI matrix visual with neurons on the rows: its row of W, its bias, its z and its activation a. Tap a row to select that neuron.</p>
+      </div>
+      <div class="tblwrap"><table id="tbl"></table></div>
+    </div>
+  </div>
+</div>
+
+<h2>5 · See the math: each row draws a <em>line</em></h2>
+<p>From Lesson 1.3, one neuron with two inputs splits the plane with a line where its z = 0. A layer of three neurons draws three lines at once, one per row of W. Drag the white point (that is x) and watch which neurons switch on. Together the three lines cut the plane into regions, and every region gets its own pattern of on and off. That pattern is what the next layer reads.</p>
+<div class="card slope">
+  <p class="sentence" id="regSentence" style="font-size:clamp(20px,5.4vw,26px);min-height:0"></p>
+  <svg class="plane" id="reg" viewBox="0 0 360 360" role="img" aria-label="Three lines, one per neuron, and the input point x"></svg>
+  <div class="vplay-row"><button class="primary vplay" id="regPlay">▶ Play: walk x around a circle</button>
+    <button class="i-btn" data-note="n-reg" aria-label="How to read the colours">i</button> <span class="muted" style="font-size:14px">How to read the colours</span></div>
+  <div class="i-note" id="n-reg" hidden>
+    <span class="t">Reading the picture</span>
+    <p>Each neuron has its own colour: neuron 1 yellow, neuron 2 violet, neuron 3 green. Its line is where its z = 0, and the small arrow points to the side where z &gt; 0. A region is tinted with the colours of every neuron that is on there. Where nothing is on, the plane stays dark: with ReLU all three outputs are 0 there.</p>
+  </div>
+</div>
+
+<h2>6 · Theory, in <em>depth</em></h2>
+<p class="muted">Open any card for the full story: where the idea comes from, the derivations, and what is used in practice today.</p>
+<div class="th-bar"><button class="ghost xall" data-scope="th14">Expand all</button></div>
+<div class="theory" id="th14">
+<details class="th"><summary><b>Matrix times vector, defined</b><span>Row by column, written with indices</span></summary>
+<div class="thb">
+<p>For W with m rows and n columns and x with n numbers, the product is a list of m numbers:</p>
+<div class="deriv">(Wx)ᵢ = Wᵢ₁x₁ + Wᵢ₂x₂ + … + Wᵢₙxₙ = Σⱼ Wᵢⱼ xⱼ</div>
+<p>Entry i of the result only uses row i of W, and every row uses all of x. So "row by column": walk along a row of W and down the column x, multiply pairs, add. With your numbers, row 2: <span id="th-row"></span></p>
+<p><b>The shape rule.</b> (m × n) times (n) gives (m). The inner sizes, the n, must match: one weight per input. If they do not, the multiply is undefined, which is exactly the error NumPy throws (try Break it).</p>
+</div></details>
+<details class="th"><summary><b>The other way to read Wx</b><span>A mix of the columns of W</span></summary>
+<div class="thb">
+<p>Instead of rows, look at columns. Column j of W holds every neuron's weight for input j. Then</p>
+<div class="deriv">Wx = x₁ · (column 1) + x₂ · (column 2)</div>
+<p>With your numbers: <span id="th-cols"></span>. Same answer as row by column. This view says: each input pushes the whole layer in its own fixed direction, by an amount equal to its value. Part 4 builds on it ("a matrix transforms space").</p>
+</div></details>
+<details class="th"><summary><b>Batches: many inputs at once</b><span>Why one more dimension costs almost nothing</span></summary>
+<div class="thb">
+<p>Real training feeds many examples at a time. Stack them as the rows of a matrix X with shape (batch, inputs). Then the whole batch goes through the layer in one multiply:</p>
+<div class="deriv">Z = X Wᵀ + b        (batch, n) · (n, m) → (batch, m)</div>
+<p>The ᵀ (transpose) flips W so its columns become rows and the inner sizes line up. Each row of Z is one example's z values; b is added to every row (NumPy calls this broadcasting, Lesson 4.4). For a batch of 64 through this layer, Z has shape <span id="th-batch"></span>.</p>
+</div></details>
+<details class="th"><summary><b>How PyTorch and Keras store W</b><span>The same layer, two conventions</span></summary>
+<div class="thb">
+<p><b>PyTorch</b> <code>nn.Linear(in_features, out_features)</code> keeps its weight with shape (out, in), the same as this lesson, one row per neuron, and computes y = x Wᵀ + b for a batch of rows x.</p>
+<p><b>Keras</b> <code>Dense(units)</code> keeps its kernel with shape (in, out), already transposed, and computes y = x W + b.</p>
+<p>Same maths, different storage. When you load weights from one into the other, a transpose is the usual missing step, and a shape error is the usual symptom.</p>
+</div></details>
+<details class="th"><summary><b>Counting parameters and work</b><span>What a layer costs</span></summary>
+<div class="thb">
+<p>A layer from n inputs to m neurons has m × n weights plus m biases. For one input it does m × n multiplications and about as many additions.</p>
+<p>This lab: 3 × 2 + 3 = <span id="th-p1"></span> parameters. GPT-2 small's MLP layer, 768 → 3072: <span id="th-p2"></span> parameters and <span id="th-p3"></span> multiplications for every single token it reads.</p>
+</div></details>
+<details class="th"><summary><b>Why GPUs love layers</b><span>Thousands of independent dot products</span></summary>
+<div class="thb">
+<p>Every entry of Wx can be computed on its own: no neuron in a layer waits for another. A GPU has thousands of small cores built to do exactly that, the same arithmetic on many numbers at once. In 2012 AlexNet was trained on two consumer GPUs, and that, more than any new formula, is what made deep learning practical.</p>
+<p>It is also why the whole field writes networks as matrix multiplies: it is the one operation the hardware is fastest at.</p>
+</div></details>
+<details class="th"><summary><b>Neurons in a layer do not talk</b><span>And why identical rows are wasted</span></summary>
+<div class="thb">
+<p>Neuron 2's z never depends on neuron 1's weights. Each row is its own little model. That is why, if two rows start identical, they get identical updates during training and stay identical forever: two neurons doing one job. Networks start from random weights to break this symmetry (Lesson 3.4). Try "Copy row 1 into every row" in Break it.</p>
+</div></details>
+</div>
+
+<h2>7 · Step by step, in <em>words</em></h2>
+<ol id="walk" class="tight" style="padding-left:22px"></ol>
+
+<h2>8 · The Power BI / SQL <em>bridge</em></h2>
+<p>A matrix multiply is a join on the shared index followed by a GROUP BY on the output index. If you store W as a long table (neuron, input, value), the whole layer is one SQL query.</p>
+<div class="bridge">
+  <pre><span class="c">-- SQL: W as (neuron, input, value)</span>
+SELECT w.neuron,
+       SUM(w.value * x.value) + b.value AS z
+FROM weights w
+JOIN inputs x ON x.input = w.input
+JOIN biases b ON b.neuron = w.neuron
+GROUP BY w.neuron, b.value
+ORDER BY w.neuron;</pre>
+  <pre><span class="c">-- DAX: a matrix visual with Weights[neuron] on rows</span>
+z =
+SUMX (
+    Weights,
+    Weights[value] * RELATED ( Inputs[value] )
+) + SELECTEDVALUE ( Biases[value] )</pre>
+</div>
+<p class="muted" style="margin-top:10px" id="bridgeLine"></p>
+
+<h2>9 · Common <em>mistakes</em></h2>
+<ul class="tight">
+  <li><b>Swapping rows and columns.</b> Wᵢⱼ is into neuron i, from input j. In this lesson's convention rows are neurons.</li>
+  <li><b>Multiplying in the wrong order.</b> W @ x is not x @ W. With a single list NumPy is forgiving in some cases, which hides the bug until shapes change.</li>
+  <li><b>Using one bias for the whole layer.</b> b has one entry per neuron.</li>
+  <li><b>Thinking neurons in a layer combine.</b> They are computed side by side and never mix. Mixing happens in the next layer.</li>
+</ul>
+
+<h2>10 · Where this shows up in <em>ML</em></h2>
+<ul class="tight">
+  <li><b>nn.Linear and Dense</b> layers are exactly this, with a bias vector and usually an activation after.</li>
+  <li><b>Transformers</b> are mostly matrix multiplies: the query, key and value projections and both MLP layers are all Wx + b.</li>
+  <li><b>An embedding lookup</b> is a matrix multiply with a one-hot vector: it picks out one column.</li>
+  <li><b>Inference servers</b> batch many requests together so one big multiply serves them all.</li>
+</ul>
+
+<h2>11 · Practice <em>problems</em></h2>
+<div id="probs"></div>
+
+<h2>12 · Interview <em>questions</em></h2>
+<details><summary>What does each entry of a weight matrix mean, and how do you know the shape of a layer's output?</summary><div class="ans">With rows as neurons, Wᵢⱼ is the weight on the connection from input j to neuron i, so row i is neuron i's whole weight vector and column j is how every neuron reads input j. For W of shape (m, n) and an input of n numbers, Wx + b has m numbers, one per neuron. The rule is that the inner dimensions must match: (m × n)(n) → (m), and for a batch (B × n)(n × m) → (B × m). Frameworks differ only in storage: PyTorch keeps (out, in) and computes xWᵀ, Keras keeps (in, out) and computes xW.</div></details>
+<details><summary>Why are neural network layers written as matrix multiplications rather than loops over neurons?</summary><div class="ans">Three reasons. It is compact: one expression describes any width of layer. It batches for free: stacking inputs as rows turns many forward passes into one bigger multiply. And it is fast: every output entry is an independent dot product, which GPUs and libraries like BLAS run in parallel at enormous speed, far faster than a Python loop over neurons. Writing the model as matmuls is what lets the same code scale from three neurons to billions of parameters.</div></details>
+
+<h2>13 · <em>Recap</em></h2>
+<ul class="tight">
+  <li>A layer stacks its neurons' weights as the rows of W: z = Wx + b, then a = f(z).</li>
+  <li>Row by column: z for neuron i is row i of W dotted with x, plus bᵢ.</li>
+  <li>Shapes: (m × n) times (n) gives (m). The inner sizes must match.</li>
+  <li>Each row draws its own line; together they cut the input space into regions for the next layer to read.</li>
+</ul>
+
+<nav class="lnav" id="lnav" aria-label="Lesson navigation"></nav>
+</div>
+
+<script src="../roadmap.js"></script>
+<script src="../assets/lab.js"></script>
+<script>
+const { py, show, sgn, col, tok: T } = GA;
+const d1 = v => show(v, 1), d2 = v => show(v, 2);
+const START = { x: [1.0, 2.0], W: [[0.5, -0.4], [0.8, 0.2], [-0.6, 0.4]], b: [0.1, -0.5, 0.2], f: 'relu' };
+const S = { x: [...START.x], W: START.W.map(r => [...r]), b: [...START.b], f: START.f, sel: { k: 'W', r: 1, c: 0 },
+  step: 5, playing: false, focus: null, predicting: false, guess: null, ghost: null, broken: null, flipped: false };
+const NSTEPS = 6, LAST = NSTEPS - 1, M = 3, N = 2;
+const SUBS = ['₁', '₂', '₃'], NCOL = ['#ffc53d', '#baa7ff', '#71d083'];
+const ACT = { none: { name: 'none', f: z => z }, relu: { name: 'ReLU', f: z => Math.max(0, z) }, sigmoid: { name: 'sigmoid', f: z => 1 / (1 + Math.exp(-z)) } };
+const H = () => S.predicting, showNum = k => !S.playing || S.step >= k, stepping = () => S.playing || S.step < LAST;
+
+// the computation (numpy order: W[i,0]*x[0] + W[i,1]*x[1], then + b[i])
+function compute(x = S.x, W = S.W, b = S.b) {
+  const z = W.map((r, i) => r[0] * x[0] + r[1] * x[1] + b[i]);
+  return { z, a: z.map(ACT[S.f].f) };
+}
+const selName = (s = S.sel) => (s.k === 'W' ? `W${SUBS[s.r]}${SUBS[s.c]}` : `b${SUBS[s.r]}`);
+const getSel = () => (S.sel.k === 'W' ? S.W[S.sel.r][S.sel.c] : S.b[S.sel.r]);
+function setSel(v) { if (S.sel.k === 'W') S.W[S.sel.r][S.sel.c] = v; else S.b[S.sel.r] = v; }
+
+// ---------- sliders + picker ----------
+const sliders = [], box1 = document.getElementById('sliders');
+for (const i of [0, 1]) sliders.push(GA.slider({ box: box1, id: `s-x${i}`, label: `x${SUBS[i]}`, min: -2, max: 2,
+  get: () => S.x[i], set: v => { S.x[i] = v; changed(); }, before: markGhost }));
+sliders.push(GA.slider({ box: box1, id: 's-sel', label: 'selected', min: -2, max: 2, tint: true, full: true,
+  get: getSel, set: v => { setSel(v); changed(); }, before: markGhost }));
+const selLabel = box1.querySelector('label[for="s-sel"] span');
+function changed() { stopReg(); panel.exit(); stop(); S.step = LAST; render(); }
+const fpick = document.getElementById('fpick');
+fpick.innerHTML = Object.entries(ACT).map(([k, v]) => `<button class="chip-b" data-pick="${k}" aria-pressed="false">${v.name}</button>`).join('');
+fpick.addEventListener('click', e => { const b = e.target.closest('[data-pick]'); if (b && b.dataset.pick !== S.f) { markGhost(); S.f = b.dataset.pick; changed(); } });
+function select(k, r, c = 0) { S.sel = { k, r, c }; S.focus = S.focus === r && S.selTap === `${k}${r}${c}` ? null : r; S.selTap = S.focus === null ? null : `${k}${r}${c}`; stop(); S.step = LAST; render(); }
+
+// ---------- diagram ----------
+const IN = [[54, 85], [54, 170]], NEU = [[236, 45], [236, 125], [236, 205]];
+function renderNet(R) {
+  const st = S.step, F = S.focus, rowOn = i => (F !== null ? F === i : stepping() && st >= 1 && st <= 3 ? st - 1 === i : true);
+  let h = `<defs><filter id="ng" filterUnits="userSpaceOnUse" x="0" y="0" width="360" height="250"><feGaussianBlur stdDeviation="2.5" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>`;
+  for (let i = 0; i < M; i++) for (let j = 0; j < N; j++) {
+    const w = S.flipped ? NaN : S.W[i][j], on = rowOn(i), isSel = S.sel.k === 'W' && S.sel.r === i && S.sel.c === j;
+    h += `<line x1="${IN[j][0] + 22}" y1="${IN[j][1]}" x2="${NEU[i][0] - 26}" y2="${NEU[i][1]}" stroke="${S.flipped ? '#5a6169' : col(w)}" stroke-width="${S.flipped ? 1.5 : (1.2 + 2 * Math.abs(w)).toFixed(2)}"
+      opacity="${on ? 1 : 0.15}" ${isSel ? 'filter="url(#ng)"' : ''} data-cell="W-${i}-${j}" style="cursor:pointer" stroke-dasharray="${w === 0 ? '4 5' : 'none'}"/>`;
+  }
+  for (let j = 0; j < N; j++) h += `<circle cx="${IN[j][0]}" cy="${IN[j][1]}" r="22" class="node${stepping() && st === 0 ? ' lit' : ''}"/><text x="${IN[j][0]}" y="${IN[j][1]}" class="ntext">${d1(S.x[j])}</text><text x="${IN[j][0]}" y="${IN[j][1] - 30}" class="nlabel">x${SUBS[j]}</text>`;
+  for (let i = 0; i < M; i++) {
+    const on = rowOn(i), zs = S.flipped || H() || !showNum(i + 1) ? '?' : d2(R.z[i]), as = S.flipped || H() || !showNum(4) ? '?' : d2(R.a[i]);
+    h += `<g opacity="${on ? 1 : 0.3}" data-row="${i}" style="cursor:pointer"><circle cx="${NEU[i][0]}" cy="${NEU[i][1]}" r="27" class="node${on && F === i ? ' lit' : ''}" style="stroke:${NCOL[i]}"/>
+      <text x="${NEU[i][0]}" y="${NEU[i][1] - 7}" class="ntext" style="font-size:10px;fill:#b0b4ba">z ${zs}</text>
+      <text x="${NEU[i][0]}" y="${NEU[i][1] + 9}" class="ntext" style="font-size:13px" id="na${i}">${as}</text></g>
+      <line x1="${NEU[i][0] + 27}" y1="${NEU[i][1]}" x2="${NEU[i][0] + 62}" y2="${NEU[i][1]}" stroke="#70b8ff" stroke-width="2" opacity="${on ? 0.9 : 0.2}"/>
+      <text x="${NEU[i][0] + 68}" y="${NEU[i][1] + 4}" class="nlabel" style="text-anchor:start">a${SUBS[i]}</text>`;
+    if (S.ghost && !H() && !S.flipped) h += `<text x="${NEU[i][0]}" y="${NEU[i][1] + 40}" class="ntext ghost-t" style="font-size:10px">was ${d2(S.ghost.z[i])}</text>`;
+  }
+  if (S.flipped) h += `<text x="180" y="240" class="ntext" style="fill:#ff9592;font-size:12px">shapes do not line up: no output</text>`;
+  document.getElementById('net').innerHTML = h;
+}
+document.getElementById('net').addEventListener('click', e => {
+  const c = e.target.closest('[data-cell]'), r = e.target.closest('[data-row]');
+  if (c) { const [, i, j] = c.dataset.cell.split('-'); select('W', +i, +j); } else if (r) select('W', +r.dataset.row, S.sel.c);
+});
+
+// ---------- the matrix equation ----------
+function mx(cells, cap, cls = '') { return `<div class="mxw"><div class="mx ${cls}">${cells}</div><span class="mcap">${cap}</span></div>`; }
+function renderMath(R) {
+  const st = S.step, F = S.focus, rowHL = i => (F !== null ? F === i : stepping() && st >= 1 && st <= 3 && st - 1 === i);
+  const cell = (k, i, j, v) => {
+    const isSel = S.sel.k === k && S.sel.r === i && (k === 'b' || S.sel.c === j);
+    return `<button class="mc tap ${sgn(v)}${isSel ? ' sel' : ''}${rowHL(i) ? ' hl' : ''}" data-cell="${k}-${i}-${j}" aria-label="${k === 'W' ? `W${SUBS[i]}${SUBS[j]}` : `b${SUBS[i]}`}">${d1(v)}</button>`;
+  };
+  const Wc = S.W.map((r, i) => `<div class="mr">${r.map((v, j) => cell('W', i, j, v)).join('')}</div>`).join('');
+  const xHL = stepping() && st >= 1 && st <= 3 || F !== null;
+  const Xc = S.x.map(v => `<div class="mr"><span class="mc ${sgn(v)}${xHL ? ' hl' : ''}">${d1(v)}</span></div>`).join('');
+  const Bc = S.b.map((v, i) => `<div class="mr">${cell('b', i, 0, v)}</div>`).join('');
+  const Zc = R.z.map((v, i) => `<div class="mr"><span class="mc out${rowHL(i) ? ' hl' : ''}" id="mz${i}">${S.flipped || H() || !showNum(i + 1) ? '?' : d2(v)}</span></div>`).join('');
+  const Ac = R.a.map((v, i) => `<div class="mr"><span class="mc out${stepping() && st === 4 ? ' hl' : ''}" id="ma${i}">${S.flipped || H() || !showNum(4) ? '?' : d2(v)}</span></div>`).join('');
+  const r = F !== null ? F : stepping() && st >= 1 && st <= 3 ? st - 1 : S.sel.r, w = S.W[r];
+  const zr = S.flipped || H() || !showNum(r + 1) ? '?' : d2(R.z[r]);
+  const detail = S.flipped ? `W<sup>T</sup> is 2 × 3, x has 2 numbers: the inner sizes 3 and 2 differ, so there is no answer.`
+    : `z${SUBS[r]} = (${d1(w[0])})(${d1(S.x[0])}) + (${d1(w[1])})(${d1(S.x[1])}) + (${d1(S.b[r])}) = <b>${zr}</b>`;
+  const was = S.ghost && !H() && !S.flipped ? `<div class="row ghost-t">was z = [${S.ghost.z.map(d2).join(', ')}]</div>` : '';
+  document.getElementById('math').innerHTML = `<div class="cap"><span>The math · tap a number</span><span>a = f(Wx + b)</span></div>
+    <div class="mx-eq"><span class="mgrp">${mx(Wc, S.flipped ? 'Wᵀ' : 'W', 'mw')}<span class="mop">·</span>${mx(Xc, 'x')}<span class="mop">+</span>${mx(Bc, 'b')}</span><span class="mgrp"><span class="mop">=</span>${mx(Zc, 'z')}<span class="mop">→ ${ACT[S.f].name} →</span>${mx(Ac, 'a')}</span></div>
+    <div class="row">${detail}</div>
+    <div class="row">shapes: ${S.flipped ? '<b style="color:#ff9592">(2, 3) · (2,) does not line up</b>' : '(3, 2) · (2,) + (3,) = (3,)'}</div>${was}`;
+}
+document.getElementById('math').addEventListener('click', e => {
+  const c = e.target.closest('[data-cell]'); if (!c) return;
+  const [k, i, j] = c.dataset.cell.split('-'); select(k, +i, +j);
+});
+
+// ---------- sentence ----------
+function sentence(R) {
+  const n = v => `<span class="n">${v}</span>`, st = S.step, F = S.focus;
+  if (S.flipped) return `W turned on its side is 2 × 3, but x has 2 numbers. The <mark class="neg">shapes</mark> do not line up.`;
+  if (H()) return `Your turn: what is <mark>z${SUBS[S.sel.r]}</mark>, neuron ${S.sel.r + 1}'s weighted sum?`;
+  if (F !== null) {
+    const nm = selName();
+    return S.sel.k === 'W' ? `<mark>${nm}</mark> = ${n(d1(getSel()))} is the weight from input ${S.sel.c + 1} into neuron ${S.sel.r + 1}. Only neuron ${S.sel.r + 1} uses it.`
+      : `<mark>${nm}</mark> = ${n(d1(getSel()))} is neuron ${S.sel.r + 1}'s own bias. It shifts only that neuron's z.`;
+  }
+  if (st === LAST) return `Three neurons, one multiply: z = [${R.z.map(v => n(d2(v))).join(', ')}], and after ${ACT[S.f].name}, a = [${R.a.map(v => n(d2(v))).join(', ')}].`;
+  if (st === 0) return `The inputs x = [${n(d1(S.x[0]))}, ${n(d1(S.x[1]))}] go to <mark>every</mark> neuron in the layer.`;
+  if (st <= 3) { const i = st - 1; return `Row ${i + 1} of W meets x: neuron ${i + 1}'s <mark>z</mark> = ${n(d2(R.z[i]))}.`; }
+  if (st === 4) return `${ACT[S.f].name === 'none' ? 'No activation, so' : `<mark>${ACT[S.f].name}</mark> on every z:`} a = [${R.a.map(v => n(d2(v))).join(', ')}].`;
+  return `Shapes: W is (3, 2), x is (2,), so z and a are <mark>(3,)</mark>, one number per neuron.`;
+}
+
+// ---------- code + terminal ----------
+const num = v => T(v < 0 ? 'nu neg' : 'nu', v.toFixed(1));
+let LN = {};
+function codeLines() {
+  const L = [], add = (key, line) => { if (key) LN[key] = (LN[key] || []).concat(L.length); L.push(line); };
+  LN = {};
+  add(null, [T('k', 'import'), T('', ' numpy '), T('k', 'as'), T('', ' np')]);
+  add(null, []);
+  add('x', [T('', 'x = np.'), T('f', 'array'), T('', '(['), num(S.x[0]), T('', ', '), num(S.x[1]), T('', '])'), T('c', '  # 2 inputs')]);
+  add('W', [T('', 'W = np.'), T('f', 'array'), T('', '([')]);
+  S.W.forEach((r, i) => add('r' + i, [T('', '    ['), num(r[0]), T('', ', '), num(r[1]), T('', '],'), T('c', `  # neuron ${i + 1}`)]));
+  add('W', [T('', '])')]);
+  add('b', [T('', 'b = np.'), T('f', 'array'), T('', '(['), num(S.b[0]), T('', ', '), num(S.b[1]), T('', ', '), num(S.b[2]), T('', '])')]);
+  add(null, []);
+  if (S.flipped) {
+    add('z', [T('k', 'try'), T('', ':')]);
+    add('z', [T('', '    z = W.T @ x + b'), T('c', '  # W the wrong way round')]);
+    add('err', [T('k', 'except'), T('', ' ValueError:')]);
+    add('err', [T('', '    '), T('f', 'print'), T('', '('), T('s', '"error: shapes"'), T('', ', W.T.shape, '), T('s', '"and"'), T('', ', x.shape, '), T('s', '"do not line up"'), T('', ')')]);
+    return L;
+  }
+  add('z', [T('', 'z = W @ x + b'), T('c', '  # one z per neuron')]);
+  add('a', S.f === 'relu' ? [T('', 'a = np.'), T('f', 'maximum'), T('', '('), T('nu', '0.0'), T('', ', z)'), T('c', '  # ReLU')]
+    : S.f === 'sigmoid' ? [T('', 'a = '), T('nu', '1'), T('', ' / ('), T('nu', '1'), T('', ' + np.'), T('f', 'exp'), T('', '(-z))'), T('c', '  # sigmoid')]
+    : [T('', 'a = z'), T('c', '  # no activation')]);
+  add(null, []);
+  add('shape', [T('f', 'print'), T('', '('), T('s', '"shapes:"'), T('', ', W.shape, '), T('s', '"@"'), T('', ', x.shape, '), T('s', '"->"'), T('', ', z.shape)')]);
+  add('loop', [T('k', 'for'), T('', ' i '), T('k', 'in'), T('', ' '), T('f', 'range'), T('', '('), T('nu', '3'), T('', '):')]);
+  add('loop', [T('', '    '), T('f', 'print'), T('', '('), T('s', 'f"neuron {i + 1}: z = {z[i]:.2f}  a = {a[i]:.2f}"'), T('', ')')]);
+  return L;
+}
+const plainCode = () => GA.plain(codeLines());
+function outputLines(R = compute()) {
+  if (S.flipped) return ['error: shapes (2, 3) and (2,) do not line up'];
+  return ['shapes: (3, 2) @ (2,) -> (3,)', ...R.z.map((z, i) => `neuron ${i + 1}: z = ${py(z)}  a = ${py(R.a[i])}`)];
+}
+function renderCode() {
+  const L = codeLines(), st = S.step, F = S.focus;
+  const hl = S.flipped ? [...LN.z, ...LN.err] : F !== null ? (S.sel.k === 'W' ? LN['r' + F] : LN.b) : !stepping() ? [] :
+    st === 0 ? LN.x : st <= 3 ? [...LN['r' + (st - 1)], ...LN.z] : st === 4 ? LN.a : LN.shape;
+  if (!panel || !panel.editing) document.getElementById('code').innerHTML = GA.codeHTML(L, hl);
+}
+const term = document.getElementById('term');
+function renderTerm(R) {
+  if (H()) { term.innerHTML = `<span class="prompt">$ python layer.py</span>\n<span class="prompt">(output hidden while you predict)</span>`; return; }
+  const all = outputLines(R), st = S.step, shown = !S.playing || S.flipped ? all.length : st >= 4 ? 4 : 0;
+  const mark = S.flipped ? 0 : S.focus !== null ? S.focus + 1 : S.playing ? shown - 1 : st >= 1 && st <= 3 ? st : st === 4 ? 1 : -1;
+  term.innerHTML = `<span class="prompt">$ python layer.py</span>\n` + all.slice(0, shown).map((l, i) => `<span class="out${i === mark ? ' new' : ''}${S.flipped ? ' err' : ''}">${GA.esc(l)}</span>`).join('') +
+    (shown < all.length ? '<span class="cursor"></span>' : '');
+}
+
+// ---------- table, walkthrough, bridge ----------
+function renderTable(R) {
+  const q = v => (S.flipped || H() ? '?' : d2(v));
+  document.getElementById('tbl').innerHTML = `<tr><th>neuron</th><th>row of W</th><th>b</th><th>z</th><th>a</th></tr>` +
+    S.W.map((r, i) => `<tr data-row="${i}" class="${S.focus === i ? 'focus' : ''}"><td style="color:${NCOL[i]}">${i + 1}</td><td>[${d1(r[0])}, ${d1(r[1])}]</td><td>${d1(S.b[i])}</td>
+      <td class="${sgn(R.z[i])}" id="tz${i}">${S.sel.r === i ? `<span id="tblz">${q(R.z[i])}</span>` : q(R.z[i])}</td><td id="ta${i}">${q(R.a[i])}</td></tr>`).join('');
+}
+document.getElementById('tbl').addEventListener('click', e => { const r = e.target.closest('[data-row]'); if (r) select('W', +r.dataset.row, S.sel.c); });
+function renderWalk(R) {
+  const el = document.getElementById('walk');
+  if (H()) { el.innerHTML = '<li class="muted">Hidden while you predict. Press Reveal in the lab.</li>'; document.getElementById('bridgeLine').textContent = ''; return; }
+  if (S.flipped) { el.innerHTML = '<li>W turned on its side is 2 × 3. x has 2 numbers. Each row of Wᵀ has 3 weights for 2 inputs, so there is nothing to pair the third weight with, and NumPy stops with a shape error.</li>'; return; }
+  el.innerHTML = S.W.map((r, i) => `<li>Neuron ${i + 1}: <span class="mono">(${d1(r[0])})(${d1(S.x[0])}) + (${d1(r[1])})(${d1(S.x[1])}) + (${d1(S.b[i])}) = ${d2(R.z[i])}</span>, then ${ACT[S.f].name} gives <span class="mono">${d2(R.a[i])}</span>.</li>`).join('') +
+    `<li>Together: z = <span class="mono">[${R.z.map(d2).join(', ')}]</span>, shape (3,), one number per row of W.</li>`;
+  document.getElementById('bridgeLine').innerHTML = `With your numbers the query returns z = <b class="mono">${R.z.map(d2).join(', ')}</b> for neurons 1 to 3, the same as the terminal.`;
+}
+
+// ---------- each row draws a line ----------
+const RL = { L: 30, T: 8, R: 352, B: 330, lo: -2.5, hi: 2.5 };
+const RX = v => RL.L + (v - RL.lo) / (RL.hi - RL.lo) * (RL.R - RL.L), RY = v => RL.T + (RL.hi - v) / (RL.hi - RL.lo) * (RL.B - RL.T);
+const regCanvas = document.createElement('canvas'); regCanvas.width = regCanvas.height = 72;
+const RGB = [[255, 197, 61], [186, 167, 255], [113, 208, 131]];
+function renderReg(R) {
+  const g = regCanvas.getContext('2d'), img = g.createImageData(72, 72);
+  for (let j = 0; j < 72; j++) for (let i = 0; i < 72; i++) {
+    const x1 = RL.lo + (i + 0.5) / 72 * (RL.hi - RL.lo), x2 = RL.hi - (j + 0.5) / 72 * (RL.hi - RL.lo), o = (j * 72 + i) * 4;
+    let r = 0, gg = 0, bb = 0, k = 0;
+    S.W.forEach((w, n) => { if (w[0] * x1 + w[1] * x2 + S.b[n] > 0) { r += RGB[n][0]; gg += RGB[n][1]; bb += RGB[n][2]; k++; } });
+    if (k) { img.data[o] = r / k; img.data[o + 1] = gg / k; img.data[o + 2] = bb / k; img.data[o + 3] = 22 + 22 * k; }
+  }
+  g.putImageData(img, 0, 0);
+  let h = `<defs><clipPath id="rc"><rect x="${RL.L}" y="${RL.T}" width="${RL.R - RL.L}" height="${RL.B - RL.T}"/></clipPath></defs>
+    <rect x="${RL.L}" y="${RL.T}" width="${RL.R - RL.L}" height="${RL.B - RL.T}" fill="#0a111a" stroke="#ffffff14"/>
+    <image href="${regCanvas.toDataURL()}" x="${RL.L}" y="${RL.T}" width="${RL.R - RL.L}" height="${RL.B - RL.T}" preserveAspectRatio="none"/>`;
+  for (const t of [-2, -1, 1, 2]) h += `<line class="grid" x1="${RX(t)}" x2="${RX(t)}" y1="${RL.T}" y2="${RL.B}"/><line class="grid" x1="${RL.L}" x2="${RL.R}" y1="${RY(t)}" y2="${RY(t)}"/>`;
+  h += `<line class="ax" x1="${RX(0)}" x2="${RX(0)}" y1="${RL.T}" y2="${RL.B}"/><line class="ax" x1="${RL.L}" x2="${RL.R}" y1="${RY(0)}" y2="${RY(0)}"/>`;
+  for (const t of [-2, -1, 0, 1, 2]) h += `<text class="tk" x="${RX(t)}" y="${RL.B + 14}" text-anchor="middle">${show(t, 0)}</text>`;
+  h += `<text class="lab-t" x="${RL.R - 2}" y="${RY(0) - 6}" text-anchor="end">x₁</text><text class="lab-t" x="${RX(0) + 6}" y="${RL.T + 14}">x₂</text>`;
+  S.W.forEach((w, n) => {
+    const n2 = w[0] * w[0] + w[1] * w[1]; if (!n2) return;
+    const nn = Math.sqrt(n2), fx = -S.b[n] * w[0] / n2, fy = -S.b[n] * w[1] / n2, dx = -w[1] / nn, dy = w[0] / nn;
+    h += `<line x1="${RX(fx - 9 * dx)}" y1="${RY(fy - 9 * dy)}" x2="${RX(fx + 9 * dx)}" y2="${RY(fy + 9 * dy)}" stroke="${NCOL[n]}" stroke-width="${S.focus === n ? 4 : 2.5}" clip-path="url(#rc)"/>`;
+    const ax = Math.max(-2.1, Math.min(2.1, fx)), ay = Math.max(-2.1, Math.min(2.1, fy)), ex = ax + 0.45 * w[0] / nn, ey = ay + 0.45 * w[1] / nn;
+    h += `<line x1="${RX(ax)}" y1="${RY(ay)}" x2="${RX(ex)}" y2="${RY(ey)}" stroke="${NCOL[n]}" stroke-width="2" clip-path="url(#rc)"/><circle cx="${RX(ex)}" cy="${RY(ey)}" r="3" fill="${NCOL[n]}"/>`;
+  });
+  h += `<circle cx="${RX(S.x[0])}" cy="${RY(S.x[1])}" r="10" fill="#edeef0" stroke="#0d1520" stroke-width="3" style="cursor:grab" id="xdot"/>
+    <text class="tk" x="${RX(S.x[0]) + 14}" y="${RY(S.x[1]) - 10}" style="fill:#edeef0;font-size:12px;font-weight:600">x</text>`;
+  document.getElementById('reg').innerHTML = h;
+  const on = R.z.map((z, i) => z > 0 ? i + 1 : 0).filter(Boolean), off = R.z.map((z, i) => z > 0 ? 0 : i + 1).filter(Boolean), nn = v => `<span class="n">${v}</span>`;
+  document.getElementById('regSentence').innerHTML = H() ? 'Hidden while you predict.' :
+    `At x = (${nn(d1(S.x[0]))}, ${nn(d1(S.x[1]))}) ${on.length ? `neuron${on.length > 1 ? 's' : ''} ${on.join(' and ')} ${on.length > 1 ? 'are' : 'is'} <mark>on</mark>` : '<mark class="neg">no neuron</mark> is on'}${off.length && on.length ? `, ${off.join(' and ')} off` : ''}.`;
+}
+(() => {   // drag the input point
+  const svg = document.getElementById('reg');
+  let drag = false;
+  const toData = e => { const pt = svg.createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY; const q = pt.matrixTransform(svg.getScreenCTM().inverse());
+    return [RL.lo + (q.x - RL.L) / (RL.R - RL.L) * (RL.hi - RL.lo), RL.hi - (q.y - RL.T) / (RL.B - RL.T) * (RL.hi - RL.lo)]; };
+  const move = e => {
+    const [a, b] = toData(e), nx = [a, b].map(v => GA.r1(Math.max(-2, Math.min(2, v))));
+    if (nx[0] !== S.x[0] || nx[1] !== S.x[1]) { markGhost(); S.x = nx; changed(); }
+  };
+  svg.addEventListener('pointerdown', e => { drag = true; svg.setPointerCapture(e.pointerId); move(e); });
+  svg.addEventListener('pointermove', e => { if (drag) move(e); });
+  svg.addEventListener('pointerup', () => { drag = false; });
+  svg.addEventListener('pointercancel', () => { drag = false; });
+})();
+let regBack = null;
+function stopReg() { if (regStop) regStop(); }
+let regStop = null;
+document.getElementById('regPlay').addEventListener('click', () => {
+  const btn = document.getElementById('regPlay');
+  if (regStop) { regStop(); return; }
+  regBack = [...S.x]; stop(); panel.exit(); S.focus = null; S.step = LAST;
+  btn.textContent = '■ Stop';
+  const stopFn = GA.anim(6000, t => {
+    const a = 2 * Math.PI * t, nx = [GA.r1(1.6 * Math.cos(a)), GA.r1(1.6 * Math.sin(a))];
+    if (nx[0] !== S.x[0] || nx[1] !== S.x[1]) { S.x = nx; render(); }
+  }, () => { regStop = null; btn.textContent = '▶ Play: walk x around a circle'; S.x = regBack; render(); });
+  regStop = stopFn;
+});
+
+// ---------- practice ----------
+function renderProblems() {
+  const probs = document.getElementById('probs');
+  if (probs.dataset.built) return;
+  probs.dataset.built = '1';
+  const A = [[1, 2], [3, -1]], v = [2, 1], Av = A.map(r => r[0] * v[0] + r[1] * v[1]);
+  probs.innerHTML = `
+  <div class="prob"><div class="tag">By hand</div>
+    <p>W = [[1, 2], [3, −1]], x = [2, 1], b = [0, 1]. Compute z = Wx + b row by column.</p>
+    <details><summary>Answer</summary><div class="ans">Row 1: 1·2 + 2·1 = ${Av[0]}, plus 0 = ${Av[0]}. Row 2: 3·2 + (−1)·1 = ${Av[1]}, plus 1 = ${Av[1] + 1}. So z = [${Av[0]}, ${Av[1] + 1}].</div></details></div>
+  <div class="prob"><div class="tag">Slider challenge</div>
+    <p>With ReLU on, find inputs x that switch all three neurons on at once (every a &gt; 0). Section 5 shows where to look.</p>
+    <p class="live" id="chal"></p></div>
+  <div class="prob"><div class="tag">Shapes</div>
+    <p>A batch of 64 sentences, each a 768-number embedding, goes through a layer with W of shape (3072, 768). What shape comes out, and which way round do you multiply?</p>
+    <details><summary>Answer</summary><div class="ans">X is (64, 768). Multiply X @ W.T: (64, 768) · (768, 3072) = (${64}, ${3072}). One row of 3072 numbers per sentence.</div></details></div>
+  <div class="prob"><div class="tag">Code reading</div>
+    <p>What does this print?</p>
+    <pre>W = np.zeros((4, 3))
+x = np.ones(3)
+print((W @ x).shape, W.size)</pre>
+    <details><summary>Answer</summary><div class="ans"><code>(4,) 12</code>. A 4 × 3 matrix times 3 numbers gives 4 numbers, and the matrix holds 4 × 3 = ${4 * 3} entries.</div></details></div>
+  <div class="prob"><div class="tag">ML / GenAI</div>
+    <p>A transformer projects every token's 4096-number vector to a query with a 4096 × 4096 matrix, and does the same for keys and values. How many weights do those three matrices hold?</p>
+    <details><summary>Answer</summary><div class="ans">3 × 4096 × 4096 = ${(3 * 4096 * 4096).toLocaleString('en-US')} weights, about ${show(3 * 4096 * 4096 / 1e6, 0)} million, in a single attention layer. Large models repeat this in every one of their layers.</div></details></div>`;
+}
+function renderChal(R) {
+  const ok = S.f === 'relu' && !S.flipped && R.a.every(v => v > 0), ch = document.getElementById('chal');
+  ch.className = 'live' + (ok ? ' ok' : '');
+  ch.textContent = H() ? 'Hidden while you predict.' : S.f !== 'relu' ? 'Pick ReLU first.' : ok ? `Solved: x = (${d1(S.x[0])}, ${d1(S.x[1])}) turns all three on.` : `Now ${R.a.filter(v => v > 0).length} of 3 are on.`;
+}
+
+// ---------- theory numbers ----------
+function renderTheory(R) {
+  const set = (id, v) => { document.getElementById(id).innerHTML = v; }, w = S.W[1];
+  set('th-row', `(${d1(w[0])})(${d1(S.x[0])}) + (${d1(w[1])})(${d1(S.x[1])}) = ${d2(w[0] * S.x[0] + w[1] * S.x[1])}, plus b₂ = ${d1(S.b[1])} gives ${d2(R.z[1])}.`);
+  const c = j => `[${S.W.map(r => d1(r[j])).join(', ')}]`, s = S.W.map(r => r[0] * S.x[0] + r[1] * S.x[1]);
+  set('th-cols', `${d1(S.x[0])} · ${c(0)} + ${d1(S.x[1])} · ${c(1)} = [${s.map(d2).join(', ')}], and adding b gives [${R.z.map(d2).join(', ')}]`);
+  set('th-batch', '(64, 3)');
+  set('th-p1', String(3 * 2 + 3)); set('th-p2', (768 * 3072 + 3072).toLocaleString('en-US')); set('th-p3', (768 * 3072).toLocaleString('en-US'));
+}
+
+// ---------- play / step ----------
+let timer = null;
+const playBtn = document.getElementById('play');
+function stop() { S.playing = false; clearTimeout(timer); playBtn.textContent = 'Play'; }
+function go(step) { S.step = Math.max(0, Math.min(LAST, step)); render(); }
+function tick() {
+  if (!S.playing) return;
+  if (S.step >= LAST) { stop(); render(); scoreGuess(); return; }
+  go(S.step + 1); timer = setTimeout(tick, 1500);
+}
+function play(first = 1500) { stopReg(); panel.exit(); S.focus = null; S.playing = true; playBtn.textContent = 'Pause'; go(0); timer = setTimeout(tick, first); }
+playBtn.onclick = () => { if (S.playing) { stop(); render(); return; } play(); };
+document.getElementById('prev').onclick = () => { stop(); go(S.step - 1); };
+document.getElementById('next').onclick = () => { stop(); go(S.step + 1); };
+const dots = document.getElementById('dots');
+for (let i = 0; i < NSTEPS; i++) dots.appendChild(document.createElement('i'));
+function resetAll() {
+  stopReg(); panel.exit(); stop(); markGhost();
+  S.x = [...START.x]; S.W = START.W.map(r => [...r]); S.b = [...START.b]; S.f = START.f; S.sel = { k: 'W', r: 1, c: 0 };
+  S.step = LAST; S.focus = null; S.predicting = false; S.broken = null; S.flipped = false; showPred(); showBreak(''); render();
+}
+document.getElementById('reset').onclick = resetAll;
+
+// ---------- ghost trail ----------
+let ghostTimer = null;
+function markGhost() {
+  if (!S.ghost && !S.flipped) S.ghost = { z: compute().z };
+  clearTimeout(ghostTimer);
+  ghostTimer = setTimeout(() => { S.ghost = null; render(); }, 2200);
+}
+
+// ---------- tabs ----------
+for (const t of document.querySelectorAll('.tab-b')) t.addEventListener('click', () => {
+  for (const o of document.querySelectorAll('.tab-b')) { o.setAttribute('aria-selected', String(o === t)); document.getElementById(o.dataset.tab).hidden = o !== t; }
+});
+
+// ---------- predict ----------
+const predOut = document.getElementById('predOut');
+function showPred() { document.getElementById('predIdle').hidden = S.predicting; document.getElementById('predAsk').hidden = !S.predicting; }
+document.getElementById('predStart').onclick = () => {
+  if (S.flipped) { predOut.className = 'live'; predOut.textContent = 'Undo the broken shapes first.'; return; }
+  stopReg(); stop(); panel.exit(); S.focus = null; S.predicting = true; S.guess = null; S.step = LAST;
+  document.getElementById('guessLabel').textContent = `z${SUBS[S.sel.r]}`;
+  predOut.textContent = ''; showPred(); render();
+  const g = document.getElementById('guess'); g.value = ''; g.focus();
+};
+document.getElementById('predReveal').onclick = () => {
+  const g = parseFloat(document.getElementById('guess').value);
+  if (!Number.isFinite(g)) { predOut.className = 'live'; predOut.textContent = 'Type a number first, like 0.5 or -1.2.'; return; }
+  S.guess = g; S.predicting = false; showPred();
+  predOut.className = 'live'; predOut.textContent = 'Watch the layer work it out…';
+  play(1100);
+};
+document.getElementById('guess').addEventListener('keydown', e => { if (e.key === 'Enter') document.getElementById('predReveal').click(); });
+function scoreGuess() {
+  if (S.guess === null) return;
+  const z = compute().z[S.sel.r], off = Math.abs(S.guess - z);
+  const verdict = off < 0.005 ? 'Exact.' : off < 0.05 ? 'Very close.' : off < 0.2 ? 'Close.' : `Not yet. Use row ${S.sel.r + 1} of W only, then add b${SUBS[S.sel.r]}.`;
+  predOut.className = 'live' + (off < 0.05 ? ' ok' : '');
+  predOut.textContent = `You said ${d2(S.guess)}. The real z${SUBS[S.sel.r]} is ${d2(z)}, off by ${d2(off)}. ${verdict}`;
+  S.guess = null;
+}
+
+// ---------- nudge ----------
+document.getElementById('nudgeGo').onclick = () => {
+  if (S.flipped) { document.getElementById('nudgeOut').textContent = 'Undo the broken shapes first: there is no z to nudge.'; return; }
+  const h = 0.01, before = compute().z, W2 = S.W.map(r => [...r]), b2 = [...S.b];
+  if (S.sel.k === 'W') W2[S.sel.r][S.sel.c] += h; else b2[S.sel.r] += h;
+  const after = compute(S.x, W2, b2).z, nm = selName();
+  const why = S.sel.k === 'W' ? `x${SUBS[S.sel.c]} = ${d1(S.x[S.sel.c])}, because ${nm} multiplies input ${S.sel.c + 1}` : '1, because the bias is added straight on';
+  document.getElementById('nudgeOut').innerHTML = after.map((v, i) => `<div class="nrow${i === S.sel.r ? ' hl' : ''}"><span>neuron ${i + 1}: change ÷ 0.01</span><b>${show((v - before[i]) / h, 2)}</b></div>`).join('') +
+    `<p>Only neuron ${S.sel.r + 1} moved, by ${why}. Every other row ignores ${nm}. That ratio is the derivative ∂z${SUBS[S.sel.r]}/∂${nm}, and it is why training can adjust each weight separately (Part 2).</p>`;
+  stop(); S.step = LAST; S.focus = S.sel.r; render();
+};
+
+// ---------- break it ----------
+const brkOut = document.getElementById('brkOut');
+function showBreak(msg) { brkOut.innerHTML = msg; document.getElementById('brkUndo').hidden = !S.broken; }
+function breakIt(change, msg) {
+  stopReg(); panel.exit(); stop(); markGhost();
+  if (!S.broken) S.broken = { W: S.W.map(r => [...r]), b: [...S.b], f: S.f, flipped: S.flipped };
+  change(); S.focus = null; S.step = LAST; render(); showBreak(msg());
+}
+document.getElementById('brkNone').onclick = () => breakIt(() => { S.flipped = false; S.f = 'none'; },
+  () => '<b>No activation.</b> a is just z, so the layer is purely linear. One layer like this is fine; the trouble starts in Lesson 1.5, where two such layers stacked collapse into one.');
+document.getElementById('brkCopy').onclick = () => breakIt(() => { S.flipped = false; S.W = S.W.map(() => [...S.broken.W[0]]); S.b = S.b.map(() => S.broken.b[0]); },
+  () => '<b>Every row is a copy of row 1.</b> All three neurons now compute the same z and draw the same line in section 5. Three neurons, one job. Training would give them identical updates, so they would stay copies forever. This is why networks start from random weights.');
+document.getElementById('brkT').onclick = () => breakIt(() => { S.flipped = true; },
+  () => '<b>W the wrong way round.</b> Wᵀ is 2 × 3: three weights per row, but only two inputs to pair them with. Python stops with a shape error, shown in the terminal. Most real bugs in neural network code look exactly like this.');
+document.getElementById('brkUndo').onclick = () => {
+  markGhost(); const o = S.broken; S.W = o.W; S.b = o.b; S.f = o.f; S.flipped = o.flipped; S.broken = null;
+  render(); showBreak('Back to your values.');
+};
+
+let panel = null;
+function render() {
+  const R = compute();
+  selLabel.textContent = `selected: ${selName()}`;
+  for (const s of sliders) s.sync();
+  for (const b of fpick.children) b.setAttribute('aria-pressed', String(b.dataset.pick === S.f));
+  renderNet(R); renderMath(R); renderCode(); renderTerm(R); renderTable(R); renderWalk(R); renderReg(R); renderProblems(); renderChal(R); renderTheory(R);
+  document.getElementById('sentence').innerHTML = sentence(R);
+  [...dots.children].forEach((d, i) => d.classList.toggle('on', i === S.step));
+  const atStart = S.f === START.f && !S.flipped && S.x.every((v, i) => v === START.x[i]) && S.b.every((v, i) => v === START.b[i]) && S.W.every((r, i) => r.every((v, j) => v === START.W[i][j]));
+  document.getElementById('reset').disabled = atStart;
+}
+panel = GA.codePanel({
+  editor: document.getElementById('editor'), area: document.getElementById('area'),
+  runBtn: document.getElementById('runpy'), editBtn: document.getElementById('edit'),
+  check: document.getElementById('check'), code: plainCode, expected: () => outputLines(),
+  showOutput: text => { term.innerHTML = `<span class="prompt">$ python layer.py</span>\n` + text.split('\n').map(l => `<span class="out">${GA.esc(l)}</span>`).join(''); },
+  reset: render,
+});
+document.getElementById('pre1').textContent = `2·4 + 3·(−1) = ${2 * 4 + 3 * -1}. Multiply matching positions, then add.`;
+document.getElementById('pre2').textContent = `z = 0.5·1 + (−0.4)·2 + 0.1 = ${d2(0.5 * 1 + -0.4 * 2 + 0.1)}. That is neuron 1 of this lesson's layer.`;
+GA.notes();
+GA.theory();
+GA.menu('1.4', '../');
+GA.lessonNav('1.4', '../');
+render();
+
+// used by build/check.mjs
+window.__lab = {
+  code: plainCode,
+  terminal: () => [...term.querySelectorAll('.out')].map(e => e.textContent).join('\n'),
+  compare(out) {
+    const L = out.trim().split('\n'), bad = [], t = id => document.getElementById(id).textContent.replace(/−/g, '-');
+    if (S.flipped) return /do not line up/.test(L[0]) ? [] : ['expected a shape error from Python'];
+    if (L[0] !== 'shapes: (3, 2) @ (2,) -> (3,)') bad.push(`shape line differs: ${L[0]}`);
+    for (let i = 0; i < 3; i++) {
+      const m = (L[i + 1] || '').match(/z = (\S+)\s+a = (\S+)/);
+      if (!m) { bad.push(`no Python line for neuron ${i + 1}`); continue; }
+      for (const [id, want] of [[`mz${i}`, m[1]], [`tz${i}`, m[1]], [`ma${i}`, m[2]], [`ta${i}`, m[2]], [`na${i}`, m[2]]])
+        if (t(id) !== want) bad.push(`${id} shows ${t(id)}, Python says ${want}`);
+    }
+    return bad;
+  },
+};
+</script>
+</body>
+</html>
