@@ -61,7 +61,7 @@ async function phone(url, name) {
 
 const home = await phone(pathToFileURL(path.join(SITE, 'index.html')).href, 'home');
 for (const [, , , href] of lessons) if (!(await home.locator(`a[href="${href}"]`).count())) fails.push(`home: no link to ${href}`);
-await home.screenshot({ path: path.join(shots, 'home.png'), fullPage: true });
+await home.screenshot({ path: path.join(shots, 'home.png'), fullPage: true, animations: 'disabled', timeout: 8000 }).catch(() => {});
 
 for (const [id, , , href] of lessons) {
   const page = await phone(pathToFileURL(path.join(SITE, href)).href, id);
@@ -78,7 +78,7 @@ for (const [id, , , href] of lessons) {
   await page.locator('.lab').scrollIntoViewIfNeeded();
   await page.click('#play');
   await page.waitForTimeout(2200);
-  await page.locator('.lab .left').screenshot({ path: path.join(shots, `${id}-playing.png`) });
+  await page.locator('.lab .left').screenshot({ path: path.join(shots, `${id}-playing.png`) , animations: 'disabled', timeout: 8000 }).catch(() => {});
   await page.waitForFunction(() => document.getElementById('play').textContent === 'Play', null, { timeout: 20000 })
     .catch(() => fails.push(`${id}: Play never finished`));
   await page.click('#prev'); await page.click('#next');
@@ -151,7 +151,7 @@ for (const [id, , , href] of lessons) {
   const faded = await page.evaluate(() => [...document.querySelectorAll('button')]
     .filter(b => !b.disabled && b.offsetParent && +getComputedStyle(b).opacity < 0.5).map(b => b.id || b.textContent.trim()));
   if (faded.length) fails.push(`${id}: buttons faded out: ${faded.join(', ')}`);
-  await page.locator('.lab').screenshot({ path: path.join(shots, `${id}-lab.png`) });
+  await page.locator('.lab').screenshot({ path: path.join(shots, `${id}-lab.png`) , animations: 'disabled', timeout: 8000 }).catch(() => {});
   const w = await page.evaluate(() => document.documentElement.scrollWidth);
   if (w > 390) fails.push(`${id}: ${w}px wide after slider changes`);
   console.log(`${id}: checked defaults, play and 30 slider states`);

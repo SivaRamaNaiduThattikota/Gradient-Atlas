@@ -183,10 +183,10 @@ const GA = (() => {
   // run onFrame(t) for t from 0 to 1 over ms; returns a stop function
   function anim(ms, onFrame, onEnd) {
     let id = 0, live = true;
-    const t0 = performance.now(), fast = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const t0 = performance.now();
     const step = now => {
       if (!live) return;
-      const t = fast ? 1 : Math.min(1, (now - t0) / ms);
+      const t = Math.min(1, (now - t0) / ms);
       onFrame(t);
       if (t < 1) id = requestAnimationFrame(step); else { live = false; onEnd && onEnd(); }
     };

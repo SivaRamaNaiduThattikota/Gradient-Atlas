@@ -65,6 +65,7 @@
       <button class="chip-b" data-mode="0" aria-pressed="false">● Add class 0</button>
       <button class="chip-b" id="delP">Delete P</button>
     </div>
+    <p class="mode-hint" id="modeHint" aria-live="polite"></p>
     <div class="ctrl" style="margin-top:12px">
       <button class="primary" id="play">Play</button>
       <button id="prev" aria-label="Previous step">‹</button>
@@ -171,7 +172,7 @@
 <div class="card slope">
   <p class="sentence" id="distSentence" style="font-size:clamp(20px,5.4vw,26px);min-height:0"></p>
   <svg class="plot" id="geo" viewBox="0 0 360 300" role="img" aria-label="Point P, its distance to the decision line, and the weight arrow"></svg>
-  <div class="tool-row" style="margin-top:12px"><button class="primary vplay" id="geoPlay">▶ Play: walk from the line to P</button><button class="ghost" id="dbl">× 2 weights and bias</button><button class="ghost" id="half">÷ 2</button></div>
+  <div class="tool-row" style="margin-top:12px"><button class="primary vplay" id="geoPlay">▶ Play: walk across the line</button><button class="ghost" id="dbl">× 2 weights and bias</button><button class="ghost" id="half">÷ 2</button></div>
   <div style="margin-top:4px"><button class="i-btn" data-note="n-geo" aria-label="Why z equals length times distance">i</button> <span class="muted" style="font-size:14px">Why is z = ‖w‖ × d?</span></div>
   <div class="i-note" id="n-geo" hidden>
     <span class="t">The short proof</span>
@@ -385,18 +386,26 @@ document.getElementById('plane').addEventListener('click', e => {
   }
   if (S.pts.length >= 30) { flash('That is 30 points, the most this lab holds. Delete one first.'); return; }
   S.pts.push([GA.r1(x), GA.r1(y), +S.mode]); S.P = S.pts.length - 1; changed();
+  const R = compute(), i = S.P, p = S.pts[i];
+  hint(`Added a class ${p[2]} point at (${d1(p[0])}, ${d1(p[1])}), now point P. The neuron calls it class ${R.pred[i]}, so it is <b>${R.right[i] ? 'right' : 'wrong'}</b>${R.right[i] ? '' : ' (red ring)'}. ${S.pts.length} points now.`);
 });
+function hint(html) { document.getElementById('modeHint').innerHTML = html; }
+function modeHint() {
+  hint(S.mode === 'sel' ? 'Tap a dot to make it point P.' : `Tap anywhere on the plane to add a <b>class ${S.mode}</b> point (${S.pts.length} of 30 used).`);
+}
 const modeBox = document.getElementById('mode');
 modeBox.addEventListener('click', e => {
   const b = e.target.closest('[data-mode]'); if (!b) return;
   S.mode = b.dataset.mode;
   for (const o of modeBox.querySelectorAll('[data-mode]')) o.setAttribute('aria-pressed', String(o === b));
+  modeHint();
 });
 document.getElementById('delP').onclick = () => {
   if (S.pts.length <= 2) { flash('Keep at least 2 points.'); return; }
   S.pts.splice(S.P, 1); S.P = Math.min(S.P, S.pts.length - 1); changed();
+  hint(`Deleted. ${S.pts.length} points left.`);
 };
-function flash(msg) { const s = document.getElementById('sentence'); s.textContent = msg; }
+function flash(msg) { hint(msg); }
 
 // ---------- formula ----------
 function renderMath(R) {
@@ -559,12 +568,15 @@ function drawGeoAnim(t) {
   const svgG = document.getElementById('geo');
   svgG.querySelector('#ga')?.remove();
   if (t === null || !GEO) return;
-  const { X, Y, fx, fy, p, d, n } = GEO, x = fx + (p[0] - fx) * t, y = fy + (p[1] - fy) * t;
+  // a walker crosses the line along w, from 2 units on the class 0 side to 2 units on the class 1 side
+  const { X, Y, fx, fy, n } = GEO, ux = S.w[0] / n, uy = S.w[1] / n, s = -2 + 4 * t, x = fx + s * ux, y = fy + s * uy;
   const g = document.createElementNS('http://www.w3.org/2000/svg', 'g'); g.id = 'ga';
-  g.innerHTML = `<circle cx="${X(x)}" cy="${Y(y)}" r="7" fill="#70b8ff" stroke="#0d1520" stroke-width="2"/>`;
+  g.innerHTML = `<line x1="${X(fx - 2 * ux)}" y1="${Y(fy - 2 * uy)}" x2="${X(fx + 2 * ux)}" y2="${Y(fy + 2 * uy)}" stroke="#70b8ff" stroke-width="1.5" stroke-dasharray="2 5"/>
+    <circle cx="${X(x)}" cy="${Y(y)}" r="8" fill="${s >= 0 ? '#ffc53d' : '#0090ff'}" stroke="#edeef0" stroke-width="2.5"/>
+    <text class="tk" x="${X(x) + 12}" y="${Y(y) + 4}" style="fill:#edeef0;font-size:12px;font-weight:600">z = ${show(n * s, 2)}</text>`;
   svgG.appendChild(g);
-  const s = v => `<span class="n">${show(v, 2)}</span>`;
-  document.getElementById('distSentence').innerHTML = `Distance so far ${s(d * t)}, so z = ${s(n)} × ${s(d * t)} = ${s(n * d * t)}. On the line it was 0.`;
+  const q = v => `<span class="n">${show(v, 2)}</span>`;
+  document.getElementById('distSentence').innerHTML = `The walker is ${q(Math.abs(s))} from the line on the class ${s >= 0 ? 1 : 0} side, so z = ${q(n)} × ${q(s)} = ${q(n * s)}. It is exactly 0 on the line.`;
 }
 GA.playButton(document.getElementById('geoPlay'), 3000, t => drawGeoAnim(t), () => { drawGeoAnim(null); render(); });
 
@@ -736,6 +748,7 @@ document.getElementById('brkUndo').onclick = () => {
   markGhost(); const o = S.broken; S.pts = o.pts; S.w = o.w; S.b = o.b; S.P = o.P; S.broken = null;
   render(); showBreak('Back to your setup.');
 };
+modeHint();
 
 let panel = null;
 function render() {
