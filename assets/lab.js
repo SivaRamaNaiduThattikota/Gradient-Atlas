@@ -95,5 +95,28 @@ const GA = (() => {
     return { get editing() { return editing; }, exit() { if (editing) editBtn.click(); } };
   }
 
-  return { py, show, r1, sgn, col, esc, notes, tok, plain, codeHTML, runPython, codePanel };
+  // prev / next / this part's lessons, all from roadmap.js
+  function lessonNav(id, root) {
+    const nav = document.getElementById('lnav');
+    if (!nav || !window.ROADMAP) return;
+    const all = ROADMAP.flatMap(p => p.lessons.map(l => ({ id: l[0], title: l[1], href: l[3], part: p })));
+    const i = all.findIndex(l => l.id === id), me = all[i];
+    const card = (l, dir) => {
+      const word = dir === 'prev' ? '‹ Previous' : 'Next ›';
+      if (!l) return `<a class="lcard lc-${dir}" href="${root}index.html#map"><span class="muted">${dir === 'prev' ? '‹ Back to' : 'Back to'}</span><b>All lessons</b></a>`;
+      if (l.href) return `<a class="lcard lc-${dir}" href="${root}${l.href}"><span class="muted">${word}</span><b>${l.id} · ${l.title}</b></a>`;
+      return `<div class="lcard lc-${dir} soon"><span class="muted">${word} <span class="chip">soon</span></span><b>${l.id} · ${l.title}</b></div>`;
+    };
+    const list = me.part.lessons.map(([lid, t, , href]) => {
+      const here = lid === id;
+      const name = href && !here ? `<a href="${root}${href}">${lid} · ${t}</a>` : `<span>${lid} · ${t}</span>`;
+      const chip = here ? ' <span class="chip built">you are here</span>' : href ? '' : ' <span class="chip">soon</span>';
+      return `<li class="${here ? 'here' : ''}">${name}${chip}</li>`;
+    }).join('');
+    nav.innerHTML = `<div class="lpair">${card(all[i - 1], 'prev')}${card(all[i + 1], 'next')}</div>
+      <div class="lpart"><div class="pn">Part ${me.part.part} · ${me.part.title} ${me.part.accent}</div><ol>${list}</ol>
+      <a href="${root}index.html#map">See the full roadmap ›</a></div>`;
+  }
+
+  return { lessonNav, py, show, r1, sgn, col, esc, notes, tok, plain, codeHTML, runPython, codePanel };
 })();

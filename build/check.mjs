@@ -79,6 +79,17 @@ for (const [id, , , href] of lessons) {
   await page.click('#prev'); await page.click('#next');
   await check('after play');
 
+  const startOut = await page.evaluate(() => __lab.terminal());
+  await page.locator('.lab input[type=range]').first().fill('-1.0');
+  await page.click('#reset');
+  if ((await page.evaluate(() => __lab.terminal())) !== startOut) fails.push(`${id}: Reset did not restore the starting values`);
+  if (!(await page.locator('#reset').isDisabled())) fails.push(`${id}: Reset should be disabled at the starting values`);
+  const here = path.dirname(path.join(SITE, href));
+  for (const a of await page.locator('a[href]').all()) {
+    const h = (await a.getAttribute('href')).split('#')[0];
+    if (h && !/^https?:/.test(h) && !fs.existsSync(path.resolve(here, h))) fails.push(`${id}: broken link ${h}`);
+  }
+
   const inputs = await page.locator('.lab input[type=range]').all();
   for (let t = 0; t < 30; t++) {
     for (const inp of inputs) {

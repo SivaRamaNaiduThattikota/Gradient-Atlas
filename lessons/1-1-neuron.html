@@ -18,7 +18,7 @@
     <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 5 Q13 34 24 5" fill="none" stroke="#ffc53d" stroke-width="2.2" stroke-linecap="round"/><circle cx="13" cy="15.6" r="3.4" fill="#edeef0"/></svg>
     Gradient <em>Atlas</em>
   </a>
-  <span class="crumb">Part 1 · Lesson 1.1</span>
+  <a class="crumb" href="../index.html#map">All lessons ›</a>
 </header>
 
 <section class="hero">
@@ -64,6 +64,7 @@
       <button class="primary" id="play">Play</button>
       <button id="prev" aria-label="Previous step">‹</button>
       <button id="next" aria-label="Next step">›</button>
+      <button id="reset" class="ghost" aria-label="Reset all sliders to the starting values">↺ Reset</button>
       <div class="dots" id="dots"></div>
     </div>
     <div class="sliders" id="sliders" style="margin-top:14px"></div>
@@ -118,6 +119,7 @@
   <p class="sentence" id="slopeSentence" style="font-size:clamp(20px,5.4vw,26px);min-height:0"></p>
   <svg class="plot" id="plot" viewBox="0 0 360 236" role="img" aria-label="z plotted against x1"></svg>
   <div class="sliders two" id="sliders2"></div>
+  <button class="ghost reset2" aria-label="Reset all sliders to the starting values" style="margin-top:10px">↺ Reset sliders</button>
   <button class="i-btn" data-note="n-slope" aria-label="Why the line is straight" style="margin-top:10px">i</button> <span class="muted" style="font-size:14px">Why is it a straight line?</span>
   <div class="i-note" id="n-slope" hidden>
     <span class="t">Slope and intercept</span>
@@ -170,16 +172,15 @@ FROM inputs;</pre>
   <li>In NumPy the whole thing is one line: <code>w @ x + b</code>.</li>
 </ul>
 
-<div class="next">
-  <a href="../index.html" class="muted">‹ All lessons</a>
-  <span class="big">1.2 · <em>Activation</em> functions <span class="chip">soon</span></span>
-</div>
+<nav class="lnav" id="lnav" aria-label="Lesson navigation"></nav>
 </div>
 
+<script src="../roadmap.js"></script>
 <script src="../assets/lab.js"></script>
 <script>
 const { py, show, r1, sgn, col, tok: T } = GA;
-const S = { x: [1.0, 0.5, 0.7], w: [0.6, -0.4, 0.9], b: -0.5, step: 5, playing: false, touchedB: false };
+const START = { x: [1.0, 0.5, 0.7], w: [0.6, -0.4, 0.9], b: -0.5 };
+const S = { x: [...START.x], w: [...START.w], b: START.b, step: 5, playing: false, touchedB: false };
 const NSTEPS = 6, LAST = NSTEPS - 1;
 const sub = ['₁', '₂', '₃'];
 const d1 = v => show(v, 1), d2 = v => show(v, 2);
@@ -452,7 +453,7 @@ print(w @ x + 3)</pre>
   }
   const ch = document.getElementById('chal');
   ch.className = 'live' + (solved && !S.touchedB ? ' ok' : '');
-  ch.textContent = S.touchedB ? 'You moved b. Reload the page to try again without it.' : solved ? 'Solved: z = 0.00 with the bias unchanged.' : 'Current z = ' + d2(R.z);
+  ch.textContent = S.touchedB ? 'You moved b. Press Reset to try again without it.' : solved ? 'Solved: z = 0.00 with the bias unchanged.' : 'Current z = ' + d2(R.z);
 }
 
 // ---------- play / step ----------
@@ -472,6 +473,13 @@ playBtn.onclick = () => {
   S.playing = true; playBtn.textContent = 'Pause';
   go(0); timer = setTimeout(tick, 1700);
 };
+function resetAll() {
+  panel.exit(); stop();
+  S.x = [...START.x]; S.w = [...START.w]; S.b = START.b; S.touchedB = false; S.step = LAST;
+  render();
+}
+document.getElementById('reset').onclick = resetAll;
+document.querySelector('.reset2').onclick = resetAll;
 document.getElementById('prev').onclick = () => { stop(); go(S.step - 1); };
 document.getElementById('next').onclick = () => { stop(); go(S.step + 1); };
 const dots = document.getElementById('dots');
@@ -483,6 +491,8 @@ function render() {
   renderSliders(); renderDiagram(R); renderMath(R); renderCode(); renderTerm(R); renderTable(R); renderPlot(R); renderProblems(R);
   document.getElementById('sentence').innerHTML = sentence(R);
   [...dots.children].forEach((d, i) => d.classList.toggle('on', i === S.step));
+  const atStart = S.b === START.b && S.x.every((v, i) => v === START.x[i]) && S.w.every((v, i) => v === START.w[i]);
+  for (const b of document.querySelectorAll('#reset, .reset2')) b.disabled = atStart;
 }
 panel = GA.codePanel({
   editor: document.getElementById('editor'), area: document.getElementById('area'),
@@ -494,6 +504,7 @@ panel = GA.codePanel({
 });
 document.getElementById('pre1').textContent = String(r1(0.6 * 0.5)) + '. Multiply 6 × 5 = 30, then move the decimal point two places.';
 GA.notes();
+GA.lessonNav('1.1', '../');
 render();
 
 // used by build/check.mjs: compares every number the page shows with what Python printed

@@ -24,7 +24,8 @@
   <div class="kicker">The math behind ML, made visible</div>
   <h1>See the <em>math</em>.</h1>
   <p class="lede">From one neuron to attention, every idea is something you can move, watch and run. Then you build a neural network from scratch in NumPy, and rebuild it in PyTorch and TensorFlow.</p>
-  <div class="progress" aria-hidden="true"><i id="bar"></i></div>
+  <a class="btn-start" id="start" href="#map">Start learning ›</a>
+  <div class="progress" aria-hidden="true" style="margin-top:18px"><i id="bar"></i></div>
 </section>
 
 <h2>Every idea, <em>three ways</em> at once</h2>
@@ -67,6 +68,8 @@ document.getElementById('map').innerHTML = ROADMAP.map(p => `
         <span class="chip ${href ? 'built' : ''}">${href ? 'open' : 'soon'}</span></li>`).join('')}
     </ul>
   </section>`).join('');
+const first = all.find(l => l[3]);
+if (first) { const a = document.getElementById('start'); a.href = first[3]; a.textContent = `Start with ${first[0]} · ${first[1].split(':')[0]} ›`; }
 GA.notes();
 </script>
 </body>
