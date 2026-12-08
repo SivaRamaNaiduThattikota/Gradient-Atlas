@@ -158,7 +158,22 @@ for (const [id, , , href] of lessons) {
   await page.locator('.lab').screenshot({ path: path.join(shots, `${id}-lab.png`) , animations: 'disabled', timeout: 8000 }).catch(() => {});
   const w = await page.evaluate(() => document.documentElement.scrollWidth);
   if (w > 390) fails.push(`${id}: ${w}px wide after slider changes`);
-  console.log(`${id}: checked defaults, play and 30 slider states`);
+  // laptop layout: every two-column card must really use both columns
+  const desk = await browser.newPage({ viewport: { width: 1366, height: 768 } });
+  if (process.env.GA_NOFONTS) await desk.route(/fonts\.(googleapis|gstatic)\.com/, r => r.abort());
+  await desk.goto(pathToFileURL(path.join(SITE, href)).href, { waitUntil: 'domcontentloaded' });
+  await desk.waitForTimeout(600);
+  const layout = await desk.evaluate(() => [...document.querySelectorAll('.slope, .lab')].map((c, i) => {
+    const r = c.getBoundingClientRect(), kids = [...c.children].filter(k => k.getClientRects().length && k.getBoundingClientRect().height > 0);
+    const left = kids.filter(k => k.getBoundingClientRect().left < r.left + r.width * 0.4).length;
+    const right = kids.filter(k => k.getBoundingClientRect().right > r.right - r.width * 0.4).length;
+    return { i, cls: c.className, left, right };
+  }).filter(x => !x.left || !x.right));
+  const bare = await desk.evaluate(() => [...document.querySelectorAll('.slope')].map((c, i) => c.querySelector('input[type=range]') ? -1 : i).filter(i => i >= 0));
+  for (const i of bare) fails.push(`${id}: visual card #${i} below the lab has no sliders`);
+  for (const x of layout) fails.push(`${id}: on a laptop the "${x.cls}" card #${x.i} leaves its ${x.left ? 'right' : 'left'} column empty`);
+  await desk.close();
+  console.log(`${id}: checked defaults, play and 30 slider states, laptop layout`);
 }
 await browser.close();
 console.log(fails.length ? `FAIL (${fails.length})\n` + fails.join('\n\n') : `PASS: ${lessons.length} lesson(s)`);

@@ -164,7 +164,8 @@
 <div class="card slope">
   <p class="sentence" id="decSentence" style="font-size:clamp(20px,5.4vw,26px);min-height:0"></p>
   <svg class="plane" id="dec" viewBox="0 0 360 360" role="img" aria-label="The network's prediction over the whole plane, with the XOR points"></svg>
-  <div class="vplay-row"><button class="primary vplay" id="decPlay">▶ Play: walk x around a circle</button><button class="vstep" data-for="decPlay" data-dir="-1" aria-label="Step back">‹</button><button class="vstep" data-for="decPlay" data-dir="1" aria-label="Step forward">›</button>
+  <div class="sliders two" id="sliders2"></div>
+  <div class="vplay-row"><button class="primary vplay" id="decPlay">▶ Play: walk x around a circle</button><button class="vstep" data-for="decPlay" data-dir="-1" aria-label="Step back">‹</button><button class="vstep" data-for="decPlay" data-dir="1" aria-label="Step forward">›</button><button class="ghost reset2" aria-label="Reset to the starting values">↺ Reset</button>
     <button class="i-btn" data-note="n-dec" aria-label="How to read it">i</button> <span class="muted" style="font-size:14px">Drag the white point too</span></div>
   <div class="i-note" id="n-dec" hidden>
     <span class="t">Reading the picture</span>
@@ -329,6 +330,12 @@ for (const i of [0, 1]) sliders.push(GA.slider({ box: box1, id: `s-x${i}`, label
 sliders.push(GA.slider({ box: box1, id: 's-sel', label: 'selected', min: -3, max: 3, tint: true, full: true,
   get: getSel, set: v => { setSel(v); changed(); }, before: markGhost }));
 const selLabel = box1.querySelector('label[for="s-sel"] span');
+const box2 = document.getElementById('sliders2');
+for (const i of [0, 1]) sliders.push(GA.slider({ box: box2, id: `s-x${i}-2`, label: `x${SUBS[i]}`, min: -2.5, max: 2.5,
+  get: () => S.x[i], set: v => { S.x[i] = v; changed(); }, before: markGhost }));
+sliders.push(GA.slider({ box: box2, id: 's-sel-2', label: 'selected', min: -3, max: 3, tint: true, full: true,
+  get: getSel, set: v => { setSel(v); changed(); }, before: markGhost }));
+const selLabel2 = box2.querySelector('label[for="s-sel-2"] span');
 function changed() { stopDec(); panel.exit(); stop(); S.step = LAST; render(); }
 const fpick = document.getElementById('fpick');
 fpick.innerHTML = Object.entries(ACT).map(([k, v]) => `<button class="chip-b" data-pick="${k}" aria-pressed="false">${v.name}</button>`).join('');
@@ -629,6 +636,7 @@ function resetAll() {
   S.sel = { k: 'W1', r: 0, c: 0 }; S.step = LAST; S.focus = null; S.predicting = false; S.broken = null; showPred(); showBreak(''); render();
 }
 document.getElementById('reset').onclick = resetAll;
+document.querySelector('.reset2').onclick = resetAll;
 
 // ---------- ghost trail ----------
 let ghostTimer = null;
@@ -709,7 +717,7 @@ document.getElementById('brkUndo').onclick = () => {
 let panel = null;
 function render() {
   const R = forward();
-  selLabel.textContent = `selected: ${selName()}`;
+  selLabel.textContent = selLabel2.textContent = `selected: ${selName()}`;
   for (const s of sliders) s.sync();
   for (const b of fpick.children) b.setAttribute('aria-pressed', String(b.dataset.pick === S.f));
   renderNet(R); renderMath(R); renderCode(); renderTerm(R); renderTable(R); renderWalk(R); renderDec(R); renderProblems(); renderChal(); renderTheory(R);
@@ -717,7 +725,7 @@ function render() {
   [...dots.children].forEach((d, i) => d.classList.toggle('on', i === S.step));
   const atStart = S.f === START.f && S.b2 === START.b2 && S.x.every((v, i) => v === START.x[i]) && S.b1.every((v, i) => v === START.b1[i]) &&
     S.w2.every((v, i) => v === START.w2[i]) && S.W1.every((r, i) => r.every((v, j) => v === START.W1[i][j]));
-  document.getElementById('reset').disabled = atStart;
+  for (const b of document.querySelectorAll('#reset, .reset2')) b.disabled = atStart;
 }
 panel = GA.codePanel({
   editor: document.getElementById('editor'), area: document.getElementById('area'),

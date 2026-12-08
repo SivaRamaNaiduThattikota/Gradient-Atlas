@@ -172,7 +172,8 @@
 <div class="card slope">
   <p class="sentence" id="distSentence" style="font-size:clamp(20px,5.4vw,26px);min-height:0"></p>
   <svg class="plot" id="geo" viewBox="0 0 360 300" role="img" aria-label="Point P, its distance to the decision line, and the weight arrow"></svg>
-  <div class="tool-row" style="margin-top:12px"><button class="primary vplay" id="geoPlay">▶ Play: walk across the line</button><button class="vstep" data-for="geoPlay" data-dir="-1" aria-label="Step back">‹</button><button class="vstep" data-for="geoPlay" data-dir="1" aria-label="Step forward">›</button><button class="ghost" id="dbl">× 2 weights and bias</button><button class="ghost" id="half">÷ 2</button></div>
+  <div class="sliders two" id="sliders2"></div>
+  <div class="tool-row" style="margin-top:12px"><button class="primary vplay" id="geoPlay">▶ Play: walk across the line</button><button class="vstep" data-for="geoPlay" data-dir="-1" aria-label="Step back">‹</button><button class="vstep" data-for="geoPlay" data-dir="1" aria-label="Step forward">›</button><button class="ghost" id="dbl">× 2 weights and bias</button><button class="ghost" id="half">÷ 2</button><button class="ghost reset2" aria-label="Reset to the starting values">↺ Reset</button></div>
   <div style="margin-top:4px"><button class="i-btn" data-note="n-geo" aria-label="Why z equals length times distance">i</button> <span class="muted" style="font-size:14px">Why is z = ‖w‖ × d?</span></div>
   <div class="i-note" id="n-geo" hidden>
     <span class="t">The short proof</span>
@@ -310,6 +311,10 @@ const sliders = [];
 const box1 = document.getElementById('sliders');
 for (const [k, i, lab] of [['w', 0, 'w₁'], ['w', 1, 'w₂'], ['b', null, 'b (bias)']])
   sliders.push(GA.slider({ box: box1, id: `s-${k}${i ?? ''}`, label: lab, min: -3, max: 3, tint: true, full: k === 'b',
+    get: () => (k === 'b' ? S.b : S.w[i]), set: v => { if (k === 'b') S.b = v; else S.w[i] = v; changed(); }, before: markGhost }));
+const box2 = document.getElementById('sliders2');
+for (const [k, i, lab] of [['w', 0, 'w₁'], ['w', 1, 'w₂'], ['b', null, 'b (bias)']])
+  sliders.push(GA.slider({ box: box2, id: `s-${k}${i ?? ''}-2`, label: lab, min: -3, max: 3, tint: true, full: k === 'b',
     get: () => (k === 'b' ? S.b : S.w[i]), set: v => { if (k === 'b') S.b = v; else S.w[i] = v; changed(); }, before: markGhost }));
 function changed() { panel.exit(); stop(); S.step = LAST; render(); }
 
@@ -661,6 +666,7 @@ function resetAll() {
   S.focus = null; S.predicting = false; S.broken = null; showPred(); showBreak(''); render();
 }
 document.getElementById('reset').onclick = resetAll;
+document.querySelector('.reset2').onclick = resetAll;
 
 // ---------- tap to follow ----------
 function setFocus(f) { stop(); S.step = LAST; S.focus = S.focus === f ? null : f; render(); }
@@ -761,7 +767,7 @@ function render() {
   [...dots.children].forEach((d, i) => d.classList.toggle('on', i === S.step));
   const atStart = S.b === START.b && S.w.every((v, i) => v === START.w[i]) && S.P === START.P &&
     S.pts.length === BASE.length && S.pts.every((p, i) => p.every((v, j) => v === BASE[i][j]));
-  document.getElementById('reset').disabled = atStart;
+  for (const b of document.querySelectorAll('#reset, .reset2')) b.disabled = atStart;
 }
 panel = GA.codePanel({
   editor: document.getElementById('editor'), area: document.getElementById('area'),
