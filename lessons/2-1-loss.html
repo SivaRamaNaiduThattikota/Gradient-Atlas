@@ -311,8 +311,8 @@ const NSTEPS = 6, LAST = NSTEPS - 1;
 const sub = ['₁', '₂', '₃', '₄', '₅'];
 const d1 = v => show(v, 1), d2 = v => show(v, 2), d4 = v => show(v, 4), sg2 = v => py(v, 2, true).replace('-', '−');
 
-// numpy's mean on a short float array adds the first element to the sum of the rest
-const mean = a => { let r = 0; for (let i = 1; i < a.length; i++) r += a[i]; return (a[0] + r) / a.length; };
+// numpy's mean on a short float array adds left to right, then divides
+const mean = a => { let r = a[0]; for (let i = 1; i < a.length; i++) r += a[i]; return r / a.length; };
 // the one computation everything on the page uses (same operations as the Python)
 function compute(y = S.y, w = S.w, b = S.b) {
   const yh = X.map(x => w * x + b), e = y.map((v, i) => v - yh[i]);

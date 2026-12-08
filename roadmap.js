@@ -31,7 +31,7 @@ window.ROADMAP = [
       'A rotatable 3D loss surface beside its contour map, with the gradient arrow pointing uphill.'],
     ['2.5', 'The chain rule you can see', 'How rates multiply through nested functions.', 'lessons/2-5-chain-rule.html',
       'Connected gears: turn the first and the rates multiply through to the last.'],
-    ['2.6', 'Gradient descent', 'Step downhill: new weight = weight minus learning rate times slope.', null,
+    ['2.6', 'Gradient descent', 'Step downhill: new weight = weight minus learning rate times slope.', 'lessons/2-6-gradient-descent.html',
       'A ball rolls down the loss curve, with every step written out using the real numbers.'],
     ['2.7', 'Backpropagation step by step', 'Every partial derivative of a 2-2-1 network, in order.', null,
       'A computation graph: forward values flow one way in blue, gradients flow back in red, every number shown.'],

@@ -288,8 +288,7 @@ const S = { y: [...START.y], w: START.w, b: START.b, mae: false, trail: [] };
 const sub = ['₁', '₂', '₃', '₄', '₅'];
 const d1 = v => show(v, 1), d2 = v => show(v, 2), d4 = v => show(v, 4), sg2 = v => py(v, 2, true).replace('-', '−');
 const total = a => a.reduce((t, v) => t + v, 0);
-// numpy's mean and sum on a short float array add the first element to the sum of the rest
-const nsum = a => { let r = 0; for (let i = 1; i < a.length; i++) r += a[i]; return a[0] + r; };
+const nsum = a => { let r = a[0]; for (let i = 1; i < a.length; i++) r += a[i]; return r; };   // numpy adds a short array left to right
 const mean = a => nsum(a) / a.length;
 const lname = () => (S.mae ? 'MAE' : 'MSE');
 function lossAt(w, b = S.b, y = S.y, mae = S.mae) {

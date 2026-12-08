@@ -1,0 +1,568 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>2.6 Gradient descent · Gradient Atlas</title>
+<meta name="description" content="Step downhill: new weight = weight minus learning rate times slope. A ball rolls down the loss curve with every step written out.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <a class="brand" href="../index.html">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 5 Q13 34 24 5" fill="none" stroke="#ffc53d" stroke-width="2.2" stroke-linecap="round"/><circle cx="13" cy="15.6" r="3.4" fill="#edeef0"/></svg>
+    Gradient <em>Atlas</em>
+  </a>
+  <a class="crumb" href="../index.html#map">All lessons ›</a>
+</header>
+
+<section class="hero">
+  <div class="kicker">Part 2 · Learning from mistakes</div>
+  <h1>Gradient <em>descent</em></h1>
+  <p class="lede">You cannot see the whole valley, only the slope under your feet. So take a small step downhill, look at the slope again, and repeat. That loop, written as one line of arithmetic, is how almost every model in ML is trained.</p>
+  <div class="meta">
+    <div><b>Time</b><span>30 min</span></div>
+    <div><b>Level</b><span>After 2.5</span></div>
+    <div class="wide"><b>You will be able to</b><span>run gradient descent by hand, read a learning curve, and pick a learning rate that neither crawls nor blows up</span></div>
+  </div>
+</section>
+
+<h2>1 · <em>Definition</em></h2>
+<div class="card defn">
+  <p><b>Gradient descent</b> finds a low point of the loss by repeating one update: work out the slope (the gradient) at the current weight, then move the weight a little in the opposite direction.</p>
+  <p>The size of the move is the slope times the <b>learning rate</b> η, a small number you choose. Steep ground gives big steps, flat ground small ones, and at the bottom the slope is 0, so the steps stop by themselves.</p>
+  <p class="muted"><code>w_new = w − η · dL/dw</code></p>
+</div>
+
+<h2>2 · Prerequisite <em>check</em></h2>
+<details><summary>At w = 0.5 in 2.2 the slope was −0.85. Should w go up or down to lower the loss?</summary><div class="ans">Up. A negative slope means the loss falls as w grows, so the bottom is to the right. Subtracting a negative slope adds to w, which is exactly what the update rule does.</div></details>
+<details><summary>What is 0.5 − 0.1 × (−0.85)?</summary><div class="ans" id="pre2"></div></details>
+
+<h2>3 · Every <em>symbol</em>, from scratch</h2>
+<div class="symbols">
+  <div class="sym"><div class="glyph">η</div><div><h3>Learning rate</h3><div class="say">say "eta"</div><p class="muted" style="margin:4px 0 0">How big a step to take for each unit of slope. You choose it. Too small and training crawls, too big and it overshoots or blows up.</p><div class="bi">a what-if parameter you tune</div></div></div>
+  <div class="sym"><div class="glyph">w₀</div><div><h3>Start</h3><div class="say">say "w nought"</div><p class="muted" style="margin:4px 0 0">Where the walk begins. Real networks start from small random numbers.</p><div class="bi">the seed value of an iteration</div></div></div>
+  <div class="sym"><div class="glyph">k</div><div><h3>Step number</h3><div class="say">say "k"</div><p class="muted" style="margin:4px 0 0">Counts the updates: w₀, w₁, w₂, … In training logs it is called the step or the iteration.</p><div class="bi">the row number of a running calculation</div></div></div>
+  <div class="sym"><div class="glyph">←</div><div><h3>Update</h3><div class="say">say "becomes"</div><p class="muted" style="margin:4px 0 0">w ← w − η g means "replace w by w − η g". In code it is just <code>w = w - lr * g</code>.</p><div class="bi">overwriting a variable in a loop</div></div></div>
+  <div class="sym"><div class="glyph">g</div><div><h3>Slope at w</h3><div class="say">say "g", for gradient</div><p class="muted" style="margin:4px 0 0">dL/dw at the current weight: −(2/n) Σ eᵢxᵢ, from 2.3. Recomputed at every step.</p><div class="bi">the sensitivity, re-read every iteration</div></div></div>
+  <div class="sym"><div class="glyph">epoch</div><div><h3>Pass over data</h3><div class="say">say "ee-pock"</div><p class="muted" style="margin:4px 0 0">One full pass over the training data. Here every step uses all five points, so each step is one epoch.</p><div class="bi">one refresh of the whole table</div></div></div>
+</div>
+
+<h2>4 · The <em>lab</em></h2>
+<p class="muted">Left: the loss valley from 2.2 (b held at 1.0) with the ball. Right: the learning curve, the loss after each step. Press › to take one step at a time and read the arithmetic in the step card, or press Play to watch all eight. Drag the ball to choose where it starts.</p>
+
+<div class="lab lab2">
+  <div class="left card">
+    <p class="sentence" id="sentence" aria-live="polite"></p>
+    <div class="stage"><svg class="plot plane viz big" id="viz" style="--voff:400px;--vasp:2.1" viewBox="0 0 800 380" role="img" aria-label="A ball stepping down the loss curve, and the loss after each step"></svg></div>
+    <div class="lossro mini">
+      <div class="mae"><span>w</span><b id="roW"></b></div>
+      <div class="mse"><span>loss</span><b id="roL"></b><i id="roLG"></i></div>
+      <p class="mode-hint">Drag the ball to move the start.</p>
+    </div>
+    <div class="ctrl" style="margin-top:12px">
+      <button class="primary" id="play">Play</button>
+      <button id="prev" aria-label="Previous step">‹</button>
+      <button id="next" aria-label="Next step">›</button>
+      <button id="reset" class="ghost" aria-label="Reset to the starting values">↺ Reset</button>
+      <div class="dots" id="dots"></div>
+    </div>
+    <div class="sliders" id="sliders" style="margin-top:12px"></div>
+  </div>
+
+  <div class="right"><div class="rin">
+    <div class="math" id="math" aria-label="The update with the current numbers"></div>
+    <div class="stepcard" id="stepCard" aria-live="polite"><div class="sc-h" id="stepHead"></div><div class="sc-b" id="stepBody"></div></div>
+    <details class="allsteps" id="allSteps"><summary>All 9 steps</summary><ol class="steps" id="steps" aria-label="Every step and what it gives"></ol></details>
+    <div class="tools">
+      <div class="tabs" role="tablist">
+        <button role="tab" class="tab-b" data-tab="t-pred" aria-selected="true">Predict</button>
+        <button role="tab" class="tab-b" data-tab="t-nudge" aria-selected="false">Nudge</button>
+        <button role="tab" class="tab-b" data-tab="t-break" aria-selected="false">Break it</button>
+        <button class="i-btn" data-note="n-tools" aria-label="What these tools are for">i</button>
+      </div>
+      <div class="i-note" id="n-tools" hidden>
+        <span class="t">How to use the lab</span>
+        <ul>
+          <li><b>Predict, then reveal:</b> press "Hide the walk and guess". Work out w after the first step, w₁ = w₀ − η · slope, type it and press Reveal.</li>
+          <li><b>Tap to follow:</b> tap a step's row in the table or the slope or learning rate in the formula, and that step lights up on both plots.</li>
+          <li><b>Nudge:</b> add 0.01 to the start w₀ and measure how the loss changes: the slope the first step will use.</li>
+          <li><b>Break it:</b> "Crawl" uses a tiny learning rate. "Bounce" uses one big enough to overshoot every time. "Blow up" uses one so big the walk flies off. Undo restores your values.</li>
+          <li><b>Ghost trail:</b> every step leaves a dot on the curve, so the path stays visible. After a change, the old path stays faded for about 2 seconds.</li>
+        </ul>
+      </div>
+      <div class="tab-p" id="t-pred" role="tabpanel">
+        <p class="muted">Choose the start and the learning rate, then hide the walk and work out w₁ yourself.</p>
+        <div class="tool-row" id="predIdle"><button class="ghost" id="predStart">Hide the walk and guess</button></div>
+        <div class="tool-row" id="predAsk" hidden>
+          <label for="guess" class="muted">Your w₁</label>
+          <input class="numin wide" id="guess" type="number" step="0.01" placeholder="0.00">
+          <button class="primary" id="predReveal">Reveal</button>
+        </div>
+        <p class="live" id="predOut" aria-live="polite"></p>
+      </div>
+      <div class="tab-p" id="t-nudge" role="tabpanel" hidden>
+        <p class="muted">Add 0.01 to the start and see how steep it is there.</p>
+        <div class="tool-row"><button class="primary" id="nudgeGo">Nudge w₀ +0.01</button><button class="ghost" id="nudgeUndo" hidden>↺ Undo nudge</button></div>
+        <div class="nudge-out" id="nudgeOut" aria-live="polite"></div>
+      </div>
+      <div class="tab-p" id="t-break" role="tabpanel" hidden>
+        <p class="muted">Pick a bad learning rate and watch the walk go wrong.</p>
+        <div class="tool-row">
+          <button class="ghost brk" id="brkCrawl">Crawl</button>
+          <button class="ghost brk" id="brkBounce">Bounce</button>
+          <button class="ghost brk" id="brkBlow">Blow up</button>
+          <button class="ghost" id="brkUndo" hidden>Undo</button>
+        </div>
+        <p class="live" id="brkOut" aria-live="polite"></p>
+      </div>
+    </div>
+    <div class="editor" id="editor">
+      <div class="bar"><span class="tab">descent.py</span><span class="sp"></span><button id="edit">Edit</button><button class="i-btn" data-note="n-code" aria-label="About this code">i</button></div>
+      <div class="i-note" id="n-code" hidden>
+        <span class="t">Reading this code</span>
+        <ul>
+          <li><b>The for loop</b> is the whole algorithm: compute the slope, take a step, repeat eight times.</li>
+          <li><b>g</b> is the slope −(2/n) Σ eᵢxᵢ at the current w, recomputed every time round.</li>
+          <li><b>w = w - lr * g</b> is the update rule. It overwrites w, so the next loop starts from the new spot.</li>
+          <li><b>:+.4f</b> shows the sign, so you can see the slope change sign if the walk overshoots.</li>
+        </ul>
+      </div>
+      <pre id="code"></pre>
+      <textarea id="area" hidden spellcheck="false" autocapitalize="off" aria-label="Edit the Python code"></textarea>
+    </div>
+    <div class="term">
+      <div class="bar"><span>Terminal</span><span class="sp"></span><button id="runpy">Run in real Python</button><button class="i-btn" data-note="n-py" aria-label="How the real Python works">i</button></div>
+      <div class="i-note" id="n-py" hidden>
+        <span class="t">How "Run in real Python" works</span>
+        <ul>
+          <li><b>Pyodide is Python compiled to WebAssembly</b>, running inside the page with NumPy.</li>
+          <li><b>It runs the exact code in the editor</b> and compares the output with the terminal line by line.</li>
+        </ul>
+        <p><b>Checked before publishing too:</b> the build runs this code for the starting values and 30 random slider states.</p>
+      </div>
+      <pre id="term"></pre>
+      <div class="check" id="check">Numbers above are computed live. Press "Run in real Python" to check them yourself.</div>
+    </div>
+    <div class="card">
+      <h3 style="display:flex;justify-content:space-between;align-items:center">The walk as a table <button class="i-btn" data-note="n-tbl" aria-label="About the table">i</button></h3>
+      <div class="i-note" id="n-tbl" hidden>
+        <span class="t">Why a table?</span>
+        <p>One row per step, like a running calculation where each row reads the row above: the w, the slope there, the step −η·slope, and the loss after it. Tap a row to see that step on the plots.</p>
+      </div>
+      <div class="tblwrap"><table id="tbl"></table></div>
+    </div>
+  </div></div>
+</div>
+
+<h2>5 · See the math: descent on the whole <em>surface</em></h2>
+<p>Free b as well and the same loop walks the 2D bowl of 2.4, stepping against the gradient arrow each time. Because the bowl is a long, thin valley, each step points mostly across it, so the path zig-zags. Play takes 20 steps from the corner.</p>
+<div class="card slope">
+  <p class="sentence" id="pSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="path2" viewBox="0 0 380 300" role="img" aria-label="Gradient descent on the contour map of the loss over w and b"></svg>
+  <div class="sliders two" id="sliders2"></div>
+  <div class="vplay-row"><button class="primary vplay" id="pPlay">▶ Play: 20 steps on the surface</button><button class="vstep" data-for="pPlay" data-dir="-1" aria-label="Step back">‹</button><button class="vstep" data-for="pPlay" data-dir="1" aria-label="Step forward">›</button><button class="ghost reset2" aria-label="Reset to the starting values">↺ Reset</button></div>
+  <div style="margin-top:12px"><button class="i-btn" data-note="n-zig" aria-label="Why the path zig-zags">i</button> <span class="muted" style="font-size:calc(14px * var(--ts))">Why does the path zig-zag?</span></div>
+  <div class="i-note" id="n-zig" hidden>
+    <span class="t">Steep across, flat along</span>
+    <p>The gradient crosses the contour lines at right angles (2.4). On a long ellipse that direction points mostly across the valley, not along it. So each step overshoots the floor sideways, the next comes back, and progress along the valley is slow.</p>
+    <p>Momentum fixes this by averaging recent steps: the side-to-side parts cancel and the along-the-valley parts add up. Adam goes further and scales each weight's step by how steep that direction has been.</p>
+  </div>
+</div>
+
+<h2>6 · Theory, in <em>depth</em></h2>
+<p class="muted">Open any card for the full story. Every number in them is computed from your sliders.</p>
+<div class="th-bar"><button class="ghost xall" data-scope="th26">Expand all</button></div>
+<div class="theory" id="th26">
+<details class="th"><summary><b>Where gradient descent came from</b><span>Cauchy, 1847</span></summary>
+<div class="thb">
+<p>Augustin-Louis Cauchy described the method in 1847, to solve the equations of astronomy without solving them exactly: start somewhere, move against the slope, repeat. It sat as a numerical trick for a century, then became the engine of machine learning once computers made millions of cheap steps possible.</p>
+<p>Today every large model, from logistic regression to GPT-style LLMs, is trained with a descendant of Cauchy's loop: compute the gradient, step against it.</p>
+</div></details>
+<details class="th"><summary><b>Why it works on a parabola</b><span>Each step shrinks the distance by the same factor</span></summary>
+<div class="thb">
+<p>For L(w) = A w² + B w + C the slope is 2A(w − w*). Put that in the update:</p>
+<div class="deriv">w_new − w* = (w − w*) − η · 2A (w − w*) = (1 − 2Aη)(w − w*)</div>
+<p>So every step multiplies the distance to the bottom by r = 1 − 2Aη. With your η, r = <span class="mono" id="th-r"></span>. After 8 steps the distance is r⁸ = <span class="mono" id="th-r8"></span> times what it was. If |r| &lt; 1 the walk converges, if r &lt; 0 it bounces from side to side, if |r| &gt; 1 it blows up.</p>
+</div></details>
+<details class="th"><summary><b>How big can the learning rate be?</b><span>The stability limit</span></summary>
+<div class="thb">
+<p>Convergence needs |1 − 2Aη| &lt; 1, which means 0 &lt; η &lt; 1/A. With A = <span class="mono" id="th-A"></span> the limit is η &lt; <span class="mono" id="th-max"></span>. The fastest choice is η = 1/(2A) = <span class="mono" id="th-best"></span>, which makes r = 0 and lands on the bottom in one step.</p>
+<p>Real models do not tell you A, and their curvature changes from place to place. That is why the learning rate is tuned by trial, and why it is the first thing to suspect when training diverges.</p>
+</div></details>
+<details class="th"><summary><b>When to stop</b><span>Tolerances and budgets</span></summary>
+<div class="thb">
+<p>The steps never quite reach the bottom, they only get closer. In practice training stops when the gradient's length falls below a small tolerance, when the loss stops improving by more than a tiny amount, or simply after a fixed number of steps or epochs.</p>
+<p>With your settings, after 8 steps the slope is <span class="mono" id="th-g8"></span> and the loss is <span class="mono" id="th-L8"></span>, against the true minimum <span class="mono" id="th-Lmin"></span>.</p>
+</div></details>
+<details class="th"><summary><b>Long valleys and momentum</b><span>The condition number again</span></summary>
+<div class="thb">
+<p>With many weights, the safe learning rate is set by the steepest direction, but progress is limited by the flattest. Their ratio is the condition number from 2.4. For this data's (w, b) bowl it is <span class="mono" id="th-cond"></span>, so a stable η makes progress along the valley floor that many times slower than across it.</p>
+<p>Momentum keeps a running average of past steps, v ← βv + g, then w ← w − η v. Side-to-side wobbles cancel, along-the-valley pushes add up. Most optimisers in use today include some momentum.</p>
+</div></details>
+<details class="th"><summary><b>Stochastic and mini-batch descent</b><span>Not every step needs every row</span></summary>
+<div class="thb">
+<p>Here each step uses all five points. A real dataset may have millions of rows, so computing the exact gradient every step is too slow. Stochastic gradient descent (SGD) estimates it from a small random batch, say 32 rows. The estimate is noisy, but cheap, and the noise even helps escape bad spots.</p>
+<p>One pass over all rows is an epoch. With batch size 32 and a million rows, one epoch is about 31,250 steps.</p>
+</div></details>
+<details class="th"><summary><b>Learning-rate schedules</b><span>How LLMs are trained</span></summary>
+<div class="thb">
+<p>Large models rarely use one fixed η. A typical schedule warms up: η rises from near 0 over the first few thousand steps, so the random starting weights are not thrown around. Then it decays slowly, often along a cosine curve, so late steps are small and settle into the bottom.</p>
+<p>Adam, the most common optimiser for transformers, also keeps a separate effective step size per weight, but it still needs this global η and schedule.</p>
+</div></details>
+</div>
+
+<h2>7 · Step by step, in <em>words</em></h2>
+<ol id="walk" class="walk"></ol>
+
+<h2>8 · The Power BI / SQL <em>bridge</em></h2>
+<p>Gradient descent is an iteration: each row needs the row before it. DAX has no loops, so in Power BI this is Power Query's List.Generate or a Python visual. In SQL it is a recursive query, where each new row is computed from the previous one.</p>
+<div class="bridge">
+  <pre><span class="c">-- Power Query (M)</span>
+List.Generate(
+  () => [k = 0, w = <span id="mw0"></span>],
+  each [k] <= 8,
+  each [k = [k] + 1,
+        w = [w] - <span id="mlr"></span> * Slope([w])])</pre>
+  <pre><span class="c">-- SQL (PostgreSQL), one row per step</span>
+WITH RECURSIVE gd(k, w) AS (
+  SELECT 0, <span id="sqlw0"></span>
+  UNION ALL
+  SELECT k + 1,
+         w - <span id="sqllr"></span> * (SELECT -2 * AVG((y - (w * x + 1.0)) * x)
+                         FROM points)
+  FROM gd WHERE k < 8)
+SELECT * FROM gd;</pre>
+</div>
+<p class="muted" style="margin-top:10px">With your settings the last row has w = <b class="mono" id="bridgez"></b>, the same as the terminal.</p>
+
+<h2>9 · Common <em>mistakes</em></h2>
+<ul class="tight">
+  <li><b>Adding the gradient instead of subtracting it.</b> That is gradient ascent: the loss goes up every step.</li>
+  <li><b>Blaming the model when the learning rate is wrong.</b> A loss that explodes or swings wildly usually means η is too big. A loss that barely moves often means it is too small.</li>
+  <li><b>Using a slope from the old weight.</b> The slope must be recomputed after every step. Reusing an old one walks off in a stale direction.</li>
+</ul>
+
+<h2>10 · Where this shows up in <em>ML</em></h2>
+<ul class="tight">
+  <li><b>Training any neural network</b>: each optimiser step is this update, with the gradient from backpropagation.</li>
+  <li><b>scikit-learn</b>'s <code>SGDRegressor</code> and <code>SGDClassifier</code>, and logistic regression's solvers, are variants of it.</li>
+  <li><b>LLM fine-tuning</b> logs exactly the right-hand plot: loss against step, watched for spikes that mean the learning rate is too high.</li>
+</ul>
+
+<h2>11 · Practice <em>problems</em></h2>
+<div id="probs"></div>
+
+<h2>12 · Interview <em>questions</em></h2>
+<details><summary>What happens if the learning rate is too high or too low?</summary><div class="ans">Too low: each step is tiny, so training needs far more steps and can stall on flat regions. Too high: the step overshoots the bottom. A little too high and the weights bounce from side to side while slowly settling. Much too high and each overshoot is bigger than the last, so the loss grows and finally becomes inf or NaN. For a quadratic with curvature 2A the walk converges only when η &lt; 1/A, and the fastest rate is 1/(2A). Real practice: try values on a log scale, use warm-up and decay, and watch the learning curve.</div></details>
+<details><summary>Why does gradient descent zig-zag in narrow valleys, and how does momentum help?</summary><div class="ans">The gradient is perpendicular to the contour lines. In a narrow valley that direction is mostly across the valley, so each step crosses to the other wall and the next one comes back. Progress along the valley is limited by the small curvature in that direction, while the step size is limited by the large curvature across it. Momentum averages recent gradients: the alternating across-the-valley components cancel, while the consistent along-the-valley component accumulates, so the walk speeds up along the floor.</div></details>
+
+<h2>13 · <em>Recap</em></h2>
+<ul class="tight">
+  <li>Gradient descent repeats w ← w − η · slope. Steep ground gives big steps, flat ground small ones.</li>
+  <li>On a parabola each step multiplies the distance to the bottom by 1 − 2Aη: converge, bounce or blow up depending on η.</li>
+  <li>The learning curve shows loss against step. Next: where the slopes come from in a real network, backpropagation.</li>
+</ul>
+
+<nav class="lnav" id="lnav" aria-label="Lesson navigation"></nav>
+</div>
+
+<script src="../roadmap.js"></script>
+<script src="../assets/lab.js"></script>
+<script>
+const { py, show, r1, sgn, col, tok: T } = GA;
+const X = [0.5, 1.0, 2.0, 2.5, 3.5], Y = [1.0, 2.0, 1.5, 3.0, 3.0], N = X.length, B0 = 1.0, KMAX = 8;
+const START = { w0: -0.5, lr: 0.05 };
+const S = { ...START };
+const d1 = v => show(v, 1), d2 = v => show(v, 2), d4 = v => show(v, 4), s4 = v => py(v, 4, true).replace('-', '−');
+const total = a => a.reduce((t, v) => t + v, 0);
+const nsum = a => { let r = a[0]; for (let i = 1; i < a.length; i++) r += a[i]; return r; };   // numpy adds a short array left to right
+const mean = a => nsum(a) / a.length;
+const loss = (w, b = B0) => mean(X.map((x, i) => { const e = Y[i] - (w * x + b); return e * e; }));
+const slope = (w, b = B0) => -2 * mean(X.map((x, i) => (Y[i] - (w * x + b)) * x));
+const A = mean(X.map(x => x * x)), WS = nsum(X.map((x, i) => x * (Y[i] - B0))) / nsum(X.map(x => x * x));
+// the walk: rows of (k, w before, slope, w after, loss after)
+function walkFrom(w0, lr) {
+  const rows = []; let w = w0;
+  for (let k = 1; k <= KMAX; k++) { const g = slope(w), wn = w - lr * g; rows.push({ k, w, g, wn, L: loss(wn) }); w = wn; }
+  return rows;
+}
+function compute() { const rows = walkFrom(S.w0, S.lr); return { rows, L0: loss(S.w0), last: rows[KMAX - 1] }; }
+const wAt = (R, k) => (k === 0 ? S.w0 : R.rows[k - 1].wn), LAt = (R, k) => (k === 0 ? R.L0 : R.rows[k - 1].L);
+
+// ---------- the pictures ----------
+const svg = document.getElementById('viz');
+const PL = 60, PR = 500, PT = 18, PB = 320, W0 = -1, W1 = 2;
+const PX = w => PL + (w - W0) / (W1 - W0) * (PR - PL);
+let TOP = 1;
+const PY = L => PB - Math.min(L, TOP * 1.08) / TOP * (PB - PT);
+const QL = 570, QR = 780, QX = k => QL + k / KMAX * (QR - QL);
+let QTOP = 1;
+const QY = L => PB - Math.min(L, QTOP * 1.08) / QTOP * (PB - PT);
+const pop = (k, i = 0, c = 'pop') => (S.fresh === k ? ` class="${c}" style="animation-delay:${i * 90}ms"` : '');
+const shownK = () => (K.live() ? S.step : KMAX);
+function draw(R) {
+  const H = S.predicting, F = S.focus, kk = shownK(), fk = F === null ? null : +F;
+  TOP = Math.max(1, loss(W0), loss(W1)) * 1.02; QTOP = Math.max(R.L0, 0.5) * 1.1;
+  let h = `<defs><clipPath id="cv"><rect x="${PL}" y="${PT - 8}" width="${PR - PL}" height="${PB - PT + 8}"/></clipPath><clipPath id="cq"><rect x="${QL - 6}" y="${PT - 8}" width="${QR - QL + 12}" height="${PB - PT + 8}"/></clipPath></defs>`;
+  for (let k = 0; k <= 4; k++) { const v = TOP * k / 4; h += `<line class="grid" x1="${PL}" x2="${PR}" y1="${PY(v)}" y2="${PY(v)}"/><text class="tk" x="${PL - 8}" y="${PY(v) + 5}" text-anchor="end">${show(v, 0)}</text>`; }
+  for (let w = W0; w <= W1 + 1e-9; w += 0.5) h += `<line class="grid" x1="${PX(w)}" x2="${PX(w)}" y1="${PT}" y2="${PB}"/><text class="tk" x="${PX(w)}" y="${PB + 22}" text-anchor="middle">${show(w, 1)}</text>`;
+  h += `<line class="ax" x1="${PL}" x2="${PR}" y1="${PB}" y2="${PB}"/><line class="ax" x1="${PL}" x2="${PL}" y1="${PT}" y2="${PB}"/>`;
+  h += `<text class="lab-t" x="${PR}" y="${PB + 48}" text-anchor="end">w</text><text class="lab-t" x="${PL + 10}" y="${PT + 18}">L(w)</text>`;
+  let path = ''; for (let k = 0; k <= 150; k++) { const w = W0 + (W1 - W0) * k / 150; path += `${k ? 'L' : 'M'}${PX(w).toFixed(1)} ${PY(loss(w)).toFixed(1)}`; }
+  h += `<g clip-path="url(#cv)"><path d="${path}" fill="none" stroke="#ffc53d" stroke-width="3" opacity=".85"/>`;
+  h += `<line x1="${PX(WS)}" x2="${PX(WS)}" y1="${PY(loss(WS))}" y2="${PB}" stroke="#71d083" stroke-dasharray="3 4"/><circle cx="${PX(WS)}" cy="${PY(loss(WS))}" r="4" fill="#71d083"/>`;
+  const gh = S.ghost;
+  if (gh && !H) { let gp = `M${PX(gh.w0)} ${PY(loss(gh.w0))}`; for (const r of gh.rows) gp += ` L${PX(r.wn)} ${PY(r.L)}`; h += `<path class="trail" d="${gp}" fill="none" stroke="#b0b4ba" stroke-width="2" stroke-dasharray="5 5"/>`; }
+  if (!H) for (let k = 1; k <= kk; k++) {
+    const r = R.rows[k - 1], a = [PX(r.w), PY(loss(r.w))], b = [PX(r.wn), PY(r.L)], on = fk === null || fk === k;
+    h += `<path${pop(k)} d="M${a[0]} ${a[1]} Q ${(a[0] + b[0]) / 2} ${Math.min(a[1], b[1]) - 28} ${b[0]} ${b[1]}" fill="none" stroke="#70b8ff" stroke-width="${fk === k ? 3.5 : 2}" opacity="${on ? 0.9 : 0.2}"/>`;
+    h += `<circle cx="${b[0]}" cy="${b[1]}" r="4" fill="#70b8ff" opacity="${on ? 1 : 0.25}"/>`;
+  }
+  h += `</g>`;
+  const cur = H ? S.w0 : wAt(R, kk), cl = loss(cur), off = cur < W0 || cur > W1 || cl > TOP * 1.08;
+  if (!off) {
+    const g = slope(cur), d = 0.25;
+    if (!H) h += `<line x1="${PX(cur - d)}" y1="${PY(cl - g * d)}" x2="${PX(cur + d)}" y2="${PY(cl + g * d)}" stroke="#ffe7b3" stroke-width="2.5" opacity=".8"/>`;
+    h += `<g data-drag="ball" style="cursor:grab"><circle cx="${PX(cur)}" cy="${PY(cl)}" r="18" fill="transparent"/><circle${pop(kk)} cx="${PX(cur)}" cy="${PY(cl)}" r="10" fill="#edeef0" stroke="#0d1520" stroke-width="3"/></g>`;
+  } else h += `<text class="elab" x="${(PL + PR) / 2}" y="${PT + 22}" text-anchor="middle" style="fill:#ff9592">the ball flew off the chart: w = ${show(cur, 1)}</text>`;
+  if (kk > 0 && !H) h += `<text class="elab" x="${PR - 8}" y="${PT + 22}" text-anchor="end" style="fill:#edeef0">step ${kk} of ${KMAX}</text>`;
+  // learning curve
+  for (let k = 0; k <= 4; k++) { const v = QTOP * k / 4; h += `<line class="grid" x1="${QL}" x2="${QR}" y1="${QY(v)}" y2="${QY(v)}"/><text class="tk" x="${QL - 8}" y="${QY(v) + 5}" text-anchor="end">${show(v, QTOP < 3 ? 1 : 0)}</text>`; }
+  for (let k = 0; k <= KMAX; k += 2) h += `<text class="tk" x="${QX(k)}" y="${PB + 22}" text-anchor="middle">${k}</text>`;
+  h += `<line class="ax" x1="${QL}" x2="${QR}" y1="${PB}" y2="${PB}"/><line class="ax" x1="${QL}" x2="${QL}" y1="${PT}" y2="${PB}"/>`;
+  h += `<text class="lab-t" x="${QR}" y="${PB + 48}" text-anchor="end">step</text><text class="lab-t" x="${QL + 8}" y="${PT + 18}">loss</text>`;
+  h += `<g clip-path="url(#cq)"><line x1="${QL}" x2="${QR}" y1="${QY(loss(WS))}" y2="${QY(loss(WS))}" stroke="#71d083" stroke-dasharray="3 4"/>`;
+  if (!H) {
+    let lp = `M${QX(0)} ${QY(R.L0)}`; for (let k = 1; k <= kk; k++) lp += ` L${QX(k)} ${QY(R.rows[k - 1].L)}`;
+    h += `<path d="${lp}" fill="none" stroke="#ffc53d" stroke-width="2.5"/>`;
+    for (let k = 0; k <= kk; k++) { const L = LAt(R, k), big = L > QTOP * 1.08; h += `<circle${k === kk ? pop(kk) : ''} cx="${QX(k)}" cy="${QY(L)}" r="${fk === k ? 7 : 4.5}" fill="${big ? '#e5484d' : '#ffc53d'}" stroke="#0d1520" stroke-width="1.5"/>`; }
+  }
+  h += `</g><rect id="ballpad" x="${PL}" y="${PT}" width="${PR - PL}" height="${PB - PT}" fill="transparent" style="cursor:ew-resize"/>`;
+  svg.innerHTML = h;
+  document.getElementById('roW').textContent = H ? d2(S.w0) : d4(cur);
+  document.getElementById('roL').textContent = H ? '?' : d4(LAt(R, kk));
+  const g = document.getElementById('roLG'), gt = gh && !H && !K.live() && gh.L !== R.last.L ? 'was ' + d4(gh.L) : '';
+  g.textContent = gt; g.classList.remove('ghost-t'); void g.offsetWidth; if (gt) g.classList.add('ghost-t');
+  renderMath(R); renderTable(R); renderWalk(R); renderPath2(); renderProblems(); renderTheory(R);
+  for (const s of sliders) s.sync();
+}
+(function drag() {
+  let on = false;
+  const toW = e => { const pt = svg.createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY; const q = pt.matrixTransform(svg.getScreenCTM().inverse()); return { w: W0 + (q.x - PL) / (PR - PL) * (W1 - W0), x: q.x }; };
+  svg.addEventListener('pointerdown', e => { const q = toW(e); if (q.x > PR) return; on = true; svg.setPointerCapture(e.pointerId); move(e); });
+  function move(e) { const v = r1(Math.max(-1, Math.min(2, toW(e).w))); if (v !== S.w0) { K.markGhost(); S.w0 = v; K.changed(); } }
+  svg.addEventListener('pointermove', e => { if (on) move(e); });
+  svg.addEventListener('pointerup', () => { on = false; });
+  svg.addEventListener('pointercancel', () => { on = false; });
+})();
+
+// ---------- the formula ----------
+function renderMath(R) {
+  const H = S.predicting, F = S.focus, kk = shownK(), k = Math.max(1, kk), r = R.rows[k - 1];
+  const tm = (key, html) => `<span class="tm tap${F === key ? ' hl' : ''}" data-f="${key}" role="button" tabindex="0">${html}</span>`;
+  const q = v => (H ? '?' : v);
+  document.getElementById('math').innerHTML =
+    `<div class="cap"><span>The math · step ${kk === 0 ? 1 : k}</span><span>w ← w − η · dL/dw</span></div>
+     <div class="row formula">w${'₀₁₂₃₄₅₆₇₈'[k]} = w${'₀₁₂₃₄₅₆₇₈'[k - 1]} − ${tm(String(k), 'η')} · ${tm(String(k), 'slope')}</div>
+     <div class="row">slope at w = ${q(d4(r.w))}: −(2/n) Σ eᵢxᵢ = ${q(d4(r.g))}</div>
+     <div class="row">= ${q(d4(r.w))} − ${show(S.lr, 2)} × (${q(d4(r.g))}) = ${q(d4(r.w))} ${H ? '?' : r.g > 0 ? '−' : '+'} ${q(d4(Math.abs(S.lr * r.g)))}</div>
+     <div class="row res">= <span class="tm hl" id="mathz">${q(d4(r.wn))}</span>,  loss ${q(d4(r.L))}</div>
+     <div class="row" style="margin-top:6px">after ${KMAX} steps: w = <b id="mathw8">${q(d4(R.last.wn))}</b> (bottom ${d4(WS)})</div>`;
+}
+function sentence(R) {
+  const n = v => `<span class="n">${v}</span>`, F = S.focus;
+  if (S.predicting) return `Your turn: the slope at w₀ = ${n(d1(S.w0))} is −(2/n) Σ eᵢxᵢ. Where does the <mark>first step</mark> land?`;
+  if (F !== null) { const r = R.rows[+F - 1]; return r ? `Step ${F}: slope ${n(s4(r.g))}, so w moves by ${n(s4(-S.lr * r.g))} to ${n(d4(r.wn))}, loss ${n(d4(r.L))}.` : `The start: w₀ = ${n(d1(S.w0))}, loss ${n(d4(R.L0))}.`; }
+  const kk = shownK();
+  if (kk === 0) return `Start at <mark>w₀</mark> = ${n(d1(S.w0))}. The loss here is ${n(d4(R.L0))}.`;
+  const r = R.rows[kk - 1];
+  if (!K.live()) {
+    const fact = 1 - 2 * A * S.lr;
+    return Math.abs(fact) >= 1 ? `With η = ${n(show(S.lr, 2))} every step <mark class="neg">overshoots</mark> further: the walk blows up.`
+      : fact < 0 ? `η = ${n(show(S.lr, 2))} overshoots each time and <mark>bounces</mark> in, now at w = ${n(d4(r.wn))}.`
+      : `After ${KMAX} steps of η = ${n(show(S.lr, 2))} the ball is at w = ${n(d4(r.wn))}, loss ${n(d4(r.L))}. The <mark>bottom</mark> is ${n(d4(WS))}.`;
+  }
+  return `Step ${kk}: slope ${n(s4(r.g))}, so <mark>w</mark> = ${n(d4(r.w))} − ${n(show(S.lr, 2))} × (${n(s4(r.g))}) = ${n(d4(r.wn))}.`;
+}
+const STEPS = [['Start', 'the ball at w₀, before any step', R => [[`w₀ = ${d1(S.w0)}`, 'blue'], [`loss ${d4(R.L0)}`]]]].concat(
+  Array.from({ length: KMAX }, (_, i) => [`Update ${i + 1}`, 'read the slope, then step against it', R => { const r = R.rows[i]; return [[`slope ${s4(r.g)}`, sgn(r.g)], [`w = ${d4(r.wn)}`, 'big blue'], [`loss ${d4(r.L)}`, 'muted']]; }]));
+
+// ---------- code + terminal ----------
+const num = (v, dg = 1) => T(v < 0 ? 'nu neg' : 'nu', v.toFixed(dg));
+function codeLines() {
+  const arr = (k, a) => { const t = [T('', `${k} = np.`), T('f', 'array'), T('', '([')]; a.forEach((v, i) => { if (i) t.push(T('', ', ')); t.push(num(v)); }); t.push(T('', '])')); return t; };
+  return [
+    [T('k', 'import'), T('', ' numpy '), T('k', 'as'), T('', ' np')],
+    [],
+    arr('x', X), arr('y', Y),
+    [T('', 'b = '), num(B0), T('c', '  # held still')],
+    [T('', 'loss = '), T('k', 'lambda'), T('', ' w: ((y - (w * x + b)) ** '), T('nu', '2'), T('', ').mean()')],
+    [],
+    [T('', 'w = '), num(S.w0), T('c', '  # start')],
+    [T('', 'lr = '), num(S.lr, 2), T('c', '  # learning rate')],
+    [T('f', 'print'), T('', '('), T('s', 'f"start:  w {w:+.4f}  loss {loss(w):.4f}"'), T('', ')')],
+    [T('k', 'for'), T('', ' k '), T('k', 'in'), T('f', ' range'), T('', '('), T('nu', '1'), T('', ', '), T('nu', '9'), T('', '):')],
+    [T('', '    g = '), T('nu', '-2'), T('', ' * ((y - (w * x + b)) * x).mean()'), T('c', '  # slope here')],
+    [T('', '    w = w - lr * g'), T('c', '  # step downhill')],
+    [T('', '    '), T('f', 'print'), T('', '('), T('s', 'f"step {k}: slope {g:+.4f}  w {w:+.4f}  loss {loss(w):.4f}"'), T('', ')')],
+  ];
+}
+function output(R) {
+  return [`start:  w ${py(S.w0, 4, true)}  loss ${py(R.L0, 4)}`].concat(R.rows.map(r => `step ${r.k}: slope ${py(r.g, 4, true)}  w ${py(r.wn, 4, true)}  loss ${py(r.L, 4)}`));
+}
+
+// ---------- table, walk, bridge ----------
+function renderTable(R) {
+  const H = S.predicting, F = S.focus, kk = shownK(), q = v => (H ? '?' : v);
+  document.getElementById('tbl').innerHTML = `<tr><th>k</th><th>w</th><th>slope</th><th>− η·slope</th><th>loss</th></tr>` +
+    `<tr data-f="0"${F === '0' ? ' class="focus"' : ''} style="cursor:pointer"><td>0</td><td>${d2(S.w0)}</td><td></td><td></td><td>${q(d4(R.L0))}</td></tr>` +
+    R.rows.map(r => `<tr data-f="${r.k}"${F === String(r.k) ? ' class="focus"' : ''} style="cursor:pointer;opacity:${r.k <= kk ? 1 : 0.35}"><td>${r.k}</td><td${r.k === KMAX ? ' id="tblz"' : ''}>${q(d4(r.wn))}</td><td class="${H ? '' : sgn(r.g)}">${q(s4(r.g))}</td><td>${q(s4(-S.lr * r.g))}</td><td>${q(d4(r.L))}</td></tr>`).join('');
+  for (const [id, v] of [['mw0', S.w0.toFixed(1)], ['sqlw0', S.w0.toFixed(1)], ['mlr', S.lr.toFixed(2)], ['sqllr', S.lr.toFixed(2)]]) document.getElementById(id).textContent = v;
+  document.getElementById('bridgez').textContent = H ? '?' : d4(R.last.wn);
+}
+function renderWalk(R) {
+  const el = document.getElementById('walk');
+  if (S.predicting) { el.innerHTML = '<li class="muted">Hidden while you predict. Press Reveal in the lab.</li>'; return; }
+  el.innerHTML = `<li>Start at <span class="mono">w₀ = ${d1(S.w0)}</span>, loss <span class="mono">${d4(R.L0)}</span>, learning rate <span class="mono">η = ${show(S.lr, 2)}</span>.</li>` +
+    R.rows.slice(0, 4).map(r => `<li>Step ${r.k}: slope at <span class="mono">${d4(r.w)}</span> is <span class="mono">${s4(r.g)}</span>, so <span class="mono">w = ${d4(r.w)} − ${show(S.lr, 2)} × (${s4(r.g)}) = ${d4(r.wn)}</span>, loss <span class="mono">${d4(r.L)}</span>.</li>`).join('') +
+    `<li>Steps 5 to 8 repeat the same arithmetic, ending at <span class="mono">w = ${d4(R.last.wn)}</span>, loss <span class="mono">${d4(R.last.L)}</span>. The bottom is <span class="mono">${d4(WS)}</span>.</li>`;
+}
+
+// ---------- section 5: the 2D walk ----------
+const p2 = document.getElementById('path2');
+const S2 = { lr2: 0.15, k2: 0 };
+const START2 = [-0.3, -0.1];
+const MX = total(X) / N, MY = total(Y) / N, SXX = total(X.map(x => (x - MX) ** 2)), SXY = total(X.map((x, i) => (x - MX) * (Y[i] - MY)));
+const WS2 = SXY / SXX, BS2 = MY - WS2 * MX;
+const grad2 = (w, b) => { const e = X.map((x, i) => Y[i] - (w * x + b)); return [-2 * mean(e.map((v, i) => v * X[i])), -2 * mean(e)]; };
+function walk2() { const pts = [START2]; let [w, b] = START2; for (let k = 0; k < 20; k++) { const [gw, gb] = grad2(w, b); w -= S2.lr2 * gw; b -= S2.lr2 * gb; pts.push([w, b]); } return pts; }
+const Qm = [[mean(X.map(x => x * x)), mean(X)], [mean(X), 1]];
+function ellipse(c, MXp, MYp) {
+  const a = Qm[0][0], bq = Qm[0][1], d = Qm[1][1], tr = a + d, det = a * d - bq * bq, l1 = tr / 2 + Math.sqrt(tr * tr / 4 - det), l2 = tr / 2 - Math.sqrt(tr * tr / 4 - det);
+  const v1 = [bq, l1 - a], n1 = Math.hypot(...v1), u1 = [v1[0] / n1, v1[1] / n1], u2 = [-u1[1], u1[0]];
+  let p = '';
+  for (let k = 0; k <= 72; k++) { const t = 2 * Math.PI * k / 72, r1_ = Math.sqrt(c / l1) * Math.cos(t), r2_ = Math.sqrt(c / l2) * Math.sin(t); p += `${k ? 'L' : 'M'}${MXp(WS2 + r1_ * u1[0] + r2_ * u2[0]).toFixed(1)} ${MYp(BS2 + r1_ * u1[1] + r2_ * u2[1]).toFixed(1)}`; }
+  return p;
+}
+function renderPath2() {
+  const L = 44, T0 = 14, SZ = 250, w0 = -0.5, w1 = 1.5, b0 = -0.3, b1 = 1.7;
+  const MXp = w => L + (w - w0) / (w1 - w0) * SZ, MYp = b => T0 + SZ - (b - b0) / (b1 - b0) * SZ;
+  const pts = walk2(), k2 = S2.k2;
+  let h = `<defs><clipPath id="c2"><rect x="${L}" y="${T0}" width="${SZ}" height="${SZ}"/></clipPath></defs><rect x="${L}" y="${T0}" width="${SZ}" height="${SZ}" fill="#0d1520" stroke="#363a3f"/>`;
+  h += `<g clip-path="url(#c2)">${[0.05, 0.15, 0.35, 0.7, 1.4, 2.8].map((c, i) => `<path d="${ellipse(c, MXp, MYp)}" fill="none" stroke="#ffc53d" stroke-width="1.2" opacity="${0.3 + i * 0.1}"/>`).join('')}`;
+  h += `<circle cx="${MXp(WS2)}" cy="${MYp(BS2)}" r="5" fill="#71d083"/>`;
+  let pp = `M${MXp(pts[0][0])} ${MYp(pts[0][1])}`; for (let k = 1; k <= k2; k++) pp += ` L${MXp(pts[k][0])} ${MYp(pts[k][1])}`;
+  h += `<path d="${pp}" fill="none" stroke="#70b8ff" stroke-width="2.2"/>`;
+  for (let k = 0; k <= k2; k++) h += `<circle cx="${MXp(pts[k][0])}" cy="${MYp(pts[k][1])}" r="${k === k2 ? 6 : 3}" fill="${k === k2 ? '#edeef0' : '#70b8ff'}" stroke="#0d1520" stroke-width="1.5"/>`;
+  h += `</g>`;
+  for (const w of [-0.5, 0, 0.5, 1, 1.5]) h += `<text class="tk" x="${MXp(w)}" y="${T0 + SZ + 16}" text-anchor="middle">${show(w, 1)}</text>`;
+  for (const b of [0, 0.5, 1, 1.5]) h += `<text class="tk" x="${L - 6}" y="${MYp(b) + 3}" text-anchor="end">${show(b, 1)}</text>`;
+  h += `<text class="lab-t" x="${L + SZ}" y="${T0 + SZ + 32}" text-anchor="end">w</text><text class="lab-t" x="${L - 30}" y="${T0 + 12}">b</text>`;
+  p2.innerHTML = h;
+  const [w, b] = pts[k2], n = v => `<span class="n">${v}</span>`;
+  document.getElementById('pSentence').innerHTML = k2 === 0 ? `Start in the corner at (${n('−0.3')}, ${n('−0.1')}). Press › to take one <mark>step</mark> on the surface.`
+    : `After ${n(k2)} steps the point is at (${n(d2(w))}, ${n(d2(b))}), loss ${n(d4(loss(w, b)))}. The bottom is (${n(d2(WS2))}, ${n(d2(BS2))}).`;
+}
+GA.stepper('pPlay', { ms: 6000, steps: 20, frame: t => { S2.k2 = Math.round(t * 20); renderPath2(); }, end: () => {}, note: () => {
+  const pts = walk2(), [w, b] = pts[S2.k2], [gw, gb] = grad2(w, b);
+  return { title: `η = ${show(S2.lr2, 2)}`, rows: [['w', w, 4], ['b', b, 4], ['loss', loss(w, b), 4, 'mse'], ['‖∇L‖', Math.hypot(gw, gb), 4, 'mae']],
+    text: S2.k2 > 1 && Math.sign(grad2(...pts[S2.k2 - 1])[1]) !== Math.sign(gb) ? 'The b slope changed sign: the step crossed the valley floor and will come back. That is the zig-zag.' : 'Each step goes against the gradient, at right angles to the contour it is on.' };
+} });
+
+// ---------- practice ----------
+function renderProblems() {
+  const probs = document.getElementById('probs');
+  if (probs.dataset.built) return;
+  probs.dataset.built = '1';
+  const f = w => (w - 3) ** 2, gf = w => 2 * (w - 3);
+  let w = 0; const ws = []; for (let k = 0; k < 3; k++) { w = w - 0.25 * gf(w); ws.push(w); }
+  probs.innerHTML = `
+  <div class="prob"><div class="tag">By hand</div>
+    <p>L(w) = (w − 3)², so the slope is 2(w − 3). Start at w = 0 with η = 0.25. Do three steps.</p>
+    <details><summary>Answer</summary><div class="ans">Step 1: slope −6, w = 0 + 1.5 = ${show(ws[0], 2)}. Step 2: slope −3, w = ${show(ws[1], 2)}. Step 3: slope −1.5, w = ${show(ws[2], 3)}. Each step halves the distance to 3, because 1 − 2Aη = 1 − 2 × 1 × 0.25 = 0.5.</div></details></div>
+  <div class="prob"><div class="tag">Slider challenge</div>
+    <p>Find the learning rate that reaches the bottom in a single step from any start. Predict it from the theory section first.</p>
+    <details><summary>Answer</summary><div class="ans">η = 1/(2A) = 1/(2 × ${d4(A)}) = ${show(1 / (2 * A), 4)}. On the slider, ${show(Math.round(1 / (2 * A) / 0.01) * 0.01, 2)} lands within a few thousandths after one step. Bigger than that and the walk overshoots.</div></details></div>
+  <div class="prob"><div class="tag">Stability</div>
+    <p>A loss has curvature 2A = 50. What is the largest learning rate that still converges?</p>
+    <details><summary>Answer</summary><div class="ans">Convergence needs |1 − 50η| &lt; 1, so η &lt; 2/50 = ${show(2 / 50, 2)}. Steeper losses force smaller learning rates.</div></details></div>
+  <div class="prob"><div class="tag">Code reading</div>
+    <p>What does this print?</p>
+    <pre>w = 10.0
+for _ in range(3):
+    w = w - 0.5 * (2 * w)
+print(w)</pre>
+    <details><summary>Answer</summary><div class="ans"><code>0.0</code>. The slope of w² is 2w, and η = 0.5 gives w − w = 0 on the very first step: here 1/(2A) = 0.5, the one-step rate. The next two steps stay at 0 because the slope there is 0.</div></details></div>
+  <div class="prob"><div class="tag">ML</div>
+    <p>Your loss goes 2.3, 1.9, 1.7, 2.8, 9.4, nan. What happened and what do you change first?</p>
+    <details><summary>Answer</summary><div class="ans">The walk started well, then overshot and diverged: classic too-high learning rate (or a steep region it could not handle). Lower η, often by 3 to 10 times, add warm-up, or add gradient clipping. Check the data for extreme values too.</div></details></div>
+  <div class="prob"><div class="tag">GenAI</div>
+    <p>Fine-tuning guides for LLMs suggest learning rates around 10⁻⁵, far smaller than the 0.05 in this lab. Why so small?</p>
+    <details><summary>Answer</summary><div class="ans">The pretrained weights already sit in a good valley. A big step would knock them out of it and the model would forget what it knew. Huge models also have very steep directions in their loss surface, and the safe learning rate is limited by the steepest one. Small η, warm-up and decay keep fine-tuning gentle.</div></details></div>`;
+}
+
+// ---------- theory numbers ----------
+function renderTheory(R) {
+  const set = (id, v) => { document.getElementById(id).textContent = v; };
+  const r = 1 - 2 * A * S.lr;
+  set('th-r', d4(r)); set('th-r8', Math.abs(Math.pow(r, 8)) < 1e-4 || Math.abs(Math.pow(r, 8)) > 1e4 ? Math.pow(r, 8).toExponential(2) : d4(Math.pow(r, 8)));
+  set('th-A', d4(A)); set('th-max', d4(1 / A)); set('th-best', d4(1 / (2 * A)));
+  set('th-g8', show(slope(R.last.wn), 4)); set('th-L8', d4(R.last.L)); set('th-Lmin', d4(loss(WS)));
+  const a = 2 * Qm[0][0], bq = 2 * Qm[0][1], d = 2 * Qm[1][1], tr = a + d, det = a * d - bq * bq, l1 = tr / 2 + Math.sqrt(tr * tr / 4 - det), l2 = tr / 2 - Math.sqrt(tr * tr / 4 - det);
+  set('th-cond', show(l1 / l2, 1));
+}
+
+// ---------- sliders + kit ----------
+const sliders = [];
+const box1 = document.getElementById('sliders'), box2 = document.getElementById('sliders2');
+const mk = (box, k, label, lo, hi, step) => sliders.push(GA.slider({ box, id: `s-${k}${box === box1 ? '' : '-2'}`, label, min: lo, max: hi, step, tint: k === 'w0',
+  get: () => S[k], set: v => { S[k] = v; K.changed(); }, before: () => K.markGhost() }));
+const K = GA.labKit({
+  S, id: '2.6', file: 'descent.py', nsteps: KMAX + 1, compute, draw, sentence, steps: STEPS, stepMs: 1300,
+  summary: R => [[`w₈ = ${d4(R.last.wn)}`, 'big blue'], [`loss ${d4(R.last.L)}`, 'big']],
+  codeLines, codeHL: Object.fromEntries(Array.from({ length: KMAX + 1 }, (_, k) => [k, k === 0 ? [8, 9, 10] : [12, 13, 14]])),
+  focusHL: () => [12, 13],
+  output, shown: Array.from({ length: KMAX + 1 }, (_, k) => k + 1),
+  reset: () => { Object.assign(S, START); },
+  atStart: () => S.w0 === START.w0 && S.lr === START.lr,
+  ghost: () => { const R = compute(); return { w0: S.w0, rows: R.rows, L: R.last.L }; },
+  snap: () => ({ w0: S.w0, lr: S.lr }), restore: s => { Object.assign(S, s); },
+  score: () => [compute().rows[0].wn, 4, 'w₁', 'Find the slope at w₀, multiply by η, and subtract.'],
+  tol: [0.0005, 0.01, 0.05],
+  focusKey: f => f,
+  compare(out) {
+    const L = out.trim().split('\n'), last = L[L.length - 1].match(/ w ([-+0-9.]+)/)[1].replace('+', ''), bad = [];
+    const chk = (name, id) => { const t = document.getElementById(id).textContent.replace('−', '-'); if (t !== last) bad.push(`${name} shows ${t}, Python says ${last}`); };
+    chk('formula', 'mathw8'); chk('table', 'tblz'); chk('bridge', 'bridgez');
+    return bad;
+  },
+});
+mk(box1, 'w0', 'w₀ (start)', -1, 2, 0.1); mk(box1, 'lr', 'η (learning rate)', 0.01, 0.4, 0.01);
+sliders.push(GA.slider({ box: box2, id: 's-lr2-2', label: 'η on the surface', min: 0.01, max: 0.2, step: 0.01, tint: false, get: () => S2.lr2, set: v => { S2.lr2 = v; S2.k2 = Math.min(S2.k2, 20); renderPath2(); } }));
+sliders.push(GA.slider({ box: box2, id: 's-lr-2', label: 'η in the lab', min: 0.01, max: 0.4, step: 0.01, tint: false, get: () => S.lr, set: v => { K.markGhost(); S.lr = v; K.changed(); } }));
+K.nudge(() => {
+  const L0 = loss(S.w0), L1 = loss(S.w0 + 0.01), ratio = (L1 - L0) / 0.01, g = slope(S.w0);
+  return `<div class="nrow"><span>loss at w₀ = ${d1(S.w0)}</span><b>${d4(L0)}</b></div>
+    <div class="nrow"><span>loss at w₀ + 0.01</span><b>${d4(L1)}</b></div>
+    <div class="nrow hl"><span>change ÷ 0.01</span><b>${show(ratio, 4)}</b></div>
+    <div class="nrow"><span>slope the first step uses</span><b>${show(g, 4)}</b></div>
+    <p>That ratio is the <b>derivative</b> at the start. The first step multiplies it by η = ${show(S.lr, 2)} and moves w by ${show(-S.lr * g, 4)}, ${g < 0 ? 'to the right' : 'to the left'}.</p>`;
+});
+K.breakIt('brkCrawl', () => { S.lr = 0.01; }, (A0, B) =>
+  `<b>η = 0.01.</b> After 8 steps w is only ${d4(B.last.wn)} (the bottom is ${d4(WS)}), loss ${d4(B.last.L)}. Each step keeps ${d4(1 - 2 * A * 0.01)} of the distance, so it would need hundreds of steps.`);
+K.breakIt('brkBounce', () => { S.lr = 0.2; }, (A0, B) =>
+  `<b>η = 0.2.</b> Each step multiplies the distance to the bottom by ${d4(1 - 2 * A * 0.2)}: negative, so w jumps to the other side every time, and close to −1, so it settles very slowly. Watch the slope column change sign every row.`);
+K.breakIt('brkBlow', () => { S.lr = 0.3; }, (A0, B) =>
+  `<b>η = 0.3.</b> The factor is ${d4(1 - 2 * A * 0.3)}, bigger than 1 in size, so every overshoot is bigger than the last. After 8 steps w = ${show(B.last.wn, 1)} and the loss is ${show(B.last.L, 0)}. Real training would print inf, then nan.`);
+
+document.getElementById('pre2').textContent = `${show(0.5 - 0.1 * -0.85, 3)}. Subtracting a negative slope moves w up, towards the bottom. That one line is a gradient descent step.`;
+K.start();
+</script>
+</body>
+</html>

@@ -286,7 +286,7 @@ const START = { w: 0.5, h: 0.5 };
 const S = { w: START.w, h: START.h };
 const d1 = v => show(v, 1), d2 = v => show(v, 2), d4 = v => show(v, 4);
 const total = a => a.reduce((t, v) => t + v, 0);
-const nsum = a => { let r = 0; for (let i = 1; i < a.length; i++) r += a[i]; return a[0] + r; };
+const nsum = a => { let r = a[0]; for (let i = 1; i < a.length; i++) r += a[i]; return r; };   // numpy adds a short array left to right
 const mean = a => nsum(a) / a.length;
 const loss = w => mean(X.map((x, i) => { const e = Y[i] - (w * x + B0); return e * e; }));
 const exactAt = w => -2 * mean(X.map((x, i) => (Y[i] - (w * x + B0)) * x));

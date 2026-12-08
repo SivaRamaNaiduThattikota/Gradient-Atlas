@@ -287,7 +287,7 @@ const START = { w: 0.2, b: 0.4, turn: 30 };
 const S = { w: START.w, b: START.b, turn: START.turn };
 const d1 = v => show(v, 1), d2 = v => show(v, 2), d4 = v => show(v, 4), sg2 = v => py(v, 2, true).replace('-', '−');
 const total = a => a.reduce((t, v) => t + v, 0);
-const nsum = a => { let r = 0; for (let i = 1; i < a.length; i++) r += a[i]; return a[0] + r; };
+const nsum = a => { let r = a[0]; for (let i = 1; i < a.length; i++) r += a[i]; return r; };   // numpy adds a short array left to right
 const mean = a => nsum(a) / a.length;
 const lossAt = (w, b) => mean(X.map((x, i) => { const e = Y[i] - (w * x + b); return e * e; }));
 const gradAt = (w, b) => { const e = X.map((x, i) => Y[i] - (w * x + b)); return [-2 * mean(e.map((v, i) => v * X[i])), -2 * mean(e)]; };
