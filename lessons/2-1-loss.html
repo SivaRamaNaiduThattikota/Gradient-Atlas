@@ -62,7 +62,7 @@
 <div class="lab lab2">
   <div class="left card">
     <p class="sentence" id="sentence" aria-live="polite"></p>
-    <div class="stage"><svg class="plot plane viz" id="fit" style="--voff:330px;--vasp:0.83" viewBox="0 0 324 390" role="img" aria-label="Five points, a line, and each error drawn as a vertical line and a square"></svg></div>
+    <div class="stage"><svg class="plot plane viz" id="fit" style="--voff:330px;--vasp:1.19" viewBox="0 0 464 390" role="img" aria-label="Five points, a line, and each error drawn as a vertical line and a square"></svg></div>
     <div class="lossro mini" id="lossro">
       <div class="mae"><span>MAE</span><b id="roMae"></b><i id="roMaeG"></i></div>
       <div class="mse"><span>MSE</span><b id="roMse"></b><i id="roMseG"></i></div>
@@ -338,17 +338,17 @@ function renderSliders() { for (const s of sliders) s.sync(); }
 
 // ---------- the scatter plot: points, line, error lines and error squares ----------
 const fit = document.getElementById('fit');
-const U = 70, PL = 30, PT = 10, PW = 4 * U, PH = 5 * U;
-const PX = x => PL + x * U, PY = y => PT + (5 - y) * U;
+const U = 70, PL = 30, PT = 10, PW = 6 * U, PH = 5 * U, X0 = -1, X1 = 5;   // x from -1 to 5, y from 0 to 5, same scale so squares are real squares
+const PX = x => PL + (x - X0) * U, PY = y => PT + (5 - y) * U;
 function renderFit(R) {
   const st = S.step, all = !S.playing && !S.manual, F = S.focus, H = S.predicting;
   const pop = (k, i = 0, c = 'pop') => (S.fresh === k ? ` class="${c}" style="animation-delay:${i * 90}ms"` : '');
   const showLine = all || st >= 1, showErr = (all || st >= 2) && !H, showSq = (all || st >= 4) && !H;
   let h = `<defs><clipPath id="clipFit"><rect x="${PL}" y="${PT}" width="${PW}" height="${PH}"/></clipPath>
-    <filter id="gl" filterUnits="userSpaceOnUse" x="0" y="0" width="324" height="390"><feGaussianBlur stdDeviation="2.5" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>`;
+    <filter id="gl" filterUnits="userSpaceOnUse" x="0" y="0" width="464" height="390"><feGaussianBlur stdDeviation="2.5" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>`;
   for (let v = 0; v <= 5; v++) h += `<line class="grid" x1="${PL}" x2="${PL + PW}" y1="${PY(v)}" y2="${PY(v)}"/><text class="tk" x="${PL - 6}" y="${PY(v) + 3}" text-anchor="end">${v}</text>`;
-  for (let v = 0; v <= 4; v++) h += `<line class="grid" x1="${PX(v)}" x2="${PX(v)}" y1="${PT}" y2="${PT + PH}"/><text class="tk" x="${PX(v)}" y="${PT + PH + 14}" text-anchor="middle">${v}</text>`;
-  h += `<line class="ax" x1="${PL}" x2="${PL + PW}" y1="${PY(0)}" y2="${PY(0)}"/><line class="ax" x1="${PL}" x2="${PL}" y1="${PT}" y2="${PT + PH}"/>`;
+  for (let v = X0; v <= X1; v++) h += `<line class="grid" x1="${PX(v)}" x2="${PX(v)}" y1="${PT}" y2="${PT + PH}"/><text class="tk" x="${PX(v)}" y="${PT + PH + 14}" text-anchor="middle">${v}</text>`;
+  h += `<line class="ax" x1="${PL}" x2="${PL + PW}" y1="${PY(0)}" y2="${PY(0)}"/><line class="ax" x1="${PX(0)}" x2="${PX(0)}" y1="${PT}" y2="${PT + PH}"/>`;
   h += `<text class="lab-t" x="${PL + PW}" y="${PT + PH + 28}" text-anchor="end">x</text><text class="lab-t" x="${PL + 6}" y="${PT + 14}">y</text>`;
   h += `<g clip-path="url(#clipFit)">`;
   const dim = i => (F !== null && F !== i ? 0.18 : 1);
@@ -358,8 +358,8 @@ function renderFit(R) {
     h += `<rect${pop(4, i) || pop(5, i, 'flash')} x="${left}" y="${top}" width="${side}" height="${side}" fill="${col(e)}" fill-opacity="${F === i ? 0.32 : 0.16}" stroke="${col(e)}" stroke-width="${F === i ? 2 : 1}" opacity="${dim(i)}"/>`;
   });
   const gh = S.ghost;
-  if (gh && !H && (gh.w !== S.w || gh.b !== S.b)) h += `<line class="trail" x1="${PX(0)}" y1="${PY(gh.b)}" x2="${PX(4)}" y2="${PY(gh.w * 4 + gh.b)}" stroke="#b0b4ba" stroke-width="2" stroke-dasharray="5 5"/>`;
-  if (showLine) h += `<line${pop(1, 0, 'popx')} x1="${PX(0)}" y1="${PY(S.b)}" x2="${PX(4)}" y2="${PY(S.w * 4 + S.b)}" stroke="#70b8ff" stroke-width="3" stroke-linecap="round" filter="url(#gl)" style="cursor:ns-resize"/>`;
+  if (gh && !H && (gh.w !== S.w || gh.b !== S.b)) h += `<line class="trail" x1="${PX(X0)}" y1="${PY(gh.w * X0 + gh.b)}" x2="${PX(X1)}" y2="${PY(gh.w * X1 + gh.b)}" stroke="#b0b4ba" stroke-width="2" stroke-dasharray="5 5"/>`;
+  if (showLine) h += `<line${pop(1, 0, 'popx')} x1="${PX(X0)}" y1="${PY(S.w * X0 + S.b)}" x2="${PX(X1)}" y2="${PY(S.w * X1 + S.b)}" stroke="#70b8ff" stroke-width="3" stroke-linecap="round" filter="url(#gl)" style="cursor:ns-resize"/>`;
   let labels = '';
   if (showErr) X.forEach((x, i) => {
     const e = R.e[i]; if (!e) return;
@@ -381,7 +381,7 @@ function renderFit(R) {
 // drag the line (changes b) or a point (changes its y); a tap without moving follows that point
 (function dragFit() {
   let drag = null;
-  const toData = e => { const pt = fit.createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY; const q = pt.matrixTransform(fit.getScreenCTM().inverse()); return { x: (q.x - PL) / U, y: 5 - (q.y - PT) / U }; };
+  const toData = e => { const pt = fit.createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY; const q = pt.matrixTransform(fit.getScreenCTM().inverse()); return { x: (q.x - PL) / U + X0, y: 5 - (q.y - PT) / U }; };
   fit.addEventListener('pointerdown', e => {
     const d = toData(e);
     let best = -1, bd = 0.3;
