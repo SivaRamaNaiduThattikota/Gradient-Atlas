@@ -57,7 +57,7 @@
 <h2>4 · The <em>lab</em></h2>
 <p class="muted">Pick an activation and move z. The curve, the formula, the code and the output change together. Press Play to watch one value go through, and tap any term in the formula to follow it everywhere.</p>
 
-<div class="lab">
+<div class="lab lab2">
   <div class="left card">
     <p class="sentence" id="sentence" aria-live="polite"></p>
     <div class="pipe" id="pipe" aria-label="z goes into f and a comes out"></div>
@@ -73,6 +73,12 @@
     <p class="fdef" id="fdef"></p>
     <div class="sliders" id="sliders" style="margin-top:12px"></div>
 
+  </div>
+
+  <div class="right"><div class="rin">
+    <div class="math" id="math" aria-label="The formula with the current numbers"></div>
+    <div class="stepcard" id="stepCard" aria-live="polite"><div class="sc-h" id="stepHead"></div><div class="sc-b" id="stepBody"></div></div>
+    <details class="allsteps" id="allSteps"><summary>All 4 steps</summary><ol class="steps" id="steps" aria-label="Every step and what it gives"></ol></details>
     <div class="tools">
       <div class="tabs" role="tablist">
         <button role="tab" class="tab-b" data-tab="t-pred" aria-selected="true">Predict</button>
@@ -116,10 +122,6 @@
         <p class="live" id="brkOut" aria-live="polite"></p>
       </div>
     </div>
-  </div>
-
-  <div class="right" style="display:grid;gap:14px">
-    <div style="margin-top:0" class="math" id="math" aria-label="The formula with the current numbers"></div>
     <div class="editor" id="editor">
       <div class="bar"><span class="tab">activations.py</span><span class="sp"></span><button id="edit">Edit</button><button class="i-btn" data-note="n-code" aria-label="About this code">i</button></div>
       <div class="i-note" id="n-code" hidden>
@@ -157,7 +159,7 @@
       </div>
       <table id="tbl"></table>
     </div>
-  </div>
+  </div></div>
 </div>
 
 <h2>5 · All four <em>at once</em></h2>
@@ -279,7 +281,7 @@
 </div>
 
 <h2>8 · Step by step, in <em>words</em></h2>
-<ol id="walk" class="tight" style="padding-left:22px"></ol>
+<ol id="walk" class="walk"></ol>
 
 <h2>9 · The Power BI / SQL <em>bridge</em></h2>
 <p>Each activation is a one-line calculated column on the neuron's z. If you have written an IF or a MAX in DAX, you have written an activation.</p>
@@ -363,7 +365,7 @@ zSlider(box1, 's-z'); zSlider(box2, 's-z-2');
 for (const [k, lab] of [['w1', 'w₁'], ['b1', 'b₁'], ['w2', 'w₂'], ['b2', 'b₂']])
   sliders.push(GA.slider({ box: box3, id: 's-' + k, label: lab, min: -3, max: 3, tint: true,
     get: () => S.ch[k], set: v => { S.ch[k] = v; render(); }, before: markGhost }));
-function changed() { stopSweep(); panel.exit(); stop(); S.step = LAST; render(); }
+function changed() { stopSweep(); panel.exit(); stop(); S.step = LAST; S.manual = false; render(); }
 const fpick = document.getElementById('fpick');
 const CHIP = { step: 'step', sigmoid: 'σ sigmoid', tanh: 'tanh', relu: 'ReLU', none: 'none' };
 fpick.innerHTML = ORDER.map(k => `<button class="chip-b" data-pick="${k}" aria-pressed="false">${CHIP[k]}</button>`).join('');
@@ -398,12 +400,12 @@ function curveSVG(k, o) {
   h += `<path d="M${X(z)} ${Y(0) + 2} l-5 9 h10 z" fill="${F === 'z' ? '#ffc53d' : '#70b8ff'}"${F === 'z' ? ` filter="url(#${id}-g)"` : ''}/>`;
   if (F === 'z' && !o.mini) h += `<line x1="${X(z)}" x2="${X(z)}" y1="${Tp}" y2="${B}" stroke="#70b8ff" stroke-dasharray="2 4"/>`;
   if (!o.mini) h += `<text class="tk" x="${X(z)}" y="${Y(0) + 24}" text-anchor="middle" style="fill:#70b8ff">z = ${d1(z)}</text>`;
-  if (H() || (S.playing && st < 2)) return h;
+  if (H() || ((S.playing || S.manual) && st < 2)) return h;
   // a: up from the axis, across to the a-axis
   const ha = F === 'a';
   h += `<line x1="${X(z)}" y1="${Y(0)}" x2="${X(z)}" y2="${Y(a)}" stroke="#b0b4ba" stroke-dasharray="3 4" clip-path="url(#${id}-c)"/>`;
   h += `<line x1="${X(z)}" y1="${Y(a)}" x2="${X(0)}" y2="${Y(a)}" stroke="${ha ? '#ffc53d' : '#b0b4ba'}" stroke-width="${ha ? 2.5 : 1}" stroke-dasharray="${ha ? 'none' : '3 4'}" clip-path="url(#${id}-c)"/>`;
-  if (!S.playing || st >= 3) {
+  if (!(S.playing || S.manual) || st >= 3) {
     const dz = o.mini ? 1.6 : 1.8, hs = F === 's';
     h += `<line x1="${X(z - dz)}" y1="${Y(a - s * dz)}" x2="${X(z + dz)}" y2="${Y(a + s * dz)}" stroke="${hs ? '#ffc53d' : '#70b8ff'}" stroke-width="${hs ? 3 : 2}" clip-path="url(#${id}-c)"${hs ? ` filter="url(#${id}-g)"` : ''}/>`;
   }
@@ -411,7 +413,7 @@ function curveSVG(k, o) {
   if (!o.mini) {
     const right = X(z) < (L + R) / 2, ty = Math.max(Tp + 12, Math.min(B - 6, Y(a) - 12));
     h += `<text class="tk" x="${X(z) + (right ? 12 : -12)}" y="${ty}" text-anchor="${right ? 'start' : 'end'}" style="fill:#edeef0;font-size:11px">a = ${d4(a)}</text>`;
-    if (!S.playing || st >= 3) h += `<text class="tk" x="${X(z) + (right ? 12 : -12)}" y="${ty + 14}" text-anchor="${right ? 'start' : 'end'}" style="fill:#70b8ff;font-size:11px">slope ${d4(s)}</text>`;
+    if (!(S.playing || S.manual) || st >= 3) h += `<text class="tk" x="${X(z) + (right ? 12 : -12)}" y="${ty + 14}" text-anchor="${right ? 'start' : 'end'}" style="fill:#70b8ff;font-size:11px">slope ${d4(s)}</text>`;
   }
   return h;
 }
@@ -419,7 +421,7 @@ function curveSVG(k, o) {
 // ---------- main lab render pieces ----------
 function renderPlot() {
   document.getElementById('plot').innerHTML = curveSVG(S.f, { id: 'mp', w: 360, h: 250, l: 34, b: 30, z: S.z, step: S.step, focus: S.focus, ghost: S.ghost });
-  const { a } = val(S.f, S.z), showA = (!S.playing || S.step >= 2) && !H();
+  const { a } = val(S.f, S.z), showA = (!(S.playing || S.manual) || S.step >= 2) && !H();
   document.getElementById('pipe').innerHTML =
     `<span class="pz${S.focus === 'z' ? ' hl' : ''}"><i>z</i><b>${d1(S.z)}</b></span><em>→</em>
      <span class="pf${S.focus === 'mid' ? ' hl' : ''}">${FN[S.f].sym}</span><em>→</em>
@@ -429,7 +431,7 @@ function mathRows() {
   const z = S.z, k = S.f, { a, s } = val(k, z), st = S.step;
   const on = key => (S.focus !== null ? S.focus === key : st === 0 ? key === 'z' : st === 1 ? key === 'mid' : st === 2 ? key === 'a' : key === 's');
   const tm = (key, html, cls = '') => `<span class="tm tap ${cls}${on(key) ? ' hl' : ''}" data-f="${key}" role="button" tabindex="0">${html}</span>`;
-  const A = !S.playing || st >= 2 ? qa(a) : '?', Sv = !S.playing || st >= 3 ? (H() ? '?' : d4(s)) : '?';
+  const A = !(S.playing || S.manual) || st >= 2 ? qa(a) : '?', Sv = !(S.playing || S.manual) || st >= 3 ? (H() ? '?' : d4(s)) : '?';
   const was = S.ghost && !H() && st === LAST ? ` <span class="ghost-t">(was ${d4(val(S.ghost.f, S.ghost.z).a)})</span>` : '';
   const Z = tm('z', d1(z)), res = `<span class="tm tap${on('a') ? ' hl' : ''}" data-f="a" role="button" tabindex="0" id="matha">${A}</span>${was}`;
   const ez = Math.exp(z), emz = Math.exp(-z);
@@ -438,7 +440,7 @@ function mathRows() {
     `= 1 / (1 + e<sup>−(${Z})</sup>)`,
     `= 1 / (1 + ${tm('mid', d4(emz))}) = 1 / ${tm('mid', d4(1 + emz))}`,
     `= ${res}`,
-    `${tm('s', 'slope')} = a(1 − a) = ${A} × ${(!S.playing || st >= 3) && !H() ? d4(1 - a) : '?'} = ${tm('s', Sv)}`];
+    `${tm('s', 'slope')} = a(1 − a) = ${A} × ${(!(S.playing || S.manual) || st >= 3) && !H() ? d4(1 - a) : '?'} = ${tm('s', Sv)}`];
   if (k === 'tanh') return [
     `<i>a</i> = tanh(${tm('z', '<i>z</i>')}) = (e<sup>z</sup> − e<sup>−z</sup>) / (e<sup>z</sup> + e<sup>−z</sup>)`,
     `z = ${Z}, so e<sup>z</sup> = ${tm('mid', d4(ez))}, e<sup>−z</sup> = ${tm('mid', d4(emz))}`,
@@ -533,7 +535,7 @@ function renderCode() {
 const term = document.getElementById('term');
 function renderTerm() {
   if (H()) { term.innerHTML = `<span class="prompt">$ python activations.py</span>\n<span class="prompt">(output hidden while you predict)</span>`; return; }
-  const show_ = !S.playing || S.step >= 2, mark = S.playing || S.focus === 'a' || S.focus === 's' ? IDX[S.f] + 1 : -1;
+  const show_ = !(S.playing || S.manual) || S.step >= 2, mark = (S.playing || S.manual) || S.focus === 'a' || S.focus === 's' ? IDX[S.f] + 1 : -1;
   term.innerHTML = `<span class="prompt">$ python activations.py</span>\n` +
     (show_ ? outputLines().map((l, i) => `<span class="out${i === mark ? ' new' : ''}">${GA.esc(l)}</span>`).join('') : '<span class="cursor"></span>');
 }
@@ -620,7 +622,7 @@ function drawChainAnim(t) {
   document.getElementById('chainSentence').innerHTML = `x = ${n(x)}: neuron 1 gives ${n(n1)}, neuron 2 gives ${n(n2)}, so out = ${n(out)}.`;
 }
 let chainT = null;
-GA.stepper('chainPlay', { ms: 4500, steps: 24, frame: t => { chainT = t; drawChainAnim(t); }, end: () => { chainT = null; render(); } });
+GA.stepper('chainPlay', { ms: 4500, steps: 24, note: noteChain, frame: t => { chainT = t; drawChainAnim(t); }, end: () => { chainT = null; render(); } });
 
 // ---------- practice problems ----------
 function renderProblems() {
@@ -657,37 +659,42 @@ print(np.maximum(0, np.array([-2.0, 0.0, 3.5])))</pre>
 let timer = null;
 const playBtn = document.getElementById('play');
 function stop() { S.playing = false; clearTimeout(timer); playBtn.textContent = 'Play'; }
-function go(step) { S.step = Math.max(0, Math.min(LAST, step)); render(); }
+function go(step) { S.step = Math.max(0, Math.min(LAST, step)); S.fresh = S.step; render(); S.fresh = -1; }
 function tick() {
   if (!S.playing) return;
   if (S.step >= LAST) { stop(); render(); scoreGuess(); return; }
   go(S.step + 1);
   timer = setTimeout(tick, 1500);
 }
-function play(first = 1500) { stopSweep(); panel.exit(); S.focus = null; S.playing = true; playBtn.textContent = 'Pause'; go(0); timer = setTimeout(tick, first); }
+function play(first = 1500) { stopSweep(); panel.exit(); S.focus = null; S.manual = false; S.playing = true; playBtn.textContent = 'Pause'; go(0); timer = setTimeout(tick, first); }
 playBtn.onclick = () => { if (S.playing) { stop(); render(); return; } play(); };
-document.getElementById('prev').onclick = () => { stop(); go(S.step - 1); };
-document.getElementById('next').onclick = () => { stop(); go(S.step + 1); };
+// ‹ › walk the steps by hand: the first › starts again from step 1, and the full list folds away
+function walk(dir) {
+  stop(); S.focus = null; document.getElementById('allSteps').open = false;
+  if (!S.manual) { S.manual = true; go(dir > 0 ? 0 : LAST - 1); } else go(S.step + dir);
+}
+document.getElementById('prev').onclick = () => walk(-1);
+document.getElementById('next').onclick = () => walk(1);
 const dots = document.getElementById('dots');
 for (let i = 0; i < NSTEPS; i++) dots.appendChild(document.createElement('i'));
 function resetAll() {
   stopSweep(); panel.exit(); stop(); markGhost();
-  S.z = START.z; S.f = START.f; S.ch = { ...START.ch }; S.step = LAST; S.focus = null; S.predicting = false; S.broken = null;
+  S.z = START.z; S.f = START.f; S.ch = { ...START.ch }; S.step = LAST; S.manual = false; S.focus = null; S.predicting = false; S.broken = null;
   showPred(); showBreak(''); render();
 }
 document.getElementById('reset').onclick = resetAll;
 
 // ---------- sweep: Play plus manual steps of 0.5 ----------
 let sweepBack = null;
-const sweeper = GA.stepper('sweep', { ms: 5000, steps: 24, frame: (t, manual) => {
+const sweeper = GA.stepper('sweep', { ms: 5000, steps: 24, note: noteSweep, frame: (t, manual) => {
   if (manual) sweepBack = null; else if (sweepBack === null) { sweepBack = S.z; stop(); }
   const z = GA.r1(-6 + 12 * t);
-  if (z !== S.z || S.step !== LAST) { S.z = z; S.step = LAST; render(); }
+  if (z !== S.z || S.step !== LAST) { S.z = z; S.step = LAST; S.manual = false; render(); }
 }, end: () => { if (sweepBack !== null) { S.z = sweepBack; sweepBack = null; } render(); } });
 function stopSweep() { sweepBack = null; if (sweeper.running) sweeper.stop(); }
 
 // ---------- tap to follow ----------
-function setFocus(f) { stop(); S.step = LAST; S.focus = S.focus === f ? null : f; render(); }
+function setFocus(f) { stop(); S.step = LAST; S.manual = false; S.focus = S.focus === f ? null : f; render(); }
 for (const id of ['math', 'tbl']) {
   const e = document.getElementById(id);
   e.addEventListener('click', ev => {
@@ -718,7 +725,7 @@ for (const t of document.querySelectorAll('.tab-b')) t.addEventListener('click',
 const predOut = document.getElementById('predOut');
 function showPred() { document.getElementById('predIdle').hidden = S.predicting; document.getElementById('predAsk').hidden = !S.predicting; }
 document.getElementById('predStart').onclick = () => {
-  stopSweep(); stop(); panel.exit(); S.focus = null; S.predicting = true; S.guess = null; S.step = LAST;
+  stopSweep(); stop(); panel.exit(); S.focus = null; S.predicting = true; S.guess = null; S.step = LAST; S.manual = false;
   predOut.textContent = ''; showPred(); render();
   const g = document.getElementById('guess'); g.value = ''; g.focus();
 };
@@ -752,7 +759,7 @@ document.getElementById('nudgeGo').onclick = () => {
      <div class="nrow"><span>slope from the formula</span><b>${d4(s)}</b></div>
      <p>${jump ? 'You stepped across the jump at 0, so the change is huge. That is exactly where the step has no slope.'
        : `The measured ratio and the formula's slope agree${Math.abs(ratio - s) >= 0.00005 ? ' to about ' + show(Math.abs(ratio - s), 4) : ''}. That is what a slope is: how much a moves per unit of z. Part 2 calls it the <b>derivative</b> da/dz.`}</p>`;
-  stop(); S.step = LAST; S.focus = 's'; render();
+  stop(); S.step = LAST; S.manual = false; S.focus = 's'; render();
 };
 
 // undo the nudge: clear the result and give back the highlight you had before
@@ -775,7 +782,7 @@ function showBreak(msg) { brkOut.innerHTML = msg; document.getElementById('brkUn
 function breakIt(change, msg) {
   stopSweep(); stop(); panel.exit(); markGhost();
   if (!S.broken) S.broken = { z: S.z, f: S.f };
-  change(); S.focus = null; S.step = LAST; render(); showBreak(msg());
+  change(); S.focus = null; S.step = LAST; S.manual = false; render(); showBreak(msg());
 }
 document.getElementById('brkNone').onclick = () => breakIt(() => { S.f = 'none'; },
   () => '<b>No activation.</b> The curve is now a straight line, a = z. Look at section 6: the two-neuron output is a straight line too, and no slider can bend it. That is why every hidden neuron needs an activation.');
@@ -826,12 +833,21 @@ function renderTheory() {
 }
 
 let panel = null;
+const STEPS = [
+  ['Input z', 'the neuron hands over its raw output', () => [[`z = ${d1(S.z)}`]]],
+  ['Activation', () => `${FN[S.f].name} bends z`, () => [[FN[S.f].name, 'blue']]],
+  ['Output a', 'what this neuron passes on', R => [[`a = ${d4(R.a)}`, 'big']]],
+  ['Slope', 'how fast a changes when z changes', R => [[`slope = ${d4(R.s)}`, 'big blue']]],
+];
+const drawSteps = GA.stepView(STEPS, { jump: i => { stop(); S.focus = null; S.manual = true; go(i); }, summary: R => [[`a = ${d4(R.a)}`, 'big'], [`slope = ${d4(R.s)}`, 'big blue']] });
+
 function render() {
   for (const s of sliders) s.sync();
   for (const b of fpick.children) b.setAttribute('aria-pressed', String(b.dataset.pick === S.f));
   renderPlot(); renderMath(); renderCode(); renderTerm(); renderTable(); renderTiles(); renderWalk(); renderChain(); renderProblems(); renderTheory();
   if (chainT !== null) drawChainAnim(chainT);
   document.getElementById('sentence').innerHTML = sentence();
+  drawSteps(val(S.f, S.z), { st: S.step, live: S.playing || S.manual, predicting: S.predicting, fresh: S.fresh ?? -1, blocked: null });
   [...dots.children].forEach((d, i) => d.classList.toggle('on', i === S.step));
   const atStart = S.z === START.z && S.f === START.f && Object.keys(START.ch).every(k => S.ch[k] === START.ch[k]);
   document.getElementById('reset').disabled = atStart;
@@ -852,6 +868,17 @@ GA.theory();
 GA.menu('1.2', '../');
 GA.lessonNav('1.2', '../');
 render();
+
+function noteSweep() {
+  const { a, s } = val(S.f, S.z);
+  return { title: `z = ${d1(S.z)}`, rows: [['z', S.z, 1], ['a', a, 4, 'mse'], ['slope', s, 4, 'mae']],
+    text: `z moved by 0.5. a moves by about slope × 0.5 = ${show(s * 0.5, 4)}: ${s === 0 ? 'a flat part, nothing changes.' : 'steep parts move a lot, flat parts hardly at all.'}` };
+}
+function noteChain() {
+  const c = S.ch, k = S.f, x = -3 + 6 * chainT, n1 = FN[k].a(c.w1 * x + c.b1), n2 = FN[k].a(c.w2 * x + c.b2);
+  return { title: `x = ${show(x, 2)}`, rows: [['x', x, 2], ['neuron 1', n1, 2], ['neuron 2', n2, 2], ['out', n1 - n2, 2, 'mse']],
+    text: 'out is neuron 1 minus neuron 2. Where one of them bends, out bends too: two bends make a bump.' };
+}
 
 // used by build/check.mjs
 window.__lab = {

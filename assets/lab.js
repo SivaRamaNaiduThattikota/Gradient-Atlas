@@ -246,23 +246,78 @@ const GA = (() => {
 
   // Play plus manual ‹ › for a visual. frame(t, manual) draws position t (0…1); end() runs when Play
   // finishes or is stopped. The ‹ › buttons are any .vstep[data-for=<play id>].
-  function stepper(playId, { ms, steps, frame, end }) {
+  // Play plus manual ‹ › for a visual. frame(t, manual) draws position t (0…1); end() runs when Play
+  // finishes or is stopped. The ‹ › buttons are any .vstep[data-for=<play id>].
+  // note() (optional) describes the state after each step: { title, rows: [[label, value, digits, cls]], text }.
+  // It is shown in a .stepnote under the buttons, with each row's change since the step before.
+  function stepper(playId, { ms, steps, frame, end, note, idle }) {
     const btn = document.getElementById(playId), label = btn.textContent;
-    let stopFn = null, pos = null;
+    let stopFn = null, pos = null, lastK = null, prevRows = null, box = null;
+    if (note) {
+      box = document.createElement('div');
+      box.className = 'stepnote'; box.setAttribute('aria-live', 'polite');
+      (btn.closest('.vplay-row') || btn).after(box);
+    }
+    const showIdle = () => { if (box) { box.classList.remove('fresh'); box.innerHTML = `<span class="muted">${idle || 'Press <b>›</b> to go one step at a time and see what each step changes.'}</span>`; } prevRows = null; lastK = null; };
+    const describe = k => {
+      if (!box || k === lastK) return;
+      const n = note(), was = prevRows ? Object.fromEntries(prevRows.map(r => [r[0], r[1]])) : null;
+      box.innerHTML = `<div class="sn-h">Step <b>${k}</b> of ${steps}${n.title ? ' · ' + n.title : ''}</div>` +
+        n.rows.map(([lab, v, dg, cls]) => {
+          const d = was && lab in was && typeof v === 'number' ? v - was[lab] : null;
+          const dtxt = d === null ? '' : py(d, dg, true).replace('-', '−');
+          return `<div class="sn-r ${cls || ''}"><span>${lab}</span><b>${typeof v === 'number' ? show(v, dg) : v}</b><i class="${d > 1e-12 ? 'up' : d < -1e-12 ? 'down' : ''}">${dtxt}</i></div>`;
+        }).join('') + (n.text ? `<p>${n.text}</p>` : '');
+      box.classList.remove('fresh'); void box.offsetWidth; box.classList.add('fresh');
+      prevRows = n.rows; lastK = k;
+    };
     btn.addEventListener('click', () => {
       if (stopFn) { stopFn(); return; }
-      btn.textContent = '■ Stop';
-      stopFn = anim(ms, t => { pos = t; frame(t, false); }, () => { stopFn = null; btn.textContent = label; end(); });
+      btn.textContent = '■ Stop'; prevRows = null; lastK = null;
+      stopFn = anim(ms, t => { pos = t; frame(t, false); describe(Math.round(t * steps)); },
+        () => { stopFn = null; btn.textContent = label; end(); showIdle(); });
     });
     for (const s of document.querySelectorAll(`.vstep[data-for="${playId}"]`)) s.addEventListener('click', () => {
       const dir = +s.dataset.dir;
       if (stopFn) stopFn();
-      const k = pos === null ? (dir > 0 ? 0 : steps) : Math.round(pos * steps);
-      pos = Math.max(0, Math.min(steps, k + dir)) / steps;
-      frame(pos, true);
+      const k = pos === null ? (dir > 0 ? 0 : steps) : Math.round(pos * steps), nk = Math.max(0, Math.min(steps, k + dir));
+      pos = nk / steps;
+      frame(pos, true); describe(nk);
     });
+    showIdle();
     return { stop() { if (stopFn) stopFn(); }, get running() { return !!stopFn; } };
   }
 
-  return { menu, anim, playButton, stepper, theory, slider, lessonNav, py, show, r1, sgn, col, esc, notes, tok, plain, codeHTML, runPython, codePanel };
+  // the lab's step card (current step only) and the folded list of every step.
+  // steps: [[name, what (text or function), result(R) -> [[text, cls]]]]
+  function chips(list) {
+    return list.map(([v, c], k) => `<span class="v ${c || ''}" style="animation-delay:${120 + k * 110}ms">${esc(v)}</span>`).join('');
+  }
+  function stepView(steps, { jump, summary }) {
+    const $ = id => document.getElementById(id);
+    const card = $('stepCard'), head = $('stepHead'), body = $('stepBody'), list = $('steps'), det = $('allSteps');
+    const N = steps.length, LAST = N - 1, wt = w => (typeof w === 'function' ? w() : w);
+    list.addEventListener('click', e => { const li = e.target.closest('li[data-s]'); if (li) { det.open = false; jump(+li.dataset.s); } });
+    return (R, { st, live, predicting, fresh, blocked }) => {
+      if (predicting) { head.textContent = 'Results hidden while you predict.'; body.innerHTML = ''; }
+      else if (blocked) { head.textContent = blocked; body.innerHTML = ''; }
+      else if (!live) {
+        head.innerHTML = `Press <b>›</b> to build it one step at a time.`;
+        body.innerHTML = `<div class="vals">${chips(summary(R))}</div>`;
+      } else {
+        const [t, what, res] = steps[st];
+        head.innerHTML = `Step <b>${st + 1}</b> of ${N} · ${t}${st < LAST ? '<span>press › for the next</span>' : '<span>done</span>'}`;
+        body.innerHTML = `<p>${wt(what)}</p><div class="vals">${chips(res(R))}</div>`;
+      }
+      card.classList.toggle('on', live && !predicting && !blocked);
+      if (fresh >= 0) { card.classList.remove('fresh'); void card.offsetWidth; card.classList.add('fresh'); }
+      list.innerHTML = steps.map(([t, what, res], i) => {
+        const state = !live ? 'done' : i === st ? 'on' : i < st ? 'done' : 'todo';
+        const vals = predicting || blocked ? '<span class="v">?</span>' : state === 'todo' ? '<em>not computed yet</em>' : chips(res(R));
+        return `<li data-s="${i}" class="${state}"><b>${i + 1} · ${t}</b><span>${wt(what)}</span><div class="vals">${vals}</div></li>`;
+      }).join('');
+    };
+  }
+
+  return { menu, anim, playButton, stepper, stepView, chips, theory, slider, lessonNav, py, show, r1, sgn, col, esc, notes, tok, plain, codeHTML, runPython, codePanel };
 })();

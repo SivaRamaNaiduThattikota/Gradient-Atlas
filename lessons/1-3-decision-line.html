@@ -55,17 +55,21 @@
 <h2>4 · The <em>lab</em></h2>
 <p class="muted">Turn the line with w₁ and w₂, slide it with b. Tap a dot to make it point P, or switch to an Add mode and tap the plane to add your own points. Press Play to watch one point get classified.</p>
 
-<div class="lab">
+<div class="lab lab2">
   <div class="left card">
     <p class="sentence" id="sentence" aria-live="polite"></p>
-    <svg class="plane" id="plane" viewBox="0 0 360 360" role="img" aria-label="Points on a plane, coloured by the neuron's decision, with the decision line and the weight arrow"></svg>
-    <div class="fpick" id="mode" role="group" aria-label="What a tap on the plane does">
-      <button class="chip-b" data-mode="sel" aria-pressed="true">Tap selects P</button>
-      <button class="chip-b" data-mode="1" aria-pressed="false">● Add class 1</button>
-      <button class="chip-b" data-mode="0" aria-pressed="false">● Add class 0</button>
-      <button class="chip-b" id="delP">Delete P</button>
+    <div class="fitrow">
+      <svg class="plane" id="plane" viewBox="0 0 360 360" role="img" aria-label="Points on a plane, coloured by the neuron's decision, with the decision line and the weight arrow"></svg>
+      <div class="fitside">
+        <div class="fpick" id="mode" role="group" aria-label="What a tap on the plane does">
+          <button class="chip-b" data-mode="sel" aria-pressed="true">Tap selects P</button>
+          <button class="chip-b" data-mode="1" aria-pressed="false">● Add class 1</button>
+          <button class="chip-b" data-mode="0" aria-pressed="false">● Add class 0</button>
+          <button class="chip-b" id="delP">Delete P</button>
+        </div>
+        <p class="mode-hint" id="modeHint" aria-live="polite"></p>
+      </div>
     </div>
-    <p class="mode-hint" id="modeHint" aria-live="polite"></p>
     <div class="ctrl" style="margin-top:12px">
       <button class="primary" id="play">Play</button>
       <button id="prev" aria-label="Previous step">‹</button>
@@ -75,6 +79,12 @@
     </div>
     <div class="sliders" id="sliders" style="margin-top:12px"></div>
 
+  </div>
+
+  <div class="right"><div class="rin">
+    <div class="math" id="math" aria-label="The formula with the current numbers"></div>
+    <div class="stepcard" id="stepCard" aria-live="polite"><div class="sc-h" id="stepHead"></div><div class="sc-b" id="stepBody"></div></div>
+    <details class="allsteps" id="allSteps"><summary>All 5 steps</summary><ol class="steps" id="steps" aria-label="Every step and what it gives"></ol></details>
     <div class="tools">
       <div class="tabs" role="tablist">
         <button role="tab" class="tab-b" data-tab="t-pred" aria-selected="true">Predict</button>
@@ -122,10 +132,6 @@
         <p class="live" id="brkOut" aria-live="polite"></p>
       </div>
     </div>
-  </div>
-
-  <div class="right" style="display:grid;gap:14px">
-    <div style="margin-top:0" class="math" id="math" aria-label="The formula with the current numbers"></div>
     <div class="editor" id="editor">
       <div class="bar"><span class="tab">classify.py</span><span class="sp"></span><button id="edit">Edit</button><button class="i-btn" data-note="n-code" aria-label="About this code">i</button></div>
       <div class="i-note" id="n-code" hidden>
@@ -164,7 +170,7 @@
       </div>
       <div class="tblwrap"><table id="tbl"></table></div>
     </div>
-  </div>
+  </div></div>
 </div>
 
 <h2>5 · See the math: z is a <em>distance</em></h2>
@@ -236,7 +242,7 @@ subtract:  w · (B − A) = 0</div>
 </div>
 
 <h2>7 · Step by step, in <em>words</em></h2>
-<ol id="walk" class="tight" style="padding-left:22px"></ol>
+<ol id="walk" class="walk"></ol>
 
 <h2>8 · The Power BI / SQL <em>bridge</em></h2>
 <p>A linear classifier is two calculated columns and one measure. Your Points table already has x1, x2 and a label.</p>
@@ -316,7 +322,7 @@ const box2 = document.getElementById('sliders2');
 for (const [k, i, lab] of [['w', 0, 'w₁'], ['w', 1, 'w₂'], ['b', null, 'b (bias)']])
   sliders.push(GA.slider({ box: box2, id: `s-${k}${i ?? ''}-2`, label: lab, min: -3, max: 3, tint: true, full: k === 'b',
     get: () => (k === 'b' ? S.b : S.w[i]), set: v => { if (k === 'b') S.b = v; else S.w[i] = v; changed(); }, before: markGhost }));
-function changed() { panel.exit(); stop(); S.step = LAST; render(); }
+function changed() { panel.exit(); stop(); S.step = LAST; S.manual = false; render(); }
 
 // ---------- the plane ----------
 const NS = 'http://www.w3.org/2000/svg';
@@ -367,14 +373,14 @@ function renderPlane(R) {
     h += `<text class="lab-t" x="${PX(fx + ux * len) + 6}" y="${PY(fy + uy * len) - 4}" style="fill:#edeef0">w</text>`;
   }
   S.pts.forEach((p, i) => {
-    const c = p[2] ? '#ffc53d' : '#0090ff', isP = i === S.P, wrong = !hide && !R.right[i] && (st === LAST || !S.playing || isP && st >= 3);
+    const c = p[2] ? '#ffc53d' : '#0090ff', isP = i === S.P, wrong = !hide && !R.right[i] && (st === LAST || !(S.playing || S.manual) || isP && st >= 3);
     if (wrong) h += `<circle cx="${PX(p[0])}" cy="${PY(p[1])}" r="11" fill="none" stroke="#e5484d" stroke-width="2.5"/>`;
     h += `<circle cx="${PX(p[0])}" cy="${PY(p[1])}" r="${isP ? 7.5 : 6}" fill="${c}" stroke="#0d1520" stroke-width="2" data-pt="${i}"/>`;
     if (isP) {
       h += `<circle cx="${PX(p[0])}" cy="${PY(p[1])}" r="15" fill="none" stroke="${F === 'p' || F === 'z' ? '#ffe7b3' : '#edeef0'}" stroke-width="2" stroke-dasharray="4 3"/>`;
       const right = PX(p[0]) < 250, tx = PX(p[0]) + (right ? 20 : -20);
       h += `<text class="tk" x="${tx}" y="${PY(p[1]) - 4}" text-anchor="${right ? 'start' : 'end'}" style="fill:#edeef0;font-size:12px;font-weight:600">P</text>`;
-      if (!S.playing || st >= 1) h += `<text class="tk" x="${tx}" y="${PY(p[1]) + 10}" text-anchor="${right ? 'start' : 'end'}" style="fill:#edeef0;font-size:11px">z = ${hide ? '?' : d2(R.z[i])}</text>`;
+      if (!(S.playing || S.manual) || st >= 1) h += `<text class="tk" x="${tx}" y="${PY(p[1]) + 10}" text-anchor="${right ? 'start' : 'end'}" style="fill:#edeef0;font-size:11px">z = ${hide ? '?' : d2(R.z[i])}</text>`;
     }
   });
   document.getElementById('plane').innerHTML = h;
@@ -417,7 +423,7 @@ function renderMath(R) {
   const p = S.pts[S.P], z = R.z[S.P], st = S.step, F = S.focus, hide = H();
   const on = key => (F !== null ? F === key : st === 0 ? key === 'p' : st === 1 ? key === 'z' : false);
   const tm = (key, html, cls = '') => `<span class="tm tap ${cls}${on(key) ? ' hl' : ''}" data-f="${key}" role="button" tabindex="0">${html}</span>`;
-  const Z = (!S.playing || st >= 1) && !hide ? d2(z) : '?', C = (!S.playing || st >= 2) && !hide ? R.pred[S.P] : '?';
+  const Z = (!(S.playing || S.manual) || st >= 1) && !hide ? d2(z) : '?', C = (!(S.playing || S.manual) || st >= 2) && !hide ? R.pred[S.P] : '?';
   const bt = hide ? '?' : S.w[1] !== 0 ? `x₂ = ${d2(-S.w[0] / S.w[1])}·x₁ + ${d2(-S.b / S.w[1])}` : S.w[0] !== 0 ? `x₁ = ${d2(-S.b / S.w[0])}` : 'none (both weights are 0)';
   document.getElementById('math').innerHTML = `<div class="cap"><span>The math · tap a term</span><span>z = w₁x₁ + w₂x₂ + b</span></div>
     <div class="row formula"><i>z</i> = ${tm('w1', 'w₁', sgn(S.w[0]))}${tm('p', 'x₁')} + ${tm('w2', 'w₂', sgn(S.w[1]))}${tm('p', 'x₂')} + ${tm('b', 'b', sgn(S.b))}</div>
@@ -425,7 +431,7 @@ function renderMath(R) {
     <div class="row res">= <span class="tm tap${on('z') ? ' hl' : ''}" data-f="z" role="button" tabindex="0" id="mathz">${Z}</span></div>
     <div class="row">ŷ = 1 if z ≥ 0 → <b id="mathc">${C}</b>, true y = ${p[2]}</div>
     <div class="row">line: <span id="mathl">${bt}</span></div>
-    <div class="row">correct: <b id="matha">${(st === LAST || !S.playing) && !hide ? `${R.k} of ${R.n} = ${d2(R.acc)}` : '?'}</b></div>`;
+    <div class="row">correct: <b id="matha">${(st === LAST || !(S.playing || S.manual)) && !hide ? `${R.k} of ${R.n} = ${d2(R.acc)}` : '?'}</b></div>`;
 }
 
 // ---------- sentence ----------
@@ -495,8 +501,8 @@ function renderCode() {
 const term = document.getElementById('term');
 function renderTerm(R) {
   if (H()) { term.innerHTML = `<span class="prompt">$ python classify.py</span>\n<span class="prompt">(output hidden while you predict)</span>`; return; }
-  const all = outputLines(R), st = S.step, shown = !S.playing || st >= LAST ? 4 : st >= 2 ? 1 : 0;
-  const mark = S.playing ? shown - 1 : S.focus === 'z' || S.focus === 'p' || (st >= 1 && st < LAST) ? 0 : -1;
+  const all = outputLines(R), st = S.step, shown = !(S.playing || S.manual) || st >= LAST ? 4 : st >= 2 ? 1 : 0;
+  const mark = (S.playing || S.manual) ? shown - 1 : S.focus === 'z' || S.focus === 'p' || (st >= 1 && st < LAST) ? 0 : -1;
   term.innerHTML = `<span class="prompt">$ python classify.py</span>\n` + all.slice(0, shown).map((l, i) => `<span class="out${i === mark ? ' new' : ''}">${GA.esc(l)}</span>`).join('') +
     (shown < all.length ? '<span class="cursor"></span>' : '');
 }
@@ -584,7 +590,7 @@ function drawGeoAnim(t) {
   document.getElementById('distSentence').innerHTML = `The walker is ${q(Math.abs(s))} from the line on the class ${s >= 0 ? 1 : 0} side, so z = ${q(n)} × ${q(s)} = ${q(n * s)}. It is exactly 0 on the line.`;
 }
 let geoT = null;
-GA.stepper('geoPlay', { ms: 3000, steps: 20, frame: t => { geoT = t; drawGeoAnim(t); }, end: () => { geoT = null; render(); } });
+GA.stepper('geoPlay', { ms: 3000, steps: 20, note: noteGeo, frame: t => { geoT = t; drawGeoAnim(t); }, end: () => { geoT = null; render(); } });
 
 function scaleAll(f) {
   const nw = S.w.map(v => GA.r1(v * f)), nb = GA.r1(S.b * f);
@@ -648,28 +654,33 @@ function renderTheory(R) {
 let timer = null;
 const playBtn = document.getElementById('play');
 function stop() { S.playing = false; clearTimeout(timer); playBtn.textContent = 'Play'; }
-function go(step) { S.step = Math.max(0, Math.min(LAST, step)); render(); }
+function go(step) { S.step = Math.max(0, Math.min(LAST, step)); S.fresh = S.step; render(); S.fresh = -1; }
 function tick() {
   if (!S.playing) return;
   if (S.step >= LAST) { stop(); render(); scoreGuess(); return; }
   go(S.step + 1); timer = setTimeout(tick, 1500);
 }
-function play(first = 1500) { panel.exit(); S.focus = null; S.playing = true; playBtn.textContent = 'Pause'; go(0); timer = setTimeout(tick, first); }
+function play(first = 1500) { panel.exit(); S.focus = null; S.manual = false; S.playing = true; playBtn.textContent = 'Pause'; go(0); timer = setTimeout(tick, first); }
 playBtn.onclick = () => { if (S.playing) { stop(); render(); return; } play(); };
-document.getElementById('prev').onclick = () => { stop(); go(S.step - 1); };
-document.getElementById('next').onclick = () => { stop(); go(S.step + 1); };
+// ‹ › walk the steps by hand: the first › starts again from step 1, and the full list folds away
+function walk(dir) {
+  stop(); S.focus = null; document.getElementById('allSteps').open = false;
+  if (!S.manual) { S.manual = true; go(dir > 0 ? 0 : LAST - 1); } else go(S.step + dir);
+}
+document.getElementById('prev').onclick = () => walk(-1);
+document.getElementById('next').onclick = () => walk(1);
 const dots = document.getElementById('dots');
 for (let i = 0; i < NSTEPS; i++) dots.appendChild(document.createElement('i'));
 function resetAll() {
   panel.exit(); stop(); markGhost();
-  S.pts = BASE.map(p => [...p]); S.w = [...START.w]; S.b = START.b; S.P = START.P; S.step = LAST;
+  S.pts = BASE.map(p => [...p]); S.w = [...START.w]; S.b = START.b; S.P = START.P; S.step = LAST; S.manual = false;
   S.focus = null; S.predicting = false; S.broken = null; showPred(); showBreak(''); render();
 }
 document.getElementById('reset').onclick = resetAll;
 document.querySelector('.reset2').onclick = resetAll;
 
 // ---------- tap to follow ----------
-function setFocus(f) { stop(); S.step = LAST; S.focus = S.focus === f ? null : f; render(); }
+function setFocus(f) { stop(); S.step = LAST; S.manual = false; S.focus = S.focus === f ? null : f; render(); }
 const mathEl = document.getElementById('math');
 mathEl.addEventListener('click', ev => { const t = ev.target.closest('[data-f]'); if (t) setFocus(t.dataset.f); });
 mathEl.addEventListener('keydown', ev => { const t = ev.target.closest('[data-f]'); if (t && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); setFocus(t.dataset.f); } });
@@ -691,7 +702,7 @@ for (const t of document.querySelectorAll('.tab-b')) t.addEventListener('click',
 const predOut = document.getElementById('predOut');
 function showPred() { document.getElementById('predIdle').hidden = S.predicting; document.getElementById('predAsk').hidden = !S.predicting; }
 document.getElementById('predStart').onclick = () => {
-  stop(); panel.exit(); S.focus = null; S.predicting = true; S.guess = null; S.step = LAST;
+  stop(); panel.exit(); S.focus = null; S.predicting = true; S.guess = null; S.step = LAST; S.manual = false;
   predOut.textContent = ''; showPred(); render();
   const g = document.getElementById('guess'); g.value = ''; g.focus();
 };
@@ -733,7 +744,7 @@ document.getElementById('nudgeGo').onclick = () => {
      <div class="nrow"><span>line before</span><b>${GA.esc(boundaryText().replace('boundary: ', ''))}</b></div>
      <div class="nrow"><span>line after</span><b>${GA.esc(boundaryText(w2, b2).replace('boundary: ', ''))}</b></div>
      <p>The ratio equals ${why}: that is ∂z/∂${name}, the derivative. ${nudgeK === 'b' ? 'The line slid a little without turning.' : 'The line turned a little.'} Training (Part 2) makes thousands of moves like this, each in the direction that fixes mistakes.</p>`;
-  stop(); S.step = LAST; S.focus = nudgeK; render();
+  stop(); S.step = LAST; S.manual = false; S.focus = nudgeK; render();
 };
 
 // undo the nudge: clear the result and give back the highlight you had before
@@ -756,7 +767,7 @@ function showBreak(msg) { brkOut.innerHTML = msg; document.getElementById('brkUn
 function breakIt(change, msg) {
   panel.exit(); stop(); markGhost();
   if (!S.broken) S.broken = { pts: S.pts.map(p => [...p]), w: [...S.w], b: S.b, P: S.P };
-  change(); S.focus = null; S.step = LAST; render(); showBreak(msg());
+  change(); S.focus = null; S.step = LAST; S.manual = false; render(); showBreak(msg());
 }
 document.getElementById('brkBias').onclick = () => breakIt(() => { S.b = 0; },
   () => `<b>No bias.</b> The line now has to pass through (0, 0). Turn w₁ and w₂ as you like: it can rotate but never slide. With these points you get ${compute().k} of ${S.pts.length}; data that is not centred on the origin often needs the bias to be split at all.`);
@@ -773,12 +784,22 @@ document.getElementById('brkUndo').onclick = () => {
 modeHint();
 
 let panel = null;
+const STEPS = [
+  ['Point P', 'the point we test, with its true class', R => [[`P = (${d1(S.pts[S.P][0])}, ${d1(S.pts[S.P][1])})`], [`class ${S.pts[S.P][2]}`, S.pts[S.P][2] ? 'pos' : 'blue']]],
+  ['z for P', 'z = w₁x₁ + w₂x₂ + b', R => [[`z = ${d2(R.z[S.P])}`, GA.sgn(R.z[S.P])]]],
+  ['Decision', 'z ≥ 0 means class 1, below 0 means class 0', R => [[`says class ${R.pred[S.P]}`, 'big']]],
+  ['Check', 'compare with the true class', R => [[R.right[S.P] ? 'right' : 'wrong', R.right[S.P] ? 'pos' : 'neg']]],
+  ['Accuracy', 'do the same for every point', R => [[`${R.k} of ${R.n} right`], [`accuracy ${d2(R.acc)}`, 'big']]],
+];
+const drawSteps = GA.stepView(STEPS, { jump: i => { stop(); S.focus = null; S.manual = true; go(i); }, summary: R => [[`${R.k} of ${R.n} right`], [`accuracy ${d2(R.acc)}`, 'big']] });
+
 function render() {
   const R = compute();
   for (const s of sliders) s.sync();
   renderPlane(R); renderMath(R); renderCode(); renderTerm(R); renderTable(R); renderWalk(R); renderGeo(R); renderProblems(R); renderTheory(R);
   if (geoT !== null) drawGeoAnim(geoT);
   document.getElementById('sentence').innerHTML = sentence(R);
+  drawSteps(R, { st: S.step, live: S.playing || S.manual, predicting: S.predicting, fresh: S.fresh ?? -1, blocked: null });
   [...dots.children].forEach((d, i) => d.classList.toggle('on', i === S.step));
   const atStart = S.b === START.b && S.w.every((v, i) => v === START.w[i]) && S.P === START.P &&
     S.pts.length === BASE.length && S.pts.every((p, i) => p.every((v, j) => v === BASE[i][j]));
@@ -798,6 +819,12 @@ GA.theory();
 GA.menu('1.3', '../');
 GA.lessonNav('1.3', '../');
 render();
+
+function noteGeo() {
+  const s = -2 + 4 * geoT, n = GEO ? GEO.n : 0;
+  return { title: `${show(Math.abs(s), 2)} from the line, class ${s >= 0 ? 1 : 0} side`, rows: [['distance', s, 2], ['z', n * s, 2, 'mse']],
+    text: `Each step walks 0.2 along w, so z changes by ‖w‖ × 0.2 = ${show(n * 0.2, 2)}. z is 0 exactly on the line.` };
+}
 
 // used by build/check.mjs
 window.__lab = {

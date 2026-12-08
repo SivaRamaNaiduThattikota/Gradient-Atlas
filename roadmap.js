@@ -21,7 +21,7 @@ window.ROADMAP = [
       'Values travel through the network layer by layer; switch activations off and watch the whole network flatten into one line.'],
   ]},
   { part: 2, title: 'Learning from', accent: 'mistakes', blurb: 'Loss, slopes, the chain rule and backpropagation.', lessons: [
-    ['2.1', 'Loss: how wrong is the guess?', 'Turn "how wrong" into one number: MSE and MAE.', null,
+    ['2.1', 'Loss: how wrong is the guess?', 'Turn "how wrong" into one number: MSE and MAE.', 'lessons/2-1-loss.html',
       'Errors drawn as real squares (MSE) and lines (MAE) on a scatter plot; drag the line and watch the squares grow and shrink.'],
     ['2.2', 'The loss curve', 'Loss as a function of one weight: the valley we want the bottom of.', null,
       'Sweep a weight and the loss traces a valley underneath, point by point.'],

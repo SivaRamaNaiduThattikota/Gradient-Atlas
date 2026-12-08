@@ -55,7 +55,7 @@
 <h2>4 · The <em>lab</em></h2>
 <p class="muted">Tap any number in W or b to select it, then drag its slider or type a value. Move the inputs with x₁ and x₂. Press Play to watch the multiply go row by column.</p>
 
-<div class="lab">
+<div class="lab lab2">
   <div class="left card">
     <p class="sentence" id="sentence" aria-live="polite"></p>
     <svg class="plot" id="net" viewBox="0 0 360 250" role="img" aria-label="Two inputs connected to three neurons; each line is one entry of W"></svg>
@@ -69,6 +69,12 @@
     <div class="fpick" id="fpick" role="group" aria-label="Choose the layer's activation"></div>
     <div class="sliders" id="sliders" style="margin-top:12px"></div>
 
+  </div>
+
+  <div class="right"><div class="rin">
+    <div class="math" id="math" aria-label="The matrix equation with the current numbers"></div>
+    <div class="stepcard" id="stepCard" aria-live="polite"><div class="sc-h" id="stepHead"></div><div class="sc-b" id="stepBody"></div></div>
+    <details class="allsteps" id="allSteps"><summary>All 6 steps</summary><ol class="steps" id="steps" aria-label="Every step and what it gives"></ol></details>
     <div class="tools">
       <div class="tabs" role="tablist">
         <button role="tab" class="tab-b" data-tab="t-pred" aria-selected="true">Predict</button>
@@ -114,10 +120,6 @@
         <p class="live" id="brkOut" aria-live="polite"></p>
       </div>
     </div>
-  </div>
-
-  <div class="right" style="display:grid;gap:14px">
-    <div class="math" id="math" aria-label="The matrix equation with the current numbers"></div>
     <div class="editor" id="editor">
       <div class="bar"><span class="tab">layer.py</span><span class="sp"></span><button id="edit">Edit</button><button class="i-btn" data-note="n-code" aria-label="About this code">i</button></div>
       <div class="i-note" id="n-code" hidden>
@@ -155,7 +157,7 @@
       </div>
       <div class="tblwrap"><table id="tbl"></table></div>
     </div>
-  </div>
+  </div></div>
 </div>
 
 <h2>5 · See the math: each row draws a <em>line</em></h2>
@@ -218,7 +220,7 @@
 </div>
 
 <h2>7 · Step by step, in <em>words</em></h2>
-<ol id="walk" class="tight" style="padding-left:22px"></ol>
+<ol id="walk" class="walk"></ol>
 
 <h2>8 · The Power BI / SQL <em>bridge</em></h2>
 <p>A matrix multiply is a join on the shared index followed by a GROUP BY on the output index. If you store W as a long table (neuron, input, value), the whole layer is one SQL query.</p>
@@ -285,7 +287,7 @@ const S = { x: [...START.x], W: START.W.map(r => [...r]), b: [...START.b], f: ST
 const NSTEPS = 6, LAST = NSTEPS - 1, M = 3, N = 2;
 const SUBS = ['₁', '₂', '₃'], NCOL = ['#ffc53d', '#baa7ff', '#71d083'];
 const ACT = { none: { name: 'none', f: z => z }, relu: { name: 'ReLU', f: z => Math.max(0, z) }, sigmoid: { name: 'sigmoid', f: z => 1 / (1 + Math.exp(-z)) } };
-const H = () => S.predicting, showNum = k => !S.playing || S.step >= k, stepping = () => S.playing || S.step < LAST;
+const H = () => S.predicting, showNum = k => !(S.playing || S.manual) || S.step >= k, stepping = () => (S.playing || S.manual) || S.step < LAST;
 
 // the computation (numpy order: W[i,0]*x[0] + W[i,1]*x[1], then + b[i])
 function compute(x = S.x, W = S.W, b = S.b) {
@@ -309,11 +311,11 @@ for (const i of [0, 1]) sliders.push(GA.slider({ box: box2, id: `s-x${i}-2`, lab
 sliders.push(GA.slider({ box: box2, id: 's-sel-2', label: 'selected', min: -2, max: 2, tint: true, full: true,
   get: getSel, set: v => { setSel(v); changed(); }, before: markGhost }));
 const selLabel2 = box2.querySelector('label[for="s-sel-2"] span');
-function changed() { stopReg(); panel.exit(); stop(); S.step = LAST; render(); }
+function changed() { stopReg(); panel.exit(); stop(); S.step = LAST; S.manual = false; render(); }
 const fpick = document.getElementById('fpick');
 fpick.innerHTML = Object.entries(ACT).map(([k, v]) => `<button class="chip-b" data-pick="${k}" aria-pressed="false">${v.name}</button>`).join('');
 fpick.addEventListener('click', e => { const b = e.target.closest('[data-pick]'); if (b && b.dataset.pick !== S.f) { markGhost(); S.f = b.dataset.pick; changed(); } });
-function select(k, r, c = 0) { S.sel = { k, r, c }; S.focus = S.focus === r && S.selTap === `${k}${r}${c}` ? null : r; S.selTap = S.focus === null ? null : `${k}${r}${c}`; stop(); S.step = LAST; render(); }
+function select(k, r, c = 0) { S.sel = { k, r, c }; S.focus = S.focus === r && S.selTap === `${k}${r}${c}` ? null : r; S.selTap = S.focus === null ? null : `${k}${r}${c}`; stop(); S.step = LAST; S.manual = false; render(); }
 
 // ---------- diagram ----------
 const IN = [[54, 85], [54, 170]], NEU = [[236, 45], [236, 125], [236, 205]];
@@ -434,8 +436,8 @@ function renderCode() {
 const term = document.getElementById('term');
 function renderTerm(R) {
   if (H()) { term.innerHTML = `<span class="prompt">$ python layer.py</span>\n<span class="prompt">(output hidden while you predict)</span>`; return; }
-  const all = outputLines(R), st = S.step, shown = !S.playing || S.flipped ? all.length : st >= 4 ? 4 : 0;
-  const mark = S.flipped ? 0 : S.focus !== null ? S.focus + 1 : S.playing ? shown - 1 : st >= 1 && st <= 3 ? st : st === 4 ? 1 : -1;
+  const all = outputLines(R), st = S.step, shown = !(S.playing || S.manual) || S.flipped ? all.length : st >= 4 ? 4 : 0;
+  const mark = S.flipped ? 0 : S.focus !== null ? S.focus + 1 : (S.playing || S.manual) ? shown - 1 : st >= 1 && st <= 3 ? st : st === 4 ? 1 : -1;
   term.innerHTML = `<span class="prompt">$ python layer.py</span>\n` + all.slice(0, shown).map((l, i) => `<span class="out${i === mark ? ' new' : ''}${S.flipped ? ' err' : ''}">${GA.esc(l)}</span>`).join('') +
     (shown < all.length ? '<span class="cursor"></span>' : '');
 }
@@ -507,9 +509,9 @@ function renderReg(R) {
   svg.addEventListener('pointercancel', () => { drag = false; });
 })();
 let regBack = null;
-const regStep = GA.stepper('regPlay', { ms: 6000, steps: 24, frame: (t, manual) => {
-  if (manual) regBack = null; else if (regBack === null) { regBack = [...S.x]; stop(); panel.exit(); S.focus = null; S.step = LAST; }
-  if (manual) { stop(); panel.exit(); S.focus = null; S.step = LAST; }
+const regStep = GA.stepper('regPlay', { ms: 6000, steps: 24, note: noteReg, frame: (t, manual) => {
+  if (manual) regBack = null; else if (regBack === null) { regBack = [...S.x]; stop(); panel.exit(); S.focus = null; S.step = LAST; S.manual = false; }
+  if (manual) { stop(); panel.exit(); S.focus = null; S.step = LAST; S.manual = false; }
   const a = 2 * Math.PI * t, nx = [GA.r1(1.6 * Math.cos(a)), GA.r1(1.6 * Math.sin(a))];
   if (nx[0] !== S.x[0] || nx[1] !== S.x[1] || manual) { S.x = nx; render(); }
 }, end: () => { if (regBack !== null) { S.x = regBack; regBack = null; } render(); } });
@@ -561,22 +563,27 @@ function renderTheory(R) {
 let timer = null;
 const playBtn = document.getElementById('play');
 function stop() { S.playing = false; clearTimeout(timer); playBtn.textContent = 'Play'; }
-function go(step) { S.step = Math.max(0, Math.min(LAST, step)); render(); }
+function go(step) { S.step = Math.max(0, Math.min(LAST, step)); S.fresh = S.step; render(); S.fresh = -1; }
 function tick() {
   if (!S.playing) return;
   if (S.step >= LAST) { stop(); render(); scoreGuess(); return; }
   go(S.step + 1); timer = setTimeout(tick, 1500);
 }
-function play(first = 1500) { stopReg(); panel.exit(); S.focus = null; S.playing = true; playBtn.textContent = 'Pause'; go(0); timer = setTimeout(tick, first); }
+function play(first = 1500) { stopReg(); panel.exit(); S.focus = null; S.manual = false; S.playing = true; playBtn.textContent = 'Pause'; go(0); timer = setTimeout(tick, first); }
 playBtn.onclick = () => { if (S.playing) { stop(); render(); return; } play(); };
-document.getElementById('prev').onclick = () => { stop(); go(S.step - 1); };
-document.getElementById('next').onclick = () => { stop(); go(S.step + 1); };
+// ‹ › walk the steps by hand: the first › starts again from step 1, and the full list folds away
+function walk(dir) {
+  stop(); S.focus = null; document.getElementById('allSteps').open = false;
+  if (!S.manual) { S.manual = true; go(dir > 0 ? 0 : LAST - 1); } else go(S.step + dir);
+}
+document.getElementById('prev').onclick = () => walk(-1);
+document.getElementById('next').onclick = () => walk(1);
 const dots = document.getElementById('dots');
 for (let i = 0; i < NSTEPS; i++) dots.appendChild(document.createElement('i'));
 function resetAll() {
   stopReg(); panel.exit(); stop(); markGhost();
   S.x = [...START.x]; S.W = START.W.map(r => [...r]); S.b = [...START.b]; S.f = START.f; S.sel = { k: 'W', r: 1, c: 0 };
-  S.step = LAST; S.focus = null; S.predicting = false; S.broken = null; S.flipped = false; showPred(); showBreak(''); render();
+  S.step = LAST; S.manual = false; S.focus = null; S.predicting = false; S.broken = null; S.flipped = false; showPred(); showBreak(''); render();
 }
 document.getElementById('reset').onclick = resetAll;
 document.querySelector('.reset2').onclick = resetAll;
@@ -599,7 +606,7 @@ const predOut = document.getElementById('predOut');
 function showPred() { document.getElementById('predIdle').hidden = S.predicting; document.getElementById('predAsk').hidden = !S.predicting; }
 document.getElementById('predStart').onclick = () => {
   if (S.flipped) { predOut.className = 'live'; predOut.textContent = 'Undo the broken shapes first.'; return; }
-  stopReg(); stop(); panel.exit(); S.focus = null; S.predicting = true; S.guess = null; S.step = LAST;
+  stopReg(); stop(); panel.exit(); S.focus = null; S.predicting = true; S.guess = null; S.step = LAST; S.manual = false;
   document.getElementById('guessLabel').textContent = `z${SUBS[S.sel.r]}`;
   predOut.textContent = ''; showPred(); render();
   const g = document.getElementById('guess'); g.value = ''; g.focus();
@@ -631,7 +638,7 @@ document.getElementById('nudgeGo').onclick = () => {
   const why = S.sel.k === 'W' ? `x${SUBS[S.sel.c]} = ${d1(S.x[S.sel.c])}, because ${nm} multiplies input ${S.sel.c + 1}` : '1, because the bias is added straight on';
   document.getElementById('nudgeOut').innerHTML = after.map((v, i) => `<div class="nrow${i === S.sel.r ? ' hl' : ''}"><span>neuron ${i + 1}: change ÷ 0.01</span><b>${show((v - before[i]) / h, 2)}</b></div>`).join('') +
     `<p>Only neuron ${S.sel.r + 1} moved, by ${why}. Every other row ignores ${nm}. That ratio is the derivative ∂z${SUBS[S.sel.r]}/∂${nm}, and it is why training can adjust each weight separately (Part 2).</p>`;
-  stop(); S.step = LAST; S.focus = S.sel.r; render();
+  stop(); S.step = LAST; S.manual = false; S.focus = S.sel.r; render();
 };
 
 // undo the nudge: clear the result and give back the highlight you had before
@@ -654,7 +661,7 @@ function showBreak(msg) { brkOut.innerHTML = msg; document.getElementById('brkUn
 function breakIt(change, msg) {
   stopReg(); panel.exit(); stop(); markGhost();
   if (!S.broken) S.broken = { W: S.W.map(r => [...r]), b: [...S.b], f: S.f, flipped: S.flipped };
-  change(); S.focus = null; S.step = LAST; render(); showBreak(msg());
+  change(); S.focus = null; S.step = LAST; S.manual = false; render(); showBreak(msg());
 }
 document.getElementById('brkNone').onclick = () => breakIt(() => { S.flipped = false; S.f = 'none'; },
   () => '<b>No activation.</b> a is just z, so the layer is purely linear. One layer like this is fine; the trouble starts in Lesson 1.5, where two such layers stacked collapse into one.');
@@ -668,6 +675,14 @@ document.getElementById('brkUndo').onclick = () => {
 };
 
 let panel = null;
+const STEPS = [
+  ['Inputs', 'x goes to every neuron in the layer', R => S.x.map((v, i) => [`x${SUBS[i]} ${d1(v)}`])],
+  ...[0, 1, 2].map(i => [`Neuron ${i + 1}`, `row ${i + 1} of W times x, plus b${SUBS[i]}`, R => [[`z${SUBS[i]} = ${d2(R.z[i])}`, GA.sgn(R.z[i])]]]),
+  ['Activation', () => (ACT[S.f].name === 'none' ? 'no activation: a is just z' : `${ACT[S.f].name} on every z`), R => R.a.map((v, i) => [`a${SUBS[i]} ${d2(v)}`, 'blue'])],
+  ['Shapes', 'W is (3, 2) and x is (2,), so z and a are (3,)', R => [['(3, 2) @ (2,) → (3,)', 'big']]],
+];
+const drawSteps = GA.stepView(STEPS, { jump: i => { stop(); S.focus = null; S.manual = true; go(i); }, summary: R => R.a.map((v, i) => [`a${SUBS[i]} ${d2(v)}`, 'big']) });
+
 function render() {
   const R = compute();
   selLabel.textContent = selLabel2.textContent = `selected: ${selName()}`;
@@ -675,6 +690,7 @@ function render() {
   for (const b of fpick.children) b.setAttribute('aria-pressed', String(b.dataset.pick === S.f));
   renderNet(R); renderMath(R); renderCode(); renderTerm(R); renderTable(R); renderWalk(R); renderReg(R); renderProblems(); renderChal(R); renderTheory(R);
   document.getElementById('sentence').innerHTML = sentence(R);
+  drawSteps(R, { st: S.step, live: S.playing || S.manual, predicting: S.predicting, fresh: S.fresh ?? -1, blocked: S.flipped ? 'W is on its side: the shapes do not line up, so there is nothing to compute.' : null });
   [...dots.children].forEach((d, i) => d.classList.toggle('on', i === S.step));
   const atStart = S.f === START.f && !S.flipped && S.x.every((v, i) => v === START.x[i]) && S.b.every((v, i) => v === START.b[i]) && S.W.every((r, i) => r.every((v, j) => v === START.W[i][j]));
   for (const b of document.querySelectorAll('#reset, .reset2')) b.disabled = atStart;
@@ -693,6 +709,12 @@ GA.theory();
 GA.menu('1.4', '../');
 GA.lessonNav('1.4', '../');
 render();
+
+function noteReg() {
+  const R = compute();
+  return { title: `x = (${d1(S.x[0])}, ${d1(S.x[1])})`, rows: [['x₁', S.x[0], 1], ['x₂', S.x[1], 1], ...R.z.map((v, i) => [`z${SUBS[i]}`, v, 2, i === 0 ? 'mse' : ''])],
+    text: 'x walks around a circle. Each neuron\'s z goes up on its line\'s positive side and down on the other, so the three numbers rise and fall at different times.' };
+}
 
 // used by build/check.mjs
 window.__lab = {

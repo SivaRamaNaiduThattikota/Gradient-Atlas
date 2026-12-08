@@ -129,6 +129,16 @@ for (const [id, , , href] of lessons) {
     if (await page.locator('#reset').isEnabled()) await page.click('#reset');
   }
   for (const b of await page.locator('.vstep').all()) { await b.scrollIntoViewIfNeeded(); await b.click(); }
+  // stepping by hand must build the result step by step and say what each step gave
+  if (await page.locator('#stepHead').count()) {
+    if (await page.locator('#reset').isEnabled()) await page.click('#reset');
+    await page.locator('.lab').scrollIntoViewIfNeeded(); await page.click('#next');
+    if (!/Step 1 /.test(await page.locator('#stepHead').innerText())) fails.push(`${id}: › did not start the step walk at step 1`);
+    if (!(await page.locator('#steps li.todo').count())) fails.push(`${id}: stepping shows every step's result at once`);
+    for (let k = 0; k < 8; k++) await page.click('#next');
+    await check('after stepping to the end');
+  } else fails.push(`${id}: no step list under the lab controls`);
+  for (const n of await page.locator('.slope').all()) if (await n.locator('.vstep').count() && !(await n.locator('.stepnote').count())) fails.push(`${id}: a visual card has ‹ › but no step note`);
   await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight)); await page.waitForTimeout(300);
   if (!(await page.locator('.totop').isVisible())) fails.push(`${id}: no back-to-top arrow after scrolling down`);
   else { await page.click('.totop'); await page.waitForTimeout(1200); if (await page.evaluate(() => window.scrollY) > 50) fails.push(`${id}: back-to-top arrow did not scroll up`); }
@@ -182,6 +192,17 @@ for (const [id, , , href] of lessons) {
     return { i, cls: c.className, left, right };
   }).filter(x => !x.left || !x.right));
   const bare = await desk.evaluate(() => [...document.querySelectorAll('.slope')].map((c, i) => c.querySelector('input[type=range]') ? -1 : i).filter(i => i >= 0));
+  // laptop: the lab (visual, controls, step card) fits one 768px screen, both columns end together, symbol cards stay compact
+  const fitL = await desk.evaluate(() => {
+    const lab = document.querySelector('.lab'), L = lab.querySelector('.left'), R = lab.querySelector('.right'), card = document.getElementById('stepCard');
+    const h = e => e ? Math.round(e.getBoundingClientRect().height) : 0;
+    return { left: h(L), right: h(R), card: card ? Math.round(card.getBoundingClientRect().bottom - lab.getBoundingClientRect().top) : -1,
+      sym: Math.max(0, ...[...document.querySelectorAll('.sym')].map(h)) };
+  });
+  if (fitL.left > 700) fails.push(`${id}: lab is ${fitL.left}px tall on a laptop, more than one screen`);
+  if (fitL.card < 0 || fitL.card > 720) fails.push(`${id}: step card is not inside the first laptop screen of the lab`);
+  if (Math.min(fitL.left, fitL.right) < 0.85 * Math.max(fitL.left, fitL.right)) fails.push(`${id}: lab columns end ${Math.abs(fitL.left - fitL.right)}px apart on a laptop, leaving an empty gap`);
+  if (fitL.sym > 140) fails.push(`${id}: a symbol card is ${fitL.sym}px tall on a laptop (max 140)`);
   for (const i of bare) fails.push(`${id}: visual card #${i} below the lab has no sliders`);
   for (const x of layout) fails.push(`${id}: on a laptop the "${x.cls}" card #${x.i} leaves its ${x.left ? 'right' : 'left'} column empty`);
   await desk.close();

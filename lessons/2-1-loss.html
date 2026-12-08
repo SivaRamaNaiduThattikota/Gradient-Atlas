@@ -1,0 +1,876 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>2.1 Loss: how wrong is the guess? · Gradient Atlas</title>
+<meta name="description" content="Turn how wrong a line is into one number. See MSE as real squares and MAE as lines, as the formula, as NumPy code and as the real output.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <a class="brand" href="../index.html">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 5 Q13 34 24 5" fill="none" stroke="#ffc53d" stroke-width="2.2" stroke-linecap="round"/><circle cx="13" cy="15.6" r="3.4" fill="#edeef0"/></svg>
+    Gradient <em>Atlas</em>
+  </a>
+  <a class="crumb" href="../index.html#map">All lessons ›</a>
+</header>
+
+<section class="hero">
+  <div class="kicker">Part 2 · Learning from mistakes</div>
+  <h1>How <em>wrong</em> is the guess?</h1>
+  <p class="lede">Before a model can get better, it needs one number that says how bad it is right now. That number is the loss. Here it is drawn as real squares and real lines.</p>
+  <div class="meta">
+    <div><b>Time</b><span>25 min</span></div>
+    <div><b>Level</b><span>From zero</span></div>
+    <div class="wide"><b>You will be able to</b><span>compute MSE and MAE by hand, see why squaring punishes big misses, and pick the right loss for a job</span></div>
+  </div>
+</section>
+
+<h2>1 · <em>Definition</em></h2>
+<div class="card defn">
+  <p>A <b>loss</b> is one number that measures how far a model's predictions are from the true answers. Zero means every prediction is perfect. Bigger means worse. Training a model means changing its weights to make the loss smaller.</p>
+  <p>The two classic losses for predicting numbers: <b>MAE</b> (mean absolute error) averages how far off each prediction is. <b>MSE</b> (mean squared error) squares each miss first, then averages.</p>
+  <p class="muted"><code>MAE = (1/n) Σ |yᵢ − ŷᵢ|</code>     <code>MSE = (1/n) Σ (yᵢ − ŷᵢ)²</code></p>
+</div>
+
+<h2>2 · Prerequisite <em>check</em></h2>
+<details><summary>What is (−0.5)²?</summary><div class="ans" id="pre1"></div></details>
+<details><summary>What does the line ŷ = 0.5x + 1 predict at x = 2?</summary><div class="ans" id="pre2"></div></details>
+<details><summary>In SQL, what does <code>AVG(ABS(actual - forecast))</code> return?</summary><div class="ans">The average size of the forecast misses, ignoring whether each miss was too high or too low. That is exactly MAE. You may already have built it as a "forecast accuracy" measure.</div></details>
+
+<h2>3 · Every <em>symbol</em>, from scratch</h2>
+<div class="symbols">
+  <div class="sym"><div class="glyph">y</div><div><h3>True answer</h3><div class="say">say "y"</div><p class="muted" style="margin:4px 0 0">The real value for one example, like the price a house actually sold for. Also called the target or the label.</p><div class="bi">the Actual column</div></div></div>
+  <div class="sym"><div class="glyph">ŷ</div><div><h3>Prediction</h3><div class="say">say "y hat"</div><p class="muted" style="margin:4px 0 0">What the model guessed for that example. The hat means "estimated". Here the model is a line: ŷ = w·x + b, the neuron from Lesson 1.1 with one input.</p><div class="bi">the Forecast column</div></div></div>
+  <div class="sym"><div class="glyph">e</div><div><h3>Error</h3><div class="say">say "e", also called the residual</div><p class="muted" style="margin:4px 0 0">e = y − ŷ, truth minus guess. Positive (yellow) means the guess was too low, negative (red) means too high.</p><div class="bi">a calculated column Actual − Forecast</div></div></div>
+  <div class="sym"><div class="glyph">|e|</div><div><h3>Absolute value</h3><div class="say">say "the absolute value of e"</div><p class="muted" style="margin:4px 0 0">Drop the minus sign: |−0.5| = 0.5. It is the length of the miss, whichever way it went. On the plot it is the height of the vertical line.</p><div class="bi">ABS() in SQL and DAX</div></div></div>
+  <div class="sym"><div class="glyph">e²</div><div><h3>Squared error</h3><div class="say">say "e squared"</div><p class="muted" style="margin:4px 0 0">e × e. Always 0 or more, because minus times minus is plus. On the plot it is the area of a real square with side |e|.</p><div class="bi">POWER(x, 2)</div></div></div>
+  <div class="sym"><div class="glyph">n</div><div><h3>Count</h3><div class="say">say "n"</div><p class="muted" style="margin:4px 0 0">How many examples there are. Here n = 5. Dividing by n turns a total into an average, so the loss does not grow just because you have more rows.</p><div class="bi">COUNTROWS</div></div></div>
+  <div class="sym"><div class="glyph">Σ</div><div><h3>Sum</h3><div class="say">say "sigma"</div><p class="muted" style="margin:4px 0 0">Add up the thing after it for every example i = 1 to n. (1/n) Σ is simply "the average of".</p><div class="bi">(1/n) Σ is AVERAGEX</div></div></div>
+  <div class="sym"><div class="glyph">L</div><div><h3>Loss</h3><div class="say">say "L" or "the loss"</div><p class="muted" style="margin:4px 0 0">The general name for whichever error number you choose to minimise. Papers write L(w, b) to stress that it depends on the weights: change w or b and L changes.</p><div class="bi">one KPI card that sums up the whole table</div></div></div>
+</div>
+
+<h2>4 · The <em>lab</em></h2>
+<p class="muted">Five points, one line. Drag the line up or down, drag any point, or use the sliders. Each vertical line is one error (MAE adds their lengths), each square is one squared error (MSE adds their areas). Press Play to build both losses step by step, and tap a point or a formula term to follow it everywhere.</p>
+
+<div class="lab lab2">
+  <div class="left card">
+    <p class="sentence" id="sentence" aria-live="polite"></p>
+    <div class="fitrow">
+      <div class="stage"><svg class="plot plane" id="fit" viewBox="0 0 324 390" role="img" aria-label="Five points, a line, and each error drawn as a vertical line and a square"></svg></div>
+      <div class="fitside">
+        <div class="lossro" id="lossro">
+          <div class="mae"><span>MAE</span><b id="roMae"></b><i id="roMaeG"></i></div>
+          <div class="mse"><span>MSE</span><b id="roMse"></b><i id="roMseG"></i></div>
+        </div>
+        <p class="mode-hint">Drag the line up or down, or drag a point. Tap a point to follow it.</p>
+      </div>
+    </div>
+    <div class="ctrl" style="margin-top:12px">
+      <button class="primary" id="play">Play</button>
+      <button id="prev" aria-label="Previous step">‹</button>
+      <button id="next" aria-label="Next step">›</button>
+      <button id="reset" class="ghost" aria-label="Reset the line and the points to the starting values">↺ Reset</button>
+      <div class="dots" id="dots"></div>
+    </div>
+    <div class="sliders" id="sliders" style="margin-top:12px"></div>
+  </div>
+
+  <div class="right"><div class="rin">
+    <div class="math" id="math" aria-label="The formula with the current numbers"></div>
+    <div class="stepcard" id="stepCard" aria-live="polite"><div class="sc-h" id="stepHead"></div><div class="sc-b" id="stepBody"></div></div>
+    <details class="allsteps" id="allSteps"><summary>All six steps</summary><ol class="steps" id="steps" aria-label="The six steps and what each one gives"></ol></details>
+    <div class="tools">
+      <div class="tabs" role="tablist">
+        <button role="tab" class="tab-b" data-tab="t-pred" aria-selected="true">Predict</button>
+        <button role="tab" class="tab-b" data-tab="t-nudge" aria-selected="false">Nudge</button>
+        <button role="tab" class="tab-b" data-tab="t-break" aria-selected="false">Break it</button>
+        <button class="i-btn" data-note="n-tools" aria-label="What these tools are for">i</button>
+      </div>
+      <div class="i-note" id="n-tools" hidden>
+        <span class="t">How to use the lab</span>
+        <ul>
+          <li><b>Predict, then reveal:</b> press "Hide the loss and guess". The predictions, errors, squares, MAE and MSE turn into "?" everywhere. Read the points and the line, work out the MSE, type it and press Reveal. The lab plays through and scores you.</li>
+          <li><b>Tap to follow:</b> tap a point on the plot, a term in the formula, or a row of the table. That point's line, square, formula term and table row light up together, and the big sentence says what share of the total loss it causes. Tap it again to clear.</li>
+          <li><b>Nudge:</b> pick w or b and press "Nudge +0.01". You see the MSE before and after and the change ÷ 0.01, next to the formula for the same slope. That slope is the derivative of the loss, the number training uses to decide which way to move.</li>
+          <li><b>Break it:</b> "Add an outlier" moves one point far away so you can see MSE jump far more than MAE. "Let errors cancel" uses a terrible line whose plain average error is 0. "Predict the average" shows the flat baseline every model has to beat. Undo restores your values.</li>
+          <li><b>Ghost trail:</b> while you change things, a dashed copy of the old line stays on the plot and "was …" appears under MAE and MSE. It fades about 2 seconds after you stop.</li>
+        </ul>
+      </div>
+      <div class="tab-p" id="t-pred" role="tabpanel">
+        <p class="muted">Set the line anywhere you like, then hide the loss and work it out yourself.</p>
+        <div class="tool-row" id="predIdle"><button class="ghost" id="predStart">Hide the loss and guess</button></div>
+        <div class="tool-row" id="predAsk" hidden>
+          <label for="guess" class="muted">Your MSE</label>
+          <input class="numin wide" id="guess" type="number" step="0.01" placeholder="0.00">
+          <button class="primary" id="predReveal">Reveal</button>
+        </div>
+        <p class="live" id="predOut" aria-live="polite"></p>
+      </div>
+      <div class="tab-p" id="t-nudge" role="tabpanel" hidden>
+        <p class="muted">Pick w or b, add 0.01 to it, and see how far the MSE moves.</p>
+        <div class="tool-row" id="nudgePick"></div>
+        <div class="tool-row"><button class="primary" id="nudgeGo">Nudge +0.01</button><button class="ghost" id="nudgeUndo" hidden>↺ Undo nudge</button></div>
+        <div class="nudge-out" id="nudgeOut" aria-live="polite"></div>
+      </div>
+      <div class="tab-p" id="t-break" role="tabpanel" hidden>
+        <p class="muted">Use a loss the wrong way and see what it hides.</p>
+        <div class="tool-row">
+          <button class="ghost brk" id="brkOut">Add an outlier</button>
+          <button class="ghost brk" id="brkCancel">Let errors cancel</button>
+          <button class="ghost brk" id="brkMean">Predict the average</button>
+          <button class="ghost" id="brkUndo" hidden>Undo</button>
+        </div>
+        <p class="live" id="brkOut2" aria-live="polite"></p>
+      </div>
+    </div>
+    <div class="editor" id="editor">
+      <div class="bar"><span class="tab">loss.py</span><span class="sp"></span><button id="edit">Edit</button><button class="i-btn" data-note="n-code" aria-label="About this code">i</button></div>
+      <div class="i-note" id="n-code" hidden>
+        <span class="t">Reading this code</span>
+        <ul>
+          <li><b>w * x + b</b> works on the whole array at once: NumPy multiplies every x by w and adds b, giving all five predictions in one line. No loop needed.</li>
+          <li><b>y - y_hat</b> subtracts matching positions, so <code>err</code> holds the five errors.</li>
+          <li><b>np.abs(err)</b> drops every minus sign, <b>err ** 2</b> squares every error, and <b>.mean()</b> averages. So MAE and MSE are one line each.</li>
+          <li><b>np.sqrt</b> is the square root. RMSE takes the root of MSE to get back to the units of y.</li>
+          <li><b>:+.2f</b> means two decimals with the sign always shown, <b>:.4f</b> means four decimals.</li>
+        </ul>
+      </div>
+      <pre id="code"></pre>
+      <textarea id="area" hidden spellcheck="false" autocapitalize="off" aria-label="Edit the Python code"></textarea>
+    </div>
+    <div class="term">
+      <div class="bar"><span>Terminal</span><span class="sp"></span><button id="runpy">Run in real Python</button><button class="i-btn" data-note="n-py" aria-label="How the real Python works">i</button></div>
+      <div class="i-note" id="n-py" hidden>
+        <span class="t">How "Run in real Python" works</span>
+        <ul>
+          <li><b>Pyodide is Python compiled to WebAssembly</b>, a fast machine-code format every modern browser runs. NumPy is compiled the same way.</li>
+          <li><b>The first click downloads it</b> from jsDelivr (about 10 MB, plus a few MB for NumPy). After that the browser caches it.</li>
+          <li><b>It runs the exact code in the editor</b>, captures what Python prints, and compares it line by line with the terminal and the readouts.</li>
+          <li><b>Everything stays on your device.</b> Press Edit to try your own version.</li>
+        </ul>
+        <p><b>Checked before publishing too:</b> the build runs this same code in Pyodide for the starting values and 30 random slider states, and refuses to publish if any number differs.</p>
+      </div>
+      <pre id="term"></pre>
+      <div class="check" id="check">Numbers above are computed live. Press "Run in real Python" to check them yourself.</div>
+    </div>
+    <div class="card">
+      <h3 style="display:flex;justify-content:space-between;align-items:center">The same thing as a table <button class="i-btn" data-note="n-tbl" aria-label="About the table">i</button></h3>
+      <div class="i-note" id="n-tbl" hidden>
+        <span class="t">Why a table?</span>
+        <p>This is the loss as a Power BI table visual: one row per point, calculated columns for the prediction ŷ, the error e and e², and the two average rows at the bottom. MAE is AVERAGEX of |e|, MSE is AVERAGEX of e². Every regression model's loss is a table like this, just with more rows.</p>
+      </div>
+      <div class="tblwrap"><table id="tbl"></table></div>
+    </div>
+  </div></div>
+</div>
+
+<h2>5 · See the math: one big miss, two <em>penalties</em></h2>
+<p>Here every error is placed on two curves. The blue V is |e|, what MAE charges. The yellow bowl is e², what MSE charges. Near 0 the bowl is below the V: small misses cost MSE almost nothing. Past 1 the bowl shoots up: a miss twice as big costs <b>four times</b> as much. Play pulls point 5 away from the line so you can watch its share of each loss grow.</p>
+<div class="card slope">
+  <p class="sentence" id="penSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="pen" viewBox="0 0 360 262" role="img" aria-label="The penalty each error gets: absolute value and square"></svg>
+  <div class="sliders two" id="sliders2"></div>
+  <div class="vplay-row"><button class="primary vplay" id="penPlay">▶ Play: pull point 5 away</button><button class="vstep" data-for="penPlay" data-dir="-1" aria-label="Step back">‹</button><button class="vstep" data-for="penPlay" data-dir="1" aria-label="Step forward">›</button><button class="ghost reset2" aria-label="Reset the line and the points to the starting values">↺ Reset</button></div>
+  <div class="stepnote" id="penNote" aria-live="polite"></div>
+  <div style="margin-top:12px"><button class="i-btn" data-note="n-pen" aria-label="Why squaring changes the shares">i</button> <span class="muted" style="font-size:calc(14px * var(--ts))">Why does one point take over?</span></div>
+  <div class="i-note" id="n-pen" hidden>
+    <span class="t">Shares of the loss</span>
+    <p>MAE gives every unit of miss the same price, so a point that misses by 2 counts twice as much as one that misses by 1. MSE prices a miss by its square, so the same point counts four times as much, and a miss of 3 counts nine times. That is why one far-off point can own most of the MSE while it is only a modest part of the MAE.</p>
+    <p>A model trained on MSE therefore bends its line towards outliers. Sometimes that is what you want (a big miss really is costly), sometimes it is not (the point is a typo). The theory card on Huber loss shows the middle way.</p>
+  </div>
+</div>
+
+<h2>6 · Theory, in <em>depth</em></h2>
+<p class="muted">Open any card for the full story: where these losses came from, the derivations, and what is used in practice today.</p>
+<div class="th-bar"><button class="ghost xall" data-scope="th21">Expand all</button></div>
+<div class="theory" id="th21">
+<details class="th"><summary><b>Where squared error came from</b><span>Boscovich 1757, Legendre 1805, Gauss 1809</span></summary>
+<div class="thb">
+<p>In 1757 Roger Boscovich wanted the line that best fitted measurements of the Earth's shape, and chose the one with the smallest total <b>absolute</b> error, the idea behind MAE. It was hard to solve by hand.</p>
+<p>In 1805 Adrien-Marie Legendre published the <b>method of least squares</b> for fitting comet orbits: choose the line with the smallest total of <b>squared</b> errors. Squares made the algebra easy, a simple equation gives the answer. In 1809 Carl Friedrich Gauss connected least squares to the bell-shaped normal distribution of measurement errors (see the probability card). Two hundred years later, the same squared error is the default loss for regression in every ML library.</p>
+</div></details>
+<details class="th"><summary><b>The formal definitions</b><span>SSE, MSE, RMSE, MAE</span></summary>
+<div class="thb">
+<p>With n examples, predictions ŷᵢ = w·xᵢ + b and errors eᵢ = yᵢ − ŷᵢ:</p>
+<div class="deriv">SSE  = Σ eᵢ²              sum of squared errors
+MSE  = (1/n) Σ eᵢ²        mean squared error
+RMSE = √MSE                root mean squared error
+MAE  = (1/n) Σ |eᵢ|       mean absolute error</div>
+<p>With your line: SSE = <span class="mono" id="th-sse"></span>, MSE = <span class="mono" id="th-mse"></span>, RMSE = <span class="mono" id="th-rmse"></span>.</p>
+<p><b>Units matter.</b> If y is in dollars, MAE and RMSE are in dollars but MSE is in dollars squared, which nobody can picture. So we train on MSE (it has nice maths) and report RMSE or MAE (they read like "typically off by this much"). SSE and MSE have their minimum at the same line, since dividing by n does not move the bottom of the valley.</p>
+</div></details>
+<details class="th"><summary><b>One number for everything: mean or median?</b><span>What each loss picks if the model is a constant</span></summary>
+<div class="thb">
+<p>Suppose the model can only output one constant c for every example (w = 0, b = c). Which c is best?</p>
+<div class="deriv">MSE(c) = (1/n) Σ (yᵢ − c)²
+slope   = −(2/n) Σ (yᵢ − c)  = 0
+   ⇒    c = (1/n) Σ yᵢ          the mean</div>
+<p>For MAE, each point above c pulls the slope by −1/n and each point below by +1/n. The slope is 0 when as many points are above as below: c is the <b>median</b>.</p>
+<p>With your points: the mean of y is <span class="mono" id="th-mean"></span> and its MSE is <span class="mono" id="th-var"></span> (that number is the variance of y). The median is <span class="mono" id="th-med"></span>, with MAE <span class="mono" id="th-maemed"></span>, while the mean only reaches MAE <span class="mono" id="th-maemean"></span>. So the choice of loss is a choice of what "typical" means. In Power BI terms: MSE thinks like AVERAGE, MAE thinks like MEDIAN.</p>
+</div></details>
+<details class="th"><summary><b>The slope of the loss</b><span>Deriving ∂MSE/∂w and ∂MSE/∂b</span></summary>
+<div class="thb">
+<p>Training needs to know: if I raise w a little, does the loss go up or down, and how fast? Work it out for one error first. eᵢ = yᵢ − (w·xᵢ + b), so raising w by a tiny amount lowers eᵢ by xᵢ times that amount.</p>
+<div class="deriv">d(eᵢ²)/dw = 2eᵢ · d(eᵢ)/dw = 2eᵢ · (−xᵢ)
+∂MSE/∂w   = −(2/n) Σ eᵢ xᵢ
+∂MSE/∂b   = −(2/n) Σ eᵢ          (since d(eᵢ)/db = −1)</div>
+<p>With your line: ∂MSE/∂w = <span class="mono" id="th-gw"></span> and ∂MSE/∂b = <span class="mono" id="th-gb"></span>. A positive slope means "raising this makes the loss worse", so training lowers it. Compare these with the Nudge tool: the measured ratios land very close. Lessons 2.3 and 2.6 turn this into gradient descent.</p>
+<p>The best line has both slopes equal to 0. Solving those two equations gives the least squares line directly. For your points it is w = <span class="mono" id="th-olsw"></span>, b = <span class="mono" id="th-olsb"></span>, with MSE <span class="mono" id="th-olsmse"></span>. No line can do better.</p>
+</div></details>
+<details class="th"><summary><b>Outliers and the Huber loss</b><span>Squares near zero, lines far away</span></summary>
+<div class="thb">
+<p>MSE is smooth but outlier-sensitive. MAE is robust but has a sharp corner at e = 0, where its slope jumps from −1 to +1, and its slope never shrinks as you get close to the answer. In 1964 Peter Huber proposed a loss that is a square for small errors and a straight line for big ones:</p>
+<div class="deriv">huber(e) = ½ e²              if |e| ≤ δ
+         = δ (|e| − ½ δ)     if |e| > δ</div>
+<p>With δ = 1 and your line, the mean Huber loss is <span class="mono" id="th-huber"></span>. Large misses are charged by distance, not area, so a single outlier cannot take over. PyTorch has it as <code>nn.HuberLoss</code>, and a close cousin, smooth L1, is used for the box coordinates in object detectors.</p>
+</div></details>
+<details class="th"><summary><b>Why squares, from probability</b><span>MSE is maximum likelihood under Gaussian noise</span></summary>
+<div class="thb">
+<p>Assume each true y is the line plus random noise from a bell curve (a normal distribution) with a fixed spread σ. The chance of seeing one point is proportional to exp(−e² / 2σ²). The chance of seeing all of them is the product, and taking the log turns the product into a sum:</p>
+<div class="deriv">log likelihood = const − (1 / 2σ²) Σ eᵢ²</div>
+<p>Making the data as likely as possible means making Σ eᵢ² as small as possible: least squares. This was Gauss's argument. If the noise instead follows a Laplace distribution, with a sharp peak and heavy tails, the same steps give MAE. So every loss quietly assumes a shape for the noise. Cross-entropy (Lesson 5.4) is the same idea for classes instead of numbers.</p>
+</div></details>
+<details class="th"><summary><b>Which loss, where</b><span>What practitioners actually use</span></summary>
+<div class="thb">
+<ul class="tight">
+  <li><b>Regression, clean data:</b> MSE. Smooth, one bowl-shaped minimum, the default in scikit-learn, Keras and PyTorch (<code>nn.MSELoss</code>).</li>
+  <li><b>Regression with outliers or typos:</b> MAE (<code>nn.L1Loss</code>) or Huber.</li>
+  <li><b>Reporting to people:</b> RMSE or MAE, because they are in the units of y. And R² = 1 − MSE / variance of y, which says how much better the model is than predicting the average. With your line R² = <span class="mono" id="th-r2"></span>.</li>
+  <li><b>Diffusion models</b> (image generators) are trained with plain MSE between the noise that was added and the noise the network predicts.</li>
+  <li><b>Classification and LLMs:</b> not MSE. They use cross-entropy (Lesson 5.4), because the outputs are probabilities, not numbers on a line.</li>
+</ul>
+</div></details>
+</div>
+
+<h2>7 · Step by step, in <em>words</em></h2>
+<ol id="walk" class="walk"></ol>
+
+<h2>8 · The Power BI / SQL <em>bridge</em></h2>
+<p>If you have built a forecast-accuracy measure, you have already built a loss. The points are rows, the line is a calculated forecast, and the loss is an average over the rows.</p>
+<div class="bridge">
+  <pre><span class="c">-- DAX measures</span>
+MAE =
+AVERAGEX ( Points,
+    ABS ( Points[y] - ( [w] * Points[x] + [b] ) ) )
+
+MSE =
+AVERAGEX ( Points,
+    ( Points[y] - ( [w] * Points[x] + [b] ) ) ^ 2 )</pre>
+  <pre><span class="c">-- SQL</span>
+SELECT
+  AVG(ABS(y - (<span id="sqlw"></span> * x + <span id="sqlb"></span>)))     AS mae,
+  AVG(POWER(y - (<span id="sqlw2"></span> * x + <span id="sqlb2"></span>), 2)) AS mse
+FROM points;</pre>
+</div>
+<p class="muted" style="margin-top:10px">With the current line both return MAE <b class="mono" id="bridgemae"></b> and MSE <b class="mono" id="bridgez"></b>, the same numbers as the terminal.</p>
+
+<h2>9 · Common <em>mistakes</em></h2>
+<ul class="tight">
+  <li><b>Averaging the plain errors.</b> Too-high and too-low misses cancel, so a terrible line can score 0. Try "Let errors cancel" in the lab. Always drop the sign first, by squaring or by absolute value.</li>
+  <li><b>Comparing MSE across different targets.</b> An MSE of 4 is tiny for house prices in thousands and huge for a 1-to-5 rating. Compare RMSE in the same units, or use R².</li>
+  <li><b>Reading MSE as "typically off by".</b> It is in squared units. An MSE of 0.25 means typically off by about √0.25 = 0.5, not 0.25.</li>
+  <li><b>Mixing up SSE and MSE.</b> SSE grows with the number of rows, MSE does not. Libraries differ: check whether a loss is summed or averaged before comparing numbers or setting a learning rate.</li>
+</ul>
+
+<h2>10 · Where this shows up in <em>ML</em></h2>
+<ul class="tight">
+  <li><b>Linear regression</b> is "find the w and b with the smallest MSE". scikit-learn's <code>LinearRegression</code> solves it exactly, and <code>mean_squared_error</code> and <code>mean_absolute_error</code> score any model.</li>
+  <li><b>Neural networks for numbers</b>, like forecasting demand or predicting a price, end with one neuron and are trained on MSE, MAE or Huber.</li>
+  <li><b>GenAI:</b> diffusion image models minimise an MSE on noise, and knowledge distillation often matches a small model's outputs to a big one's with MSE.</li>
+</ul>
+
+<h2>11 · Practice <em>problems</em></h2>
+<div id="probs"></div>
+
+<h2>12 · Interview <em>questions</em></h2>
+<details><summary>When would you choose MAE over MSE?</summary><div class="ans">When the data has outliers you do not trust, or when every unit of error really costs the same. MSE squares errors, so one bad point can dominate the loss and drag the model towards it. MAE charges by distance, so it is robust and its best constant is the median rather than the mean. The cost is maths: MAE has a corner at 0 where the slope jumps, and its slope does not shrink near the answer, so optimisers can bounce. Huber loss is the usual compromise: squared near 0, linear far away.</div></details>
+<details><summary>Why square the errors instead of just adding them up?</summary><div class="ans">Adding signed errors lets positive and negative misses cancel, so a bad model can score 0. Squaring removes the sign, and it also has three useful properties. It is smooth everywhere, so it has a clean derivative, −(2/n) Σ eᵢxᵢ for a weight. For a linear model it makes the loss a single bowl with one minimum, which least squares solves exactly. And it is maximum likelihood when the noise is Gaussian. The downside is sensitivity to outliers.</div></details>
+
+<h2>13 · <em>Recap</em></h2>
+<ul class="tight">
+  <li>A loss turns many errors into one number: 0 is perfect, bigger is worse.</li>
+  <li>MAE averages the lengths |e|. MSE averages the squares e², so big misses cost far more.</li>
+  <li>In NumPy: <code>np.abs(err).mean()</code> and <code>(err ** 2).mean()</code>. Training means changing w and b to make this number smaller, which is what the rest of Part 2 is about.</li>
+</ul>
+
+<nav class="lnav" id="lnav" aria-label="Lesson navigation"></nav>
+</div>
+
+<script src="../roadmap.js"></script>
+<script src="../assets/lab.js"></script>
+<script>
+const { py, show, r1, sgn, col, tok: T } = GA;
+const X = [0.5, 1.0, 2.0, 2.5, 3.5], N = X.length;
+const START = { y: [1.0, 2.0, 1.5, 3.0, 3.0], w: 0.5, b: 1.0 };
+const S = { y: [...START.y], w: START.w, b: START.b, step: 5, playing: false,
+  focus: null, predicting: false, guess: null, ghost: null, broken: null, manual: false, fresh: -1 };
+const NSTEPS = 6, LAST = NSTEPS - 1;
+const sub = ['₁', '₂', '₃', '₄', '₅'];
+const d1 = v => show(v, 1), d2 = v => show(v, 2), d4 = v => show(v, 4), sg2 = v => py(v, 2, true).replace('-', '−');
+
+// numpy's mean on a short float array adds the first element to the sum of the rest
+const mean = a => { let r = 0; for (let i = 1; i < a.length; i++) r += a[i]; return (a[0] + r) / a.length; };
+// the one computation everything on the page uses (same operations as the Python)
+function compute(y = S.y, w = S.w, b = S.b) {
+  const yh = X.map(x => w * x + b), e = y.map((v, i) => v - yh[i]);
+  const a = e.map(Math.abs), s = e.map(v => v * v);
+  const mse = mean(s);
+  return { yh, e, a, s, me: mean(e), mae: mean(a), mse, rmse: Math.sqrt(mse) };
+}
+const total = a => a.reduce((t, v) => t + v, 0);
+
+// ---------- sliders ----------
+const sliders = [];
+const box1 = document.getElementById('sliders'), box2 = document.getElementById('sliders2');
+function changed() { panel.exit(); stop(); S.step = LAST; S.manual = false; penK = null; render(); penNote(); }
+function slider(box, k, label, lo, hi, full) {
+  sliders.push(GA.slider({ box, id: `s-${k}${box === box1 ? '' : '-2'}`, label, min: lo, max: hi, tint: k !== 'y4', full,
+    get: () => (k === 'y4' ? S.y[4] : S[k]),
+    set: v => { if (k === 'y4') S.y[4] = v; else S[k] = v; changed(); },
+    before: markGhost }));
+}
+slider(box1, 'w', 'w (slope)', -2, 2); slider(box1, 'b', 'b (intercept)', -1, 4);
+slider(box2, 'w', 'w (slope)', -2, 2); slider(box2, 'b', 'b (intercept)', -1, 4); slider(box2, 'y4', 'y₅ (point 5)', 0, 5, true);
+function renderSliders() { for (const s of sliders) s.sync(); }
+
+// ---------- the scatter plot: points, line, error lines and error squares ----------
+const fit = document.getElementById('fit');
+const U = 70, PL = 30, PT = 10, PW = 4 * U, PH = 5 * U;
+const PX = x => PL + x * U, PY = y => PT + (5 - y) * U;
+function renderFit(R) {
+  const st = S.step, all = !S.playing && !S.manual, F = S.focus, H = S.predicting;
+  const pop = (k, i = 0, c = 'pop') => (S.fresh === k ? ` class="${c}" style="animation-delay:${i * 90}ms"` : '');
+  const showLine = all || st >= 1, showErr = (all || st >= 2) && !H, showSq = (all || st >= 4) && !H;
+  let h = `<defs><clipPath id="clipFit"><rect x="${PL}" y="${PT}" width="${PW}" height="${PH}"/></clipPath>
+    <filter id="gl" filterUnits="userSpaceOnUse" x="0" y="0" width="324" height="390"><feGaussianBlur stdDeviation="2.5" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>`;
+  for (let v = 0; v <= 5; v++) h += `<line class="grid" x1="${PL}" x2="${PL + PW}" y1="${PY(v)}" y2="${PY(v)}"/><text class="tk" x="${PL - 6}" y="${PY(v) + 3}" text-anchor="end">${v}</text>`;
+  for (let v = 0; v <= 4; v++) h += `<line class="grid" x1="${PX(v)}" x2="${PX(v)}" y1="${PT}" y2="${PT + PH}"/><text class="tk" x="${PX(v)}" y="${PT + PH + 14}" text-anchor="middle">${v}</text>`;
+  h += `<line class="ax" x1="${PL}" x2="${PL + PW}" y1="${PY(0)}" y2="${PY(0)}"/><line class="ax" x1="${PL}" x2="${PL}" y1="${PT}" y2="${PT + PH}"/>`;
+  h += `<text class="lab-t" x="${PL + PW}" y="${PT + PH + 28}" text-anchor="end">x</text><text class="lab-t" x="${PL + 6}" y="${PT + 14}">y</text>`;
+  h += `<g clip-path="url(#clipFit)">`;
+  const dim = i => (F !== null && F !== i ? 0.18 : 1);
+  if (showSq) X.forEach((x, i) => {
+    const e = R.e[i], side = Math.abs(e) * U; if (!side) return;
+    const left = x >= 2 ? PX(x) - side : PX(x), top = PY(Math.max(S.y[i], R.yh[i]));
+    h += `<rect${pop(4, i) || pop(5, i, 'flash')} x="${left}" y="${top}" width="${side}" height="${side}" fill="${col(e)}" fill-opacity="${F === i ? 0.32 : 0.16}" stroke="${col(e)}" stroke-width="${F === i ? 2 : 1}" opacity="${dim(i)}"/>`;
+  });
+  const gh = S.ghost;
+  if (gh && !H && (gh.w !== S.w || gh.b !== S.b)) h += `<line class="trail" x1="${PX(0)}" y1="${PY(gh.b)}" x2="${PX(4)}" y2="${PY(gh.w * 4 + gh.b)}" stroke="#b0b4ba" stroke-width="2" stroke-dasharray="5 5"/>`;
+  if (showLine) h += `<line${pop(1, 0, 'popx')} x1="${PX(0)}" y1="${PY(S.b)}" x2="${PX(4)}" y2="${PY(S.w * 4 + S.b)}" stroke="#70b8ff" stroke-width="3" stroke-linecap="round" filter="url(#gl)" style="cursor:ns-resize"/>`;
+  let labels = '';
+  if (showErr) X.forEach((x, i) => {
+    const e = R.e[i]; if (!e) return;
+    const strong = st === 2 || st === 3 || F === i;
+    h += `<line${pop(2, i, 'popy') || pop(3, i, 'flash')} x1="${PX(x)}" y1="${PY(S.y[i])}" x2="${PX(x)}" y2="${PY(R.yh[i])}" stroke="${col(e)}" stroke-width="${strong ? 3.5 : 2.2}" opacity="${dim(i)}"/>`;
+    const my = (PY(S.y[i]) + PY(R.yh[i])) / 2, tx = x >= 2 ? PX(x) + 7 : PX(x) - 7;
+    labels += `<text class="tk" x="${tx}" y="${my + 3}" text-anchor="${x >= 2 ? 'start' : 'end'}" style="fill:${col(e)};font-size:10px" opacity="${dim(i)}">${sg2(e)}</text>`;
+  });
+  if (showLine && !H) X.forEach((x, i) => { h += `<circle${pop(1, i + 2)} cx="${PX(x)}" cy="${PY(R.yh[i])}" r="4" fill="#0d1520" stroke="#70b8ff" stroke-width="2" opacity="${dim(i)}"/>`; });
+  h += `</g>` + labels;
+  X.forEach((x, i) => {
+    const lit = F === i || ((S.playing || S.manual) && st === 0);
+    h += `<g${pop(0, i)} data-f="${i}" style="cursor:pointer" opacity="${dim(i) === 1 ? 1 : 0.45}"><circle cx="${PX(x)}" cy="${PY(S.y[i])}" r="16" fill="transparent"/>
+      <circle cx="${PX(x)}" cy="${PY(S.y[i])}" r="${lit ? 8 : 6.5}" fill="#edeef0" stroke="${lit ? '#ffc53d' : '#0d1520'}" stroke-width="${lit ? 3 : 2}"/></g>`;
+  });
+  fit.innerHTML = h;
+}
+
+// drag the line (changes b) or a point (changes its y); a tap without moving follows that point
+(function dragFit() {
+  let drag = null;
+  const toData = e => { const pt = fit.createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY; const q = pt.matrixTransform(fit.getScreenCTM().inverse()); return { x: (q.x - PL) / U, y: 5 - (q.y - PT) / U }; };
+  fit.addEventListener('pointerdown', e => {
+    const d = toData(e);
+    let best = -1, bd = 0.3;
+    X.forEach((x, i) => { const dd = Math.hypot(x - d.x, S.y[i] - d.y); if (dd < bd) { bd = dd; best = i; } });
+    drag = { pt: best, y0: d.y, b0: S.b, moved: false, cx: e.clientX, cy: e.clientY };
+    fit.setPointerCapture(e.pointerId);
+  });
+  fit.addEventListener('pointermove', e => {
+    if (!drag) return;
+    if (!drag.moved && Math.hypot(e.clientX - drag.cx, e.clientY - drag.cy) < 4) return;
+    if (!drag.moved) { drag.moved = true; markGhost(); }
+    const d = toData(e);
+    if (drag.pt >= 0) { const v = r1(Math.min(5, Math.max(0, d.y))); if (v !== S.y[drag.pt]) { markGhost(); S.y[drag.pt] = v; changed(); } }
+    else { const v = r1(Math.min(4, Math.max(-1, drag.b0 + d.y - drag.y0))); if (v !== S.b) { markGhost(); S.b = v; changed(); } }
+  });
+  const up = () => { if (drag && !drag.moved && drag.pt >= 0) setFocus(drag.pt); drag = null; };
+  fit.addEventListener('pointerup', up);
+  fit.addEventListener('pointercancel', () => { drag = null; });
+})();
+
+function renderReadout(R) {
+  const H = S.predicting, st = S.step, all = !S.playing && !S.manual, gh = S.ghost;
+  document.getElementById('roMae').textContent = H || (!all && st < 3) ? '?' : d4(R.mae);
+  document.getElementById('roMse').textContent = H || (!all && st < 5) ? '?' : d4(R.mse);
+  document.getElementById('roMaeG').textContent = gh && !H && all && gh.mae !== R.mae ? 'was ' + d4(gh.mae) : '';
+  document.getElementById('roMseG').textContent = gh && !H && all && gh.mse !== R.mse ? 'was ' + d4(gh.mse) : '';
+  for (const id of ['roMaeG', 'roMseG']) restartAnim(document.getElementById(id));
+  document.getElementById('lossro').classList.toggle('hl-mae', !all && st === 3);
+  document.getElementById('lossro').classList.toggle('hl-mse', !all && st === 5);
+}
+function restartAnim(e) { e.classList.remove('ghost-t'); void e.offsetWidth; if (e.textContent) e.classList.add('ghost-t'); }
+
+// ---------- the formula ----------
+function renderMath(R) {
+  const st = S.step, H = S.predicting, F = S.focus, all = !S.playing && !S.manual;
+  const on = i => (F !== null ? F === i : false);
+  const tm = (i, html, v) => `<span class="tm tap ${v === undefined ? '' : sgn(v)}${on(i) ? ' hl' : ''}" data-f="${i}" role="button" tabindex="0">${html}</span>`;
+  const sym = X.map((_, i) => tm(i, `(y<sub>${i + 1}</sub> − ŷ<sub>${i + 1}</sub>)²`)).join(' + ');
+  const nums = X.map((_, i) => tm(i, `(${d1(S.y[i])} − ${H ? '?' : d2(R.yh[i])})²`, H ? undefined : R.e[i])).join(' + ');
+  const sqs = X.map((_, i) => tm(i, H || (!all && st < 4) ? '?' : d4(R.s[i]), H ? undefined : R.e[i])).join(' + ');
+  const abs = X.map((_, i) => tm(i, H || (!all && st < 3) ? '?' : d2(R.a[i]), H ? undefined : R.e[i])).join(' + ');
+  const gh = S.ghost, was = gh && !H && all && gh.mse !== R.mse ? ` <span class="ghost-t">(was ${d4(gh.mse)})</span>` : '';
+  const mseShow = H || (!all && st < 5) ? '?' : d4(R.mse), maeShow = H || (!all && st < 3) ? '?' : d4(R.mae);
+  document.getElementById('math').innerHTML =
+    `<div class="cap"><span>The math · tap a term</span><span>MSE = (1/n) Σ (yᵢ − ŷᵢ)²</span></div>
+     <div class="row formula">MSE = ⅕ [ ${sym} ]</div>
+     <div class="row">= ⅕ [ ${nums} ]</div>
+     <div class="row">= ⅕ [ ${sqs} ]</div>
+     <div class="row res">= <span class="tm${st === LAST && F === null ? ' hl' : ''}" id="mathz">${mseShow}</span>${was}</div>
+     <div class="row" style="margin-top:6px">MAE = ⅕ [ ${abs} ] = <b id="mathmae">${maeShow}</b></div>`;
+}
+
+// ---------- sentence ----------
+function sentence(R) {
+  const st = S.step, n = v => `<span class="n">${v}</span>`, F = S.focus;
+  if (S.predicting) return `Your turn: square each <mark>error</mark>, then average. What is the MSE?`;
+  if (F !== null) {
+    const i = F, e = R.e[i], tot = total(R.s), share = tot ? Math.round(R.s[i] / tot * 100) : 0;
+    if (!e) return `Point ${i + 1} is on the line: it adds nothing to the loss.`;
+    return `Point ${i + 1}: guess ${n(d2(R.yh[i]))}, truth ${n(d1(S.y[i]))}, <mark class="${e < 0 ? 'neg' : ''}">error</mark> ${n(sg2(e))}, ${n(share + '%')} of the squared error.`;
+  }
+  if (st === 0) return `Five <mark>points</mark>: the answers the line should hit.`;
+  if (st === 1) return `The line <mark>predicts</mark> ŷ = ${n(d1(S.w))}x + ${n(d1(S.b))} for each point.`;
+  if (st === 2) return `<mark>Errors</mark> are truth minus guess. Their plain mean, ${n(d4(R.me))}, lets signs cancel.`;
+  if (st === 3) return `Drop the signs, average the lengths: <mark>MAE</mark> = ${n(d4(R.mae))}.`;
+  if (st === 4) return `Square each error: big misses get big <mark>squares</mark>.`;
+  return `Average the areas: <mark>MSE</mark> = ${n(d4(R.mse))}.`;
+}
+
+// ---------- step list: what each step does and what it gives ----------
+const STEPS = [
+  ['The points', 'the true answers y we want to hit', R => S.y.map((v, i) => [`y${sub[i]} ${d1(v)}`])],
+  ['Predict', 'the line guesses ŷ = w·x + b for each point', R => R.yh.map((v, i) => [`ŷ${sub[i]} ${d2(v)}`, 'blue'])],
+  ['Errors', 'truth minus guess, e = y − ŷ', R => [...R.e.map(v => [sg2(v), sgn(v)]), [`plain mean ${d4(R.me)}`, 'muted']]],
+  ['MAE', 'drop the signs and average the lengths |e|', R => [[`MAE = ${d4(R.mae)}`, 'big blue']]],
+  ['Square', 'turn each error into a square of area e²', R => R.s.map((v, i) => [d4(v), sgn(R.e[i])])],
+  ['MSE', 'average the areas: that is the loss', R => [[`MSE = ${d4(R.mse)}`, 'big']]],
+];
+const stepsEl = document.getElementById('steps');
+stepsEl.addEventListener('click', e => { const li = e.target.closest('li[data-s]'); if (li) { stop(); S.focus = null; S.manual = true; document.getElementById('allSteps').open = false; go(+li.dataset.s); } });
+function chips(list) {
+  return list.map(([v, c], k) => `<span class="v ${c || ''}" style="animation-delay:${120 + k * 110}ms">${GA.esc(v)}</span>`).join('');
+}
+function renderSteps(R) {
+  const st = S.step, live = S.playing || S.manual, card = document.getElementById('stepCard');
+  const head = document.getElementById('stepHead'), body = document.getElementById('stepBody');
+  if (S.predicting) { head.textContent = 'Results hidden while you predict.'; body.innerHTML = ''; }
+  else if (!live) {
+    head.innerHTML = 'Press <b>›</b> to build the loss one step at a time.';
+    body.innerHTML = `<div class="vals">${chips([[`MAE = ${d4(R.mae)}`, 'big blue'], [`MSE = ${d4(R.mse)}`, 'big']])}</div>`;
+  } else {
+    const [t, what, res] = STEPS[st];
+    head.innerHTML = `Step <b>${st + 1}</b> of 6 · ${t}${st < LAST ? '<span>press › for the next</span>' : '<span>done</span>'}`;
+    body.innerHTML = `<p>${what}</p><div class="vals">${chips(res(R))}</div>`;
+  }
+  card.classList.toggle('on', live && !S.predicting);
+  if (S.fresh >= 0) { card.classList.remove('fresh'); void card.offsetWidth; card.classList.add('fresh'); }
+  stepsEl.innerHTML = STEPS.map(([t, what, res], i) => {
+    const state = !live ? 'done' : i === st ? 'on' : i < st ? 'done' : 'todo';
+    const vals = S.predicting ? '<span class="v">?</span>' : state === 'todo' ? '<em>not computed yet</em>' : chips(res(R));
+    return `<li data-s="${i}" class="${state}"><b>${i + 1} · ${t}</b><span>${what}</span><div class="vals">${vals}</div></li>`;
+  }).join('');
+}
+
+// ---------- code + terminal ----------
+const num = v => T(v < 0 ? 'nu neg' : 'nu', v.toFixed(1));
+function codeLines() {
+  const arr = (k, a) => { const t = [T('', `${k} = np.`), T('f', 'array'), T('', '([')]; a.forEach((v, i) => { if (i) t.push(T('', ', ')); t.push(num(v)); }); t.push(T('', '])')); return t; };
+  return [
+    [T('k', 'import'), T('', ' numpy '), T('k', 'as'), T('', ' np')],
+    [],
+    [...arr('x', X), T('c', '  # inputs')],
+    [...arr('y', S.y), T('c', '  # true answers')],
+    [T('', 'w = '), num(S.w), T('c', '  # slope')],
+    [T('', 'b = '), num(S.b), T('c', '  # intercept')],
+    [],
+    [T('', 'y_hat = w * x + b'), T('c', '  # predictions')],
+    [T('', 'err = y - y_hat'), T('c', '  # errors')],
+    [T('f', 'print'), T('', '('), T('s', '"errors:"'), T('', ', '), T('s', '", "'), T('', '.join('), T('s', 'f"{e:+.2f}"'), T('', ' '), T('k', 'for'), T('', ' e '), T('k', 'in'), T('', ' err))')],
+    [T('f', 'print'), T('', '('), T('s', 'f"mean error: {err.mean():.4f}"'), T('', ')')],
+    [T('f', 'print'), T('', '('), T('s', 'f"MAE: {np.abs(err).mean():.4f}"'), T('', ')')],
+    [T('f', 'print'), T('', '('), T('s', 'f"MSE: {(err ** 2).mean():.4f}"'), T('', ')')],
+    [T('f', 'print'), T('', '('), T('s', 'f"RMSE: {np.sqrt((err ** 2).mean()):.4f}"'), T('', ')')],
+  ];
+}
+const codeHL = { 0: [2, 3], 1: [4, 5, 7], 2: [8, 9, 10], 3: [11], 4: [12], 5: [12, 13] };
+const plainCode = () => GA.plain(codeLines());
+function outputLines(R) {
+  return [
+    'errors: ' + R.e.map(v => py(v, 2, true)).join(', '),
+    `mean error: ${py(R.me, 4)}`,
+    `MAE: ${py(R.mae, 4)}`,
+    `MSE: ${py(R.mse, 4)}`,
+    `RMSE: ${py(R.rmse, 4)}`,
+  ];
+}
+const SHOWN = [0, 0, 2, 3, 3, 5];
+const term = document.getElementById('term');
+function renderTerm(R) {
+  if (S.predicting) { term.innerHTML = `<span class="prompt">$ python loss.py</span>\n<span class="prompt">(output hidden while you predict)</span>`; return; }
+  const all = outputLines(R), shown = S.playing || S.manual ? SHOWN[S.step] : all.length;
+  const fresh = S.playing || S.manual ? shown - 1 : S.focus !== null ? 0 : -1;
+  term.innerHTML = `<span class="prompt">$ python loss.py</span>\n` +
+    all.slice(0, shown).map((l, i) => `<span class="out${i === fresh ? ' new' : ''}">${GA.esc(l)}</span>`).join('') +
+    (shown < all.length ? '<span class="cursor"></span>' : '');
+}
+function renderCode() {
+  const hl = S.focus === null ? codeHL[S.step] : [3, 7, 8];
+  if (!panel || !panel.editing) document.getElementById('code').innerHTML = GA.codeHTML(codeLines(), hl);
+}
+
+// ---------- table, walkthrough, bridge ----------
+function renderTable(R) {
+  const H = S.predicting, q = (v, f) => (H ? '?' : f(v));
+  const fr = i => (S.focus === i ? ' class="focus"' : '');
+  document.getElementById('tbl').innerHTML = `<tr><th>i</th><th>x</th><th>y</th><th>ŷ</th><th>e</th><th>e²</th></tr>` +
+    X.map((x, i) => `<tr data-f="${i}"${fr(i)}><td>${i + 1}</td><td>${d1(x)}</td><td>${d1(S.y[i])}</td><td>${q(R.yh[i], d2)}</td><td class="${H ? '' : sgn(R.e[i])}">${q(R.e[i], sg2)}</td><td>${q(R.s[i], d4)}</td></tr>`).join('') +
+    `<tr class="total"><td colspan="4">MAE, mean of |e|</td><td colspan="2" id="tblmae">${q(R.mae, d4)}</td></tr>` +
+    `<tr class="total"><td colspan="4">MSE, mean of e²</td><td colspan="2" id="tblz">${q(R.mse, d4)}</td></tr>`;
+  for (const id of ['sqlw', 'sqlw2']) document.getElementById(id).textContent = S.w.toFixed(1);
+  for (const id of ['sqlb', 'sqlb2']) document.getElementById(id).textContent = S.b.toFixed(1);
+  if (H) {
+    document.getElementById('walk').innerHTML = '<li class="muted">Hidden while you predict. Press Reveal in the lab.</li>';
+    document.getElementById('bridgez').textContent = '?'; document.getElementById('bridgemae').textContent = '?'; return;
+  }
+  document.getElementById('walk').innerHTML =
+    X.map((x, i) => `<li>Point ${i + 1}: ŷ = <span class="mono">${d1(S.w)} × ${d1(x)} + ${d1(S.b)} = ${d2(R.yh[i])}</span>, error = <span class="mono">${d1(S.y[i])} − ${d2(R.yh[i])} = ${sg2(R.e[i])}</span>, squared <span class="mono">${d4(R.s[i])}</span>.</li>`).join('') +
+    `<li>Average the lengths: <span class="mono">MAE = (${R.a.map(d2).join(' + ')}) / 5 = ${d4(R.mae)}</span>.</li>` +
+    `<li>Average the squares: <span class="mono">MSE = (${R.s.map(d4).join(' + ')}) / 5 = ${d4(R.mse)}</span>.</li>` +
+    `<li>Take the root to get back to the units of y: <span class="mono">RMSE = √${d4(R.mse)} = ${d4(R.rmse)}</span>.</li>`;
+  document.getElementById('bridgez').textContent = d4(R.mse);
+  document.getElementById('bridgemae').textContent = d4(R.mae);
+}
+
+// ---------- section 5: the two penalty curves ----------
+const pen = document.getElementById('pen');
+function renderPen(R) {
+  const L = 40, Rr = 344, Tp = 14, B = 226, E = 3, P = 9;
+  const EX = e => L + (e + E) / (2 * E) * (Rr - L), PY2 = p => B - p / P * (B - Tp);
+  let h = `<defs><clipPath id="clipPen"><rect x="${L}" y="${Tp - 4}" width="${Rr - L}" height="${B - Tp + 4}"/></clipPath></defs>`;
+  for (let p = 0; p <= 9; p += 3) h += `<line class="grid" x1="${L}" x2="${Rr}" y1="${PY2(p)}" y2="${PY2(p)}"/><text class="tk" x="${L - 6}" y="${PY2(p) + 3}" text-anchor="end">${p}</text>`;
+  for (let e = -3; e <= 3; e++) h += `<text class="tk" x="${EX(e)}" y="${B + 14}" text-anchor="middle">${show(e, 0)}</text>`;
+  h += `<line class="ax" x1="${L}" x2="${Rr}" y1="${B}" y2="${B}"/><line class="ax" x1="${EX(0)}" x2="${EX(0)}" y1="${Tp}" y2="${B}"/>`;
+  h += `<text class="lab-t" x="${Rr}" y="${B + 30}" text-anchor="end">error e</text><text class="lab-t" x="${L + 4}" y="${Tp + 4}">penalty</text>`;
+  let sq = '', ab = '';
+  for (let k = 0; k <= 120; k++) { const e = -E + 2 * E * k / 120; sq += `${k ? 'L' : 'M'}${EX(e).toFixed(1)} ${PY2(e * e).toFixed(1)}`; }
+  ab = `M${EX(-E)} ${PY2(E)} L${EX(0)} ${PY2(0)} L${EX(E)} ${PY2(E)}`;
+  h += `<g clip-path="url(#clipPen)"><path d="${sq}" fill="none" stroke="#ffc53d" stroke-width="2.6"/><path d="${ab}" fill="none" stroke="#70b8ff" stroke-width="2.6"/>`;
+  R.e.forEach((e, i) => {
+    const me = i === 4, ce = Math.max(-E, Math.min(E, e)), x = EX(ce);
+    h += `<line x1="${x}" x2="${x}" y1="${B}" y2="${PY2(Math.min(P, ce * ce))}" stroke="#b0b4ba" stroke-dasharray="3 4" opacity="${me ? 0.9 : 0.35}"/>`;
+    h += `<circle cx="${x}" cy="${PY2(Math.abs(ce))}" r="${me ? 6 : 4}" fill="#70b8ff" opacity="${me ? 1 : 0.6}"/>`;
+    h += `<circle cx="${x}" cy="${PY2(Math.min(P, ce * ce))}" r="${me ? 6 : 4}" fill="#ffc53d" opacity="${me ? 1 : 0.6}"/>`;
+  });
+  h += `</g>`;
+  const e5 = R.e[4], ce5 = Math.max(-E, Math.min(E, e5)), right = ce5 < 1.2;
+  h += `<text class="tk" x="${EX(ce5) + (right ? 10 : -10)}" y="${PY2(Math.min(P, ce5 * ce5)) - 8}" text-anchor="${right ? 'start' : 'end'}" style="fill:#edeef0;font-size:11px">point 5${Math.abs(e5) > E ? ' (off the chart)' : ''}</text>`;
+  h += `<text class="tk" x="${Rr - 4}" y="${PY2(8.4)}" text-anchor="end" style="fill:#ffc53d;font-size:11px">e² (MSE)</text><text class="tk" x="${Rr - 4}" y="${PY2(3) - 8}" text-anchor="end" style="fill:#70b8ff;font-size:11px">|e| (MAE)</text>`;
+  pen.innerHTML = h;
+  document.getElementById('penSentence').innerHTML = penText(R);
+}
+function penText(R) {
+  if (S.predicting) return 'Numbers hidden while you predict.';
+  const ts = total(R.s), ta = total(R.a), n = v => `<span class="n">${v}</span>`;
+  if (!ta) return 'Every point is on the line: both losses are exactly 0.';
+  const e = R.e[4], sMse = Math.round(R.s[4] / ts * 100), sMae = Math.round(R.a[4] / ta * 100);
+  return `Point 5 misses by ${n(show(Math.abs(e), 2))}. That is ${n(sMae + '%')} of all the <mark>absolute</mark> error, but ${n(sMse + '%')} of all the <mark>squared</mark> error.`;
+}
+// Play pulls the real point 5 from y = 3.0 up to 5.0, so the lab, the code and the output move with it.
+// Each step (Play or ‹ ›) says what changed for point 5 since the step before.
+let penBack = null, penK = null, penPrev = null;
+GA.stepper('penPlay', { ms: 4400, steps: 20, frame: (t, manual) => {
+  if (manual) { penBack = null; stop(); panel.exit(); S.focus = null; S.step = LAST; S.manual = false; }
+  else if (penBack === null) { penBack = S.y[4]; stop(); panel.exit(); S.focus = null; S.step = LAST; S.manual = false; }
+  const k = Math.round(t * 20), v = r1(3 + 2 * t);
+  if (k === penK && !manual) return;
+  const R0 = compute();
+  penPrev = penK === null ? null : { y: S.y[4], e: R0.e[4], a: R0.a[4], s: R0.s[4] };
+  penK = k; S.y[4] = v; render(); penNote(true);
+}, end: () => { if (penBack !== null) { S.y[4] = penBack; penBack = null; } penK = null; render(); penNote(); } });
+function penNote(fresh) {
+  const box = document.getElementById('penNote');
+  if (penK === null || S.predicting) { box.innerHTML = '<span class="muted">Press <b>›</b> to move point 5 up by 0.1 at a time and see what each loss charges for it.</span>'; box.classList.remove('fresh'); return; }
+  const R = compute(), e = R.e[4], P = penPrev, ts = total(R.s), ta = total(R.a);
+  const dl = (now, was, f) => (P ? `<i class="${now - was > 1e-12 ? 'up' : now - was < -1e-12 ? 'down' : ''}">${py(now - was, f, true).replace('-', '−')}</i>` : '<i></i>');
+  const ds = P ? Math.abs(R.s[4] - P.s) : 0, da = P ? Math.abs(R.a[4] - P.a) : 0;
+  box.innerHTML = `<div class="sn-h">Step <b>${penK}</b> of 20 · y₅ = <b>${d1(S.y[4])}</b>${P ? ` (was ${d1(P.y)})` : ''}</div>
+    <div class="sn-r"><span>error e</span><b>${sg2(e)}</b>${dl(e, P && P.e, 2)}</div>
+    <div class="sn-r mae"><span>MAE charges |e|</span><b>${d2(R.a[4])}</b>${dl(R.a[4], P && P.a, 2)}</div>
+    <div class="sn-r mse"><span>MSE charges e²</span><b>${d4(R.s[4])}</b>${dl(R.s[4], P && P.s, 4)}</div>
+    <p>${da > 1e-9 ? `|e| moved by ${show(da, 2)}, e² moved by ${show(ds, 4)}: ${ds > da + 1e-9 ? 'the square grew faster than the line, and it speeds up every step.' : 'the square moved less than the line, because the miss is still under 0.5.'} ` : ''}Point 5 is now ${ta ? Math.round(R.a[4] / ta * 100) : 0}% of the absolute error and ${ts ? Math.round(R.s[4] / ts * 100) : 0}% of the squared error.</p>`;
+  if (fresh) { box.classList.remove('fresh'); void box.offsetWidth; box.classList.add('fresh'); }
+}
+
+// ---------- practice problems (answers computed, not typed) ----------
+function ols(y) {
+  const mx = total(X) / N, my = total(y) / N;
+  let sxy = 0, sxx = 0; X.forEach((x, i) => { sxy += (x - mx) * (y[i] - my); sxx += (x - mx) ** 2; });
+  const w = sxy / sxx, b = my - w * mx;
+  return { w, b, mse: compute(y, w, b).mse };
+}
+function renderProblems(R) {
+  const probs = document.getElementById('probs');
+  if (!probs.dataset.built) {
+    probs.dataset.built = '1';
+    const p1 = { e: [2 - 3, 4 - 1] }, p1mse = (p1.e[0] ** 2 + p1.e[1] ** 2) / 2, p1mae = (Math.abs(p1.e[0]) + Math.abs(p1.e[1])) / 2;
+    const p3 = [1, 1, 1, 1, 6], p3mae = total(p3) / 5, p3mse = total(p3.map(v => v * v)) / 5, p3share = Math.round(36 / total(p3.map(v => v * v)) * 100);
+    const best = ols(START.y);
+    probs.innerHTML = `
+    <div class="prob"><div class="tag">By hand</div>
+      <p>True answers y = [2, 4], predictions ŷ = [3, 1]. Find each error, then the MAE and the MSE.</p>
+      <details><summary>Answer</summary><div class="ans">Errors: 2 − 3 = ${show(p1.e[0], 0)} and 4 − 1 = ${show(p1.e[1], 0)}. MAE = (1 + 3) / 2 = ${show(p1mae, 0)}. MSE = (1 + 9) / 2 = ${show(p1mse, 0)}. The miss of 3 gives 9 of the 10 units of squared error.</div></details></div>
+    <div class="prob"><div class="tag">Slider challenge</div>
+      <p>Using only w and b (leave the points where they are), get the MSE below 0.2050. Calculus says the very best line has w = ${show(best.w, 4)}, b = ${show(best.b, 4)} and MSE ${show(best.mse, 4)}, so you cannot go lower than that.</p>
+      <p class="live" id="chal"></p></div>
+    <div class="prob"><div class="tag">Outliers</div>
+      <p>Five absolute errors: 1, 1, 1, 1 and 6. Work out MAE and MSE. What share of the MSE does the last point cause?</p>
+      <details><summary>Answer</summary><div class="ans">MAE = 10 / 5 = ${show(p3mae, 0)}. MSE = (1 + 1 + 1 + 1 + 36) / 5 = ${show(p3mse, 0)}. The last point gives 36 of 40, which is ${p3share}% of the MSE, but only 6 of 10 (60%) of the MAE.</div></details></div>
+    <div class="prob"><div class="tag">Code reading</div>
+      <p>What does this print?</p>
+      <pre>err = np.array([0.5, -0.5])
+print(err.mean(), (err ** 2).mean())</pre>
+      <details><summary>Answer</summary><div class="ans"><code>${String(0.0.toFixed(1))} ${String((0.25))}</code>. The two errors cancel in the plain mean, while the squares are 0.25 each, so their mean is 0.25. This is why the plain mean error is useless as a loss.</div></details></div>
+    <div class="prob"><div class="tag">ML</div>
+      <p>A house-price model has MSE = 2,500,000,000 (prices in dollars). Your manager asks "how far off is it, typically?" What do you answer?</p>
+      <details><summary>Answer</summary><div class="ans">RMSE = √2,500,000,000 = ${Math.sqrt(2.5e9).toLocaleString('en-US')} dollars. MSE is in dollars squared, so take the root first. Also report MAE: if it is much smaller than the RMSE, a few big misses are inflating the RMSE.</div></details></div>
+    <div class="prob"><div class="tag">GenAI</div>
+      <p>You fine-tune a model to predict a 1-to-5 quality score for chatbot answers. A few labels are typos: 50 instead of 5. Which loss do you train with, and why?</p>
+      <details><summary>Answer</summary><div class="ans">MAE or Huber. With MSE a label of 50 makes an error around 45, whose square, about ${(45 * 45).toLocaleString('en-US')}, outweighs hundreds of normal examples, and the model bends towards the typos. MAE charges it 45, Huber with δ = 1 charges about ${show(1 * (45 - 0.5), 1)}. Better still, find and fix the bad labels.</div></details></div>`;
+  }
+  const ch = document.getElementById('chal'), moved = S.y.some((v, i) => v !== START.y[i]);
+  const solved = !moved && R.mse < 0.205;
+  ch.className = 'live' + (solved ? ' ok' : '');
+  ch.textContent = moved ? 'You moved a point. Press Reset to use the original five.' : S.predicting ? 'Current MSE = ?' : solved ? `Solved: MSE = ${d4(R.mse)} with w = ${d1(S.w)}, b = ${d1(S.b)}.` : `Current MSE = ${d4(R.mse)}`;
+}
+
+// ---------- play / step ----------
+let timer = null;
+const playBtn = document.getElementById('play');
+function stop() { S.playing = false; clearTimeout(timer); playBtn.textContent = 'Play'; }
+function go(step) { S.step = Math.max(0, Math.min(LAST, step)); S.fresh = S.step; render(); S.fresh = -1; }
+function tick() {
+  if (!S.playing) return;
+  if (S.step >= LAST) { stop(); render(); scoreGuess(); return; }
+  go(S.step + 1);
+  timer = setTimeout(tick, 1700);
+}
+playBtn.onclick = () => {
+  if (S.playing) { stop(); render(); return; }
+  panel.exit(); S.focus = null; S.manual = false;
+  S.playing = true; playBtn.textContent = 'Pause';
+  go(0); timer = setTimeout(tick, 1700);
+};
+function resetAll() {
+  panel.exit(); stop(); markGhost();
+  S.y = [...START.y]; S.w = START.w; S.b = START.b; S.step = LAST; S.manual = false;
+  S.focus = null; S.predicting = false; S.broken = null; showPred(); showBreak(''); penK = null;
+  render(); penNote();
+}
+document.getElementById('reset').onclick = resetAll;
+document.querySelector('.reset2').onclick = resetAll;
+// ‹ › walk the steps by hand: the first › starts again from step 1
+function walk(dir) {
+  stop(); S.focus = null; document.getElementById('allSteps').open = false;
+  if (!S.manual) { S.manual = true; go(dir > 0 ? 0 : LAST - 1); } else go(S.step + dir);
+}
+document.getElementById('prev').onclick = () => walk(-1);
+document.getElementById('next').onclick = () => walk(1);
+const dots = document.getElementById('dots');
+for (let i = 0; i < NSTEPS; i++) dots.appendChild(document.createElement('i'));
+
+// ---------- linked highlighting ----------
+function setFocus(f) {
+  stop(); S.step = LAST; S.manual = false;
+  S.focus = S.focus === +f ? null : +f;
+  render();
+}
+for (const id of ['math', 'tbl']) {
+  const e = document.getElementById(id);
+  e.addEventListener('click', ev => { const t = ev.target.closest('[data-f]'); if (t) setFocus(t.dataset.f); });
+  e.addEventListener('keydown', ev => { const t = ev.target.closest('[data-f]'); if (t && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); setFocus(t.dataset.f); } });
+}
+
+// ---------- ghost trail ----------
+let ghostTimer = null;
+function markGhost() {
+  if (!S.ghost) { const R = compute(); S.ghost = { mse: R.mse, mae: R.mae, w: S.w, b: S.b }; }
+  clearTimeout(ghostTimer);
+  ghostTimer = setTimeout(() => { S.ghost = null; render(); }, 2200);
+}
+
+// ---------- tabs ----------
+for (const t of document.querySelectorAll('.tab-b')) t.addEventListener('click', () => {
+  for (const o of document.querySelectorAll('.tab-b')) {
+    const on = o === t;
+    o.setAttribute('aria-selected', String(on));
+    document.getElementById(o.dataset.tab).hidden = !on;
+  }
+});
+
+// ---------- predict, then reveal ----------
+const predOut = document.getElementById('predOut');
+function showPred() {
+  document.getElementById('predIdle').hidden = S.predicting;
+  document.getElementById('predAsk').hidden = !S.predicting;
+}
+document.getElementById('predStart').onclick = () => {
+  stop(); panel.exit(); S.focus = null; S.predicting = true; S.guess = null; S.step = LAST; S.manual = false;
+  predOut.textContent = ''; showPred(); render();
+  document.getElementById('guess').value = ''; document.getElementById('guess').focus();
+};
+document.getElementById('predReveal').onclick = () => {
+  const g = parseFloat(document.getElementById('guess').value);
+  if (!Number.isFinite(g)) { predOut.className = 'live'; predOut.textContent = 'Type a number first, like 0.3.'; return; }
+  S.guess = g; S.predicting = false; showPred();
+  predOut.className = 'live'; predOut.textContent = 'Watch the loss being built…';
+  S.playing = true; playBtn.textContent = 'Pause';
+  go(0); timer = setTimeout(tick, 1100);
+};
+document.getElementById('guess').addEventListener('keydown', e => { if (e.key === 'Enter') document.getElementById('predReveal').click(); });
+function scoreGuess() {
+  if (S.guess === null) return;
+  const m = compute().mse, off = Math.abs(S.guess - m);
+  const verdict = off < 0.0005 ? 'Exact.' : off < 0.01 ? 'Very close.' : off < 0.05 ? 'Close.' : 'Not yet. Find each error, square it, then average the five squares.';
+  predOut.className = 'live' + (off < 0.01 ? ' ok' : '');
+  predOut.textContent = `You said ${show(S.guess, 4)}. The real MSE is ${d4(m)}, off by ${show(off, 4)}. ${verdict}`;
+  S.guess = null;
+}
+
+// ---------- nudge: the slope of the loss ----------
+let nudgeK = 'w';
+const pick = document.getElementById('nudgePick');
+pick.innerHTML = ['w', 'b'].map((k, i) => `<button class="chip-b" data-k="${k}" aria-pressed="${i === 0}">${k}</button>`).join('');
+pick.addEventListener('click', e => {
+  const b = e.target.closest('.chip-b'); if (!b) return;
+  nudgeK = b.dataset.k;
+  for (const o of pick.children) o.setAttribute('aria-pressed', String(o === b));
+});
+document.getElementById('nudgeGo').onclick = () => {
+  if (!nudgeSaved) nudgeSaved = { step: S.step, focus: S.focus };
+  const h = 0.01, R = compute(), after = nudgeK === 'w' ? compute(S.y, S.w + h, S.b).mse : compute(S.y, S.w, S.b + h).mse;
+  const ratio = (after - R.mse) / h;
+  const grad = nudgeK === 'w' ? -2 / N * total(R.e.map((e, i) => e * X[i])) : -2 / N * total(R.e);
+  const formula = nudgeK === 'w' ? '−(2/n) Σ eᵢxᵢ' : '−(2/n) Σ eᵢ';
+  document.getElementById('nudgeOut').innerHTML =
+    `<div class="nrow"><span>MSE before</span><b>${d4(R.mse)}</b></div>
+     <div class="nrow"><span>MSE after ${nudgeK} + 0.01</span><b>${d4(after)}</b></div>
+     <div class="nrow"><span>change</span><b>${py(after - R.mse, 4, true).replace('-', '−')}</b></div>
+     <div class="nrow hl"><span>change ÷ 0.01</span><b>${show(ratio, 4)}</b></div>
+     <div class="nrow"><span>formula ${formula}</span><b>${show(grad, 4)}</b></div>
+     <p>That ratio is the <b>derivative</b> ∂MSE/∂${nudgeK}, the slope of the loss. ${Math.abs(grad) < 0.0005 ? `It is about 0: this ${nudgeK} is already at the bottom of the valley.` : grad > 0 ? `It is positive: raising ${nudgeK} makes the line worse, so training will lower it.` : `It is negative: raising ${nudgeK} makes the line better, so training will raise it.`} The small gap to the formula is there because 0.01 is not infinitely small (Lesson 2.3).</p>`;
+  stop(); S.step = LAST; S.manual = false; S.focus = null; render();
+};
+
+// undo the nudge: clear the result and give back the highlight you had before
+let nudgeSaved = null;
+const nudgeUndo = document.getElementById('nudgeUndo');
+document.getElementById('nudgeGo').addEventListener('click', () => {
+  document.getElementById('nudgeOut').insertAdjacentHTML('beforeend', '<p class="nudge-note">Your values did not change: the nudge is a what-if. Undo clears it.</p>');
+  nudgeUndo.hidden = false;
+});
+nudgeUndo.onclick = () => {
+  document.getElementById('nudgeOut').innerHTML = '';
+  nudgeUndo.hidden = true;
+  if (nudgeSaved) { S.step = nudgeSaved.step; S.focus = nudgeSaved.focus; nudgeSaved = null; }
+  render();
+};
+
+// ---------- break it ----------
+const brkOut = document.getElementById('brkOut2');
+function showBreak(msg) { brkOut.innerHTML = msg; document.getElementById('brkUndo').hidden = !S.broken; }
+function breakIt(change, msg) {
+  stop(); panel.exit(); markGhost();
+  if (!S.broken) S.broken = { y: [...S.y], w: S.w, b: S.b };
+  const before = compute(); change(); const after = compute();
+  S.focus = null; S.step = LAST; S.manual = false; render(); showBreak(msg(before, after));
+}
+const times = (a, b) => (a ? show(b / a, 1) + '×' : 'from zero');
+document.getElementById('brkOut').onclick = () => breakIt(() => { S.y[4] = 5.0; }, (A, B) =>
+  `<b>Point 5 moved up to 5.0.</b> MSE went from ${d4(A.mse)} to ${d4(B.mse)} (${times(A.mse, B.mse)}), MAE only from ${d4(A.mae)} to ${d4(B.mae)} (${times(A.mae, B.mae)}). One point now owns ${total(B.s) ? Math.round(B.s[4] / total(B.s) * 100) : 0}% of the MSE. Train on MSE and the line will tilt towards it.`);
+document.getElementById('brkCancel').onclick = () => breakIt(() => { S.y = [...START.y]; S.w = -1.0; S.b = 4.0; }, (A, B) =>
+  `<b>A line sloping the wrong way.</b> Its plain mean error is ${d4(B.me)}: the misses above and below cancel, so it looks perfect. MAE (${d4(B.mae)}) and MSE (${d4(B.mse)}) both show how bad it really is. Never use the signed average as a loss.`);
+document.getElementById('brkMean').onclick = () => breakIt(() => { S.y = [...START.y]; S.w = 0.0; S.b = 2.1; }, (A, B) =>
+  `<b>A flat line at the average y, ${d1(S.b)}.</b> It ignores x completely and still scores MSE ${d4(B.mse)}. This is the baseline: any model worth using must beat it. R² measures how much better you do than this line.`);
+document.getElementById('brkUndo').onclick = () => {
+  markGhost();
+  S.y = S.broken.y; S.w = S.broken.w; S.b = S.broken.b; S.broken = null;
+  render(); showBreak('Back to your numbers.');
+};
+
+// ---------- theory cards: live numbers ----------
+function renderTheory(R) {
+  const set = (id, v) => { document.getElementById(id).textContent = v; };
+  const y = S.y, my = total(y) / N, sorted = [...y].sort((a, b) => a - b), med = sorted[2];
+  const vr = mean(y.map(v => (v - my) ** 2));
+  set('th-sse', d4(total(R.s))); set('th-mse', d4(R.mse)); set('th-rmse', d4(R.rmse));
+  set('th-mean', d2(my)); set('th-var', d4(vr)); set('th-med', d1(med));
+  set('th-maemed', d4(mean(y.map(v => Math.abs(v - med))))); set('th-maemean', d4(mean(y.map(v => Math.abs(v - my)))));
+  set('th-gw', show(-2 / N * total(R.e.map((e, i) => e * X[i])), 4)); set('th-gb', show(-2 / N * total(R.e), 4));
+  const best = ols(y);
+  set('th-olsw', show(best.w, 4)); set('th-olsb', show(best.b, 4)); set('th-olsmse', d4(best.mse));
+  set('th-huber', d4(mean(R.a.map(a => (a <= 1 ? 0.5 * a * a : a - 0.5)))));
+  set('th-r2', vr ? show(1 - R.mse / vr, 3) : 'undefined, because every y is the same');
+}
+
+let panel = null;
+function render() {
+  const R = compute();
+  renderSliders(); renderSteps(R); renderFit(R); renderReadout(R); renderMath(R); renderCode(); renderTerm(R); renderTable(R); renderPen(R); renderProblems(R); renderTheory(R);
+  document.getElementById('sentence').innerHTML = sentence(R);
+  [...dots.children].forEach((d, i) => d.classList.toggle('on', i === S.step));
+  const atStart = S.w === START.w && S.b === START.b && S.y.every((v, i) => v === START.y[i]);
+  for (const b of document.querySelectorAll('#reset, .reset2')) b.disabled = atStart;
+}
+panel = GA.codePanel({
+  editor: document.getElementById('editor'), area: document.getElementById('area'),
+  runBtn: document.getElementById('runpy'), editBtn: document.getElementById('edit'),
+  check: document.getElementById('check'), code: plainCode,
+  expected: () => outputLines(compute()),
+  showOutput: text => { term.innerHTML = `<span class="prompt">$ python loss.py</span>\n` + text.split('\n').map(l => `<span class="out">${GA.esc(l)}</span>`).join(''); },
+  reset: render,
+});
+document.getElementById('pre1').textContent = `${show((-0.5) ** 2, 2)}. Minus times minus is plus, so a square is never negative. That is why squaring removes the sign of an error.`;
+document.getElementById('pre2').textContent = `${show(0.5 * 2 + 1, 1)}. Multiply 0.5 by 2, then add 1. Every prediction in this lesson is made this way.`;
+GA.notes();
+GA.theory();
+GA.menu('2.1', '../');
+GA.lessonNav('2.1', '../');
+render(); penNote();
+
+// used by build/check.mjs: compares every number the page shows with what Python printed
+window.__lab = {
+  code: plainCode,
+  terminal: () => [...term.querySelectorAll('.out')].map(e => e.textContent).join('\n'),
+  compare(out) {
+    const got = Object.fromEntries(out.trim().split('\n').map(l => [l.split(': ')[0], l.split(': ').pop()])), bad = [];
+    const seen = { 'MSE readout': ['roMse', 'MSE'], 'MSE formula': ['mathz', 'MSE'], 'MSE table': ['tblz', 'MSE'], 'MSE bridge': ['bridgez', 'MSE'],
+      'MAE readout': ['roMae', 'MAE'], 'MAE formula': ['mathmae', 'MAE'], 'MAE table': ['tblmae', 'MAE'], 'MAE bridge': ['bridgemae', 'MAE'] };
+    for (const [k, [id, key]] of Object.entries(seen)) {
+      const v = document.getElementById(id).textContent.replace('−', '-');
+      if (v !== got[key]) bad.push(`${k} shows ${v}, Python says ${got[key]}`);
+    }
+    return bad;
+  },
+};
+</script>
+</body>
+</html>
