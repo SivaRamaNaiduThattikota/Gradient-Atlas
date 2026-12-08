@@ -172,10 +172,54 @@
   </div>
 </div>
 
-<h2>6 · Step by step, in <em>words</em></h2>
+<h2>6 · Theory, in <em>depth</em></h2>
+<p class="muted">Open any card for the full story: where the idea comes from, the derivations, and what is used in practice today.</p>
+<div class="th-bar"><button class="ghost xall" data-scope="th11">Expand all</button></div>
+<div class="theory" id="th11">
+<details class="th"><summary><b>Where the neuron came from</b><span>1943, 1958, and the brain analogy</span></summary>
+<div class="thb">
+<p>In 1943 Warren McCulloch and Walter Pitts described the first mathematical neuron: weighted inputs added up and compared with a threshold. In 1958 Frank Rosenblatt built the perceptron, a machine that learned its weights from examples, and it is the direct ancestor of the neuron in this lesson.</p>
+<p><b>The analogy.</b> A brain neuron receives signals through its dendrites (the inputs x), each connection has a strength (the weights w), the cell has a firing threshold (the bias b moves it), and the output travels down the axon (z, then the activation in Lesson 1.2). It is a useful picture, but a loose one: real neurons are far more complicated.</p>
+</div></details>
+<details class="th"><summary><b>The same formula as vectors</b><span>Σ wᵢxᵢ + b is a dot product</span></summary>
+<div class="thb">
+<p>Collect the inputs into one list x = [x₁, x₂, x₃] and the weights into w = [w₁, w₂, w₃]. Multiply matching positions and add them up: that operation is called the <b>dot product</b>, written w · x.</p>
+<div class="deriv">z = w₁x₁ + w₂x₂ + w₃x₃ + b = Σ wᵢxᵢ + b = w · x + b</div>
+<p>With your sliders: w · x = <span class="mono" id="th-dot"></span>, plus b = <span class="mono" id="th-dotz"></span>.</p>
+<p>Papers often write wᵀx + b. The small ᵀ means "transpose": turn the column of weights into a row so the shapes line up for matrix multiplication (Lessons 1.4 and 4.4). In NumPy all of this is <code>w @ x + b</code>.</p>
+</div></details>
+<details class="th"><summary><b>The bias is just one more weight</b><span>Add a constant input of 1</span></summary>
+<div class="thb">
+<p>Add a fourth input that is always 1, and give it the weight b:</p>
+<div class="deriv">x' = [x₁, x₂, x₃, 1]     w' = [w₁, w₂, w₃, b]     z = w' · x'</div>
+<p>With your sliders: w' · x' = <span class="mono" id="th-aug"></span>, the same z as the lab. This trick lets some books and libraries treat the bias like any other weight, with one rule for updating all of them.</p>
+</div></details>
+<details class="th"><summary><b>What the neuron looks like in space</b><span>z = 0 is a line, a plane, a boundary</span></summary>
+<div class="thb">
+<p>All the input points where z is exactly 0 form a straight line (2 inputs), a flat plane (3 inputs) or a higher-dimensional flat sheet called a <b>hyperplane</b>. On one side z is positive, on the other negative. Lesson 1.3 draws this for two inputs and turns it into a classifier.</p>
+<p>The weights w point straight across that boundary (perpendicular to it), and the bias moves it. Its distance from the origin is |b| / ‖w‖, where ‖w‖ is the length of w, √(w₁² + w₂² + w₃²). With your sliders: ‖w‖ = <span class="mono" id="th-norm"></span>, so the boundary sits <span class="mono" id="th-dist"></span> from the origin.</p>
+</div></details>
+<details class="th"><summary><b>A neuron is linear regression</b><span>And the Power BI trend line</span></summary>
+<div class="thb">
+<p>Linear regression predicts y = w₁x₁ + … + b, the exact formula of this neuron. The only question is how to choose w and b. Ordinary least squares picks the values that make the sum of squared errors as small as possible (Lesson 2.1 draws those squares).</p>
+<p>When you add a linear trend line to a Power BI scatter chart, it is doing least squares for one input: one weight (the slope) and one bias (the intercept). Training a neuron with gradient descent reaches the same answer by walking downhill instead of solving an equation.</p>
+</div></details>
+<details class="th"><summary><b>Why the scale of inputs matters</b><span>Grams against kilograms</span></summary>
+<div class="thb">
+<p>If one input is a price in dollars (hundreds) and another is a rating (1 to 5), the weight for price must be tiny to keep its product reasonable. The size of a weight then says more about units than about importance.</p>
+<p>The usual fix is <b>standardising</b> every input: subtract its mean and divide by its standard deviation, so each column is centred on 0 with a spread of about 1. Weights become comparable, and gradient descent (Part 2) converges much faster. In Power BI terms it is like comparing measures as a percent of their average instead of in raw units.</p>
+</div></details>
+<details class="th"><summary><b>Counting parameters</b><span>From one neuron to GPT-2</span></summary>
+<div class="thb">
+<p>A neuron with n inputs has n weights and 1 bias: n + 1 parameters. A layer of m such neurons has m(n + 1).</p>
+<p>GPT-2 small has a layer that takes 768 numbers in and produces 3072 out: <span class="mono" id="th-gpt"></span> parameters in that single layer, every one of them a w or b like the ones on this page. The whole model has about 124 million.</p>
+</div></details>
+</div>
+
+<h2>7 · Step by step, in <em>words</em></h2>
 <ol id="walk" class="tight" style="padding-left:22px"></ol>
 
-<h2>7 · The Power BI / SQL <em>bridge</em></h2>
+<h2>8 · The Power BI / SQL <em>bridge</em></h2>
 <p>If you have written a measure that multiplies two columns and sums the result, you have already built a neuron. The inputs and weights are two columns of a small table, and the bias is a constant.</p>
 <div class="bridge">
   <pre><span class="c">-- DAX measure</span>
@@ -188,28 +232,28 @@ FROM inputs;</pre>
 </div>
 <p class="muted" style="margin-top:10px">With the current sliders both return <b class="mono" id="bridgez"></b>, the same number as the terminal.</p>
 
-<h2>8 · Common <em>mistakes</em></h2>
+<h2>9 · Common <em>mistakes</em></h2>
 <ul class="tight">
   <li><b>Treating the bias as an input.</b> It is not multiplied by anything. Set every x to 0 in the lab and z becomes exactly b.</li>
   <li><b>Reading a big weight as "this input matters most".</b> Only true if the inputs are on the same scale. An input measured in grams needs a tiny weight to have the same effect as one measured in kilograms.</li>
   <li><b>Thinking z is a probability.</b> z can be any number, like 4.7 or −12. Squashing it into a range is the activation's job (next lesson).</li>
 </ul>
 
-<h2>9 · Where this shows up in <em>ML</em></h2>
+<h2>10 · Where this shows up in <em>ML</em></h2>
 <ul class="tight">
   <li><b>Linear regression</b> is one neuron with no activation: z = w·x + b. The weights are the coefficients, the bias is the intercept.</li>
   <li><b>Logistic regression</b> is one neuron followed by a sigmoid (Lesson 1.2).</li>
   <li><b>An LLM</b> is mostly this operation repeated billions of times. A "7B parameter" model has about 7 billion numbers like w and b.</li>
 </ul>
 
-<h2>10 · Practice <em>problems</em></h2>
+<h2>11 · Practice <em>problems</em></h2>
 <div id="probs"></div>
 
-<h2>11 · Interview <em>questions</em></h2>
+<h2>12 · Interview <em>questions</em></h2>
 <details><summary>What does the bias do, and what goes wrong without it?</summary><div class="ans">The bias lets the neuron move its output up or down independently of the inputs. Without it, z is forced to be 0 whenever every input is 0, so the line (or plane) the neuron draws must pass through the origin. That is the same as fitting a linear regression with the intercept forced to zero: on most real data the fit gets worse. With a bias, the neuron can choose where its threshold sits.</div></details>
 <details><summary>Is a single neuron without an activation more powerful than linear regression?</summary><div class="ans">No. It is linear regression: z = w·x + b is the same formula. Stacking more of them without an activation does not help either, because a linear function of a linear function is still linear: W₂(W₁x + b₁) + b₂ = (W₂W₁)x + (W₂b₁ + b₂). The non-linear activation in Lesson 1.2 is what lets networks learn curves.</div></details>
 
-<h2>12 · <em>Recap</em></h2>
+<h2>13 · <em>Recap</em></h2>
 <ul class="tight">
   <li>A neuron computes z = Σ wᵢxᵢ + b: multiply, add, shift.</li>
   <li>Each weight is the slope of z along its input. The bias lifts the whole result.</li>
@@ -653,10 +697,22 @@ document.getElementById('brkUndo').onclick = () => {
   render(); showBreak('Back to your numbers.');
 };
 
+// ---------- theory cards: live numbers ----------
+function renderTheory(R) {
+  const set = (id, v) => { document.getElementById(id).textContent = v; };
+  set('th-dot', d2(R.sum)); set('th-dotz', d2(R.z));
+  let aug = 0; for (let i = 0; i < 3; i++) aug += S.w[i] * S.x[i]; aug += S.b * 1;
+  set('th-aug', d2(aug));
+  const norm = Math.sqrt(S.w.reduce((t, w) => t + w * w, 0));
+  set('th-norm', show(norm, 2));
+  set('th-dist', norm === 0 ? 'nowhere (all weights are 0, so there is no boundary)' : show(Math.abs(S.b) / norm, 2));
+  set('th-gpt', (768 * 3072 + 3072).toLocaleString('en-US'));
+}
+
 let panel = null;
 function render() {
   const R = compute(S.x, S.w, S.b);
-  renderSliders(); renderDiagram(R); renderMath(R); renderCode(); renderTerm(R); renderTable(R); renderPlot(R); renderProblems(R);
+  renderSliders(); renderDiagram(R); renderMath(R); renderCode(); renderTerm(R); renderTable(R); renderPlot(R); renderProblems(R); renderTheory(R);
   document.getElementById('sentence').innerHTML = sentence(R);
   [...dots.children].forEach((d, i) => d.classList.toggle('on', i === S.step));
   const atStart = S.b === START.b && S.x.every((v, i) => v === START.x[i]) && S.w.every((v, i) => v === START.w[i]);
@@ -672,6 +728,7 @@ panel = GA.codePanel({
 });
 document.getElementById('pre1').textContent = String(r1(0.6 * 0.5)) + '. Multiply 6 × 5 = 30, then move the decimal point two places.';
 GA.notes();
+GA.theory();
 GA.lessonNav('1.1', '../');
 render();
 

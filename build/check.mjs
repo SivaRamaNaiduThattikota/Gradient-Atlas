@@ -111,6 +111,14 @@ for (const [id, , , href] of lessons) {
     await page.click('#brkUndo'); await check('undo');
     if (await page.locator('#reset').isEnabled()) await page.click('#reset');
   }
+  if (await page.locator('.xall').count()) {
+    await page.locator('.xall').first().click();
+    const shut = await page.locator('details.th:not([open])').count();
+    if (shut) fails.push(`${id}: Expand all left ${shut} theory card(s) closed`);
+    const empty = await page.evaluate(() => [...document.querySelectorAll('.thb .mono[id]')].filter(e => !e.textContent.trim()).map(e => e.id));
+    if (empty.length) fails.push(`${id}: theory numbers not filled: ${empty.join(', ')}`);
+    await page.locator('.xall').first().click();
+  }
   const here = path.dirname(path.join(SITE, href));
   for (const a of await page.locator('a[href]').all()) {
     const h = (await a.getAttribute('href')).split('#')[0];

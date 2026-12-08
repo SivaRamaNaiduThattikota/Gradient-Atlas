@@ -143,5 +143,15 @@ const GA = (() => {
     return { sync };
   }
 
-  return { slider, lessonNav, py, show, r1, sgn, col, esc, notes, tok, plain, codeHTML, runPython, codePanel };
+  // theory cards: one button opens or closes every card in its section
+  function theory() {
+    for (const b of document.querySelectorAll('.xall')) {
+      const cards = () => [...document.querySelectorAll(`#${b.dataset.scope} details`)];
+      const label = () => { b.textContent = cards().every(d => d.open) ? 'Collapse all' : 'Expand all'; };
+      b.addEventListener('click', () => { const open = !cards().every(d => d.open); cards().forEach(d => { d.open = open; }); label(); });
+      cards().forEach(d => d.addEventListener('toggle', label));
+    }
+  }
+
+  return { theory, slider, lessonNav, py, show, r1, sgn, col, esc, notes, tok, plain, codeHTML, runPython, codePanel };
 })();

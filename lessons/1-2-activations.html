@@ -71,6 +71,7 @@
       <div class="dots" id="dots"></div>
     </div>
     <div class="fpick" id="fpick" role="group" aria-label="Choose an activation"></div>
+    <p class="fdef" id="fdef"></p>
     <div class="sliders" id="sliders" style="margin-top:12px"></div>
 
     <div class="tools">
@@ -189,10 +190,97 @@
   </div>
 </div>
 
-<h2>7 · Step by step, in <em>words</em></h2>
+<h2>7 · Theory, in <em>depth</em></h2>
+<p class="muted">Open any card for the full story: where the idea comes from, the derivations, and what is used in practice today.</p>
+<div class="th-bar"><button class="ghost xall" data-scope="th12">Expand all</button></div>
+<div class="theory" id="th12">
+<details class="th"><summary><b>Why it is called an activation</b><span>A brain neuron fires, or stays quiet</span></summary>
+<div class="thb">
+<p>A neuron in the brain collects electrical signals from other neurons. When the total passes a threshold it fires a pulse; otherwise it stays quiet. In 1943 Warren McCulloch and Walter Pitts wrote the first mathematical model of this: add up the weighted inputs, output 1 if the sum passes the threshold, otherwise 0.</p>
+<p>That rule is the step function, and "activation" became the name for whatever rule turns z into the neuron's output. The brain comparison is loose. Modern activations are chosen because they make training work, not because they copy biology.</p>
+</div></details>
+<details class="th"><summary><b>Step function</b><span>The original on/off switch, and why it was dropped</span></summary>
+<div class="thb">
+<p><b>Definition.</b> step(z) = 1 if z ≥ 0, otherwise 0. Only two outputs are possible.</p>
+<p><b>Slope.</b> 0 on both flat sides. At z = 0 it jumps, so the slope is not defined there.</p>
+<p><b>History.</b> Frank Rosenblatt's perceptron (1958) used it, with a simple learning rule: when an example is classified wrong, add or subtract the input from the weights.</p>
+<p><b>Why it disappeared.</b> Gradient descent (Part 2) decides which way to move each weight from slopes. A slope of 0 everywhere gives no direction at all, so the step cannot be trained through several layers. Every activation since is smooth, or at least has a usable slope almost everywhere.</p>
+</div></details>
+<details class="th"><summary><b>Sigmoid σ</b><span>Squash to 0…1, its slope derived step by step</span></summary>
+<div class="thb">
+<p><b>Definition.</b> σ(z) = 1 / (1 + e<sup>−z</sup>). The output is always strictly between 0 and 1 and never reaches either end.</p>
+<p><b>Key values.</b> σ(0) = <span class="mono" id="th-s0"></span>, σ(2) = <span class="mono" id="th-s2"></span>, σ(−2) = <span class="mono" id="th-sm2"></span>.</p>
+<p><b>Symmetry.</b> σ(−z) = 1 − σ(z). Check with your current z = <span class="mono" id="th-z"></span>: σ(−z) = <span class="mono" id="th-sym1"></span> and 1 − σ(z) = <span class="mono" id="th-sym2"></span>.</p>
+<p><b>The slope, derived.</b> Write σ(z) = (1 + e<sup>−z</sup>)<sup>−1</sup> and use the chain rule (Lesson 2.5):</p>
+<div class="deriv">σ′(z) = −(1 + e<sup>−z</sup>)<sup>−2</sup> · (−e<sup>−z</sup>)
+      = e<sup>−z</sup> / (1 + e<sup>−z</sup>)²
+      = [1 / (1 + e<sup>−z</sup>)] · [e<sup>−z</sup> / (1 + e<sup>−z</sup>)]
+      = σ(z) · (1 − σ(z))</div>
+<p>The last step works because e<sup>−z</sup> / (1 + e<sup>−z</sup>) = 1 − 1 / (1 + e<sup>−z</sup>). So the slope comes for free once you have a: just a(1 − a). It is largest at z = 0, where it equals <span class="mono" id="th-smax"></span>.</p>
+<p><b>Undoing it.</b> z = ln(a / (1 − a)), called the logit. This is how a probability turns back into a raw score.</p>
+<p><b>Weak points.</b> Saturation: at z = 5 the slope is already only <span class="mono" id="th-s5"></span>, so learning slows to a crawl. Not centred on 0: every output is positive, so all the inputs to the next layer share a sign, and that neuron's weights tend to all move up or all move down together, which makes training zigzag.</p>
+<p><b>A practical trap.</b> e<sup>−z</sup> overflows to infinity for very negative z (around z = −89 in 32-bit floats). Libraries use a safe form: 1 / (1 + e<sup>−z</sup>) when z ≥ 0, and e<sup>z</sup> / (1 + e<sup>z</sup>) when z &lt; 0. Same value, no overflow.</p>
+</div></details>
+<details class="th"><summary><b>tanh</b><span>Sigmoid's centred cousin</span></summary>
+<div class="thb">
+<p><b>Definition.</b> tanh(z) = (e<sup>z</sup> − e<sup>−z</sup>) / (e<sup>z</sup> + e<sup>−z</sup>). Output strictly between −1 and 1, and tanh(0) = 0.</p>
+<p><b>It is a stretched sigmoid.</b> tanh(z) = 2σ(2z) − 1. With your z = <span class="mono" id="th-z2"></span>: tanh(z) = <span class="mono" id="th-t1"></span> and 2σ(2z) − 1 = <span class="mono" id="th-t2"></span>.</p>
+<p><b>Slope.</b> 1 − tanh²(z). At z = 0 it is <span class="mono" id="th-tmax"></span>, four times sigmoid's best, but it still goes flat for large |z|.</p>
+<p><b>Why centred matters.</b> Outputs are positive and negative, averaging near 0, so the next layer does not get the all-same-sign problem sigmoid has. Before ReLU, tanh was the usual choice for hidden layers.</p>
+<p><b>Where it lives today.</b> Inside LSTM cells, and as the output of models that must produce values between −1 and 1, such as image generators whose pixels are scaled to that range.</p>
+</div></details>
+<details class="th"><summary><b>ReLU</b><span>Two straight pieces that won deep learning</span></summary>
+<div class="thb">
+<p><b>Definition.</b> ReLU(z) = max(0, z). Output from 0 upwards, with no ceiling.</p>
+<p><b>Slope.</b> 1 for z &gt; 0, 0 for z &lt; 0. At exactly 0 there is a corner and no single slope; frameworks such as PyTorch simply use 0 there.</p>
+<p><b>Why it won.</b> Vinod Nair and Geoffrey Hinton popularised it in 2010, and AlexNet (2012) reported reaching its target training error about six times faster with ReLU than with tanh. Three reasons: the slope stays 1 however large z gets (no saturation), max is far cheaper than an exponential, and about half the neurons output exactly 0 for a typical input, which keeps the network sparse.</p>
+<p><b>Weak point.</b> A neuron whose z is negative for every example has slope 0 everywhere it is used, so it never updates again: a dead ReLU. A too-large learning rate is a common cause.</p>
+</div></details>
+<details class="th"><summary><b>Modern variants</b><span>Leaky ReLU, GELU, Swish and SwiGLU, live</span></summary>
+<div class="thb">
+<p>Each keeps ReLU's shape for large positive z but changes what happens near and below 0, so the slope never dies completely.</p>
+<svg class="plot" id="variants" viewBox="0 0 360 220" role="img" aria-label="ReLU, Leaky ReLU, GELU and Swish compared"></svg>
+<table id="variantsTbl"></table>
+<ul class="tight">
+  <li><b>Leaky ReLU</b> (Maas and others, 2013): max(αz, z). A small slope α for negatives, usually 0.01. The plot uses 0.1 so you can see it.</li>
+  <li><b>GELU</b> (Hendrycks and Gimpel, 2016): z · Φ(z), where Φ is the bell-curve probability of being below z. A smooth ReLU that dips slightly below 0. GPT-2 and BERT use it, with the fast form 0.5z(1 + tanh(√(2/π)(z + 0.044715z³))), which is what the plot draws.</li>
+  <li><b>Swish / SiLU</b> (2017): z · σ(z). Very close to GELU in shape.</li>
+  <li><b>SwiGLU</b> (Shazeer, 2020): not a single curve but a gate. One linear layer goes through Swish and is multiplied by a second linear layer. Llama and PaLM use it in their MLP blocks.</li>
+</ul>
+<p class="muted">The marker follows the z slider in the lab (clamped to −4…4).</p>
+</div></details>
+<details class="th"><summary><b>Which activation goes where</b><span>Hidden layers and output layers need different ones</span></summary>
+<div class="thb">
+<table class="where">
+<tr><th>Place</th><th>Usual choice</th><th>Why</th></tr>
+<tr><td>Hidden layers, MLP or CNN</td><td>ReLU</td><td>Cheap, slope does not fade</td></tr>
+<tr><td>Hidden layers, transformers</td><td>GELU, SwiGLU</td><td>Smooth, train a little better at scale</td></tr>
+<tr><td>Output, predicting a number</td><td>none</td><td>Any value allowed, like a price</td></tr>
+<tr><td>Output, yes or no</td><td>sigmoid</td><td>0…1, read as a probability</td></tr>
+<tr><td>Output, several independent yes/no tags</td><td>sigmoid per tag</td><td>Each tag gets its own 0…1</td></tr>
+<tr><td>Output, one class out of many</td><td>softmax (Lesson 5.2)</td><td>Probabilities that add up to 1</td></tr>
+<tr><td>Output that must stay in −1…1</td><td>tanh</td><td>Exactly that range</td></tr>
+<tr><td>LSTM gates</td><td>sigmoid and tanh</td><td>"How much to let through" and "the new value"</td></tr>
+</table>
+</div></details>
+<details class="th"><summary><b>Why a few bends are enough</b><span>The universal approximation theorem, without the jargon</span></summary>
+<div class="thb">
+<p>In 1989 George Cybenko proved that one hidden layer of sigmoid neurons, with enough neurons, can get as close as you like to any continuous curve on a limited range. Later work (Hornik 1991, Leshno and others 1993) showed the same holds for almost any activation that is not a polynomial, ReLU included.</p>
+<p><b>The picture.</b> With ReLU, each hidden neuron adds one bend (section 6 shows two neurons making a ramp with two bends). Enough bends can trace any curve, the same way a Power BI line chart draws a smooth-looking curve from many short straight segments.</p>
+<p><b>What it does not say.</b> It does not say how many neurons you need (sometimes absurdly many), and it does not promise that training will find the right weights. That is why depth, good initialisation and good optimisers (Part 3) still matter.</p>
+</div></details>
+<details class="th"><summary><b>Vanishing gradients, in numbers</b><span>Why deep stacks of sigmoids stop learning</span></summary>
+<div class="thb">
+<p>Training sends a signal backwards through the network, and at every layer it is multiplied by that layer's activation slope (the chain rule, Lesson 2.5). Even in sigmoid's best case the slope is 0.25:</p>
+<table id="vanishTbl"></table>
+<p>After 10 sigmoid layers the signal reaching the first layer is under a millionth of its size, so the first layers barely change. A ReLU neuron that is active has slope exactly 1, so the product stays 1. This one table is most of the reason deep learning switched to ReLU.</p>
+</div></details>
+</div>
+
+<h2>8 · Step by step, in <em>words</em></h2>
 <ol id="walk" class="tight" style="padding-left:22px"></ol>
 
-<h2>8 · The Power BI / SQL <em>bridge</em></h2>
+<h2>9 · The Power BI / SQL <em>bridge</em></h2>
 <p>Each activation is a one-line calculated column on the neuron's z. If you have written an IF or a MAX in DAX, you have written an activation.</p>
 <div class="bridge">
   <pre><span class="c">-- DAX calculated columns</span>
@@ -208,7 +296,7 @@ FROM neuron;</pre>
 </div>
 <p class="muted" style="margin-top:10px" id="bridgeLine"></p>
 
-<h2>9 · Common <em>mistakes</em></h2>
+<h2>10 · Common <em>mistakes</em></h2>
 <ul class="tight">
   <li><b>Mixing up σ and Σ.</b> Small σ is sigmoid, a squashing curve. Big Σ is "add them all up". Same Greek letter, different jobs.</li>
   <li><b>Thinking ReLU is linear because it is made of straight pieces.</b> Each side is straight, but the corner at 0 is a bend, and stacking many corners can draw any shape.</li>
@@ -216,7 +304,7 @@ FROM neuron;</pre>
   <li><b>Using sigmoid in every hidden layer of a deep network.</b> Its slope is never more than <span id="maxSlope"></span>, so slopes multiplied through many layers shrink towards 0 and early layers stop learning (Lesson 3.4).</li>
 </ul>
 
-<h2>10 · Where this shows up in <em>ML</em></h2>
+<h2>11 · Where this shows up in <em>ML</em></h2>
 <ul class="tight">
   <li><b>Logistic regression</b> is one neuron plus a sigmoid: the output between 0 and 1 is read as "how likely is class 1".</li>
   <li><b>ReLU</b> is the default in hidden layers of MLPs and CNNs: cheap to compute and its slope does not fade for positive z.</li>
@@ -224,14 +312,14 @@ FROM neuron;</pre>
   <li><b>tanh and sigmoid</b> still live inside LSTM gates, where "how much to let through, from 0 to 1" is exactly what is needed.</li>
 </ul>
 
-<h2>11 · Practice <em>problems</em></h2>
+<h2>12 · Practice <em>problems</em></h2>
 <div id="probs"></div>
 
-<h2>12 · Interview <em>questions</em></h2>
+<h2>13 · Interview <em>questions</em></h2>
 <details><summary>Why do neural networks need non-linear activation functions?</summary><div class="ans">Without them every layer is a linear function, and a linear function of a linear function is still linear: W₂(W₁x + b₁) + b₂ = (W₂W₁)x + (W₂b₁ + b₂). A hundred layers would collapse into one, and the network could only draw straight lines (or flat planes). The activation adds a bend at every neuron, and many bends together can approximate any curve. Section 6 of this lesson shows the collapse live.</div></details>
 <details><summary>Why did ReLU replace sigmoid in the hidden layers of deep networks?</summary><div class="ans">Training multiplies slopes layer by layer. Sigmoid's slope is at most 0.25 and near 0 for large |z|, so after many layers the product is tiny and early layers barely learn (vanishing gradients). ReLU's slope is exactly 1 for every positive z, so the signal survives, and max(0, z) is also cheaper than an exponential. Its weakness is "dying ReLU": a neuron stuck with z below 0 has slope 0 and stops learning. Leaky ReLU and GELU fix that with a small slope for negative z.</div></details>
 
-<h2>13 · <em>Recap</em></h2>
+<h2>14 · <em>Recap</em></h2>
 <ul class="tight">
   <li>An activation turns z into a = f(z). It has no weights, only a shape.</li>
   <li>Sigmoid squashes to 0…1, tanh to −1…1, ReLU zeroes the negatives, step jumps from 0 to 1.</li>
@@ -666,11 +754,51 @@ document.getElementById('brkDead').onclick = () => breakIt(() => { S.f = 'relu';
   () => '<b>ReLU at z = −2.</b> a = 0 and the slope is 0. Nudge z and nothing changes at all, so this neuron cannot learn from this example. When it happens for every example it is called a dead ReLU.');
 document.getElementById('brkUndo').onclick = () => { markGhost(); S.z = S.broken.z; S.f = S.broken.f; S.broken = null; render(); showBreak('Back to your values.'); };
 
+// ---------- theory cards: live numbers ----------
+const gelu = z => 0.5 * z * (1 + Math.tanh(Math.sqrt(2 / Math.PI) * (z + 0.044715 * z ** 3)));
+const VAR = [
+  ['ReLU', z => Math.max(0, z), '#ffc53d'],
+  ['Leaky ReLU (α = 0.1)', z => Math.max(0.1 * z, z), '#71d083'],
+  ['GELU', gelu, '#baa7ff'],
+  ['Swish', z => z / (1 + Math.exp(-z)), '#70b8ff'],
+];
+function renderTheory() {
+  const sg = z => val('sigmoid', z).a, z = S.z, set = (id, v) => { document.getElementById(id).textContent = v; };
+  set('th-s0', d4(sg(0))); set('th-s2', d4(sg(2))); set('th-sm2', d4(sg(-2)));
+  set('th-z', d1(z)); set('th-z2', d1(z)); set('th-sym1', d4(sg(-z))); set('th-sym2', d4(1 - sg(z)));
+  set('th-smax', d4(val('sigmoid', 0).s)); set('th-s5', d4(val('sigmoid', 5).s));
+  set('th-t1', d4(Math.tanh(z))); set('th-t2', d4(2 * sg(2 * z) - 1)); set('th-tmax', d4(val('tanh', 0).s));
+  const L = 34, R = 350, Tp = 10, B = 190, X = t => L + (t + 4) / 8 * (R - L), Y = v => Tp + (4.2 - v) / 5 * (B - Tp);
+  let h = '';
+  for (const v of [-0.5, 0, 1, 2, 3, 4]) h += `<line class="grid" x1="${L}" x2="${R}" y1="${Y(v)}" y2="${Y(v)}"/><text class="tk" x="${L - 6}" y="${Y(v) + 3}" text-anchor="end">${show(v, v % 1 ? 1 : 0)}</text>`;
+  for (const t of [-4, -2, 0, 2, 4]) h += `<text class="tk" x="${X(t)}" y="${B + 14}" text-anchor="middle">${show(t, 0)}</text>`;
+  h += `<line class="ax" x1="${L}" x2="${R}" y1="${Y(0)}" y2="${Y(0)}"/><line class="ax" x1="${X(0)}" x2="${X(0)}" y1="${Tp}" y2="${B}"/>`;
+  const zc = Math.max(-4, Math.min(4, z));
+  for (const [name, f, c] of VAR) {
+    let d = ''; for (let i = 0; i <= 160; i++) { const t = -4 + i * 0.05; d += (i ? 'L' : 'M') + X(t).toFixed(1) + ' ' + Y(f(t)).toFixed(1); }
+    h += `<path d="${d}" stroke="${c}" stroke-width="2.2" fill="none"/><circle cx="${X(zc)}" cy="${Y(f(zc))}" r="4" fill="${c}"/>`;
+  }
+  h += `<line x1="${X(zc)}" x2="${X(zc)}" y1="${Tp}" y2="${B}" stroke="#b0b4ba" stroke-dasharray="2 4"/>`;
+  document.getElementById('variants').innerHTML = h;
+  document.getElementById('variantsTbl').innerHTML = `<tr><th>at z = ${d1(zc)}</th><th>output</th></tr>` +
+    VAR.map(([n, f, c]) => `<tr><td><span class="sw" style="background:${c}"></span>${n}</td><td>${d4(f(zc))}</td></tr>`).join('');
+  document.getElementById('vanishTbl').innerHTML = `<tr><th>layers</th><th>sigmoid, best case</th><th>ReLU, active</th></tr>` +
+    [1, 5, 10, 20].map(n => `<tr><td>${n}</td><td>${(0.25 ** n).toExponential(2)}</td><td>${(1 ** n).toFixed(0)}</td></tr>`).join('');
+  const half = show(val('sigmoid', 0).a, 1);
+  document.getElementById('fdef').innerHTML = {
+    step: '<b>step</b>: 1 if z ≥ 0, otherwise 0. Only two possible outputs.',
+    sigmoid: `<b>sigmoid</b>: squashes any z into 0…1. At z = 0 it gives ${half}.`,
+    tanh: '<b>tanh</b>: squashes any z into −1…1, centred on 0.',
+    relu: '<b>ReLU</b>: negatives become 0, positives pass through unchanged.',
+    none: '<b>none</b>: a = z. No bend at all.',
+  }[S.f];
+}
+
 let panel = null;
 function render() {
   for (const s of sliders) s.sync();
   for (const b of fpick.children) b.setAttribute('aria-pressed', String(b.dataset.pick === S.f));
-  renderPlot(); renderMath(); renderCode(); renderTerm(); renderTable(); renderTiles(); renderWalk(); renderChain(); renderProblems();
+  renderPlot(); renderMath(); renderCode(); renderTerm(); renderTable(); renderTiles(); renderWalk(); renderChain(); renderProblems(); renderTheory();
   document.getElementById('sentence').innerHTML = sentence();
   [...dots.children].forEach((d, i) => d.classList.toggle('on', i === S.step));
   const atStart = S.z === START.z && S.f === START.f && Object.keys(START.ch).every(k => S.ch[k] === START.ch[k]);
@@ -688,6 +816,7 @@ document.getElementById('pre2').textContent = `${1 / (1 + 1)}. Keep this one: it
 document.getElementById('pre3').textContent = `${Math.max(0, -3)}. max picks the bigger of the two. This is ReLU.`;
 document.getElementById('maxSlope').textContent = show(val('sigmoid', 0).s, 2);
 GA.notes();
+GA.theory();
 GA.lessonNav('1.2', '../');
 render();
 
