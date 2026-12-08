@@ -1,0 +1,598 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>2.7 Backpropagation step by step · Gradient Atlas</title>
+<meta name="description" content="Every partial derivative of a 2-2-1 network, in order. Forward values flow one way in blue, gradients flow back in red, every number shown.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <a class="brand" href="../index.html">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 5 Q13 34 24 5" fill="none" stroke="#ffc53d" stroke-width="2.2" stroke-linecap="round"/><circle cx="13" cy="15.6" r="3.4" fill="#edeef0"/></svg>
+    Gradient <em>Atlas</em>
+  </a>
+  <a class="crumb" href="../index.html#map">All lessons ›</a>
+</header>
+
+<section class="hero">
+  <div class="kicker">Part 2 · Learning from mistakes</div>
+  <h1>Back&shy;propagation, step by <em>step</em></h1>
+  <p class="lede">A real network has many weights, each reaching the loss through several links. Backpropagation gets every one of their slopes in a single sweep: run the network forwards once, then walk back from the loss, multiplying local rates as you go. Here is that sweep for a tiny 2-2-1 network, every number on screen.</p>
+  <div class="meta">
+    <div><b>Time</b><span>35 min</span></div>
+    <div><b>Level</b><span>After 2.6</span></div>
+    <div class="wide"><b>You will be able to</b><span>run a forward and a backward pass by hand, and say which forward numbers each gradient needs</span></div>
+  </div>
+</section>
+
+<h2>1 · <em>Definition</em></h2>
+<div class="card defn">
+  <p><b>Backpropagation</b> computes the gradient of the loss with respect to every weight of a network. It runs in two passes. The <b>forward pass</b> computes and stores every value from the inputs to the loss. The <b>backward pass</b> starts at the loss and works back node by node, using the chain rule: each node's gradient is the gradient of the node after it times the local rate between them.</p>
+  <p>One forward and one backward pass give all the partial derivatives, however many weights there are. Gradient descent (2.6) then uses them to update every weight at once.</p>
+  <p class="muted"><code>∂L/∂(node) = ∂L/∂(next node) × ∂(next node)/∂(node)</code></p>
+</div>
+
+<h2>2 · Prerequisite <em>check</em></h2>
+<details><summary>In 2.5, what were the three local rates of the chain w → z → a → L?</summary><div class="ans">dz/dw = x, da/dz = a(1 − a) and dL/da = 2(a − y). Multiplied, they gave dL/dw. This lesson does the same, for nine weights at once.</div></details>
+<details><summary>What is σ(0.45)? (A calculator answer is fine.)</summary><div class="ans" id="pre2"></div></details>
+
+<h2>3 · Every <em>symbol</em>, from scratch</h2>
+<div class="symbols">
+  <div class="sym"><div class="glyph">W1</div><div><h3>First-layer weights</h3><div class="say">say "W one"</div><p class="muted" style="margin:4px 0 0">A 2 × 2 matrix. Row i holds the two weights into hidden neuron i (Lesson 1.4). W1₁₂ goes from input 2 into neuron 1.</p><div class="bi">a small matrix visual</div></div></div>
+  <div class="sym"><div class="glyph">h</div><div><h3>Hidden activations</h3><div class="say">say "h"</div><p class="muted" style="margin:4px 0 0">h = σ(z1), the two hidden neurons' outputs. The output layer only sees these.</p><div class="bi">an intermediate measure</div></div></div>
+  <div class="sym"><div class="glyph">ŷ</div><div><h3>Output</h3><div class="say">say "y hat"</div><p class="muted" style="margin:4px 0 0">ŷ = w2 · h + b2, a plain weighted sum, no activation, so this network predicts a number.</p><div class="bi">the final measure</div></div></div>
+  <div class="sym"><div class="glyph">δ</div><div><h3>Delta</h3><div class="say">say "delta"</div><p class="muted" style="margin:4px 0 0">Shorthand for "∂L/∂ of this node". δ for z1 is ∂L/∂z1. Backprop is passing deltas backwards.</p><div class="bi">the sensitivity of the KPI to one step of the calculation</div></div></div>
+  <div class="sym"><div class="glyph">⊙</div><div><h3>Element-wise product</h3><div class="say">say "times, entry by entry"</div><p class="muted" style="margin:4px 0 0">Multiply matching entries: [a, b] ⊙ [c, d] = [ac, bd]. In NumPy, plain <code>*</code> on arrays.</p><div class="bi">a calculated column that multiplies two columns</div></div></div>
+  <div class="sym"><div class="glyph">⊗</div><div><h3>Outer product</h3><div class="say">say "outer product"</div><p class="muted" style="margin:4px 0 0">Every entry of one vector times every entry of another, giving a matrix. ∂L/∂W1 = δ ⊗ x: one gradient per weight.</p><div class="bi">a cross join, then a product per pair</div></div></div>
+</div>
+
+<h2>4 · The <em>lab</em></h2>
+<p class="muted">The computation graph of the network. Blue numbers under the nodes are forward values, red numbers above are gradients ∂L/∂(node), red numbers under the weights are ∂L/∂(weight). Press › to do the forward pass, then the backward pass, one step at a time. Tap any weight to select it and change it with the "selected" slider.</p>
+
+<div class="lab lab2">
+  <div class="left card">
+    <p class="sentence" id="sentence" aria-live="polite"></p>
+    <div class="stage"><svg class="plot plane viz big" id="viz" style="--voff:440px;--vasp:2.05" viewBox="0 0 820 400" role="img" aria-label="The computation graph of a 2-2-1 network with forward values and gradients"></svg></div>
+    <div class="lossro mini">
+      <div class="mae"><span>ŷ</span><b id="roY"></b></div>
+      <div class="mse"><span>L</span><b id="roL"></b></div>
+      <div class="mse"><span id="roSelN">∂L/∂W1₁₁</span><b id="roG"></b><i id="roGG"></i></div>
+    </div>
+    <div class="ctrl" style="margin-top:12px">
+      <button class="primary" id="play">Play</button>
+      <button id="prev" aria-label="Previous step">‹</button>
+      <button id="next" aria-label="Next step">›</button>
+      <button id="reset" class="ghost" aria-label="Reset to the starting values">↺ Reset</button>
+      <div class="dots" id="dots"></div>
+    </div>
+    <div class="sliders four" id="sliders" style="margin-top:12px"></div>
+  </div>
+
+  <div class="right"><div class="rin">
+    <div class="math" id="math" aria-label="The step's formula with the current numbers"></div>
+    <div class="stepcard" id="stepCard" aria-live="polite"><div class="sc-h" id="stepHead"></div><div class="sc-b" id="stepBody"></div></div>
+    <details class="allsteps" id="allSteps"><summary>All 9 steps</summary><ol class="steps" id="steps" aria-label="Every step and what it gives"></ol></details>
+    <div class="tools">
+      <div class="tabs" role="tablist">
+        <button role="tab" class="tab-b" data-tab="t-pred" aria-selected="true">Predict</button>
+        <button role="tab" class="tab-b" data-tab="t-nudge" aria-selected="false">Nudge</button>
+        <button role="tab" class="tab-b" data-tab="t-break" aria-selected="false">Break it</button>
+        <button class="i-btn" data-note="n-tools" aria-label="What these tools are for">i</button>
+      </div>
+      <div class="i-note" id="n-tools" hidden>
+        <span class="t">How to use the lab</span>
+        <ul>
+          <li><b>Predict, then reveal:</b> press "Hide the gradients and guess". Work out ∂L/∂w2₁ = 2(ŷ − y) · h₁ from the forward values, type it and press Reveal.</li>
+          <li><b>Tap to follow:</b> tap a weight on the graph or a row of the table to select it. Its path back to the loss lights up, and its gradient shows in the read-out.</li>
+          <li><b>Nudge:</b> add 0.01 to the selected weight and compare the measured change in L ÷ 0.01 with backprop's answer.</li>
+          <li><b>Break it:</b> "Saturate neuron 2" pushes it far into the sigmoid's flat part. "Zero the output weights" blocks every gradient into the first layer. "Input 2 of zero" kills one column of ∂L/∂W1. Undo restores your values.</li>
+          <li><b>Ghost trail:</b> after a change, "was …" under the selected gradient shows the old value for about 2 seconds.</li>
+        </ul>
+      </div>
+      <div class="tab-p" id="t-pred" role="tabpanel">
+        <p class="muted">Read the forward values, then hide the gradients and work out ∂L/∂w2₁ yourself.</p>
+        <div class="tool-row" id="predIdle"><button class="ghost" id="predStart">Hide the gradients and guess</button></div>
+        <div class="tool-row" id="predAsk" hidden>
+          <label for="guess" class="muted">Your ∂L/∂w2₁</label>
+          <input class="numin wide" id="guess" type="number" step="0.01" placeholder="0.00">
+          <button class="primary" id="predReveal">Reveal</button>
+        </div>
+        <p class="live" id="predOut" aria-live="polite"></p>
+      </div>
+      <div class="tab-p" id="t-nudge" role="tabpanel" hidden>
+        <p class="muted">Add 0.01 to the selected weight and check backprop's answer.</p>
+        <div class="tool-row"><button class="primary" id="nudgeGo">Nudge the selected weight +0.01</button><button class="ghost" id="nudgeUndo" hidden>↺ Undo nudge</button></div>
+        <div class="nudge-out" id="nudgeOut" aria-live="polite"></div>
+      </div>
+      <div class="tab-p" id="t-break" role="tabpanel" hidden>
+        <p class="muted">Block the backward flow in different places.</p>
+        <div class="tool-row">
+          <button class="ghost brk" id="brkSat">Saturate neuron 2</button>
+          <button class="ghost brk" id="brkW2">Zero the output weights</button>
+          <button class="ghost brk" id="brkX">Input 2 of zero</button>
+          <button class="ghost" id="brkUndo" hidden>Undo</button>
+        </div>
+        <p class="live" id="brkOut" aria-live="polite"></p>
+      </div>
+    </div>
+    <div class="editor" id="editor">
+      <div class="bar"><span class="tab">backprop.py</span><span class="sp"></span><button id="edit">Edit</button><button class="i-btn" data-note="n-code" aria-label="About this code">i</button></div>
+      <div class="i-note" id="n-code" hidden>
+        <span class="t">Reading this code</span>
+        <ul>
+          <li><b>The forward block</b> is Lesson 1.5 with two hidden neurons and no output activation. It keeps every value: the backward block needs them.</li>
+          <li><b>Each backward line</b> is "gradient of the next node × local rate". Read them bottom-up against the graph.</li>
+          <li><b>np.outer(d_z1, x)</b> builds the 2 × 2 gradient of W1: entry (i, j) is δᵢ × xⱼ.</li>
+          <li><b>v(…)</b> is a small helper that prints a vector with signs and four decimals.</li>
+        </ul>
+      </div>
+      <pre id="code"></pre>
+      <textarea id="area" hidden spellcheck="false" autocapitalize="off" aria-label="Edit the Python code"></textarea>
+    </div>
+    <div class="term">
+      <div class="bar"><span>Terminal</span><span class="sp"></span><button id="runpy">Run in real Python</button><button class="i-btn" data-note="n-py" aria-label="How the real Python works">i</button></div>
+      <div class="i-note" id="n-py" hidden>
+        <span class="t">How "Run in real Python" works</span>
+        <ul>
+          <li><b>Pyodide is Python compiled to WebAssembly</b>, running inside the page with NumPy.</li>
+          <li><b>It runs the exact code in the editor</b> and compares the output with the terminal line by line.</li>
+        </ul>
+        <p><b>Checked before publishing too:</b> the build runs this code for the starting values and 30 random slider states.</p>
+      </div>
+      <pre id="term"></pre>
+      <div class="check" id="check">Numbers above are computed live. Press "Run in real Python" to check them yourself.</div>
+    </div>
+    <div class="card">
+      <h3 style="display:flex;justify-content:space-between;align-items:center">Every weight and its gradient <button class="i-btn" data-note="n-tbl" aria-label="About the table">i</button></h3>
+      <div class="i-note" id="n-tbl" hidden>
+        <span class="t">Why a table?</span>
+        <p>Nine weights, nine gradients: this is the list gradient descent needs. Each row's gradient is a product of numbers from the graph, written out in the last column. Tap a row to select that weight.</p>
+      </div>
+      <div class="tblwrap"><table id="tbl"></table></div>
+    </div>
+  </div></div>
+</div>
+
+<h2>5 · See the math: train it with these <em>gradients</em></h2>
+<p>Backprop's nine numbers are exactly what gradient descent needs. This card starts from your network and repeats forward pass, backward pass, update. The red line is the loss after each step, the blue line is the prediction ŷ closing in on the target y.</p>
+<div class="card slope">
+  <p class="sentence" id="tSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="train" viewBox="0 0 400 260" role="img" aria-label="Loss and prediction over 30 training steps"></svg>
+  <div class="sliders two" id="sliders2"></div>
+  <div class="vplay-row"><button class="primary vplay" id="tPlay">▶ Play: 30 training steps</button><button class="vstep" data-for="tPlay" data-dir="-1" aria-label="Step back">‹</button><button class="vstep" data-for="tPlay" data-dir="1" aria-label="Step forward">›</button><button class="ghost reset2" aria-label="Reset to the starting values">↺ Reset</button></div>
+  <div style="margin-top:12px"><button class="i-btn" data-note="n-train" aria-label="What one training step does">i</button> <span class="muted" style="font-size:calc(14px * var(--ts))">What happens in one training step?</span></div>
+  <div class="i-note" id="n-train" hidden>
+    <span class="t">Forward, backward, update</span>
+    <p>One step is the whole lab in a loop: the forward pass gives ŷ and L, the backward pass gives the nine gradients, and every weight moves by −η times its own gradient. Then repeat from the new weights. Real training does exactly this, with millions of weights and a batch of examples instead of one.</p>
+  </div>
+</div>
+
+<h2>6 · Theory, in <em>depth</em></h2>
+<p class="muted">Open any card for the full story. Every number in them is computed from your sliders.</p>
+<div class="th-bar"><button class="ghost xall" data-scope="th27">Expand all</button></div>
+<div class="theory" id="th27">
+<details class="th"><summary><b>Who invented backpropagation</b><span>1970, 1974, 1986</span></summary>
+<div class="thb">
+<p>Seppo Linnainmaa described reverse-mode automatic differentiation, the general method, in his 1970 master's thesis. Paul Werbos applied it to neural networks in his 1974 PhD thesis. It became famous in 1986, when David Rumelhart, Geoffrey Hinton and Ronald Williams showed in Nature that it let multi-layer networks learn useful internal features.</p>
+<p>Every deep learning framework today is, at its core, a reverse-mode automatic differentiation engine.</p>
+</div></details>
+<details class="th"><summary><b>The whole backward pass, in deltas</b><span>Four lines</span></summary>
+<div class="thb">
+<div class="deriv">δ_out = ∂L/∂ŷ = 2(ŷ − y)
+∂L/∂w2 = δ_out · h          ∂L/∂b2 = δ_out
+δ_hid = (δ_out · w2) ⊙ h ⊙ (1 − h)
+∂L/∂W1 = δ_hid ⊗ x          ∂L/∂b1 = δ_hid</div>
+<p>With your numbers δ_out = <span class="mono" id="th-dout"></span> and δ_hid = <span class="mono" id="th-dhid"></span>. The pattern repeats for any number of layers: a layer's delta is the next layer's delta sent back through the weights, times the activation's slope.</p>
+</div></details>
+<details class="th"><summary><b>Multiply along, add across</b><span>When a node feeds several others</span></summary>
+<div class="thb">
+<p>Each input xⱼ feeds both hidden neurons, so a change in xⱼ reaches the loss along two paths. Its gradient is the sum over the paths:</p>
+<div class="deriv">∂L/∂xⱼ = Σᵢ δ_hidᵢ · W1ᵢⱼ</div>
+<p>With your numbers ∂L/∂x = <span class="mono" id="th-dx"></span>. We do not update inputs, but in a deeper network this x would be the previous layer's output, and this sum is how its delta is formed. Input gradients like this also power saliency maps.</p>
+</div></details>
+<details class="th"><summary><b>Why backprop is cheap</b><span>About the cost of two forward passes</span></summary>
+<div class="thb">
+<p>Getting nine gradients by nudging would need nine extra forward passes. Backprop needs one backward pass that does roughly the same amount of arithmetic as the forward pass, whatever the number of weights.</p>
+<p>For GPT-2 small, with 124 million weights, nudging would mean 124 million forward passes per step. Backprop costs about two or three. That ratio is the reason deep learning is possible at all.</p>
+</div></details>
+<details class="th"><summary><b>Why the forward values are stored</b><span>Memory and checkpointing</span></summary>
+<div class="thb">
+<p>Every backward line uses a forward value: ∂L/∂w2 needs h, δ_hid needs h again, ∂L/∂W1 needs x. So training keeps every layer's activations in memory until the backward pass has used them. For large models this activation memory is often bigger than the weights themselves.</p>
+<p>Gradient checkpointing trades time for memory: keep only some activations and recompute the others during the backward pass.</p>
+</div></details>
+<details class="th"><summary><b>The same thing in PyTorch</b><span>What loss.backward() does</span></summary>
+<div class="thb">
+<div class="deriv">W1 = torch.tensor([[...], [...]], requires_grad=True)
+...
+loss = (w2 @ torch.sigmoid(W1 @ x + b1) + b2 - y) ** 2
+loss.backward()        # the backward pass
+W1.grad                # the same numbers as d_W1</div>
+<p>PyTorch records each operation in the forward pass and, on <code>backward()</code>, walks the record in reverse applying each operation's local rate. The numbers in <code>.grad</code> match this lab's ∂L/∂W1 = <span class="mono" id="th-dW1"></span>.</p>
+</div></details>
+<details class="th"><summary><b>Where gradients vanish here</b><span>The sigmoid's slope in δ_hid</span></summary>
+<div class="thb">
+<p>δ_hid includes h(1 − h), at most 0.25. With your weights the two factors are <span class="mono" id="th-sp"></span>. Each extra sigmoid layer would multiply by another factor like these, which is why deep sigmoid networks learn slowly in their first layers (2.5). Try "Saturate neuron 2" to see one factor collapse.</p>
+</div></details>
+</div>
+
+<h2>7 · Step by step, in <em>words</em></h2>
+<ol id="walk" class="walk"></ol>
+
+<h2>8 · The Power BI / SQL <em>bridge</em></h2>
+<p>Backprop is a set of measures where each one reads the measure "after" it. In Power BI terms it is a decomposition of how sensitive the final KPI is to each input number, computed from the KPI backwards.</p>
+<div class="bridge">
+  <pre><span class="c">-- DAX: each gradient reads the one after it</span>
+d yhat = 2 * ( [y hat] - [y] )
+d w2 1 = [d yhat] * [h1]
+d h1   = [d yhat] * [w2 1]
+d z1 1 = [d h1] * [h1] * ( 1 - [h1] )
+d W1 11 = [d z1 1] * [x1]</pre>
+  <pre><span class="c">-- SQL: the same chain as columns</span>
+SELECT 2 * (y_hat - y)                    AS d_yhat,
+       2 * (y_hat - y) * h1               AS d_w2_1,
+       2 * (y_hat - y) * w2_1 * h1 * (1 - h1) * x1
+                                          AS d_W1_11
+FROM forward_pass;</pre>
+</div>
+<p class="muted" style="margin-top:10px">With your numbers d_W1_11 = <b class="mono" id="bridgez"></b>, the same as the terminal.</p>
+
+<h2>9 · Common <em>mistakes</em></h2>
+<ul class="tight">
+  <li><b>Using the wrong forward value.</b> ∂L/∂w2₁ needs h₁, the activation, not z1₁. Every backward step uses the value that the matching forward step produced.</li>
+  <li><b>Forgetting the activation's slope.</b> Going back through a sigmoid multiplies by h(1 − h). Skip it and every first-layer gradient is wrong.</li>
+  <li><b>Updating weights during the backward pass.</b> All gradients must come from the same forward pass. Compute all of them first, then update.</li>
+</ul>
+
+<h2>10 · Where this shows up in <em>ML</em></h2>
+<ul class="tight">
+  <li><b>Every neural network</b>, from this one to an LLM, is trained with these two passes. Only the size changes.</li>
+  <li><b>Debugging</b>: if a layer's weights never change, print its gradients. All zeros usually means a dead or saturated activation upstream.</li>
+  <li><b>Interpretability</b>: gradients with respect to the inputs show which inputs the prediction is most sensitive to.</li>
+</ul>
+
+<h2>11 · Practice <em>problems</em></h2>
+<div id="probs"></div>
+
+<h2>12 · Interview <em>questions</em></h2>
+<details><summary>Walk through backpropagation for a one-hidden-layer network.</summary><div class="ans">Forward: z1 = W1 x + b1, h = σ(z1), ŷ = w2·h + b2, L = (ŷ − y)², keeping every value. Backward: start with δ_out = ∂L/∂ŷ = 2(ŷ − y). The output weights get ∂L/∂w2 = δ_out · h and ∂L/∂b2 = δ_out. Send the delta back through the output weights and the sigmoid: δ_hid = (δ_out · w2) ⊙ h(1 − h). The first-layer gradients are ∂L/∂W1 = δ_hid xᵀ (an outer product) and ∂L/∂b1 = δ_hid. Then update every weight with gradient descent. Every step is the chain rule: the next node's gradient times one local rate.</div></details>
+<details><summary>Why does backprop need to store the forward activations?</summary><div class="ans">Each local rate depends on the forward values at that node: the gradient of a weight is the delta times the activation that weight multiplied, and the slope of an activation function depends on its input or output. So the backward pass needs h, z and x from the forward pass. Storing them costs memory proportional to the number of activations, which is why large models use gradient checkpointing (store some, recompute the rest) or smaller batches.</div></details>
+
+<h2>13 · <em>Recap</em></h2>
+<ul class="tight">
+  <li>Forward pass: compute and keep every value. Backward pass: start at the loss with 2(ŷ − y) and multiply by one local rate per step.</li>
+  <li>A weight's gradient is the delta of the node it feeds times the value it multiplied. Deltas pass back through weights and activation slopes.</li>
+  <li>One forward plus one backward pass gives every gradient. Next: the same thing as matrices, and how to check it.</li>
+</ul>
+
+<nav class="lnav" id="lnav" aria-label="Lesson navigation"></nav>
+</div>
+
+<script src="../roadmap.js"></script>
+<script src="../assets/lab.js"></script>
+<script>
+const { py, show, r1, sgn, col, tok: T } = GA;
+const START = { x: [1.0, 0.5], y: 1.0, W1: [[0.5, -0.3], [0.2, 0.8]], b1: [0.1, -0.1], w2: [0.7, -0.4], b2: 0.2 };
+const clone = P => ({ x: [...P.x], y: P.y, W1: P.W1.map(r => [...r]), b1: [...P.b1], w2: [...P.w2], b2: P.b2 });
+const S = { ...clone(START), sel: { k: 'W1', r: 0, c: 0 } };
+const SUB = ['₁', '₂'];
+const d2 = v => show(v, 2), d4 = v => show(v, 4), s4 = v => py(v, 4, true).replace('-', '−');
+const sig = z => 1 / (1 + Math.exp(-z));
+function fwdbwd(P = S) {
+  const z1 = P.W1.map((r, i) => r[0] * P.x[0] + r[1] * P.x[1] + P.b1[i]);
+  const h = z1.map(sig), yh = P.w2[0] * h[0] + P.w2[1] * h[1] + P.b2, e = yh - P.y, L = e * e;
+  const dy = 2 * (yh - P.y), dw2 = h.map(v => dy * v), db2 = dy, dh = P.w2.map(v => dy * v);
+  const dz1 = dh.map((v, i) => v * h[i] * (1 - h[i])), dW1 = dz1.map(v => P.x.map(xx => v * xx)), db1 = [...dz1];
+  return { z1, h, yh, L, dy, dw2, db2, dh, dz1, dW1, db1 };
+}
+const compute = () => fwdbwd();
+const selName = () => (S.sel.k === 'W1' ? `W1${SUB[S.sel.r]}${SUB[S.sel.c]}` : S.sel.k === 'b1' ? `b1${SUB[S.sel.r]}` : S.sel.k === 'w2' ? `w2${SUB[S.sel.r]}` : 'b2');
+const getSel = (P = S) => (S.sel.k === 'W1' ? P.W1[S.sel.r][S.sel.c] : S.sel.k === 'b1' ? P.b1[S.sel.r] : S.sel.k === 'w2' ? P.w2[S.sel.r] : P.b2);
+function setSel(v, P = S) { if (S.sel.k === 'W1') P.W1[S.sel.r][S.sel.c] = v; else if (S.sel.k === 'b1') P.b1[S.sel.r] = v; else if (S.sel.k === 'w2') P.w2[S.sel.r] = v; else P.b2 = v; }
+const gradSel = R => (S.sel.k === 'W1' ? R.dW1[S.sel.r][S.sel.c] : S.sel.k === 'b1' ? R.db1[S.sel.r] : S.sel.k === 'w2' ? R.dw2[S.sel.r] : R.db2);
+const selKey = () => (S.sel.k === 'W1' ? `W1-${S.sel.r}-${S.sel.c}` : S.sel.k === 'b1' ? `b1-${S.sel.r}` : S.sel.k === 'w2' ? `w2-${S.sel.r}` : 'b2');
+
+// ---------- the computation graph ----------
+const svg = document.getElementById('viz');
+const NX = [[70, 110], [70, 290]], NZ = [[270, 110], [270, 290]], NH = [[440, 110], [440, 290]], NY = [620, 200], NL = [760, 200], RN = 30;
+const pop = (k, i = 0, c = 'pop') => (S.fresh === k ? ` class="${c}" style="animation-delay:${i * 90}ms"` : '');
+function edge(a, b, ra, rb) { const dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy); return [a[0] + dx / L * ra, a[1] + dy / L * ra, b[0] - dx / L * rb, b[1] - dy / L * rb]; }
+function draw(R) {
+  const st = S.step, H = S.predicting, live = K.live(), at = k => !live || st >= k, G = k => at(k) && !H;
+  const sk = selKey(), onPath = key => {
+    if (sk === 'b2' || sk.startsWith('w2')) return key === 'out' || key === sk;
+    const i = S.sel.r; return key === 'out' || key === `w2-${i}` || key === `h-${i}` || key === `z-${i}` || key === sk;
+  };
+  const flow = (k, back) => (live && st === k ? (back ? ' flowback' : ' flowfwd') : '');
+  let h = '';
+  const wl = (key, x1, y1, x2, y2, w, g, gk, fk, t = 0.5) => {
+    const mx = x1 + (x2 - x1) * t, my = y1 + (y2 - y1) * t, selc = key === sk, hot = onPath(key);
+    let s = `<line class="wline${flow(fk, false)}${G(gk) && live && st === gk ? ' flowback' : ''}" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${col(w)}" stroke-width="${(1.6 + 2 * Math.abs(w)).toFixed(2)}" opacity="${hot ? 1 : 0.55}"/>`;
+    s += `<g data-w="${key}" style="cursor:pointer"><rect x="${mx - 30}" y="${my - 12}" width="60" height="24" rx="12" fill="${selc ? '#302008' : '#111927'}" stroke="${selc ? '#ffc53d' : col(w)}" stroke-width="${selc ? 2.5 : 1.2}"/><text class="ptext" x="${mx}" y="${my + 1}" style="fill:${w < 0 ? '#ff9592' : '#ffca16'}">${show(w, 1)}</text></g>`;
+    if (G(gk)) s += `<text${pop(gk)} class="elab" x="${mx}" y="${my + 30}" text-anchor="middle" style="fill:#ff9592;font-size:13px">${s4(g)}</text>`;
+    return s;
+  };
+  for (let i = 0; i < 2; i++) for (let j = 0; j < 2; j++) { const [a, b, c, d] = edge(NX[j], NZ[i], RN, RN); h += wl(`W1-${i}-${j}`, a, b, c, d, S.W1[i][j], R.dW1[i][j], 8, 0, i === j ? 0.42 : 0.3); }
+  for (let i = 0; i < 2; i++) { const [a, b, c, d] = edge(NZ[i], NH[i], RN, RN); h += `<line class="wline${flow(1, false)}${live && st === 7 ? ' flowback' : ''}" x1="${a}" y1="${b}" x2="${c}" y2="${d}" stroke="#70b8ff" stroke-width="2" opacity="${onPath('z-' + i) ? 1 : 0.5}"/><text class="tk" x="${(a + c) / 2}" y="${b - 8}" text-anchor="middle">σ</text>`; }
+  for (let i = 0; i < 2; i++) { const [a, b, c, d] = edge(NH[i], NY, RN, RN); h += wl(`w2-${i}`, a, b, c, d, S.w2[i], R.dw2[i], 5, 2); }
+  { const [a, b, c, d] = edge(NY, NL, RN, RN); h += `<line class="wline${flow(3, false)}${live && st === 4 ? ' flowback' : ''}" x1="${a}" y1="${b}" x2="${c}" y2="${d}" stroke="#70b8ff" stroke-width="2.5"/>`; }
+  const node = (p, name, fv, fk, gv, gk, key) => {
+    let s = `<circle cx="${p[0]}" cy="${p[1]}" r="${RN}" class="node${live && (st === fk || st === gk) ? ' lit' : ''}" opacity="${key && !onPath(key) && key !== 'x' ? 0.6 : 1}"/><text class="ntext" x="${p[0]}" y="${p[1]}" style="font-size:15px">${name}</text>`;
+    if (fv !== null) s += `<text${pop(fk)} class="elab" x="${p[0]}" y="${p[1] + RN + 20}" text-anchor="middle" style="fill:#70b8ff;font-size:13px">${at(fk) && !(H && fk >= 3) ? show(fv, 4) : '?'}</text>`;
+    if (gv !== null && G(gk)) s += `<text${pop(gk)} class="elab" x="${p[0]}" y="${p[1] - RN - 10}" text-anchor="middle" style="fill:#ff9592;font-size:13px">∂ ${s4(gv)}</text>`;
+    return s;
+  };
+  for (let j = 0; j < 2; j++) h += node(NX[j], `x${SUB[j]}`, S.x[j], -1, null, 99, 'x');
+  for (let i = 0; i < 2; i++) h += node(NZ[i], `z${SUB[i]}`, R.z1[i], 0, R.dz1[i], 7, 'z-' + i);
+  for (let i = 0; i < 2; i++) h += node(NH[i], `h${SUB[i]}`, R.h[i], 1, R.dh[i], 6, 'h-' + i);
+  h += node(NY, 'ŷ', R.yh, 2, R.dy, 4, 'out') + node(NL, 'L', R.L, 3, null, 99, null);
+  h += `<text class="tk" x="${NL[0]}" y="${NL[1] + RN + 40}" text-anchor="middle">y = ${show(S.y, 1)}</text>`;
+  for (let i = 0; i < 2; i++) h += `<g data-w="b1-${i}" style="cursor:pointer"><text class="tk" x="${NZ[i][0]}" y="${NZ[i][1] + RN + 40}" text-anchor="middle" style="fill:${sk === 'b1-' + i ? '#ffc53d' : '#b0b4ba'}">b1${SUB[i]} ${show(S.b1[i], 1)}</text></g>`;
+  h += `<g data-w="b2" style="cursor:pointer"><text class="tk" x="${NY[0]}" y="${NY[1] + RN + 40}" text-anchor="middle" style="fill:${sk === 'b2' ? '#ffc53d' : '#b0b4ba'}">b2 ${show(S.b2, 1)}</text></g>`;
+  h += `<text class="tk" x="20" y="22">forward →</text><text class="tk" x="800" y="22" text-anchor="end" style="fill:#ff9592">← backward</text>`;
+  svg.innerHTML = h;
+  const g = gradSel(R), showG = G(S.sel.k === 'W1' || S.sel.k === 'b1' ? 8 : 5);
+  document.getElementById('roY').textContent = H || !at(2) ? '?' : d4(R.yh);
+  document.getElementById('roL').textContent = H || !at(3) ? '?' : d4(R.L);
+  document.getElementById('roSelN').textContent = `∂L/∂${selName()}`;
+  document.getElementById('roG').textContent = showG ? d4(g) : '?';
+  const gg = document.getElementById('roGG'), gt = S.ghost && !H && !live && S.ghost.g !== g ? 'was ' + d4(S.ghost.g) : '';
+  gg.textContent = gt; gg.classList.remove('ghost-t'); void gg.offsetWidth; if (gt) gg.classList.add('ghost-t');
+  renderMath(R); renderTable(R); renderWalk(R); renderTrain(); renderProblems(); renderTheory(R);
+  for (const s of sliders) s.sync();
+  if (selLabel) selLabel.textContent = `selected: ${selName()}`;
+}
+svg.addEventListener('click', e => { const t = e.target.closest('[data-w]'); if (t) pick(t.dataset.w); });
+function pick(key) {
+  const p = key.split('-');
+  S.sel = p[0] === 'W1' ? { k: 'W1', r: +p[1], c: +p[2] } : p[0] === 'b1' ? { k: 'b1', r: +p[1] } : p[0] === 'w2' ? { k: 'w2', r: +p[1] } : { k: 'b2' };
+  K.stop(); K.full(); K.render();
+}
+
+// ---------- the formula for the current step ----------
+function renderMath(R) {
+  const H = S.predicting, st = K.live() ? S.step : 8, q = v => (H && st >= 3 ? '?' : v);
+  const vec = a => `[${a.map(v => show(v, 4)).join(', ')}]`;
+  const lines = [
+    ['z1 = W1 x + b1', `[${S.W1.map((r, i) => `${show(r[0], 1)}·${show(S.x[0], 1)} + ${show(r[1], 1)}·${show(S.x[1], 1)} + ${show(S.b1[i], 1)}`).join(',  ')}]`, vec(R.z1)],
+    ['h = σ(z1)', `[σ(${show(R.z1[0], 4)}), σ(${show(R.z1[1], 4)})]`, vec(R.h)],
+    ['ŷ = w2 · h + b2', `${show(S.w2[0], 1)}·${show(R.h[0], 4)} + ${show(S.w2[1], 1)}·${show(R.h[1], 4)} + ${show(S.b2, 1)}`, d4(R.yh)],
+    ['L = (ŷ − y)²', `(${show(R.yh, 4)} − ${show(S.y, 1)})²`, d4(R.L)],
+    ['∂L/∂ŷ = 2(ŷ − y)', `2 × (${q(show(R.yh, 4))} − ${show(S.y, 1)})`, q(d4(R.dy))],
+    ['∂L/∂w2 = ∂L/∂ŷ · h', `${q(show(R.dy, 4))} × ${vec(R.h)}`, q(vec(R.dw2))],
+    ['∂L/∂h = ∂L/∂ŷ · w2', `${q(show(R.dy, 4))} × [${S.w2.map(v => show(v, 1)).join(', ')}]`, q(vec(R.dh))],
+    ['∂L/∂z1 = ∂L/∂h ⊙ h(1 − h)', `${q(vec(R.dh))} ⊙ [${R.h.map(v => show(v * (1 - v), 4)).join(', ')}]`, q(vec(R.dz1))],
+    ['∂L/∂W1 = ∂L/∂z1 ⊗ x', `${q(vec(R.dz1))} ⊗ [${S.x.map(v => show(v, 1)).join(', ')}]`, q(`[${R.dW1.map(r => `[${r.map(v => show(v, 4)).join(', ')}]`).join(', ')}]`)],
+  ];
+  const [name, mid, res] = lines[st];
+  document.getElementById('math').innerHTML =
+    `<div class="cap"><span>The math · step ${st + 1} of 9</span><span>${st < 4 ? 'forward' : 'backward'}</span></div>
+     <div class="row formula">${name}</div>
+     <div class="row">= ${H && st >= 3 ? '?' : mid}</div>
+     <div class="row res">= ${res}</div>
+     <div class="row" style="margin-top:6px">selected: <span class="tm tap hl" data-f="sel" role="button" tabindex="0">∂L/∂${selName()}</span> = <b id="mathz">${H || !(K.reached(S.sel.k === 'W1' || S.sel.k === 'b1' ? 8 : 5)) ? '?' : d4(gradSel(R))}</b></div>`;
+}
+function sentence(R) {
+  const n = v => `<span class="n">${v}</span>`;
+  if (S.predicting) return `Your turn: ŷ = ${n(d4(R.yh))}, h₁ = ${n(d4(R.h[0]))}, y = ${n(show(S.y, 1))}. What is <mark>∂L/∂w2₁</mark>?`;
+  if (!K.live()) { const g = gradSel(R); return `<mark>∂L/∂${selName()}</mark> = ${n(d4(g))}: raise ${selName()} by 0.01 and L ${g > 0 ? 'rises' : 'falls'} by about ${n(show(Math.abs(g * 0.01), 5))}.`; }
+  return [
+    `Forward 1: each hidden neuron sums its inputs, <mark>z1</mark> = [${n(d4(R.z1[0]))}, ${n(d4(R.z1[1]))}].`,
+    `Forward 2: the sigmoid gives <mark>h</mark> = [${n(d4(R.h[0]))}, ${n(d4(R.h[1]))}].`,
+    `Forward 3: the output <mark>ŷ</mark> = ${n(d4(R.yh))}.`,
+    `Forward 4: the <mark>loss</mark> L = (${n(d4(R.yh))} − ${n(show(S.y, 1))})² = ${n(d4(R.L))}. Now go back.`,
+    `Back 1: <mark>∂L/∂ŷ</mark> = 2(ŷ − y) = ${n(d4(R.dy))}. Everything starts from this number.`,
+    `Back 2: output weights get <mark>∂L/∂w2</mark> = ∂L/∂ŷ × h = [${n(d4(R.dw2[0]))}, ${n(d4(R.dw2[1]))}].`,
+    `Back 3: send it through w2: <mark>∂L/∂h</mark> = [${n(d4(R.dh[0]))}, ${n(d4(R.dh[1]))}].`,
+    `Back 4: through the sigmoid, × h(1 − h): <mark>∂L/∂z1</mark> = [${n(d4(R.dz1[0]))}, ${n(d4(R.dz1[1]))}].`,
+    `Back 5: first-layer weights get <mark>∂L/∂W1</mark> = ∂L/∂z1 × x, four numbers. Every gradient is done.`,
+  ][S.step];
+}
+const vecS = a => `[${a.map(d4).join(', ')}]`;
+const STEPS = [
+  ['Forward: z1', 'W1 x + b1, one sum per hidden neuron', R => R.z1.map((v, i) => [`z${SUB[i]} ${d4(v)}`, 'blue'])],
+  ['Forward: h', 'the sigmoid of each z', R => R.h.map((v, i) => [`h${SUB[i]} ${d4(v)}`, 'blue'])],
+  ['Forward: ŷ', 'w2 · h + b2', R => [[`ŷ = ${d4(R.yh)}`, 'big blue']]],
+  ['Forward: L', '(ŷ − y)²', R => [[`L = ${d4(R.L)}`, 'big']]],
+  ['Back: ∂L/∂ŷ', '2(ŷ − y), where the backward pass starts', R => [[`${s4(R.dy)}`, 'neg']]],
+  ['Back: ∂L/∂w2', '∂L/∂ŷ times each h', R => R.dw2.map((v, i) => [`w2${SUB[i]}: ${s4(v)}`, 'neg']).concat([[`b2: ${s4(R.db2)}`, 'muted']])],
+  ['Back: ∂L/∂h', '∂L/∂ŷ times each output weight', R => R.dh.map((v, i) => [`h${SUB[i]}: ${s4(v)}`, 'neg'])],
+  ['Back: ∂L/∂z1', 'through the sigmoid, × h(1 − h)', R => R.dz1.map((v, i) => [`z${SUB[i]}: ${s4(v)}`, 'neg'])],
+  ['Back: ∂L/∂W1', '∂L/∂z1 times each input', R => R.dW1.flatMap((r, i) => r.map((v, j) => [`W1${SUB[i]}${SUB[j]}: ${s4(v)}`, 'neg']))],
+];
+
+// ---------- code + terminal ----------
+const num = v => T(v < 0 ? 'nu neg' : 'nu', v.toFixed(1));
+const arr = a => { const t = [T('', 'np.'), T('f', 'array'), T('', '([')]; a.forEach((v, i) => { if (i) t.push(T('', ', ')); t.push(num(v)); }); t.push(T('', '])')); return t; };
+function codeLines() {
+  return [
+    [T('k', 'import'), T('', ' numpy '), T('k', 'as'), T('', ' np')],
+    [T('', 'v = '), T('k', 'lambda'), T('', ' a: '), T('s', '"["'), T('', ' + '), T('s', '", "'), T('', '.join('), T('s', 'f"{t:+.4f}"'), T('', ' '), T('k', 'for'), T('', ' t '), T('k', 'in'), T('', ' np.ravel(a)) + '), T('s', '"]"')],
+    [],
+    [T('', 'x = '), ...arr(S.x), T('', '; y = '), num(S.y)],
+    [T('', 'W1 = np.'), T('f', 'array'), T('', '([['), num(S.W1[0][0]), T('', ', '), num(S.W1[0][1]), T('', '], ['), num(S.W1[1][0]), T('', ', '), num(S.W1[1][1]), T('', ']])')],
+    [T('', 'b1 = '), ...arr(S.b1)],
+    [T('', 'w2 = '), ...arr(S.w2), T('', '; b2 = '), num(S.b2)],
+    [],
+    [T('', 'z1 = W1 @ x + b1'), T('c', '  # forward, keeping every value')],
+    [T('', 'h = '), T('nu', '1'), T('', ' / ('), T('nu', '1'), T('', ' + np.exp(-z1))')],
+    [T('', 'y_hat = w2 @ h + b2')],
+    [T('', 'L = (y_hat - y) ** '), T('nu', '2')],
+    [],
+    [T('', 'd_yhat = '), T('nu', '2'), T('', ' * (y_hat - y)'), T('c', '  # backward, from the loss')],
+    [T('', 'd_w2 = d_yhat * h; d_b2 = d_yhat')],
+    [T('', 'd_h = d_yhat * w2')],
+    [T('', 'd_z1 = d_h * h * ('), T('nu', '1'), T('', ' - h)')],
+    [T('', 'd_W1 = np.outer(d_z1, x); d_b1 = d_z1')],
+    [],
+    [T('f', 'print'), T('', '('), T('s', '"z1     ="'), T('', ', v(z1))')],
+    [T('f', 'print'), T('', '('), T('s', '"h      ="'), T('', ', v(h))')],
+    [T('f', 'print'), T('', '('), T('s', 'f"y_hat  = {y_hat:.4f}"'), T('', ')')],
+    [T('f', 'print'), T('', '('), T('s', 'f"L      = {L:.4f}"'), T('', ')')],
+    [T('f', 'print'), T('', '('), T('s', 'f"d_yhat = {d_yhat:+.4f}"'), T('', ')')],
+    [T('f', 'print'), T('', '('), T('s', '"d_w2   ="'), T('', ', v(d_w2), '), T('s', 'f"d_b2 = {d_b2:+.4f}"'), T('', ')')],
+    [T('f', 'print'), T('', '('), T('s', '"d_h    ="'), T('', ', v(d_h))')],
+    [T('f', 'print'), T('', '('), T('s', '"d_z1   ="'), T('', ', v(d_z1))')],
+    [T('f', 'print'), T('', '('), T('s', '"d_W1   ="'), T('', ', v(d_W1))')],
+  ];
+}
+function output(R) {
+  const v = a => '[' + a.flat().map(t => py(t, 4, true)).join(', ') + ']';
+  return [`z1     = ${v(R.z1)}`, `h      = ${v(R.h)}`, `y_hat  = ${py(R.yh, 4)}`, `L      = ${py(R.L, 4)}`, `d_yhat = ${py(R.dy, 4, true)}`,
+    `d_w2   = ${v(R.dw2)} d_b2 = ${py(R.db2, 4, true)}`, `d_h    = ${v(R.dh)}`, `d_z1   = ${v(R.dz1)}`, `d_W1   = ${v(R.dW1)}`];
+}
+
+// ---------- table, walk, bridge ----------
+function renderTable(R) {
+  const H = S.predicting, sk = selKey(), q = v => (H ? '?' : v);
+  const rows = [];
+  for (let i = 0; i < 2; i++) for (let j = 0; j < 2; j++) rows.push([`W1-${i}-${j}`, `W1${SUB[i]}${SUB[j]}`, S.W1[i][j], R.dW1[i][j], `δ${SUB[i]} × x${SUB[j]}`]);
+  for (let i = 0; i < 2; i++) rows.push([`b1-${i}`, `b1${SUB[i]}`, S.b1[i], R.db1[i], `δ${SUB[i]}`]);
+  for (let i = 0; i < 2; i++) rows.push([`w2-${i}`, `w2${SUB[i]}`, S.w2[i], R.dw2[i], `∂L/∂ŷ × h${SUB[i]}`]);
+  rows.push(['b2', 'b2', S.b2, R.db2, '∂L/∂ŷ']);
+  document.getElementById('tbl').innerHTML = `<tr><th>weight</th><th>value</th><th>gradient</th><th>made of</th></tr>` +
+    rows.map(([k, n, v, g, m]) => `<tr data-f="${k}"${k === sk ? ' class="focus"' : ''} style="cursor:pointer"><td>${n}</td><td>${show(v, 1)}</td><td class="${H ? '' : sgn(g)}"${k === 'W1-0-0' ? ' id="tblz"' : ''}>${q(s4(g))}</td><td>${m}</td></tr>`).join('');
+  document.getElementById('bridgez').textContent = H ? '?' : d4(R.dW1[0][0]);
+}
+function renderWalk(R) {
+  const el = document.getElementById('walk');
+  if (S.predicting) { el.innerHTML = '<li class="muted">Hidden while you predict. Press Reveal in the lab.</li>'; return; }
+  el.innerHTML = `<li>Forward: <span class="mono">z1 = ${vecS(R.z1)}</span>, <span class="mono">h = ${vecS(R.h)}</span>, <span class="mono">ŷ = ${d4(R.yh)}</span>, <span class="mono">L = ${d4(R.L)}</span>.</li>` +
+    `<li>Start backward: <span class="mono">∂L/∂ŷ = 2 × (${d4(R.yh)} − ${show(S.y, 1)}) = ${d4(R.dy)}</span>.</li>` +
+    `<li>Output weights: <span class="mono">∂L/∂w2 = ${d4(R.dy)} × h = ${vecS(R.dw2)}</span>, and <span class="mono">∂L/∂b2 = ${d4(R.db2)}</span>.</li>` +
+    `<li>Back through w2: <span class="mono">∂L/∂h = ${d4(R.dy)} × w2 = ${vecS(R.dh)}</span>.</li>` +
+    `<li>Back through the sigmoid: <span class="mono">∂L/∂z1 = ${vecS(R.dh)} ⊙ h(1 − h) = ${vecS(R.dz1)}</span>.</li>` +
+    `<li>First-layer weights: <span class="mono">∂L/∂W1 = ∂L/∂z1 ⊗ x</span>, for example <span class="mono">∂L/∂W1₁₁ = ${d4(R.dz1[0])} × ${show(S.x[0], 1)} = ${d4(R.dW1[0][0])}</span>. Biases: <span class="mono">∂L/∂b1 = ${vecS(R.db1)}</span>.</li>`;
+}
+
+// ---------- section 5: training with these gradients ----------
+const tv = document.getElementById('train');
+const S2 = { lr: 0.05, k: 0 };
+function trainRun() {
+  let P = clone(S); const out = [];
+  for (let k = 0; k <= 30; k++) {
+    const R = fwdbwd(P); out.push({ L: R.L, yh: R.yh, g: Math.hypot(...R.dW1.flat(), ...R.db1, ...R.dw2, R.db2) });
+    P.W1 = P.W1.map((r, i) => r.map((v, j) => v - S2.lr * R.dW1[i][j])); P.b1 = P.b1.map((v, i) => v - S2.lr * R.db1[i]);
+    P.w2 = P.w2.map((v, i) => v - S2.lr * R.dw2[i]); P.b2 = P.b2 - S2.lr * R.db2;
+  }
+  return out;
+}
+function renderTrain() {
+  const run = trainRun(), k = S2.k, L = 40, Rr = 386, Tp = 14, B = 214;
+  const top = Math.max(...run.map(r => r.L), 0.05) * 1.1, ylo = Math.min(S.y, ...run.map(r => r.yh)) - 0.2, yhi = Math.max(S.y, ...run.map(r => r.yh)) + 0.2;
+  const TX = i => L + i / 30 * (Rr - L), TY = v => B - Math.min(v, top) / top * (B - Tp), YY = v => B - (v - ylo) / (yhi - ylo) * (B - Tp);
+  let h = `<line class="ax" x1="${L}" x2="${Rr}" y1="${B}" y2="${B}"/><line class="ax" x1="${L}" x2="${L}" y1="${Tp}" y2="${B}"/>`;
+  for (let i = 0; i <= 30; i += 10) h += `<text class="tk" x="${TX(i)}" y="${B + 15}" text-anchor="middle">${i}</text>`;
+  h += `<text class="lab-t" x="${Rr}" y="${B + 32}" text-anchor="end">training step</text>`;
+  h += `<line x1="${L}" x2="${Rr}" y1="${YY(S.y)}" y2="${YY(S.y)}" stroke="#70b8ff" stroke-dasharray="4 4" opacity=".6"/><text class="tk" x="${Rr - 2}" y="${YY(S.y) - 5}" text-anchor="end" style="fill:#70b8ff">target y = ${show(S.y, 1)}</text>`;
+  h += `<path d="${run.slice(0, k + 1).map((r, i) => `${i ? 'L' : 'M'}${TX(i)} ${YY(r.yh)}`).join('')}" fill="none" stroke="#70b8ff" stroke-width="2.5"/>`;
+  h += `<path d="${run.slice(0, k + 1).map((r, i) => `${i ? 'L' : 'M'}${TX(i)} ${TY(r.L)}`).join('')}" fill="none" stroke="#e5484d" stroke-width="2.5"/>`;
+  h += `<circle cx="${TX(k)}" cy="${YY(run[k].yh)}" r="5.5" fill="#70b8ff" stroke="#0d1520" stroke-width="2"/><circle cx="${TX(k)}" cy="${TY(run[k].L)}" r="5.5" fill="#e5484d" stroke="#0d1520" stroke-width="2"/>`;
+  h += `<text class="tk" x="${L + 6}" y="${Tp + 10}" style="fill:#ff9592">loss</text><text class="tk" x="${L + 46}" y="${Tp + 10}" style="fill:#70b8ff">ŷ</text>`;
+  tv.innerHTML = h;
+  const n = v => `<span class="n">${v}</span>`;
+  document.getElementById('tSentence').innerHTML = k === 0 ? `Your network now: ŷ = ${n(d4(run[0].yh))}, loss ${n(d4(run[0].L))}. Press › to <mark>train</mark> one step.`
+    : `After ${n(k)} steps: ŷ = ${n(d4(run[k].yh))} (target ${n(show(S.y, 1))}), loss ${n(show(run[k].L, 5))}.`;
+}
+GA.stepper('tPlay', { ms: 6000, steps: 30, frame: t => { S2.k = Math.round(t * 30); renderTrain(); }, end: () => {}, note: () => {
+  const run = trainRun(), r = run[S2.k];
+  return { title: `η = ${show(S2.lr, 2)}`, rows: [['ŷ', r.yh, 4, 'mae'], ['loss', r.L, 5, 'mse'], ['gradient length', r.g, 4]],
+    text: 'Each step ran a forward pass, the backward pass of the lab, and moved all nine weights against their gradients.' };
+} });
+
+// ---------- practice ----------
+function renderProblems() {
+  const probs = document.getElementById('probs');
+  if (probs.dataset.built) return;
+  probs.dataset.built = '1';
+  const yh = 0.8, y = 1, h1 = 0.6, dy = 2 * (yh - y), dw = dy * h1, w21 = 0.5, dz = dy * w21 * h1 * (1 - h1);
+  probs.innerHTML = `
+  <div class="prob"><div class="tag">By hand</div>
+    <p>A forward pass gave ŷ = 0.8 with y = 1, and hidden activation h₁ = 0.6 with output weight w2₁ = 0.5. Find ∂L/∂ŷ, ∂L/∂w2₁ and ∂L/∂z1₁.</p>
+    <details><summary>Answer</summary><div class="ans">∂L/∂ŷ = 2(0.8 − 1) = ${show(dy, 1)}. ∂L/∂w2₁ = −0.4 × 0.6 = ${show(dw, 2)}. ∂L/∂z1₁ = −0.4 × 0.5 × 0.6 × 0.4 = ${show(dz, 3)}.</div></details></div>
+  <div class="prob"><div class="tag">Which forward value?</div>
+    <p>To compute ∂L/∂W1₂₁, which forward values do you need?</p>
+    <details><summary>Answer</summary><div class="ans">ŷ and y (for ∂L/∂ŷ), w2₂ (to pass it back to h₂), h₂ (for the sigmoid slope h₂(1 − h₂)) and x₁ (the value W1₂₁ multiplies). Nothing about neuron 1 is needed.</div></details></div>
+  <div class="prob"><div class="tag">Slider challenge</div>
+    <p>Make ∂L/∂W1₁₁ positive without touching W1. Which numbers on the path can flip its sign?</p>
+    <details><summary>Answer</summary><div class="ans">The gradient is 2(ŷ − y) × w2₁ × h₁(1 − h₁) × x₁. The sigmoid factor is always positive, so flip the sign of one of the others: make ŷ bigger than y (lower y), make w2₁ negative, or make x₁ negative.</div></details></div>
+  <div class="prob"><div class="tag">Code reading</div>
+    <p>What does this print?</p>
+    <pre>d = np.array([0.5, -1.0])
+x = np.array([2.0, 3.0])
+print(np.outer(d, x))</pre>
+    <details><summary>Answer</summary><div class="ans"><code>[[ 1.   1.5]<br> [-2.  -3. ]]</code>. Row i is d[i] times all of x: the gradient matrix of a 2 × 2 weight layer.</div></details></div>
+  <div class="prob"><div class="tag">ML</div>
+    <p>After training, one hidden neuron's incoming weights have not changed at all. Using this lesson, list two causes.</p>
+    <details><summary>Answer</summary><div class="ans">Its δ is always 0. Either its activation is stuck where the slope is 0 (a saturated sigmoid, or a dead ReLU with z always below 0), or the weight from it to the next layer is 0, so no gradient comes back through it. A third: its inputs are always 0.</div></details></div>
+  <div class="prob"><div class="tag">GenAI</div>
+    <p>Training a 7B-parameter LLM, people say activation memory, not the weights, limits the batch size. Why does backprop make activations so costly?</p>
+    <details><summary>Answer</summary><div class="ans">Every backward step needs the forward values at that layer (like h here), so all activations of every layer, for every token in the batch, must be kept until the backward pass reaches them. That grows with batch size × sequence length × layers. Gradient checkpointing stores only some of them and recomputes the rest.</div></details></div>`;
+}
+
+// ---------- theory numbers ----------
+function renderTheory(R) {
+  const set = (id, v) => { document.getElementById(id).textContent = v; };
+  set('th-dout', d4(R.dy)); set('th-dhid', vecS(R.dz1));
+  set('th-dx', vecS([0, 1].map(j => R.dz1[0] * S.W1[0][j] + R.dz1[1] * S.W1[1][j])));
+  set('th-dW1', `[${R.dW1.map(r => `[${r.map(d4).join(', ')}]`).join(', ')}]`); set('th-sp', vecS(R.h.map(v => v * (1 - v))));
+}
+
+// ---------- sliders + kit ----------
+const sliders = [];
+const box1 = document.getElementById('sliders'), box2 = document.getElementById('sliders2');
+let selLabel = null;
+const mkx = (box, id, label, lo, hi, get, set, tint) => sliders.push(GA.slider({ box, id, label, min: lo, max: hi, tint, get, set: v => { set(v); K.changed(); }, before: () => K.markGhost() }));
+const K = GA.labKit({
+  S, id: '2.7', file: 'backprop.py', nsteps: 9, compute, draw, sentence, steps: STEPS, stepMs: 1500,
+  summary: R => [[`L = ${d4(R.L)}`, 'big'], [`∂L/∂${selName()} = ${d4(gradSel(R))}`, 'big blue']],
+  codeLines, codeHL: { 0: [8], 1: [9], 2: [10], 3: [11], 4: [13], 5: [14], 6: [15], 7: [16], 8: [17] },
+  focusHL: () => [13, 14, 15, 16, 17],
+  output, shown: [1, 2, 3, 4, 5, 6, 7, 8, 9],
+  reset: () => { Object.assign(S, clone(START)); S.sel = { k: 'W1', r: 0, c: 0 }; },
+  atStart: () => JSON.stringify(clone(S)) === JSON.stringify(clone(START)),
+  ghost: () => ({ g: gradSel(compute()) }),
+  snap: () => clone(S), restore: s => { Object.assign(S, clone(s)); },
+  score: () => [compute().dw2[0], 4, '∂L/∂w2₁', 'Work out 2(ŷ − y), then multiply by h₁.'],
+  tol: [0.0005, 0.005, 0.03],
+  focusKey: f => { if (f !== 'sel') pick(f); return 'sel'; },
+  compare(out) {
+    const L = out.trim().split('\n'), dW = L[8].match(/[-+]\d+\.\d+/)[0].replace('+', ''), bad = [];
+    for (const [k, id] of Object.entries({ table: 'tblz', bridge: 'bridgez' })) { const t = document.getElementById(id).textContent.replace('−', '-').replace('+', ''); if (t !== dW) bad.push(`${k} shows ${t}, Python says ${dW}`); }
+    const yh = L[2].split('= ').pop(), t = document.getElementById('roY').textContent.replace('−', '-'); if (t !== yh) bad.push(`read-out ŷ shows ${t}, Python says ${yh}`);
+    return bad;
+  },
+});
+mkx(box1, 's-x1', 'x₁', -2, 2, () => S.x[0], v => { S.x[0] = v; }, false);
+mkx(box1, 's-x2', 'x₂', -2, 2, () => S.x[1], v => { S.x[1] = v; }, false);
+mkx(box1, 's-y', 'y (target)', -1, 2, () => S.y, v => { S.y = v; }, false);
+mkx(box1, 's-sel', 'selected', -2, 2, () => getSel(), v => { setSel(v); }, true);
+selLabel = box1.querySelector('label[for="s-sel"] span');
+sliders.push(GA.slider({ box: box2, id: 's-lr-2', label: 'η (learning rate)', min: 0.05, max: 1, step: 0.05, get: () => S2.lr, set: v => { S2.lr = v; renderTrain(); } }));
+mkx(box2, 's-y-2', 'y (target)', -1, 2, () => S.y, v => { S.y = v; }, false);
+K.nudge(() => {
+  const R = compute(), P = clone(S); setSel(getSel() + 0.01, P); const L2 = fwdbwd(P).L, ratio = (L2 - R.L) / 0.01;
+  return `<div class="nrow"><span>L now</span><b>${d4(R.L)}</b></div>
+    <div class="nrow"><span>L after ${selName()} + 0.01</span><b>${d4(L2)}</b></div>
+    <div class="nrow hl"><span>change ÷ 0.01</span><b>${show(ratio, 4)}</b></div>
+    <div class="nrow"><span>backprop's ∂L/∂${selName()}</span><b>${show(gradSel(R), 4)}</b></div>
+    <p>The measured ratio approximates the <b>derivative</b> ∂L/∂${selName()}, and backprop got it without any nudge, from products of numbers already on the graph. Nudging would need a forward pass per weight, backprop needed one backward pass for all nine.</p>`;
+});
+K.breakIt('brkSat', () => { S.W1[1] = [2.0, 2.0]; S.b1[1] = 2.0; }, (A, B) =>
+  `<b>Neuron 2's weights and bias are now 2.</b> z₂ = ${d2(B.z1[1])}, h₂ = ${d4(B.h[1])}, and its slope h₂(1 − h₂) = ${d4(B.h[1] * (1 - B.h[1]))}. So ∂L/∂z1₂ fell to ${d4(B.dz1[1])} and neuron 2's incoming weights barely get any gradient: [${B.dW1[1].map(d4).join(', ')}].`);
+K.breakIt('brkW2', () => { S.w2 = [0, 0]; }, (A, B) =>
+  `<b>w2 = [0, 0].</b> ∂L/∂h = ∂L/∂ŷ × w2 = [0, 0], so nothing reaches the first layer: ∂L/∂W1 is all zeros. The output weights still learn (∂L/∂w2 = ${vecS(B.dw2)}), and after one update they are no longer 0, which is why weights are never all initialised to zero in practice.`);
+K.breakIt('brkX', () => { S.x[1] = 0; }, (A, B) =>
+  `<b>x₂ = 0.</b> Every weight from input 2 multiplies 0, so its gradient δ × x₂ is 0: the second column of ∂L/∂W1 is [${B.dW1.map(r => d4(r[1])).join(', ')}]. Those weights cannot learn from this example.`);
+
+document.getElementById('pre2').textContent = `About ${show(sig(0.45), 4)}. That is h₁ for the starting network: σ(z1₁) with z1₁ = 0.5 × 1 − 0.3 × 0.5 + 0.1 = 0.45.`;
+K.start();
+</script>
+</body>
+</html>

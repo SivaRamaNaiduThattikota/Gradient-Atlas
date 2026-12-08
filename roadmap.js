@@ -33,7 +33,7 @@ window.ROADMAP = [
       'Connected gears: turn the first and the rates multiply through to the last.'],
     ['2.6', 'Gradient descent', 'Step downhill: new weight = weight minus learning rate times slope.', 'lessons/2-6-gradient-descent.html',
       'A ball rolls down the loss curve, with every step written out using the real numbers.'],
-    ['2.7', 'Backpropagation step by step', 'Every partial derivative of a 2-2-1 network, in order.', null,
+    ['2.7', 'Backpropagation step by step', 'Every partial derivative of a 2-2-1 network, in order.', 'lessons/2-7-backprop.html',
       'A computation graph: forward values flow one way in blue, gradients flow back in red, every number shown.'],
     ['2.8', 'Backprop as matrices', 'The same thing vectorised, and how to check it.', null,
       'Side by side: backprop gradients against nudge-measured gradients, with the gap shown digit by digit.'],
