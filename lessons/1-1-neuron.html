@@ -77,11 +77,13 @@
         <button class="i-btn" data-note="n-tools" aria-label="What these tools are for">i</button>
       </div>
       <div class="i-note" id="n-tools" hidden>
-        <span class="t">Three ways to poke the neuron</span>
+        <span class="t">How to use the lab</span>
         <ul>
-          <li><b>Predict</b> hides z so you work it out first. Guessing before you look makes the idea stick far better than watching.</li>
-          <li><b>Nudge</b> moves one weight by a tiny 0.01 and measures how much z moves. That ratio is a derivative, the idea Part 2 is built on.</li>
-          <li><b>Break it</b> removes a part of the neuron so you can see what goes wrong without it.</li>
+          <li><b>Predict, then reveal:</b> press "Hide z and guess". Every place z appears shows "?", including the diagram, formula, terminal, table and slope plot. Type your guess and press Reveal, and the neuron plays through and scores you, for example "You said 0.40. The real z is 0.53, off by 0.13." Guessing before you look makes the idea stick far better than watching.</li>
+          <li><b>Tap to follow:</b> tap any term in the formula, like w₂x₂, or a line in the diagram, or a table row. It lights up in the diagram, the code, the terminal and the table, and the big sentence explains that term. Tap it again to clear.</li>
+          <li><b>Nudge:</b> pick w₁, w₂, w₃ or b and press "Nudge +0.01". You see z before, z after, the change, and the change ÷ 0.01. With the starting values, w₂ gives 0.50, which equals x₂. That ratio is the derivative ∂z/∂w₂, met here before Part 2 teaches it.</li>
+          <li><b>Break it:</b> "Remove the bias" sets b and every input to 0, so z is stuck at 0.00 whatever weights you choose. "Zero all weights" makes z ignore the inputs completely. Undo restores your values.</li>
+          <li><b>Ghost trail:</b> while you change values, "was 0.53" appears under the output node and in the formula, and a dashed copy of the old line stays on the slope plot. It fades about 2 seconds after you stop.</li>
         </ul>
       </div>
       <div class="tab-p" id="t-pred" role="tabpanel">
@@ -103,8 +105,8 @@
       <div class="tab-p" id="t-break" role="tabpanel" hidden>
         <p class="muted">Take a part away and watch what stops working.</p>
         <div class="tool-row">
-          <button class="ghost" id="brkBias">Remove the bias</button>
-          <button class="ghost" id="brkW">Zero all weights</button>
+          <button class="ghost brk" id="brkBias">Remove the bias</button>
+          <button class="ghost brk" id="brkW">Zero all weights</button>
           <button class="ghost" id="brkUndo" hidden>Undo</button>
         </div>
         <p class="live" id="brkOut" aria-live="polite"></p>
@@ -465,7 +467,7 @@ function renderPlot(R) {
   h += `<text class="lab-t" x="${Rr}" y="${B + 28}" text-anchor="end">x₁</text><text class="lab-t" x="${L + 4}" y="${Tp + 4}">z</text>`;
   const c = col(S.w[0]), gh = S.ghost;
   if (gh && !S.predicting) {
-    h += `<g class="ghost"><line x1="${X(-1)}" y1="${Y(-gh.w1 + gh.rest)}" x2="${X(1)}" y2="${Y(gh.w1 + gh.rest)}" stroke="#b0b4ba" stroke-width="2" stroke-dasharray="5 5"/>`;
+    h += `<g class="trail"><line x1="${X(-1)}" y1="${Y(-gh.w1 + gh.rest)}" x2="${X(1)}" y2="${Y(gh.w1 + gh.rest)}" stroke="#b0b4ba" stroke-width="2" stroke-dasharray="5 5"/>`;
     h += `<circle cx="${X(gh.x1)}" cy="${Y(gh.z)}" r="6" fill="none" stroke="#b0b4ba" stroke-width="2"/></g>`;
   }
   h += `<line x1="${X(-1)}" y1="${Y(-S.w[0] + rest)}" x2="${X(1)}" y2="${Y(S.w[0] + rest)}" stroke="${c}" stroke-width="3" stroke-linecap="round" filter="url(#glow2)"/>`;

@@ -11,7 +11,7 @@ window.ROADMAP = [
   { part: 1, title: 'The', accent: 'neuron', blurb: 'One neuron, then many: the forward pass.', lessons: [
     ['1.1', 'The neuron: weighted sum + bias', 'Multiply, add, shift: the one operation every network is built from.', 'lessons/1-1-neuron.html',
       'Inputs flow along weight lines into a Σ node that keeps a running sum, while the formula fills in with the same numbers.'],
-    ['1.2', 'Activation functions', 'Why networks need a bend, and the four common ones.', null,
+    ['1.2', 'Activation functions', 'Why networks need a bend, and the four common ones.', 'lessons/1-2-activations.html',
       'Drag z along step, sigmoid, tanh and ReLU curves at once; each shows its output and its slope at that point.'],
     ['1.3', 'One neuron draws a line', 'A neuron with two inputs splits the plane into two classes.', null,
       'A live coloured plane: rotate the boundary with the weights, slide it with the bias, tap to add your own points.'],

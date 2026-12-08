@@ -98,17 +98,16 @@ for (const [id, , , href] of lessons) {
     if ((await page.evaluate(() => __lab.terminal())) !== '') fails.push(`${id}: output visible while predicting`);
     if (!(await page.locator('#tblz').innerText()).includes('?')) fails.push(`${id}: table shows z while predicting`);
     await page.fill('#guess', '0.4'); await page.click('#predReveal');
-    await page.waitForFunction(() => /real z/.test(document.getElementById('predOut').textContent), null, { timeout: 15000 })
+    await page.waitForFunction(() => /The real /.test(document.getElementById('predOut').textContent), null, { timeout: 15000 })
       .catch(() => fails.push(`${id}: Reveal never scored the guess`));
     await check('after reveal');
-    await page.locator('#math [data-f="1"]').first().click();
-    if (!(await page.locator('#tbl tr.focus').count())) fails.push(`${id}: tapping a formula term did not light the table row`);
-    await page.locator('#math [data-f="1"]').first().click();
+    await page.locator('#math .tap').first().click();
+    if (!(await page.locator('#tbl .focus').count())) fails.push(`${id}: tapping a formula term did not light the table`);
+    await page.locator('#math .tap').first().click();
     await page.click('[data-tab="t-nudge"]'); await page.click('#nudgeGo');
     if (!/derivative/.test(await page.locator('#nudgeOut').innerText())) fails.push(`${id}: Nudge showed nothing`);
-    await page.click('[data-tab="t-break"]'); await page.click('#brkBias');
-    await check('bias removed');
-    await page.click('#brkW'); await check('weights zeroed');
+    await page.click('[data-tab="t-break"]');
+    for (const b of await page.locator('#t-break .brk').all()) { const n = await b.innerText(); await b.click(); await check(`break: ${n}`); }
     await page.click('#brkUndo'); await check('undo');
     if (await page.locator('#reset').isEnabled()) await page.click('#reset');
   }
@@ -119,7 +118,9 @@ for (const [id, , , href] of lessons) {
   }
 
   const inputs = await page.locator('.lab input[type=range]').all();
+  const picks = await page.locator('.lab [data-pick]').all();
   for (let t = 0; t < 30; t++) {
+    if (picks.length) await picks[t % picks.length].click();
     for (const inp of inputs) {
       const [lo, hi, st] = await inp.evaluate(e => [+e.min, +e.max, +e.step]);
       const v = t === 0 ? (Math.abs(lo) === Math.abs(hi) && (await inp.getAttribute('id')).includes('-w') ? 0 : lo)
@@ -128,6 +129,10 @@ for (const [id, , , href] of lessons) {
     }
     await check(`state ${t}`);
   }
+  await page.waitForTimeout(2600);
+  const faded = await page.evaluate(() => [...document.querySelectorAll('button')]
+    .filter(b => !b.disabled && b.offsetParent && +getComputedStyle(b).opacity < 0.5).map(b => b.id || b.textContent.trim()));
+  if (faded.length) fails.push(`${id}: buttons faded out: ${faded.join(', ')}`);
   await page.locator('.lab').screenshot({ path: path.join(shots, `${id}-lab.png`) });
   const w = await page.evaluate(() => document.documentElement.scrollWidth);
   if (w > 390) fails.push(`${id}: ${w}px wide after slider changes`);

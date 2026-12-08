@@ -1,0 +1,715 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>1.2 Activation functions · Gradient Atlas</title>
+<meta name="description" content="Step, sigmoid, tanh and ReLU: how an activation bends a neuron's output, what its slope means, and why networks need the bend.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <a class="brand" href="../index.html">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 5 Q13 34 24 5" fill="none" stroke="#ffc53d" stroke-width="2.2" stroke-linecap="round"/><circle cx="13" cy="15.6" r="3.4" fill="#edeef0"/></svg>
+    Gradient <em>Atlas</em>
+  </a>
+  <a class="crumb" href="../index.html#map">All lessons ›</a>
+</header>
+
+<section class="hero">
+  <div class="kicker">Part 1 · Lesson 1.2</div>
+  <h1><em>Activation</em> functions</h1>
+  <p class="lede">A neuron's z can be any number. An activation bends it into the value the neuron actually passes on. That bend is what lets networks learn curves instead of only straight lines.</p>
+  <div class="meta">
+    <div><b>Time</b><span>25 min</span></div>
+    <div><b>Needs</b><span><a href="1-1-neuron.html">1.1 The neuron</a></span></div>
+    <div class="wide"><b>You will be able to</b><span>compute step, sigmoid, tanh and ReLU by hand, read their slopes, and explain why the bend matters</span></div>
+  </div>
+</section>
+
+<h2>1 · <em>Definition</em></h2>
+<div class="card defn">
+  <p>An <b>activation function</b> is a fixed rule f that takes the neuron's z and returns a new number, the <b>activation</b> a = f(z). It has no weights of its own. Its only job is to bend the straight-line output of the neuron.</p>
+  <p class="muted">The full neuron is now: <code>a = f(w₁x₁ + w₂x₂ + w₃x₃ + b)</code></p>
+</div>
+
+<h2>2 · Prerequisite <em>check</em></h2>
+<details><summary>What is e⁰ (e to the power 0)?</summary><div class="ans" id="pre1"></div></details>
+<details><summary>What is 1 / (1 + 1)?</summary><div class="ans" id="pre2"></div></details>
+<details><summary>What does max(0, −3) return?</summary><div class="ans" id="pre3"></div></details>
+
+<h2>3 · Every <em>symbol</em>, from scratch</h2>
+<div class="symbols">
+  <div class="sym"><div class="glyph">f</div><div><h3>The activation function</h3><div class="say">say "f of z"</div><p class="muted" style="margin:4px 0 0">A fixed rule applied to z. f(z) means "put z into the rule f and see what comes out".</p><div class="bi">a calculated column built from another column</div></div></div>
+  <div class="sym"><div class="glyph">a</div><div><h3>Activation</h3><div class="say">say "a"</div><p class="muted" style="margin:4px 0 0">What comes out, a = f(z). This is the number the neuron hands to the next layer.</p><div class="bi">the result column</div></div></div>
+  <div class="sym"><div class="glyph">e</div><div><h3>Euler's number</h3><div class="say">say "e", about 2.71828</div><p class="muted" style="margin:4px 0 0">A fixed constant. e<sup>z</sup> grows fast as z grows and shrinks towards 0 as z goes negative, which is exactly what sigmoid and tanh use to squash.</p><div class="bi">EXP() in DAX and in SQL</div></div></div>
+  <div class="sym"><div class="glyph">σ</div><div><h3>Sigmoid</h3><div class="say">say "sigma", small Greek s</div><p class="muted" style="margin:4px 0 0">σ(z) = 1 / (1 + e<sup>−z</sup>). Squashes any z into the range 0 to 1. Not the same symbol as the big Σ (sum) from Lesson 1.1.</p><div class="bi">DIVIDE(1, 1 + EXP(-z))</div></div></div>
+  <div class="sym"><div class="glyph">tanh</div><div><h3>Hyperbolic tangent</h3><div class="say">say "tan-h" or "than"</div><p class="muted" style="margin:4px 0 0">Like sigmoid but squashes into −1 to 1, and is centred on 0.</p><div class="bi">a sigmoid stretched to −1…1</div></div></div>
+  <div class="sym"><div class="glyph">max</div><div><h3>ReLU</h3><div class="say">say "rel-you", rectified linear unit</div><p class="muted" style="margin:4px 0 0">ReLU(z) = max(0, z). Negative z becomes 0, positive z passes through unchanged.</p><div class="bi">MAX(0, [z]) in DAX, GREATEST(0, z) in SQL</div></div></div>
+  <div class="sym"><div class="glyph">f′</div><div><h3>Slope</h3><div class="say">say "f prime", or just "the slope"</div><p class="muted" style="margin:4px 0 0">How steep the curve is at this z: if z moves a tiny bit, a moves slope × that bit. Part 2 calls this the derivative.</p><div class="bi">rise over run, like a trend line's slope</div></div></div>
+</div>
+
+<h2>4 · The <em>lab</em></h2>
+<p class="muted">Pick an activation and move z. The curve, the formula, the code and the output change together. Press Play to watch one value go through, and tap any term in the formula to follow it everywhere.</p>
+
+<div class="lab">
+  <div class="left card">
+    <p class="sentence" id="sentence" aria-live="polite"></p>
+    <div class="pipe" id="pipe" aria-label="z goes into f and a comes out"></div>
+    <svg class="plot" id="plot" viewBox="0 0 360 250" role="img" aria-label="The chosen activation curve with the current z, a and slope"></svg>
+    <div class="math" id="math" aria-label="The formula with the current numbers"></div>
+    <div class="ctrl" style="margin-top:12px">
+      <button class="primary" id="play">Play</button>
+      <button id="prev" aria-label="Previous step">‹</button>
+      <button id="next" aria-label="Next step">›</button>
+      <button id="reset" class="ghost" aria-label="Reset to the starting values">↺ Reset</button>
+      <div class="dots" id="dots"></div>
+    </div>
+    <div class="fpick" id="fpick" role="group" aria-label="Choose an activation"></div>
+    <div class="sliders" id="sliders" style="margin-top:12px"></div>
+
+    <div class="tools">
+      <div class="tabs" role="tablist">
+        <button role="tab" class="tab-b" data-tab="t-pred" aria-selected="true">Predict</button>
+        <button role="tab" class="tab-b" data-tab="t-nudge" aria-selected="false">Nudge</button>
+        <button role="tab" class="tab-b" data-tab="t-break" aria-selected="false">Break it</button>
+        <button class="i-btn" data-note="n-tools" aria-label="How to use the lab">i</button>
+      </div>
+      <div class="i-note" id="n-tools" hidden>
+        <span class="t">How to use the lab</span>
+        <ul>
+          <li><b>Predict, then reveal:</b> press "Hide a and guess". Every place a and the slope appear shows "?", including the curve, formula, terminal, table and the four curves below. Type your guess for a and press Reveal, and the activation plays through and scores you.</li>
+          <li><b>Tap to follow:</b> tap z, the middle step, a or the slope in the formula. It lights up on the curve, in the code, the terminal and the table, and the big sentence explains it. Tap it again to clear. Tapping a row of the table switches to that activation.</li>
+          <li><b>Nudge:</b> press "Nudge z +0.01". You see a before, a after, the change, and the change ÷ 0.01. It comes out almost exactly equal to the slope from the formula. That is what a slope means.</li>
+          <li><b>Break it:</b> "Remove the activation" turns the curve into a straight line. "Saturate the sigmoid" pushes z to 6, where the curve is almost flat. "Kill the ReLU" puts z below 0, where nothing gets through. Undo restores your values.</li>
+          <li><b>Ghost trail:</b> while you change z or the activation, a hollow ring marks where the point was and the formula shows "(was …)". It fades about 2 seconds after you stop.</li>
+        </ul>
+      </div>
+      <div class="tab-p" id="t-pred" role="tabpanel">
+        <p class="muted">Pick an activation and a z, then hide the answer and work out a yourself.</p>
+        <div class="tool-row" id="predIdle"><button class="ghost" id="predStart">Hide a and guess</button></div>
+        <div class="tool-row" id="predAsk" hidden>
+          <label for="guess" class="muted">Your a</label>
+          <input class="numin wide" id="guess" type="number" step="0.01" placeholder="0.00">
+          <button class="primary" id="predReveal">Reveal</button>
+        </div>
+        <p class="live" id="predOut" aria-live="polite"></p>
+      </div>
+      <div class="tab-p" id="t-nudge" role="tabpanel" hidden>
+        <p class="muted">Add 0.01 to z and measure how far a moves. Compare it with the slope from the formula.</p>
+        <div class="tool-row"><button class="primary" id="nudgeGo">Nudge z +0.01</button></div>
+        <div class="nudge-out" id="nudgeOut" aria-live="polite"></div>
+      </div>
+      <div class="tab-p" id="t-break" role="tabpanel" hidden>
+        <p class="muted">Push the activation somewhere it fails and see what goes wrong.</p>
+        <div class="tool-row">
+          <button class="ghost brk" id="brkNone">Remove the activation</button>
+          <button class="ghost brk" id="brkSat">Saturate the sigmoid</button>
+          <button class="ghost brk" id="brkDead">Kill the ReLU</button>
+          <button class="ghost" id="brkUndo" hidden>Undo</button>
+        </div>
+        <p class="live" id="brkOut" aria-live="polite"></p>
+      </div>
+    </div>
+  </div>
+
+  <div class="right" style="display:grid;gap:14px">
+    <div class="editor" id="editor">
+      <div class="bar"><span class="tab">activations.py</span><span class="sp"></span><button id="edit">Edit</button><button class="i-btn" data-note="n-code" aria-label="About this code">i</button></div>
+      <div class="i-note" id="n-code" hidden>
+        <span class="t">Reading this code</span>
+        <ul>
+          <li><b>1.0 if z &gt;= 0 else 0.0</b> is a one-line if: "1.0 when z is at least 0, otherwise 0.0". That is the whole step function.</li>
+          <li><b>np.exp(-z)</b> is e to the power −z. <b>np.tanh</b> is tanh, ready-made.</li>
+          <li><b>max(0.0, z)</b> picks the bigger of 0 and z. That is the whole of ReLU.</li>
+          <li>Each print shows the activation and its slope. The slopes come from short formulas: a(1 − a) for sigmoid, 1 − a² for tanh, 1 or 0 for ReLU.</li>
+        </ul>
+      </div>
+      <pre id="code"></pre>
+      <textarea id="area" hidden spellcheck="false" autocapitalize="off" aria-label="Edit the Python code"></textarea>
+    </div>
+    <div class="term">
+      <div class="bar"><span>Terminal</span><span class="sp"></span><button id="runpy">Run in real Python</button><button class="i-btn" data-note="n-py" aria-label="How the real Python works">i</button></div>
+      <div class="i-note" id="n-py" hidden>
+        <span class="t">How "Run in real Python" works</span>
+        <ul>
+          <li><b>Pyodide is Python compiled to WebAssembly.</b> WebAssembly is a fast machine-code format that every modern browser can run, so Pyodide is a complete Python interpreter that works inside a web page. NumPy has been compiled the same way.</li>
+          <li><b>When you click the button</b>, the page downloads Pyodide from jsDelivr, a free public file host. That is about 10 MB the first time, and NumPy adds a few MB more. The browser then caches it, so later runs start in a second or two.</li>
+          <li><b>The page runs the exact code shown in the editor</b>, captures what Python prints, and compares it line by line with the curve and the terminal.</li>
+          <li><b>Everything happens on your device.</b> Nothing is sent anywhere, and it works on a phone too. Press Edit to run your own version.</li>
+        </ul>
+        <p><b>Power BI analogy:</b> like Power BI Desktop running the Mashup engine on your own laptop, rather than sending the query off to the Service.</p>
+      </div>
+      <pre id="term"></pre>
+      <div class="check" id="check">Numbers above are computed live. Press "Run in real Python" to check them yourself.</div>
+    </div>
+    <div class="card">
+      <h3 style="display:flex;justify-content:space-between;align-items:center">All of them as a table <button class="i-btn" data-note="n-tbl" aria-label="About the table">i</button></h3>
+      <div class="i-note" id="n-tbl" hidden>
+        <span class="t">Reading the table</span>
+        <p>One row per activation for the same z, like a Power BI table with a calculated column per rule. Tap a row to switch the lab to that activation. The "none" row is what you get with no activation at all: a is just z.</p>
+      </div>
+      <table id="tbl"></table>
+    </div>
+  </div>
+</div>
+
+<h2>5 · All four <em>at once</em></h2>
+<p>The same z goes into all four activations. Each tile shows where z lands on its curve and how steep the curve is there. Move z, or press Sweep to slide it from −6 to 6 and watch the four answers part ways.</p>
+<div class="card">
+  <div class="tiles" id="tiles"></div>
+  <div class="sliders" id="sliders2" style="margin-top:14px"></div>
+  <div class="tool-row" style="margin-top:10px"><button class="ghost" id="sweep">▶ Sweep z from −6 to 6</button>
+    <button class="i-btn" data-note="n-tiles" aria-label="What to look for">i</button> <span class="muted" style="font-size:14px">What to look for</span></div>
+  <div class="i-note" id="n-tiles" hidden>
+    <span class="t">What to look for</span>
+    <ul>
+      <li><b>Range:</b> step and sigmoid stay between 0 and 1, tanh between −1 and 1, ReLU from 0 upwards with no ceiling.</li>
+      <li><b>Slope near the edges:</b> for large |z|, sigmoid and tanh go flat (slope near 0). ReLU keeps slope 1 for every positive z. This difference is why deep networks moved to ReLU.</li>
+      <li><b>Step has no useful slope:</b> it is flat everywhere except the jump. Training needs slopes, so the step is history, not practice.</li>
+    </ul>
+  </div>
+</div>
+
+<h2>6 · See the math: why the <em>bend</em> matters</h2>
+<p>Two neurons share one input x, and the second is subtracted from the first: <i>out</i> = f(w₁x + b₁) − f(w₂x + b₂). With an activation, the output can bend. Pick "none" and the formula collapses to one straight line, whatever you set the sliders to.</p>
+<div class="card slope">
+  <p class="sentence" id="chainSentence" style="font-size:clamp(20px,5.4vw,26px);min-height:0"></p>
+  <svg class="plot" id="chain" viewBox="0 0 360 236" role="img" aria-label="Output of two neurons against x"></svg>
+  <div class="sliders two" id="sliders3"></div>
+  <div style="margin-top:12px"><button class="i-btn" data-note="n-chain" aria-label="Why no activation gives a line">i</button> <span class="muted" style="font-size:14px">Why does "none" give a straight line?</span></div>
+  <div class="i-note" id="n-chain" hidden>
+    <span class="t">The algebra</span>
+    <p>With no activation, f(z) = z, so out = (w₁x + b₁) − (w₂x + b₂) = (w₁ − w₂)·x + (b₁ − b₂). That is slope·x + intercept, a straight line. Add a thousand more neurons and it is still one straight line. The activation is the only thing that can bend it.</p>
+  </div>
+</div>
+
+<h2>7 · Step by step, in <em>words</em></h2>
+<ol id="walk" class="tight" style="padding-left:22px"></ol>
+
+<h2>8 · The Power BI / SQL <em>bridge</em></h2>
+<p>Each activation is a one-line calculated column on the neuron's z. If you have written an IF or a MAX in DAX, you have written an activation.</p>
+<div class="bridge">
+  <pre><span class="c">-- DAX calculated columns</span>
+a_step    = IF ( [z] >= 0, 1, 0 )
+a_sigmoid = DIVIDE ( 1, 1 + EXP ( -[z] ) )
+a_relu    = MAX ( 0, [z] )</pre>
+  <pre><span class="c">-- SQL</span>
+SELECT
+  CASE WHEN z >= 0 THEN 1 ELSE 0 END AS a_step,
+  1 / (1 + EXP(-z))                  AS a_sigmoid,
+  GREATEST(0, z)                     AS a_relu
+FROM neuron;</pre>
+</div>
+<p class="muted" style="margin-top:10px" id="bridgeLine"></p>
+
+<h2>9 · Common <em>mistakes</em></h2>
+<ul class="tight">
+  <li><b>Mixing up σ and Σ.</b> Small σ is sigmoid, a squashing curve. Big Σ is "add them all up". Same Greek letter, different jobs.</li>
+  <li><b>Thinking ReLU is linear because it is made of straight pieces.</b> Each side is straight, but the corner at 0 is a bend, and stacking many corners can draw any shape.</li>
+  <li><b>Reading every sigmoid output as a probability.</b> It is between 0 and 1, but it only means "probability" when the network is trained with the matching loss (Part 5).</li>
+  <li><b>Using sigmoid in every hidden layer of a deep network.</b> Its slope is never more than <span id="maxSlope"></span>, so slopes multiplied through many layers shrink towards 0 and early layers stop learning (Lesson 3.4).</li>
+</ul>
+
+<h2>10 · Where this shows up in <em>ML</em></h2>
+<ul class="tight">
+  <li><b>Logistic regression</b> is one neuron plus a sigmoid: the output between 0 and 1 is read as "how likely is class 1".</li>
+  <li><b>ReLU</b> is the default in hidden layers of MLPs and CNNs: cheap to compute and its slope does not fade for positive z.</li>
+  <li><b>LLMs</b> use smooth cousins of ReLU: GPT-2 and BERT use GELU, Llama uses SwiGLU. Same idea, a bend, with a slope that never jumps.</li>
+  <li><b>tanh and sigmoid</b> still live inside LSTM gates, where "how much to let through, from 0 to 1" is exactly what is needed.</li>
+</ul>
+
+<h2>11 · Practice <em>problems</em></h2>
+<div id="probs"></div>
+
+<h2>12 · Interview <em>questions</em></h2>
+<details><summary>Why do neural networks need non-linear activation functions?</summary><div class="ans">Without them every layer is a linear function, and a linear function of a linear function is still linear: W₂(W₁x + b₁) + b₂ = (W₂W₁)x + (W₂b₁ + b₂). A hundred layers would collapse into one, and the network could only draw straight lines (or flat planes). The activation adds a bend at every neuron, and many bends together can approximate any curve. Section 6 of this lesson shows the collapse live.</div></details>
+<details><summary>Why did ReLU replace sigmoid in the hidden layers of deep networks?</summary><div class="ans">Training multiplies slopes layer by layer. Sigmoid's slope is at most 0.25 and near 0 for large |z|, so after many layers the product is tiny and early layers barely learn (vanishing gradients). ReLU's slope is exactly 1 for every positive z, so the signal survives, and max(0, z) is also cheaper than an exponential. Its weakness is "dying ReLU": a neuron stuck with z below 0 has slope 0 and stops learning. Leaky ReLU and GELU fix that with a small slope for negative z.</div></details>
+
+<h2>13 · <em>Recap</em></h2>
+<ul class="tight">
+  <li>An activation turns z into a = f(z). It has no weights, only a shape.</li>
+  <li>Sigmoid squashes to 0…1, tanh to −1…1, ReLU zeroes the negatives, step jumps from 0 to 1.</li>
+  <li>The slope says how much a moves when z moves. Flat curves (slope near 0) stop learning, which is why ReLU won.</li>
+  <li>Without an activation, any stack of neurons is one straight line.</li>
+</ul>
+
+<nav class="lnav" id="lnav" aria-label="Lesson navigation"></nav>
+</div>
+
+<script src="../roadmap.js"></script>
+<script src="../assets/lab.js"></script>
+<script>
+const { py, show, sgn, tok: T } = GA;
+const d1 = v => show(v, 1), d4 = v => show(v, 4);
+const START = { z: 0.8, f: 'sigmoid', ch: { w1: 1.5, b1: 0.5, w2: 1.5, b2: -1.0 } };
+const S = { z: START.z, f: START.f, ch: { ...START.ch }, step: 3, playing: false,
+  focus: null, predicting: false, guess: null, ghost: null, broken: null };
+const NSTEPS = 4, LAST = NSTEPS - 1;
+
+// the activations: value, slope, y range for plotting. Python prints the same five rows.
+const FN = {
+  step:    { name: 'step',    sym: 'step', a: z => (z >= 0 ? 1 : 0),       s: () => 0,              y: [-0.25, 1.25], ticks: [0, 0.5, 1] },
+  sigmoid: { name: 'sigmoid', sym: 'σ',    a: z => 1 / (1 + Math.exp(-z)), s: (z, a) => a * (1 - a), y: [-0.25, 1.25], ticks: [0, 0.5, 1] },
+  tanh:    { name: 'tanh',    sym: 'tanh', a: z => Math.tanh(z),          s: (z, a) => 1 - a * a,   y: [-1.3, 1.3],   ticks: [-1, 0, 1] },
+  relu:    { name: 'ReLU',    sym: 'ReLU', a: z => Math.max(0, z),         s: z => (z > 0 ? 1 : 0),  y: [-1, 6.3],     ticks: [0, 2, 4, 6] },
+  none:    { name: 'none',    sym: 'none', a: z => z,                      s: () => 1,              y: [-6.3, 6.3],   ticks: [-6, -3, 0, 3, 6] },
+};
+const ORDER = ['step', 'sigmoid', 'tanh', 'relu', 'none'];
+const val = (k, z) => { const a = FN[k].a(z); return { a, s: FN[k].s(z, a) }; };
+const H = () => S.predicting;                       // hide a and slopes while the user predicts
+const qa = v => (H() ? '?' : d4(v));
+
+// ---------- sliders + activation picker ----------
+const sliders = [];
+const box1 = document.getElementById('sliders'), box2 = document.getElementById('sliders2'), box3 = document.getElementById('sliders3');
+const zSlider = (box, id) => sliders.push(GA.slider({ box, id, label: 'z (from the neuron)', min: -6, max: 6, full: true,
+  get: () => S.z, set: v => { S.z = v; changed(); }, before: markGhost }));
+zSlider(box1, 's-z'); zSlider(box2, 's-z-2');
+for (const [k, lab] of [['w1', 'w₁'], ['b1', 'b₁'], ['w2', 'w₂'], ['b2', 'b₂']])
+  sliders.push(GA.slider({ box: box3, id: 's-' + k, label: lab, min: -3, max: 3, tint: true,
+    get: () => S.ch[k], set: v => { S.ch[k] = v; render(); }, before: markGhost }));
+function changed() { stopSweep(); panel.exit(); stop(); S.step = LAST; render(); }
+const fpick = document.getElementById('fpick');
+const CHIP = { step: 'step', sigmoid: 'σ sigmoid', tanh: 'tanh', relu: 'ReLU', none: 'none' };
+fpick.innerHTML = ORDER.map(k => `<button class="chip-b" data-pick="${k}" aria-pressed="false">${CHIP[k]}</button>`).join('');
+fpick.addEventListener('click', e => { const b = e.target.closest('[data-pick]'); if (b) pickF(b.dataset.pick); });
+function pickF(k) { if (k === S.f) return; markGhost(); S.f = k; S.focus = null; changed(); }
+
+// ---------- plotting one activation curve ----------
+function curveSVG(k, o) {
+  const W = o.w, Ht = o.h, L = o.l, R = W - 8, Tp = 10, B = Ht - o.b;
+  const [y0, y1] = FN[k].y, X = t => L + (t + 6) / 12 * (R - L), Y = v => Tp + (y1 - v) / (y1 - y0) * (B - Tp);
+  const id = o.id;
+  let h = `<defs><clipPath id="${id}-c"><rect x="${L}" y="${Tp}" width="${R - L}" height="${B - Tp}"/></clipPath>
+    <filter id="${id}-g" filterUnits="userSpaceOnUse" x="0" y="0" width="${W}" height="${Ht}"><feGaussianBlur stdDeviation="2.2" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>`;
+  if (!o.mini) {
+    for (const v of FN[k].ticks) h += `<line class="grid" x1="${L}" x2="${R}" y1="${Y(v)}" y2="${Y(v)}"/><text class="tk" x="${L - 6}" y="${Y(v) + 3}" text-anchor="end">${show(v, v % 1 ? 1 : 0)}</text>`;
+    for (const t of [-6, -3, 0, 3, 6]) h += `<text class="tk" x="${X(t)}" y="${B + 14}" text-anchor="middle">${show(t, 0)}</text>`;
+    h += `<text class="lab-t" x="${R}" y="${B + 28}" text-anchor="end">z</text><text class="lab-t" x="${X(0) + 6}" y="${Tp + 12}">a</text>`;
+  }
+  h += `<line class="ax" x1="${L}" x2="${R}" y1="${Y(0)}" y2="${Y(0)}"/><line class="ax" x1="${X(0)}" x2="${X(0)}" y1="${Tp}" y2="${B}"/>`;
+  const cw = o.mini ? 2.2 : 3;
+  if (k === 'step') {
+    h += `<path d="M${X(-6)} ${Y(0)} H${X(0)} M${X(0)} ${Y(1)} H${X(6)}" stroke="#ffc53d" stroke-width="${cw}" fill="none" stroke-linecap="round"/>`;
+    h += `<circle cx="${X(0)}" cy="${Y(0)}" r="3.5" fill="#111927" stroke="#ffc53d" stroke-width="1.5"/><circle cx="${X(0)}" cy="${Y(1)}" r="3.5" fill="#ffc53d"/>`;
+  } else {
+    let d = '';
+    for (let i = 0; i <= 240; i++) { const t = -6 + i * 0.05; d += (i ? 'L' : 'M') + X(t).toFixed(1) + ' ' + Y(FN[k].a(t)).toFixed(1); }
+    h += `<path d="${d}" stroke="#ffc53d" stroke-width="${cw}" fill="none" clip-path="url(#${id}-c)" stroke-linejoin="round"/>`;
+  }
+  const z = o.z, { a, s } = val(k, z), st = o.step ?? LAST, F = o.focus;
+  if (o.ghost && !H()) { const g = val(k, o.ghost.z); h += `<circle class="trail" cx="${X(o.ghost.z)}" cy="${Y(g.a)}" r="${o.mini ? 5 : 7}" fill="none" stroke="#b0b4ba" stroke-width="2"/>`; }
+  // z marker on the axis
+  h += `<path d="M${X(z)} ${Y(0) + 2} l-5 9 h10 z" fill="${F === 'z' ? '#ffc53d' : '#70b8ff'}"${F === 'z' ? ` filter="url(#${id}-g)"` : ''}/>`;
+  if (F === 'z' && !o.mini) h += `<line x1="${X(z)}" x2="${X(z)}" y1="${Tp}" y2="${B}" stroke="#70b8ff" stroke-dasharray="2 4"/>`;
+  if (!o.mini) h += `<text class="tk" x="${X(z)}" y="${Y(0) + 24}" text-anchor="middle" style="fill:#70b8ff">z = ${d1(z)}</text>`;
+  if (H() || st < 2) return h;
+  // a: up from the axis, across to the a-axis
+  const ha = F === 'a';
+  h += `<line x1="${X(z)}" y1="${Y(0)}" x2="${X(z)}" y2="${Y(a)}" stroke="#b0b4ba" stroke-dasharray="3 4" clip-path="url(#${id}-c)"/>`;
+  h += `<line x1="${X(z)}" y1="${Y(a)}" x2="${X(0)}" y2="${Y(a)}" stroke="${ha ? '#ffc53d' : '#b0b4ba'}" stroke-width="${ha ? 2.5 : 1}" stroke-dasharray="${ha ? 'none' : '3 4'}" clip-path="url(#${id}-c)"/>`;
+  if (st >= 3) {
+    const dz = o.mini ? 1.6 : 1.8, hs = F === 's';
+    h += `<line x1="${X(z - dz)}" y1="${Y(a - s * dz)}" x2="${X(z + dz)}" y2="${Y(a + s * dz)}" stroke="${hs ? '#ffc53d' : '#70b8ff'}" stroke-width="${hs ? 3 : 2}" clip-path="url(#${id}-c)"${hs ? ` filter="url(#${id}-g)"` : ''}/>`;
+  }
+  h += `<circle cx="${X(z)}" cy="${Y(a)}" r="${o.mini ? 4.5 : 6.5}" fill="#edeef0" stroke="#ffc53d" stroke-width="2.5"/>`;
+  if (!o.mini) {
+    const right = X(z) < (L + R) / 2, ty = Math.max(Tp + 12, Math.min(B - 6, Y(a) - 12));
+    h += `<text class="tk" x="${X(z) + (right ? 12 : -12)}" y="${ty}" text-anchor="${right ? 'start' : 'end'}" style="fill:#edeef0;font-size:11px">a = ${d4(a)}</text>`;
+    if (st >= 3) h += `<text class="tk" x="${X(z) + (right ? 12 : -12)}" y="${ty + 14}" text-anchor="${right ? 'start' : 'end'}" style="fill:#70b8ff;font-size:11px">slope ${d4(s)}</text>`;
+  }
+  return h;
+}
+
+// ---------- main lab render pieces ----------
+function renderPlot() {
+  document.getElementById('plot').innerHTML = curveSVG(S.f, { id: 'mp', w: 360, h: 250, l: 34, b: 30, z: S.z, step: S.step, focus: S.focus, ghost: S.ghost });
+  const { a } = val(S.f, S.z), showA = S.step >= 2 && !H();
+  document.getElementById('pipe').innerHTML =
+    `<span class="pz${S.focus === 'z' ? ' hl' : ''}"><i>z</i><b>${d1(S.z)}</b></span><em>→</em>
+     <span class="pf${S.focus === 'mid' ? ' hl' : ''}">${FN[S.f].sym}</span><em>→</em>
+     <span class="pa${S.focus === 'a' ? ' hl' : ''}"><i>a</i><b id="pipea">${showA ? d4(a) : '?'}</b></span>`;
+}
+function mathRows() {
+  const z = S.z, k = S.f, { a, s } = val(k, z), st = S.step;
+  const on = key => (S.focus !== null ? S.focus === key : st === 0 ? key === 'z' : st === 1 ? key === 'mid' : st === 2 ? key === 'a' : key === 's');
+  const tm = (key, html, cls = '') => `<span class="tm tap ${cls}${on(key) ? ' hl' : ''}" data-f="${key}" role="button" tabindex="0">${html}</span>`;
+  const A = st >= 2 ? qa(a) : '?', Sv = st >= 3 ? (H() ? '?' : d4(s)) : '?';
+  const was = S.ghost && !H() && st === LAST ? ` <span class="ghost-t">(was ${d4(val(S.ghost.f, S.ghost.z).a)})</span>` : '';
+  const Z = tm('z', d1(z)), res = `<span class="tm tap${on('a') ? ' hl' : ''}" data-f="a" role="button" tabindex="0" id="matha">${A}</span>${was}`;
+  const ez = Math.exp(z), emz = Math.exp(-z);
+  if (k === 'sigmoid') return [
+    `<i>a</i> = σ(${tm('z', '<i>z</i>')}) = 1 / (1 + ${tm('mid', 'e<sup>−z</sup>')})`,
+    `= 1 / (1 + e<sup>−(${Z})</sup>)`,
+    `= 1 / (1 + ${tm('mid', d4(emz))}) = 1 / ${tm('mid', d4(1 + emz))}`,
+    `= ${res}`,
+    `${tm('s', 'slope')} = a(1 − a) = ${A} × ${st >= 3 && !H() ? d4(1 - a) : '?'} = ${tm('s', Sv)}`];
+  if (k === 'tanh') return [
+    `<i>a</i> = tanh(${tm('z', '<i>z</i>')}) = (e<sup>z</sup> − e<sup>−z</sup>) / (e<sup>z</sup> + e<sup>−z</sup>)`,
+    `z = ${Z}, so e<sup>z</sup> = ${tm('mid', d4(ez))}, e<sup>−z</sup> = ${tm('mid', d4(emz))}`,
+    `= (${d4(ez)} − ${d4(emz)}) / (${d4(ez)} + ${d4(emz)})`,
+    `= ${res}`,
+    `${tm('s', 'slope')} = 1 − a² = 1 − ${A}² = ${tm('s', Sv)}`];
+  if (k === 'relu') return [
+    `<i>a</i> = ReLU(${tm('z', '<i>z</i>')}) = ${tm('mid', 'max(0, z)')}`,
+    `= max(0, ${Z})`,
+    `${tm('mid', z > 0 ? 'z is above 0, so z passes through' : 'z is not above 0, so the answer is 0')}`,
+    `= ${res}`,
+    `${tm('s', 'slope')} = ${z > 0 ? '1 because z > 0' : '0 because z ≤ 0'} → ${tm('s', Sv)}`];
+  if (k === 'step') return [
+    `<i>a</i> = step(${tm('z', '<i>z</i>')}) = ${tm('mid', '1 if z ≥ 0, else 0')}`,
+    `z = ${Z} ${tm('mid', z >= 0 ? 'is ≥ 0' : 'is < 0')}`,
+    `= ${res}`,
+    `${tm('s', 'slope')} = 0 on both flat sides → ${tm('s', Sv)}`];
+  return [
+    `<i>a</i> = ${tm('z', '<i>z</i>')} ${tm('mid', '(no activation)')}`,
+    `= ${Z}`,
+    `= ${res}`,
+    `${tm('s', 'slope')} = 1, a straight line → ${tm('s', Sv)}`];
+}
+function renderMath() {
+  const rows = mathRows();
+  document.getElementById('math').innerHTML = `<div class="cap"><span>The math · tap a term</span><span>a = f(z)</span></div>` +
+    rows.map((r, i) => `<div class="row${i === 0 ? ' formula' : ''}${r.includes('id="matha"') && r.startsWith('=') ? ' res' : ''}">${r}</div>`).join('');
+}
+function mid(k, z) {
+  if (k === 'sigmoid') return `e<sup>−z</sup> = ${d4(Math.exp(-z))}, so the bottom is 1 + ${d4(Math.exp(-z))} = ${d4(1 + Math.exp(-z))}`;
+  if (k === 'tanh') return `e<sup>z</sup> = ${d4(Math.exp(z))} and e<sup>−z</sup> = ${d4(Math.exp(-z))}`;
+  if (k === 'relu') return z > 0 ? 'z is above 0, so ReLU lets it straight through' : 'z is not above 0, so ReLU blocks it and outputs 0';
+  if (k === 'step') return z >= 0 ? 'z is at least 0, so the step jumps up to 1' : 'z is below 0, so the step stays at 0';
+  return 'there is no activation, so z passes through untouched';
+}
+function sentence() {
+  const z = S.z, k = S.f, { a, s } = val(k, z), n = v => `<span class="n">${v}</span>`, F = S.focus;
+  if (H()) return `Your turn: put z = ${n(d1(z))} through <mark>${FN[k].name}</mark>. What comes out?`;
+  if (F === 'z') return `<mark>z</mark> = ${n(d1(z))} is the input: the neuron's output from Lesson 1.1.`;
+  if (F === 'mid') return `Inside <mark>${FN[k].name}</mark>: ${mid(k, z)}.`;
+  if (F === 'a') return `<mark>a</mark> = ${n(d4(a))} is what this neuron passes on to the next layer.`;
+  if (F === 's') return slopeLine(k, z, a, s);
+  if (S.step === 0) return `The neuron hands over <mark>z</mark> = ${n(d1(z))}.`;
+  if (S.step === 1) return `<mark>${FN[k].name}</mark> does its work: ${mid(k, z)}.`;
+  if (S.step === 2) return `Out comes the <mark>activation</mark> a = ${n(d4(a))}.`;
+  return slopeLine(k, z, a, s);
+}
+function slopeLine(k, z, a, s) {
+  const n = v => `<span class="n">${v}</span>`;
+  if (s === 0) return `The <mark class="neg">slope</mark> here is ${n('0')}: the curve is flat, so a small change in z changes nothing.`;
+  return `The <mark>slope</mark> here is ${n(d4(s))}: move z a little and a moves about ${n(show(s, 2))} times as much.`;
+}
+
+// ---------- code + terminal ----------
+const IDX = { step: 0, sigmoid: 1, tanh: 2, relu: 3, none: 4 };
+function codeLines() {
+  const zt = T(S.z < 0 ? 'nu neg' : 'nu', S.z.toFixed(1));
+  const pr = (label, a, slope) => [T('f', 'print'), T('', '('), T('s', `f"${label} a = {${a}:.4f}   slope = ${slope}"`), T('', ')')];
+  return [
+    [T('k', 'import'), T('', ' numpy '), T('k', 'as'), T('', ' np')],
+    [],
+    [T('', 'z = '), zt, T('c', '  # the neuron\'s output from 1.1')],
+    [],
+    [T('', 'a_step    = '), T('nu', '1.0'), T('k', ' if'), T('', ' z >= '), T('nu', '0'), T('k', ' else'), T('nu', ' 0.0')],
+    [T('', 'a_sigmoid = '), T('nu', '1'), T('', ' / ('), T('nu', '1'), T('', ' + np.'), T('f', 'exp'), T('', '(-z))')],
+    [T('', 'a_tanh    = np.'), T('f', 'tanh'), T('', '(z)')],
+    [T('', 'a_relu    = '), T('f', 'max'), T('', '('), T('nu', '0.0'), T('', ', z)')],
+    [T('', 'a_none    = z'), T('c', '  # no activation')],
+    [],
+    pr('step   ', 'a_step', '0.0000'),
+    pr('sigmoid', 'a_sigmoid', '{a_sigmoid * (1 - a_sigmoid):.4f}'),
+    pr('tanh   ', 'a_tanh', '{1 - a_tanh**2:.4f}'),
+    pr('relu   ', 'a_relu', '{1.0 if z > 0 else 0.0:.4f}'),
+    pr('none   ', 'a_none', '1.0000'),
+  ];
+}
+const plainCode = () => GA.plain(codeLines());
+function outputLines() {
+  return ORDER.map(k => { const { a, s } = val(k, S.z); return `${k.padEnd(7)} a = ${py(a, 4)}   slope = ${py(s, 4)}`; });
+}
+function renderCode() {
+  const i = IDX[S.f], F = S.focus;
+  const hl = F === 'z' ? [2] : F === 'mid' || F === 'a' ? [4 + i] : F === 's' ? [10 + i] : S.step === 0 ? [2] : S.step < 3 ? [4 + i] : [10 + i];
+  if (!panel || !panel.editing) document.getElementById('code').innerHTML = GA.codeHTML(codeLines(), hl);
+}
+const term = document.getElementById('term');
+function renderTerm() {
+  if (H()) { term.innerHTML = `<span class="prompt">$ python activations.py</span>\n<span class="prompt">(output hidden while you predict)</span>`; return; }
+  const show_ = S.step >= 2, mark = S.playing || S.focus === 'a' || S.focus === 's' ? IDX[S.f] : -1;
+  term.innerHTML = `<span class="prompt">$ python activations.py</span>\n` +
+    (show_ ? outputLines().map((l, i) => `<span class="out${i === mark ? ' new' : ''}">${GA.esc(l)}</span>`).join('') : '<span class="cursor"></span>');
+}
+
+// ---------- table, tiles, walkthrough, bridge ----------
+function renderTable() {
+  const F = S.focus;
+  document.getElementById('tbl').innerHTML = `<tr data-f="z"${F === 'z' ? ' class="focus"' : ''}><td colspan="3">for z = ${d1(S.z)}</td></tr>
+    <tr><th>Activation</th><th>a = f(z)</th><th>slope</th></tr>` +
+    ORDER.map(k => {
+      const { a, s } = val(k, S.z), me = k === S.f;
+      return `<tr data-pick-row="${k}" class="${me ? 'sel' : ''}"><td>${FN[k].name}${me ? ' ◂' : ''}</td>
+        <td id="t-${k}-a"${me ? ' data-me="a"' : ''} class="${me && F === 'a' ? 'focus' : ''}">${me && k === S.f ? `<span id="tblz">${qa(a)}</span>` : qa(a)}</td>
+        <td id="t-${k}-s" class="${me && F === 's' ? 'focus' : ''}">${H() ? '?' : d4(s)}</td></tr>`;
+    }).join('');
+}
+const tiles = document.getElementById('tiles');
+tiles.innerHTML = ['step', 'sigmoid', 'tanh', 'relu'].map(k => `<button class="tile" data-tile="${k}" aria-label="Use ${FN[k].name} in the lab">
+  <svg viewBox="0 0 170 112" id="tile-${k}"></svg><span class="tn">${FN[k].name}</span><span class="tv">a <b id="tile-${k}-a"></b> · slope <b id="tile-${k}-s"></b></span></button>`).join('');
+tiles.addEventListener('click', e => { const t = e.target.closest('[data-tile]'); if (t) pickF(t.dataset.tile); });
+function renderTiles() {
+  for (const k of ['step', 'sigmoid', 'tanh', 'relu']) {
+    document.getElementById('tile-' + k).innerHTML = curveSVG(k, { id: 'tl' + k, w: 170, h: 112, l: 8, b: 8, mini: true, z: S.z, step: LAST, focus: null, ghost: S.ghost });
+    const { a, s } = val(k, S.z);
+    document.getElementById(`tile-${k}-a`).textContent = qa(a);
+    document.getElementById(`tile-${k}-s`).textContent = H() ? '?' : d4(s);
+    document.querySelector(`[data-tile="${k}"]`).classList.toggle('sel', k === S.f);
+  }
+}
+function renderWalk() {
+  const z = S.z, k = S.f, { a, s } = val(k, z);
+  if (H()) { document.getElementById('walk').innerHTML = '<li class="muted">Hidden while you predict. Press Reveal in the lab.</li>'; document.getElementById('bridgeLine').textContent = ''; return; }
+  document.getElementById('walk').innerHTML =
+    `<li>The neuron gives z = <span class="mono">${d1(z)}</span>.</li>
+     <li>${FN[k].name === 'none' ? 'No activation' : FN[k].name}: ${mid(k, z)}.</li>
+     <li>So a = <span class="mono">${d4(a)}</span>.</li>
+     <li>The slope at this z is <span class="mono">${d4(s)}</span>${s === 0 ? ': flat, so nudging z changes nothing here' : `: a small change in z moves a by about ${show(s, 2)} times as much`}.</li>`;
+  const v = kk => d4(val(kk, z).a);
+  document.getElementById('bridgeLine').innerHTML = `For z = <b class="mono">${d1(z)}</b> they return a_step = <b class="mono">${v('step')}</b>, a_sigmoid = <b class="mono">${v('sigmoid')}</b>, a_relu = <b class="mono">${v('relu')}</b>, the same numbers as the terminal.`;
+}
+
+// ---------- why the bend matters: f(w1 x + b1) - f(w2 x + b2) ----------
+function chainY(c, k, x) { return FN[k].a(c.w1 * x + c.b1) - FN[k].a(c.w2 * x + c.b2); }
+function renderChain() {
+  const c = S.ch, k = S.f, xs = [];
+  for (let i = 0; i <= 240; i++) xs.push(-3 + i * 0.025);
+  const ys = xs.map(x => chainY(c, k, x)), gys = S.ghost && S.ghost.ch ? xs.map(x => chainY(S.ghost.ch, S.ghost.f, x)) : null;
+  let lo = Math.min(...ys, ...(gys || [])), hi = Math.max(...ys, ...(gys || []));
+  if (hi - lo < 1) { const m = (hi + lo) / 2; lo = m - 0.5; hi = m + 0.5; }
+  const pad = (hi - lo) * 0.12; lo -= pad; hi += pad;
+  const L = 40, R = 350, Tp = 12, B = 204, X = x => L + (x + 3) / 6 * (R - L), Y = v => Tp + (hi - v) / (hi - lo) * (B - Tp);
+  let h = `<defs><clipPath id="ch-c"><rect x="${L}" y="${Tp}" width="${R - L}" height="${B - Tp}"/></clipPath></defs>`;
+  const span = hi - lo, stp = span > 8 ? 2 : span > 4 ? 1 : span > 2 ? 0.5 : 0.25;
+  for (let i = Math.ceil(lo / stp); i * stp <= hi; i++) { const v = +(i * stp).toFixed(6) + 0; h += `<line class="grid" x1="${L}" x2="${R}" y1="${Y(v)}" y2="${Y(v)}"/><text class="tk" x="${L - 6}" y="${Y(v) + 3}" text-anchor="end">${show(v, stp < 1 ? 2 : 0)}</text>`; }
+  for (const t of [-3, -2, -1, 0, 1, 2, 3]) h += `<text class="tk" x="${X(t)}" y="${B + 14}" text-anchor="middle">${show(t, 0)}</text>`;
+  if (lo < 0 && hi > 0) h += `<line class="ax" x1="${L}" x2="${R}" y1="${Y(0)}" y2="${Y(0)}"/>`;
+  h += `<line class="ax" x1="${X(0)}" x2="${X(0)}" y1="${Tp}" y2="${B}"/><text class="lab-t" x="${R}" y="${B + 28}" text-anchor="end">x</text>`;
+  const path = arr => arr.map((v, i) => (i ? 'L' : 'M') + X(xs[i]).toFixed(1) + ' ' + Y(v).toFixed(1)).join('');
+  if (gys) h += `<path class="trail" d="${path(gys)}" stroke="#b0b4ba" stroke-width="2" stroke-dasharray="5 5" fill="none" clip-path="url(#ch-c)"/>`;
+  h += `<path d="${path(ys)}" stroke="${k === 'none' ? '#70b8ff' : '#ffc53d'}" stroke-width="3" fill="none" clip-path="url(#ch-c)" stroke-linejoin="round"/>`;
+  document.getElementById('chain').innerHTML = h;
+  const n = v => `<span class="n">${v}</span>`, el = document.getElementById('chainSentence');
+  if (k === 'none') el.innerHTML = `With <mark class="neg">no activation</mark>, out = ${n(show(c.w1 - c.w2, 1))}·x + ${n(show(c.b1 - c.b2, 1))}: a straight line, whatever the sliders say.`;
+  else if (k === 'relu' || k === 'step') {
+    const kinks = [[c.w1, c.b1], [c.w2, c.b2]].filter(([w]) => w !== 0).map(([w, b]) => -b / w).filter(x => x > -3 && x < 3).sort((p, q) => p - q);
+    el.innerHTML = kinks.length ? `With <mark>${FN[k].name}</mark> the output ${k === 'relu' ? 'bends' : 'jumps'} at x = ${kinks.map(x => n(show(x, 2))).join(' and ')}: where each neuron's z crosses 0.`
+      : `With <mark>${FN[k].name}</mark>, neither neuron's z crosses 0 on this range, so you see no ${k === 'relu' ? 'bend' : 'jump'}. Move a b slider.`;
+  } else el.innerHTML = `With <mark>${FN[k].name}</mark> the output is a smooth curve. No straight line can draw that shape.`;
+}
+
+// ---------- practice problems ----------
+function renderProblems() {
+  const probs = document.getElementById('probs');
+  if (!probs.dataset.built) {
+    probs.dataset.built = '1';
+    const s0 = val('sigmoid', 0), p = 0.73, logit = Math.log(p / (1 - p));
+    probs.innerHTML = `
+    <div class="prob"><div class="tag">By hand</div>
+      <p>Without the lab: what are σ(0), its slope at 0, tanh(0), ReLU(−3) and ReLU(2.5)?</p>
+      <details><summary>Answer</summary><div class="ans">σ(0) = 1 / (1 + e⁰) = 1 / 2 = ${d4(s0.a)}, slope = ${d4(s0.a)} × ${d4(1 - s0.a)} = ${d4(s0.s)}. tanh(0) = ${d4(Math.tanh(0))}. ReLU(−3) = ${d4(Math.max(0, -3))}, ReLU(2.5) = ${d4(Math.max(0, 2.5))}.</div></details></div>
+    <div class="prob"><div class="tag">Slider challenge</div>
+      <p>With sigmoid chosen, find a z that makes a = 0.90 (to two decimals).</p>
+      <p class="live" id="chal"></p></div>
+    <div class="prob"><div class="tag">Read the slope</div>
+      <p>Where is sigmoid steepest, and how steep is it there? Use the slope formula a(1 − a) to explain, then check with the tiles in section 5.</p>
+      <details><summary>Answer</summary><div class="ans">At z = 0, where a = 0.5. a(1 − a) is largest when a = 0.5, giving 0.5 × 0.5 = ${show(0.5 * 0.5, 2)}. That is also the biggest slope sigmoid ever has, which is why deep stacks of sigmoids shrink the signal.</div></details></div>
+    <div class="prob"><div class="tag">Code reading</div>
+      <p>What does this print?</p>
+      <pre>import numpy as np
+print(np.maximum(0, np.array([-2.0, 0.0, 3.5])))</pre>
+      <details><summary>Answer</summary><div class="ans"><code>[0.  0.  3.5]</code>. np.maximum applies ReLU to every element at once: −2 becomes 0, 0 stays 0, 3.5 passes through. NumPy prints whole floats as "0." and pads them to line up.</div></details></div>
+    <div class="prob"><div class="tag">ML / GenAI</div>
+      <p>A spam classifier (logistic regression) outputs 0.73 for an email. That is σ(z). What z did the neuron compute? Hint: undo the sigmoid with z = ln(a / (1 − a)).</p>
+      <details><summary>Answer</summary><div class="ans">z = ln(0.73 / 0.27) = ${d4(logit)}. Check: σ(${d4(logit)}) = ${d4(val('sigmoid', logit).a)}. This z is called the <b>logit</b>, the raw score before the sigmoid. LLM APIs call their raw next-token scores logits for the same reason.</div></details></div>`;
+  }
+  const { a } = val('sigmoid', S.z), ok = S.f === 'sigmoid' && py(a, 2) === '0.90';
+  const ch = document.getElementById('chal');
+  ch.className = 'live' + (ok ? ' ok' : '');
+  ch.textContent = H() ? 'Hidden while you predict.' : S.f !== 'sigmoid' ? 'Pick sigmoid in the lab first.' : ok ? `Solved: z = ${d1(S.z)} gives a = ${d4(a)}.` : `Now a = ${d4(a)} at z = ${d1(S.z)}.`;
+}
+
+// ---------- play / step ----------
+let timer = null;
+const playBtn = document.getElementById('play');
+function stop() { S.playing = false; clearTimeout(timer); playBtn.textContent = 'Play'; }
+function go(step) { S.step = Math.max(0, Math.min(LAST, step)); render(); }
+function tick() {
+  if (!S.playing) return;
+  if (S.step >= LAST) { stop(); render(); scoreGuess(); return; }
+  go(S.step + 1);
+  timer = setTimeout(tick, 1500);
+}
+function play(first = 1500) { stopSweep(); panel.exit(); S.focus = null; S.playing = true; playBtn.textContent = 'Pause'; go(0); timer = setTimeout(tick, first); }
+playBtn.onclick = () => { if (S.playing) { stop(); render(); return; } play(); };
+document.getElementById('prev').onclick = () => { stop(); go(S.step - 1); };
+document.getElementById('next').onclick = () => { stop(); go(S.step + 1); };
+const dots = document.getElementById('dots');
+for (let i = 0; i < NSTEPS; i++) dots.appendChild(document.createElement('i'));
+function resetAll() {
+  stopSweep(); panel.exit(); stop(); markGhost();
+  S.z = START.z; S.f = START.f; S.ch = { ...START.ch }; S.step = LAST; S.focus = null; S.predicting = false; S.broken = null;
+  showPred(); showBreak(''); render();
+}
+document.getElementById('reset').onclick = resetAll;
+
+// ---------- sweep ----------
+let sweepT = null, sweepBack = null;
+function stopSweep() {
+  if (!sweepT) return;
+  clearInterval(sweepT); sweepT = null; S.z = sweepBack;
+  document.getElementById('sweep').textContent = '▶ Sweep z from −6 to 6';
+}
+document.getElementById('sweep').onclick = () => {
+  if (sweepT) { stopSweep(); render(); return; }
+  stop(); sweepBack = S.z; let z = -6;
+  document.getElementById('sweep').textContent = '■ Stop';
+  sweepT = setInterval(() => {
+    S.z = GA.r1(z); S.step = LAST; render();
+    z += 0.1;
+    if (z > 6.05) { stopSweep(); render(); }
+  }, 40);
+};
+
+// ---------- tap to follow ----------
+function setFocus(f) { stop(); S.step = LAST; S.focus = S.focus === f ? null : f; render(); }
+for (const id of ['math', 'tbl']) {
+  const e = document.getElementById(id);
+  e.addEventListener('click', ev => {
+    const row = ev.target.closest('[data-pick-row]');
+    if (row) { pickF(row.dataset.pickRow); return; }
+    const t = ev.target.closest('[data-f]'); if (t) setFocus(t.dataset.f);
+  });
+  e.addEventListener('keydown', ev => { const t = ev.target.closest('[data-f]'); if (t && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); setFocus(t.dataset.f); } });
+}
+
+// ---------- ghost trail ----------
+let ghostTimer = null;
+function markGhost() {
+  if (!S.ghost) S.ghost = { z: S.z, f: S.f, ch: { ...S.ch } };
+  clearTimeout(ghostTimer);
+  ghostTimer = setTimeout(() => { S.ghost = null; render(); }, 2200);
+}
+
+// ---------- tabs ----------
+for (const t of document.querySelectorAll('.tab-b')) t.addEventListener('click', () => {
+  for (const o of document.querySelectorAll('.tab-b')) {
+    o.setAttribute('aria-selected', String(o === t));
+    document.getElementById(o.dataset.tab).hidden = o !== t;
+  }
+});
+
+// ---------- predict, then reveal ----------
+const predOut = document.getElementById('predOut');
+function showPred() { document.getElementById('predIdle').hidden = S.predicting; document.getElementById('predAsk').hidden = !S.predicting; }
+document.getElementById('predStart').onclick = () => {
+  stopSweep(); stop(); panel.exit(); S.focus = null; S.predicting = true; S.guess = null; S.step = LAST;
+  predOut.textContent = ''; showPred(); render();
+  const g = document.getElementById('guess'); g.value = ''; g.focus();
+};
+document.getElementById('predReveal').onclick = () => {
+  const g = parseFloat(document.getElementById('guess').value);
+  if (!Number.isFinite(g)) { predOut.className = 'live'; predOut.textContent = 'Type a number first, like 0.7 or 0.'; return; }
+  S.guess = g; S.predicting = false; showPred();
+  predOut.className = 'live'; predOut.textContent = 'Watch the activation work it out…';
+  play(1100);
+};
+document.getElementById('guess').addEventListener('keydown', e => { if (e.key === 'Enter') document.getElementById('predReveal').click(); });
+function scoreGuess() {
+  if (S.guess === null) return;
+  const { a } = val(S.f, S.z), off = Math.abs(S.guess - a);
+  const verdict = off < 0.005 ? 'Exact.' : off < 0.05 ? 'Very close.' : off < 0.2 ? 'Close.' : 'Not yet. Check the range of this activation first.';
+  predOut.className = 'live' + (off < 0.05 ? ' ok' : '');
+  predOut.textContent = `You said ${show(S.guess, 2)}. The real a is ${d4(a)}, off by ${show(off, 4)}. ${verdict}`;
+  S.guess = null;
+}
+
+// ---------- nudge ----------
+document.getElementById('nudgeGo').onclick = () => {
+  const h = 0.01, z = S.z, k = S.f, before = FN[k].a(z), after = FN[k].a(z + h), ratio = (after - before) / h, { s } = val(k, z);
+  const jump = k === 'step' && z < 0 && z + h >= 0;
+  document.getElementById('nudgeOut').innerHTML =
+    `<div class="nrow"><span>a before (z = ${d1(z)})</span><b>${d4(before)}</b></div>
+     <div class="nrow"><span>a after (z + 0.01)</span><b>${d4(after)}</b></div>
+     <div class="nrow"><span>change</span><b>${py(after - before, 4, true).replace('-', '−')}</b></div>
+     <div class="nrow hl"><span>change ÷ 0.01</span><b>${show(ratio, 4)}</b></div>
+     <div class="nrow"><span>slope from the formula</span><b>${d4(s)}</b></div>
+     <p>${jump ? 'You stepped across the jump at 0, so the change is huge. That is exactly where the step has no slope.'
+       : `The measured ratio and the formula's slope agree${Math.abs(ratio - s) >= 0.00005 ? ' to about ' + show(Math.abs(ratio - s), 4) : ''}. That is what a slope is: how much a moves per unit of z. Part 2 calls it the <b>derivative</b> da/dz.`}</p>`;
+  stop(); S.step = LAST; S.focus = 's'; render();
+};
+
+// ---------- break it ----------
+const brkOut = document.getElementById('brkOut');
+function showBreak(msg) { brkOut.innerHTML = msg; document.getElementById('brkUndo').hidden = !S.broken; }
+function breakIt(change, msg) {
+  stopSweep(); stop(); panel.exit(); markGhost();
+  if (!S.broken) S.broken = { z: S.z, f: S.f };
+  change(); S.focus = null; S.step = LAST; render(); showBreak(msg());
+}
+document.getElementById('brkNone').onclick = () => breakIt(() => { S.f = 'none'; },
+  () => '<b>No activation.</b> The curve is now a straight line, a = z. Look at section 6: the two-neuron output is a straight line too, and no slider can bend it. That is why every hidden neuron needs an activation.');
+document.getElementById('brkSat').onclick = () => breakIt(() => { S.f = 'sigmoid'; S.z = 6; },
+  () => { const { a, s } = val('sigmoid', 6); return `<b>Sigmoid at z = 6.</b> a = ${d4(a)}, but the slope is only ${d4(s)}. Nudge z and a barely moves, so training barely changes anything. This is a saturated neuron, the start of the vanishing gradient problem (Lesson 3.4).`; });
+document.getElementById('brkDead').onclick = () => breakIt(() => { S.f = 'relu'; S.z = -2; },
+  () => '<b>ReLU at z = −2.</b> a = 0 and the slope is 0. Nudge z and nothing changes at all, so this neuron cannot learn from this example. When it happens for every example it is called a dead ReLU.');
+document.getElementById('brkUndo').onclick = () => { markGhost(); S.z = S.broken.z; S.f = S.broken.f; S.broken = null; render(); showBreak('Back to your values.'); };
+
+let panel = null;
+function render() {
+  for (const s of sliders) s.sync();
+  for (const b of fpick.children) b.setAttribute('aria-pressed', String(b.dataset.pick === S.f));
+  renderPlot(); renderMath(); renderCode(); renderTerm(); renderTable(); renderTiles(); renderWalk(); renderChain(); renderProblems();
+  document.getElementById('sentence').innerHTML = sentence();
+  [...dots.children].forEach((d, i) => d.classList.toggle('on', i === S.step));
+  const atStart = S.z === START.z && S.f === START.f && Object.keys(START.ch).every(k => S.ch[k] === START.ch[k]);
+  document.getElementById('reset').disabled = atStart;
+}
+panel = GA.codePanel({
+  editor: document.getElementById('editor'), area: document.getElementById('area'),
+  runBtn: document.getElementById('runpy'), editBtn: document.getElementById('edit'),
+  check: document.getElementById('check'), code: plainCode, expected: outputLines,
+  showOutput: text => { term.innerHTML = `<span class="prompt">$ python activations.py</span>\n` + text.split('\n').map(l => `<span class="out">${GA.esc(l)}</span>`).join(''); },
+  reset: render,
+});
+document.getElementById('pre1').textContent = `${Math.exp(0)}. Any number to the power 0 is 1.`;
+document.getElementById('pre2').textContent = `${1 / (1 + 1)}. Keep this one: it is sigmoid at z = 0.`;
+document.getElementById('pre3').textContent = `${Math.max(0, -3)}. max picks the bigger of the two. This is ReLU.`;
+document.getElementById('maxSlope').textContent = show(val('sigmoid', 0).s, 2);
+GA.notes();
+GA.lessonNav('1.2', '../');
+render();
+
+// used by build/check.mjs
+window.__lab = {
+  code: plainCode,
+  terminal: () => [...term.querySelectorAll('.out')].map(e => e.textContent).join('\n'),
+  compare(out) {
+    const bad = [], rows = Object.fromEntries(out.trim().split('\n').map(l => { const m = l.match(/^(\w+)\s+a = (\S+)\s+slope = (\S+)$/); return m ? [m[1], [m[2], m[3]]] : [l, null]; }));
+    const t = id => document.getElementById(id).textContent.replace('−', '-');
+    for (const k of ORDER) {
+      if (!rows[k]) { bad.push(`no Python line for ${k}`); continue; }
+      if (t(`t-${k}-a`) !== rows[k][0]) bad.push(`table a for ${k} shows ${t(`t-${k}-a`)}, Python says ${rows[k][0]}`);
+      if (t(`t-${k}-s`) !== rows[k][1]) bad.push(`table slope for ${k} shows ${t(`t-${k}-s`)}, Python says ${rows[k][1]}`);
+      if (k !== 'none' && t(`tile-${k}-a`) !== rows[k][0]) bad.push(`tile a for ${k} differs from Python`);
+    }
+    const me = rows[S.f];
+    if (me && t('pipea') !== me[0]) bad.push(`pipeline a shows ${t('pipea')}, Python says ${me[0]}`);
+    if (me && t('matha') !== me[0]) bad.push(`formula a shows ${t('matha')}, Python says ${me[0]}`);
+    return bad;
+  },
+};
+</script>
+</body>
+</html>
