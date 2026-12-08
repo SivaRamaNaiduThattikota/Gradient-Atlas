@@ -1,0 +1,579 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>2.3 The derivative is a slope you can see · Gradient Atlas</title>
+<meta name="description" content="The slope of the loss curve at one point, by rise over run and exactly. Shrink the run and watch the estimate close in.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <a class="brand" href="../index.html">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 5 Q13 34 24 5" fill="none" stroke="#ffc53d" stroke-width="2.2" stroke-linecap="round"/><circle cx="13" cy="15.6" r="3.4" fill="#edeef0"/></svg>
+    Gradient <em>Atlas</em>
+  </a>
+  <a class="crumb" href="../index.html#map">All lessons ›</a>
+</header>
+
+<section class="hero">
+  <div class="kicker">Part 2 · Learning from mistakes</div>
+  <h1>The derivative is a <em>slope</em> you can see</h1>
+  <p class="lede">Stand on the loss curve and ask: if I step a little to the right, how fast does the loss change? Measure it with rise over run, then shrink the step until the answer stops moving. That number is the derivative.</p>
+  <div class="meta">
+    <div><b>Time</b><span>25 min</span></div>
+    <div><b>Level</b><span>After 2.2</span></div>
+    <div class="wide"><b>You will be able to</b><span>estimate a slope from two points, compute it exactly, and say how far apart the two answers are and why</span></div>
+  </div>
+</section>
+
+<h2>1 · <em>Definition</em></h2>
+<div class="card defn">
+  <p>The <b>derivative</b> of the loss at a weight w is the slope of the loss curve at that one point: how much the loss changes per unit of w, for a very small change.</p>
+  <p>You can <b>estimate</b> it with two points: step a run h to the right, measure the rise in loss, divide. The smaller the run, the closer the estimate gets to the <b>exact</b> slope, the slope of the tangent line that just touches the curve.</p>
+  <p class="muted"><code>L′(w) = lim (h → 0) [ L(w + h) − L(w) ] / h</code></p>
+</div>
+
+<h2>2 · Prerequisite <em>check</em></h2>
+<details><summary>A road climbs 30 m over 600 m of distance. What is its slope?</summary><div class="ans" id="pre1"></div></details>
+<details><summary>What did the Nudge tool in 2.1 and 2.2 measure?</summary><div class="ans">The change in the loss divided by 0.01, the size of the nudge. That is rise over run with a run of 0.01. This lesson shows why it came close to the formula but was never exactly equal.</div></details>
+
+<h2>3 · Every <em>symbol</em>, from scratch</h2>
+<div class="symbols">
+  <div class="sym"><div class="glyph">h</div><div><h3>The run</h3><div class="say">say "h"</div><p class="muted" style="margin:4px 0 0">How far we step along w. It is the bottom side of the triangle on the plot. The letter h is the usual name for a small step.</p><div class="bi">the gap between two slider values</div></div></div>
+  <div class="sym"><div class="glyph">Δ</div><div><h3>Change</h3><div class="say">say "delta"</div><p class="muted" style="margin:4px 0 0">The Greek capital D, for difference. ΔL = L(w + h) − L(w) is the rise: how much the loss went up (or down, if negative).</p><div class="bi">this value minus the previous value</div></div></div>
+  <div class="sym"><div class="glyph">ΔL/h</div><div><h3>Rise over run</h3><div class="say">say "delta L over h"</div><p class="muted" style="margin:4px 0 0">The slope of the straight line through two points of the curve, called a secant. It estimates the slope at the left point.</p><div class="bi">month-on-month growth per unit</div></div></div>
+  <div class="sym"><div class="glyph">L′</div><div><h3>The derivative</h3><div class="say">say "L prime"</div><p class="muted" style="margin:4px 0 0">The exact slope at one point. Also written dL/dw, read "d L by d w". For MSE it is −(2/n) Σ eᵢxᵢ.</p><div class="bi">a measure's sensitivity to a slider</div></div></div>
+  <div class="sym"><div class="glyph">lim</div><div><h3>Limit</h3><div class="say">say "the limit as h goes to 0"</div><p class="muted" style="margin:4px 0 0">What a number settles on as h gets closer and closer to 0, without ever being 0. You cannot divide by 0, but you can watch where the answers are heading.</p><div class="bi">the value a running trend converges to</div></div></div>
+  <div class="sym"><div class="glyph">tangent</div><div><h3>Tangent line</h3><div class="say">say "tan-jent"</div><p class="muted" style="margin:4px 0 0">The line that just touches the curve at one point and has the same slope there. Its slope is the derivative.</p><div class="bi">the trend line at a single point</div></div></div>
+</div>
+
+<h2>4 · The <em>lab</em></h2>
+<p class="muted">The curve is the loss valley from 2.2. P is your w, Q is one run h to the right. The purple line through P and Q has slope rise ÷ run, the green line is the exact slope at P (the tangent). Drag P along the curve, drag Q to change the run, or use the sliders.</p>
+
+<div class="lab lab2">
+  <div class="left card">
+    <p class="sentence" id="sentence" aria-live="polite"></p>
+    <div class="stage"><svg class="plot plane viz big" id="viz" style="--voff:360px;--vasp:1.95" viewBox="0 0 780 400" role="img" aria-label="The loss curve with point P, point Q one run to the right, the line through them and the tangent at P"></svg></div>
+    <div class="lossro mini">
+      <div class="mse"><span>rise/run</span><b id="roE"></b><i id="roEG"></i></div>
+      <div class="mae"><span>exact</span><b id="roX"></b></div>
+      <p class="mode-hint">Drag P or Q along the curve.</p>
+    </div>
+    <div class="ctrl" style="margin-top:12px">
+      <button class="primary" id="play">Play</button>
+      <button id="prev" aria-label="Previous step">‹</button>
+      <button id="next" aria-label="Next step">›</button>
+      <button id="reset" class="ghost" aria-label="Reset to the starting values">↺ Reset</button>
+      <div class="dots" id="dots"></div>
+    </div>
+    <div class="sliders" id="sliders" style="margin-top:12px"></div>
+  </div>
+
+  <div class="right"><div class="rin">
+    <div class="math" id="math" aria-label="The formula with the current numbers"></div>
+    <div class="stepcard" id="stepCard" aria-live="polite"><div class="sc-h" id="stepHead"></div><div class="sc-b" id="stepBody"></div></div>
+    <details class="allsteps" id="allSteps"><summary>All 6 steps</summary><ol class="steps" id="steps" aria-label="Every step and what it gives"></ol></details>
+    <div class="tools">
+      <div class="tabs" role="tablist">
+        <button role="tab" class="tab-b" data-tab="t-pred" aria-selected="true">Predict</button>
+        <button role="tab" class="tab-b" data-tab="t-nudge" aria-selected="false">Nudge</button>
+        <button role="tab" class="tab-b" data-tab="t-break" aria-selected="false">Break it</button>
+        <button class="i-btn" data-note="n-tools" aria-label="What these tools are for">i</button>
+      </div>
+      <div class="i-note" id="n-tools" hidden>
+        <span class="t">How to use the lab</span>
+        <ul>
+          <li><b>Predict, then reveal:</b> press "Hide the slope and guess". Read L(w) and L(w + h) off the curve, work out rise ÷ run, type it and press Reveal.</li>
+          <li><b>Tap to follow:</b> tap rise, run, the estimate or the exact slope in the formula or the table, and the same thing lights up on the plot.</li>
+          <li><b>Nudge:</b> add 0.01 to w and see how much the exact slope itself changes. That is the slope of the slope, the curvature.</li>
+          <li><b>Break it:</b> "Make the run huge" shows how wrong a long secant is. "Step backwards" uses a negative run, which misses on the other side. "Run of zero" tries to divide 0 by 0. Undo restores your values.</li>
+          <li><b>Ghost trail:</b> after each change the old secant stays dashed on the plot and the old estimate shows as "was …" for about 2 seconds.</li>
+        </ul>
+      </div>
+      <div class="tab-p" id="t-pred" role="tabpanel">
+        <p class="muted">Pick w and h, then hide the answer and work out rise ÷ run yourself.</p>
+        <div class="tool-row" id="predIdle"><button class="ghost" id="predStart">Hide the slope and guess</button></div>
+        <div class="tool-row" id="predAsk" hidden>
+          <label for="guess" class="muted">Your rise ÷ run</label>
+          <input class="numin wide" id="guess" type="number" step="0.01" placeholder="0.00">
+          <button class="primary" id="predReveal">Reveal</button>
+        </div>
+        <p class="live" id="predOut" aria-live="polite"></p>
+      </div>
+      <div class="tab-p" id="t-nudge" role="tabpanel" hidden>
+        <p class="muted">Add 0.01 to w and see how much the slope changes.</p>
+        <div class="tool-row"><button class="primary" id="nudgeGo">Nudge w +0.01</button><button class="ghost" id="nudgeUndo" hidden>↺ Undo nudge</button></div>
+        <div class="nudge-out" id="nudgeOut" aria-live="polite"></div>
+      </div>
+      <div class="tab-p" id="t-break" role="tabpanel" hidden>
+        <p class="muted">Pick a bad run and see what the estimate does.</p>
+        <div class="tool-row">
+          <button class="ghost brk" id="brkBig">Make the run huge</button>
+          <button class="ghost brk" id="brkBack">Step backwards</button>
+          <button class="ghost brk" id="brkZero">Run of zero</button>
+          <button class="ghost" id="brkUndo" hidden>Undo</button>
+        </div>
+        <p class="live" id="brkOut" aria-live="polite"></p>
+      </div>
+    </div>
+    <div class="editor" id="editor">
+      <div class="bar"><span class="tab">slope.py</span><span class="sp"></span><button id="edit">Edit</button><button class="i-btn" data-note="n-code" aria-label="About this code">i</button></div>
+      <div class="i-note" id="n-code" hidden>
+        <span class="t">Reading this code</span>
+        <ul>
+          <li><b>loss(w)</b> is the same function as in 2.2.</li>
+          <li><b>rise / h</b> is the estimate. When h is 0 the code says so instead of dividing, because 0 / 0 has no answer.</li>
+          <li><b>exact</b> is the formula −(2/n) Σ eᵢxᵢ, written with NumPy as <code>-2 * (err * x).mean()</code>.</li>
+          <li><b>print("a", b)</b> prints both, separated by one space.</li>
+        </ul>
+      </div>
+      <pre id="code"></pre>
+      <textarea id="area" hidden spellcheck="false" autocapitalize="off" aria-label="Edit the Python code"></textarea>
+    </div>
+    <div class="term">
+      <div class="bar"><span>Terminal</span><span class="sp"></span><button id="runpy">Run in real Python</button><button class="i-btn" data-note="n-py" aria-label="How the real Python works">i</button></div>
+      <div class="i-note" id="n-py" hidden>
+        <span class="t">How "Run in real Python" works</span>
+        <ul>
+          <li><b>Pyodide is Python compiled to WebAssembly</b>, running inside the page with NumPy.</li>
+          <li><b>It runs the exact code in the editor</b> and compares the output with the terminal line by line.</li>
+        </ul>
+        <p><b>Checked before publishing too:</b> the build runs this code for the starting values and 30 random slider states.</p>
+      </div>
+      <pre id="term"></pre>
+      <div class="check" id="check">Numbers above are computed live. Press "Run in real Python" to check them yourself.</div>
+    </div>
+    <div class="card">
+      <h3 style="display:flex;justify-content:space-between;align-items:center">The same thing as a table <button class="i-btn" data-note="n-tbl" aria-label="About the table">i</button></h3>
+      <div class="i-note" id="n-tbl" hidden>
+        <span class="t">Why a table?</span>
+        <p>Every quantity on the plot, one per row, the way you would lay out a period-over-period calculation in a Power BI matrix: this value, the next value, the difference, the difference per unit.</p>
+      </div>
+      <div class="tblwrap"><table id="tbl"></table></div>
+    </div>
+  </div></div>
+</div>
+
+<h2>5 · See the math: shrink the <em>run</em></h2>
+<p>Each run h gives its own estimate. Plot the estimate against h and the dots fall on a straight line that hits the exact slope at h = 0. That is the limit in the definition, seen with your own numbers. Play shrinks h from 1.0 to 0.05.</p>
+<div class="card slope">
+  <p class="sentence" id="hSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="hplot" viewBox="0 0 380 260" role="img" aria-label="The rise over run estimate for each run h, closing in on the exact slope"></svg>
+  <div class="sliders two" id="sliders2"></div>
+  <div class="vplay-row"><button class="primary vplay" id="hPlay">▶ Play: shrink the run</button><button class="vstep" data-for="hPlay" data-dir="-1" aria-label="Step back">‹</button><button class="vstep" data-for="hPlay" data-dir="1" aria-label="Step forward">›</button><button class="ghost reset2" aria-label="Reset to the starting values">↺ Reset</button></div>
+  <div style="margin-top:12px"><button class="i-btn" data-note="n-h" aria-label="Why the estimates fall on a line">i</button> <span class="muted" style="font-size:calc(14px * var(--ts))">Why do the estimates fall on a straight line?</span></div>
+  <div class="i-note" id="n-h" hidden>
+    <span class="t">For a parabola the gap is exactly A·h</span>
+    <p>The loss here is A w² + B w + C. Work out rise ÷ run with that formula and everything cancels except 2A w + B + A h. The first part is the exact slope, the last part, A h, is the gap. So the gap shrinks in proportion to h: halve the run, halve the error.</p>
+    <p>Curves that are not parabolas are not this tidy, but close up every smooth curve looks like a parabola, so the gap still shrinks roughly in proportion to h.</p>
+  </div>
+</div>
+
+<h2>6 · Theory, in <em>depth</em></h2>
+<p class="muted">Open any card for the full story. Every number in them is computed from your sliders.</p>
+<div class="th-bar"><button class="ghost xall" data-scope="th23">Expand all</button></div>
+<div class="theory" id="th23">
+<details class="th"><summary><b>Where the derivative came from</b><span>Newton and Leibniz, the 1660s to 1680s</span></summary>
+<div class="thb">
+<p>Isaac Newton (in the 1660s, published later) and Gottfried Wilhelm Leibniz (published 1684) each invented calculus to answer questions like: how fast is a planet moving at one instant, when speed is distance over time and an instant has no time? Their answer was the limit: measure over a short time, then let the time shrink to nothing.</p>
+<p>Leibniz's notation dL/dw, "a tiny change in L over a tiny change in w", is still the one used in ML papers. Newton's dot notation survives in physics. The prime L′ is from Joseph-Louis Lagrange, a century later.</p>
+</div></details>
+<details class="th"><summary><b>The derivative of a parabola, step by step</b><span>Where the gap A·h comes from</span></summary>
+<div class="thb">
+<p>Put L(w) = A w² + B w + C into rise ÷ run:</p>
+<div class="deriv">L(w + h) − L(w) = A(w + h)² + B(w + h) − A w² − B w
+                = 2A w h + A h² + B h
+divide by h:      2A w + B + A h
+let h → 0:        L′(w) = 2A w + B</div>
+<p>With your b: A = <span class="mono" id="th-A"></span>, so 2A w + B = <span class="mono" id="th-exact"></span>, the exact slope, and the gap for your run is A h = <span class="mono" id="th-gap"></span>.</p>
+</div></details>
+<details class="th"><summary><b>A better estimate: step both ways</b><span>The central difference</span></summary>
+<div class="thb">
+<p>Instead of stepping only forwards, step h both ways and divide by the full width 2h:</p>
+<div class="deriv">[ L(w + h) − L(w − h) ] / (2h)</div>
+<p>For a parabola the A h errors from each side cancel exactly. With your w and h it gives <span class="mono" id="th-central"></span>, against the exact <span class="mono" id="th-exact2"></span>. For other curves the error shrinks like h² instead of h, much faster. Gradient checking (Lesson 2.8) uses this version.</p>
+</div></details>
+<details class="th"><summary><b>The derivative of MSE</b><span>Why it is −(2/n) Σ eᵢxᵢ</span></summary>
+<div class="thb">
+<p>Three rules do all the work. The derivative of a sum is the sum of the derivatives. A constant multiplier stays outside. And the derivative of u² is 2u times the derivative of u (a first taste of the chain rule, Lesson 2.5).</p>
+<div class="deriv">L(w)   = (1/n) Σ eᵢ²,   eᵢ = yᵢ − w xᵢ − b
+deᵢ/dw = −xᵢ
+L′(w)  = (1/n) Σ 2 eᵢ · (−xᵢ) = −(2/n) Σ eᵢ xᵢ</div>
+<p>With your w the errors give −(2/n) Σ eᵢxᵢ = <span class="mono" id="th-mseg"></span>. The code computes exactly this line.</p>
+</div></details>
+<details class="th"><summary><b>Too small is also bad</b><span>Rounding error in floating point</span></summary>
+<div class="thb">
+<p>A computer stores numbers with about 16 significant digits. With a tiny run, L(w + h) and L(w) agree in almost all their digits, and subtracting them throws those digits away. Then dividing by a tiny h magnifies what is left, which is mostly rounding noise.</p>
+<p>Your browser, at your w: run 10⁻⁴ gives a gap of <span class="mono" id="th-e4"></span>, run 10⁻⁸ gives <span class="mono" id="th-e8"></span>, run 10⁻¹² gives <span class="mono" id="th-e12"></span>. The gap first shrinks, then grows again. This is why real libraries never estimate gradients this way during training.</p>
+</div></details>
+<details class="th"><summary><b>A derivative is a sensitivity</b><span>Units and meaning</span></summary>
+<div class="thb">
+<p>L′(w) has units of "loss per unit of w". A slope of −1.8 says: near here, raising w by 0.01 lowers the loss by about 0.018. It is a local statement. Far from w the slope is different, because the curve bends.</p>
+<p>In Power BI terms it is the sensitivity of a measure to a what-if parameter: move the slider one notch, how much does the KPI move? Sensitivity analysis in finance is the same idea.</p>
+</div></details>
+<details class="th"><summary><b>How frameworks get exact slopes</b><span>Automatic differentiation</span></summary>
+<div class="thb">
+<p>PyTorch, TensorFlow and JAX never use rise over run to train. They record every operation of the forward pass, and apply the chain rule backwards through that record to get exact derivatives in one sweep. This is automatic differentiation, and backpropagation (Lessons 2.7 and 2.8) is its best-known case.</p>
+<p>Rise over run is still useful as a check: if the exact gradient and a central difference disagree, there is a bug in the code.</p>
+</div></details>
+</div>
+
+<h2>7 · Step by step, in <em>words</em></h2>
+<ol id="walk" class="walk"></ol>
+
+<h2>8 · The Power BI / SQL <em>bridge</em></h2>
+<p>A slope from two points is a period-over-period change divided by the gap. Here the "periods" are two values of the what-if parameter w.</p>
+<div class="bridge">
+  <pre><span class="c">-- DAX</span>
+Slope =
+VAR w = SELECTEDVALUE ( W[Value] )
+VAR h = [Run]
+VAR now  = [Loss at] ( w )
+VAR next = [Loss at] ( w + h )
+RETURN DIVIDE ( next - now, h )</pre>
+  <pre><span class="c">-- SQL</span>
+WITH l AS (
+  SELECT AVG(POWER(y - (<span id="sqlw"></span> * x + 1.0), 2)) AS now,
+         AVG(POWER(y - (<span id="sqlwh"></span> * x + 1.0), 2)) AS next
+  FROM points)
+SELECT (next - now) / <span id="sqlh"></span> AS slope FROM l;</pre>
+</div>
+<p class="muted" style="margin-top:10px">DIVIDE returns blank instead of an error when h is 0, the same care the Python code takes. With your sliders both give <b class="mono" id="bridgez"></b>.</p>
+
+<h2>9 · Common <em>mistakes</em></h2>
+<ul class="tight">
+  <li><b>Treating the secant as the tangent.</b> Rise over run is the slope between two points, not at one. It only matches the derivative as the run shrinks.</li>
+  <li><b>Making the run as small as possible.</b> Past a point, rounding error takes over and the estimate gets worse (theory card "Too small is also bad").</li>
+  <li><b>Forgetting the sign.</b> A negative slope is not "small", it means the loss falls as w grows. Gradient descent uses the sign to pick the direction.</li>
+</ul>
+
+<h2>10 · Where this shows up in <em>ML</em></h2>
+<ul class="tight">
+  <li><b>Every training step</b> needs the slope of the loss for every weight. That is the gradient (Lesson 2.4).</li>
+  <li><b>Gradient checking</b> compares a framework's exact gradient with a central difference to catch bugs in custom layers.</li>
+  <li><b>Sensitivity and saliency maps</b> take the derivative of a model's output with respect to its input, to see which pixels or words the prediction is most sensitive to.</li>
+</ul>
+
+<h2>11 · Practice <em>problems</em></h2>
+<div id="probs"></div>
+
+<h2>12 · Interview <em>questions</em></h2>
+<details><summary>Why don't we train neural networks with finite differences?</summary><div class="ans">Cost and accuracy. A finite-difference gradient needs one extra forward pass per weight, so a model with a billion weights would need a billion forward passes for one step. Backpropagation gets every derivative exactly for roughly the cost of one forward and one backward pass. Finite differences are also inexact: too big a step gives a truncation error proportional to h (or h² for the central version), too small a step gives rounding error. They are kept for checking gradients, not computing them.</div></details>
+<details><summary>What is the difference between the forward and the central difference?</summary><div class="ans">The forward difference [f(x + h) − f(x)] / h measures the slope between x and x + h, and its error shrinks in proportion to h. The central difference [f(x + h) − f(x − h)] / (2h) is centred on x, so the first-order errors from both sides cancel and the error shrinks with h². For a parabola it is exact. It costs one more function evaluation, which is why it is the standard for gradient checks.</div></details>
+
+<h2>13 · <em>Recap</em></h2>
+<ul class="tight">
+  <li>Rise over run between w and w + h estimates the slope at w.</li>
+  <li>As the run shrinks, the estimate closes in on the exact slope, the derivative L′(w). For MSE, L′(w) = −(2/n) Σ eᵢxᵢ.</li>
+  <li>For the parabola-shaped MSE the gap is exactly A·h. Next: two weights, two slopes, one arrow.</li>
+</ul>
+
+<nav class="lnav" id="lnav" aria-label="Lesson navigation"></nav>
+</div>
+
+<script src="../roadmap.js"></script>
+<script src="../assets/lab.js"></script>
+<script>
+const { py, show, r1, sgn, col, tok: T } = GA;
+const X = [0.5, 1.0, 2.0, 2.5, 3.5], Y = [1.0, 2.0, 1.5, 3.0, 3.0], N = X.length, B0 = 1.0;
+const START = { w: 0.5, h: 0.5 };
+const S = { w: START.w, h: START.h };
+const d1 = v => show(v, 1), d2 = v => show(v, 2), d4 = v => show(v, 4);
+const total = a => a.reduce((t, v) => t + v, 0);
+const nsum = a => { let r = 0; for (let i = 1; i < a.length; i++) r += a[i]; return a[0] + r; };
+const mean = a => nsum(a) / a.length;
+const loss = w => mean(X.map((x, i) => { const e = Y[i] - (w * x + B0); return e * e; }));
+const exactAt = w => -2 * mean(X.map((x, i) => (Y[i] - (w * x + B0)) * x));
+const A = mean(X.map(x => x * x));
+const r2 = v => +v.toFixed(2) + 0;
+function compute() {
+  const Lw = loss(S.w), Lh = loss(S.w + S.h), rise = Lh - Lw, est = S.h === 0 ? null : rise / S.h, exact = exactAt(S.w);
+  return { Lw, Lh, rise, est, exact, gap: est === null ? null : est - exact };
+}
+const fmt = (v, dg = 4) => (v === null ? 'undefined' : show(v, dg));
+
+// ---------- the picture ----------
+const svg = document.getElementById('viz');
+const PL = 70, PR = 760, PT = 20, PB = 340, W0 = -0.6, W1 = 2.1;
+const PX = w => PL + (w - W0) / (W1 - W0) * (PR - PL);
+let LO = 0, HI = 1;
+const PY = L => PB - (L - LO) / (HI - LO) * (PB - PT);
+const pop = (k, i = 0, c = 'pop') => (S.fresh === k ? ` class="${c}" style="animation-delay:${i * 90}ms"` : '');
+function draw(R) {
+  const st = S.step, H = S.predicting, F = S.focus, at = k => !K.live() || st >= k;
+  const ws = []; for (let k = 0; k <= 160; k++) ws.push(W0 + (W1 - W0) * k / 160);
+  const Ls = ws.map(loss); LO = 0; HI = Math.max(1, 2.4 * Math.max(R.Lw, R.Lh, 0.2));   // zoom in on P and Q so the triangle is big
+  const on = k => (F === k ? 1 : F === null ? 1 : 0.25);
+  let h = `<defs><clipPath id="cp"><rect x="${PL}" y="${PT}" width="${PR - PL}" height="${PB - PT}"/></clipPath>
+    <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#b0b4ba"/></marker></defs>`;
+  for (let k = 0; k <= 4; k++) { const v = HI * k / 4; h += `<line class="grid" x1="${PL}" x2="${PR}" y1="${PY(v)}" y2="${PY(v)}"/><text class="tk" x="${PL - 8}" y="${PY(v) + 5}" text-anchor="end">${show(v, 1)}</text>`; }
+  for (let w = -0.5; w <= 2.0 + 1e-9; w += 0.5) h += `<line class="grid" x1="${PX(w)}" x2="${PX(w)}" y1="${PT}" y2="${PB}"/><text class="tk" x="${PX(w)}" y="${PB + 22}" text-anchor="middle">${show(w, 1)}</text>`;
+  h += `<line class="ax" x1="${PL}" x2="${PR}" y1="${PB}" y2="${PB}"/><line class="ax" x1="${PL}" x2="${PL}" y1="${PT}" y2="${PB}"/>`;
+  h += `<text class="lab-t" x="${PR}" y="${PB + 48}" text-anchor="end">w</text><text class="lab-t" x="${PL + 10}" y="${PT + 20}">L(w)</text>`;
+  h += `<g clip-path="url(#cp)"><path d="${ws.map((w, k) => `${k ? 'L' : 'M'}${PX(w).toFixed(1)} ${PY(Ls[k]).toFixed(1)}`).join('')}" fill="none" stroke="#ffc53d" stroke-width="3" opacity=".85"/>`;
+  const P = [PX(S.w), PY(R.Lw)], Q = [PX(S.w + S.h), PY(R.Lh)], C = [Q[0], P[1]];
+  const gh = S.ghost;
+  if (gh && !H && gh.est !== null && (gh.w !== S.w || gh.h !== S.h)) {
+    const g0 = loss(gh.w);
+    h += `<line class="trail" x1="${PX(W0)}" y1="${PY(g0 + gh.est * (W0 - gh.w))}" x2="${PX(W1)}" y2="${PY(g0 + gh.est * (W1 - gh.w))}" stroke="#b0b4ba" stroke-width="2" stroke-dasharray="6 6"/>`;
+  }
+  if (at(4) && !H) h += `<line${pop(4, 0, 'popx')} x1="${PX(W0)}" y1="${PY(R.Lw + R.exact * (W0 - S.w))}" x2="${PX(W1)}" y2="${PY(R.Lw + R.exact * (W1 - S.w))}" stroke="#71d083" stroke-width="3" opacity="${on('exact') * 0.95}"/>`;
+  if (at(3) && !H && R.est !== null) h += `<line${pop(3, 0, 'popx')} x1="${PX(W0)}" y1="${PY(R.Lw + R.est * (W0 - S.w))}" x2="${PX(W1)}" y2="${PY(R.Lw + R.est * (W1 - S.w))}" stroke="#baa7ff" stroke-width="3" opacity="${on('est')}"/>`;
+  if (at(1) && S.h !== 0) h += `<line${pop(1, 0, 'popx')} x1="${P[0]}" y1="${P[1]}" x2="${C[0]}" y2="${C[1]}" stroke="#70b8ff" stroke-width="${F === 'run' ? 5 : 3}" opacity="${on('run')}"/>`;
+  if (at(2) && !H && S.h !== 0) h += `<line${pop(2, 0, 'popy')} x1="${C[0]}" y1="${C[1]}" x2="${Q[0]}" y2="${Q[1]}" stroke="${R.rise >= 0 ? '#ffc53d' : '#e5484d'}" stroke-width="${F === 'rise' ? 5 : 3}" opacity="${on('rise')}"/>`;
+  h += `</g>`;
+  if (at(1)) h += `<text class="elab" x="${(P[0] + C[0]) / 2}" y="${Math.min(P[1] + (R.rise >= 0 ? 26 : -12), PB - 8)}" text-anchor="middle" style="fill:#70b8ff">run h = ${show(S.h, 2)}</text>`;
+  if (at(2) && !H && S.h !== 0) h += `<text class="elab" x="${C[0] + (S.h > 0 ? 10 : -10)}" y="${(C[1] + Q[1]) / 2 + 5}" text-anchor="${S.h > 0 ? 'start' : 'end'}" style="fill:${R.rise >= 0 ? '#ffc53d' : '#ff9592'}">rise ${show(R.rise, 4)}</text>`;
+  if (at(1)) h += `<g data-drag="q" style="cursor:grab"><circle cx="${Q[0]}" cy="${Q[1]}" r="18" fill="transparent"/><circle${pop(1)} cx="${Q[0]}" cy="${Q[1]}" r="8" fill="#baa7ff" stroke="#0d1520" stroke-width="2.5"/></g><text class="elab" x="${Q[0] + 12}" y="${Q[1] - 12}" style="fill:#baa7ff">Q</text>`;
+  h += `<g data-drag="p" style="cursor:grab"><circle cx="${P[0]}" cy="${P[1]}" r="18" fill="transparent"/><circle${pop(0)} cx="${P[0]}" cy="${P[1]}" r="9" fill="#edeef0" stroke="#0d1520" stroke-width="2.5"/></g><text class="elab" x="${P[0] - 14}" y="${P[1] - 14}" text-anchor="end" style="fill:#edeef0">P</text>`;
+  svg.innerHTML = h;
+  const ge = document.getElementById('roEG'), gtxt = gh && !H && gh.est !== R.est && gh.est !== null && !K.live() ? 'was ' + d4(gh.est) : '';
+  document.getElementById('roE').textContent = H || !at(3) ? '?' : fmt(R.est);
+  document.getElementById('roX').textContent = H || !at(4) ? '?' : d4(R.exact);
+  ge.textContent = gtxt; ge.classList.remove('ghost-t'); void ge.offsetWidth; if (gtxt) ge.classList.add('ghost-t');
+  renderMath(R); renderTable(R); renderWalk(R); renderH(R); renderProblems(R); renderTheory(R);
+  for (const s of sliders) s.sync();
+}
+(function drag() {
+  let d = null;
+  const toW = e => { const pt = svg.createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY; const q = pt.matrixTransform(svg.getScreenCTM().inverse()); return W0 + (q.x - PL) / (PR - PL) * (W1 - W0); };
+  svg.addEventListener('pointerdown', e => { const t = e.target.closest('[data-drag]'); d = t ? t.dataset.drag : 'p'; svg.setPointerCapture(e.pointerId); move(e); });
+  function move(e) {
+    const w = toW(e);
+    if (d === 'p') { const v = r1(Math.max(-0.5, Math.min(1.5, w))); if (v !== S.w) { K.markGhost(); S.w = v; K.changed(); } }
+    else { const v = r2(Math.round(Math.max(-1, Math.min(1, w - S.w)) / 0.05) * 0.05); if (v !== S.h) { K.markGhost(); S.h = v; K.changed(); } }
+  }
+  svg.addEventListener('pointermove', e => { if (d) move(e); });
+  svg.addEventListener('pointerup', () => { d = null; });
+  svg.addEventListener('pointercancel', () => { d = null; });
+})();
+
+// ---------- the formula ----------
+function renderMath(R) {
+  const H = S.predicting, F = S.focus, at = k => !K.live() || S.step >= k;
+  const tm = (k, html) => `<span class="tm tap${F === k ? ' hl' : ''}" data-f="${k}" role="button" tabindex="0">${html}</span>`;
+  const q = (k, v) => (H || !at(k) ? '?' : v);
+  document.getElementById('math').innerHTML =
+    `<div class="cap"><span>The math · tap a term</span><span>slope ≈ [L(w + h) − L(w)] / h</span></div>
+     <div class="row formula">${tm('rise', 'rise')} ÷ ${tm('run', 'run')} = [ L(${d1(S.w)} + ${show(S.h, 2)}) − L(${d1(S.w)}) ] ÷ ${show(S.h, 2)}</div>
+     <div class="row">= [ ${q(1, d4(R.Lh))} − ${q(0, d4(R.Lw))} ] ÷ ${show(S.h, 2)} = ${tm('rise', q(2, d4(R.rise)))} ÷ ${show(S.h, 2)}</div>
+     <div class="row res">= ${tm('est', `<span id="mathz">${q(3, fmt(R.est))}</span>`)}</div>
+     <div class="row" style="margin-top:6px">exact: ${tm('exact', `−(2/n) Σ eᵢxᵢ = ${q(4, d4(R.exact))}`)}</div>
+     <div class="row">gap: ${tm('gap', `${q(5, fmt(R.gap))}`)}${R.gap === null ? '' : ` = A·h = ${d4(A)} × ${show(S.h, 2)}`}</div>`;
+}
+
+// ---------- sentence ----------
+function sentence(R) {
+  const n = v => `<span class="n">${v}</span>`, F = S.focus;
+  if (S.predicting) return `Your turn: read L at P and at Q. What is <mark>rise ÷ run</mark>?`;
+  const fm = { run: `The <mark>run</mark> is h = ${n(show(S.h, 2))}: how far Q is to the right of P.`,
+    rise: `The <mark>rise</mark> is ${n(d4(R.rise))}: the loss at Q minus the loss at P.`,
+    est: `<mark>Rise ÷ run</mark> = ${n(fmt(R.est))}: the slope of the purple line through P and Q.`,
+    exact: `The <mark>exact</mark> slope at P is ${n(d4(R.exact))}: the green tangent.`,
+    gap: R.gap === null ? `With no run there is no gap to measure: 0 ÷ 0 has no value.` : `The <mark>gap</mark> is ${n(d4(R.gap))}, exactly A × h for this curve.` };
+  if (F && fm[F]) return fm[F];
+  if (!K.live()) return S.h === 0 ? `A run of 0 gives 0 ÷ 0: <mark>no</mark> slope at all. The derivative is what we get as h shrinks, never at 0.`
+    : `Rise ÷ run is ${n(d4(R.est))}, the exact slope is ${n(d4(R.exact))}. A <mark>smaller</mark> run would close the gap of ${n(d4(R.gap))}.`;
+  return [
+    `Stand at <mark>P</mark>: w = ${n(d1(S.w))}, where the loss is ${n(d4(R.Lw))}.`,
+    `Step a <mark>run</mark> of ${n(show(S.h, 2))} to Q, at w = ${n(d2(S.w + S.h))}.`,
+    `The loss there is ${n(d4(R.Lh))}, so the <mark>rise</mark> is ${n(d4(R.rise))}.`,
+    S.h === 0 ? `Rise ÷ run is 0 ÷ 0: <mark>undefined</mark>.` : `<mark>Rise ÷ run</mark> = ${n(d4(R.rise))} ÷ ${n(show(S.h, 2))} = ${n(d4(R.est))}.`,
+    `The <mark>exact</mark> slope at P, from the formula, is ${n(d4(R.exact))}.`,
+    R.gap === null ? `There is no estimate, so no <mark>gap</mark> to compare.` : `The <mark>gap</mark> is ${n(d4(R.gap))}. Shrink the run and it shrinks too.`,
+  ][S.step];
+}
+
+const STEPS = [
+  ['Stand at P', 'pick w and read the loss there', R => [[`w = ${d1(S.w)}`, 'blue'], [`L(w) = ${d4(R.Lw)}`, 'big']]],
+  ['Step to Q', 'move one run h to the right', R => [[`h = ${show(S.h, 2)}`, 'blue'], [`L(w + h) = ${d4(R.Lh)}`]]],
+  ['Rise', 'how much the loss changed', R => [[`rise = ${d4(R.rise)}`, R.rise >= 0 ? 'pos' : 'neg']]],
+  ['Rise ÷ run', 'the slope of the line through P and Q', R => [[`≈ ${fmt(R.est)}`, 'big']]],
+  ['Exact slope', 'the formula −(2/n) Σ eᵢxᵢ at P', R => [[`L′(w) = ${d4(R.exact)}`, 'big blue']]],
+  ['Gap', 'estimate minus exact, equal to A·h here', R => [[`gap = ${fmt(R.gap)}`, R.gap === null ? 'muted' : 'pos']]],
+];
+
+// ---------- code + terminal ----------
+const num = (v, dg = 1) => T(v < 0 ? 'nu neg' : 'nu', v.toFixed(dg));
+function codeLines() {
+  const arr = (k, a) => { const t = [T('', `${k} = np.`), T('f', 'array'), T('', '([')]; a.forEach((v, i) => { if (i) t.push(T('', ', ')); t.push(num(v)); }); t.push(T('', '])')); return t; };
+  return [
+    [T('k', 'import'), T('', ' numpy '), T('k', 'as'), T('', ' np')],
+    [],
+    arr('x', X), arr('y', Y),
+    [T('', 'b = '), num(B0)],
+    [T('k', 'def'), T('f', ' loss'), T('', '(w):')],
+    [T('k', '    return'), T('', ' ((y - (w * x + b)) ** 2).mean()')],
+    [],
+    [T('', 'w = '), num(S.w), T('c', '  # where P is')],
+    [T('', 'h = '), num(S.h, 2), T('c', '  # the run')],
+    [T('', 'rise = loss(w + h) - loss(w)')],
+    [T('', 'est = rise / h '), T('k', 'if'), T('', ' h != '), T('nu', '0'), T('k', ' else'), T('', ' None')],
+    [T('', 'exact = '), T('nu', '-2'), T('', ' * ((y - (w * x + b)) * x).mean()')],
+    [T('f', 'print'), T('', '('), T('s', 'f"L(w)     = {loss(w):.4f}"'), T('', ')')],
+    [T('f', 'print'), T('', '('), T('s', 'f"L(w + h) = {loss(w + h):.4f}"'), T('', ')')],
+    [T('f', 'print'), T('', '('), T('s', 'f"rise     = {rise:.4f}"'), T('', ')')],
+    [T('f', 'print'), T('', '('), T('s', '"rise/run ="'), T('', ', '), T('s', '"undefined (0/0)"'), T('k', ' if'), T('', ' est '), T('k', 'is'), T('', ' None '), T('k', 'else'), T('', ' '), T('s', 'f"{est:.4f}"'), T('', ')')],
+    [T('f', 'print'), T('', '('), T('s', 'f"exact    = {exact:.4f}"'), T('', ')')],
+    [T('f', 'print'), T('', '('), T('s', '"gap      ="'), T('', ', '), T('s', '"undefined"'), T('k', ' if'), T('', ' est '), T('k', 'is'), T('', ' None '), T('k', 'else'), T('', ' '), T('s', 'f"{est - exact:.4f}"'), T('', ')')],
+  ];
+}
+function output(R) {
+  return [`L(w)     = ${py(R.Lw, 4)}`, `L(w + h) = ${py(R.Lh, 4)}`, `rise     = ${py(R.rise, 4)}`,
+    `rise/run = ${R.est === null ? 'undefined (0/0)' : py(R.est, 4)}`, `exact    = ${py(R.exact, 4)}`, `gap      = ${R.gap === null ? 'undefined' : py(R.gap, 4)}`];
+}
+
+// ---------- table, walk, bridge ----------
+function renderTable(R) {
+  const H = S.predicting, F = S.focus;
+  const rows = [['rise', 'L(w)', d4(R.Lw)], ['rise', 'L(w + h)', d4(R.Lh)], ['rise', 'rise', d4(R.rise)], ['run', 'run h', show(S.h, 2)],
+    ['est', 'rise ÷ run', fmt(R.est), 'tblz'], ['exact', 'exact slope', d4(R.exact)], ['gap', 'gap', fmt(R.gap)]];
+  document.getElementById('tbl').innerHTML = `<tr><th>quantity</th><th>value</th></tr>` +
+    rows.map(([k, name, v, id], i) => `<tr data-f="${k}"${F === k ? ' class="focus"' : ''} style="cursor:pointer"><td>${name}</td><td${id ? ` id="${id}"` : ''}>${H && i !== 3 ? '?' : v}</td></tr>`).join('');
+  document.getElementById('sqlw').textContent = S.w.toFixed(1);
+  document.getElementById('sqlwh').textContent = r2(S.w + S.h).toFixed(2);
+  document.getElementById('sqlh').textContent = S.h.toFixed(2);
+  document.getElementById('bridgez').textContent = H ? '?' : fmt(R.est);
+}
+function renderWalk(R) {
+  const el = document.getElementById('walk');
+  if (S.predicting) { el.innerHTML = '<li class="muted">Hidden while you predict. Press Reveal in the lab.</li>'; return; }
+  el.innerHTML = `<li>P is at w = <span class="mono">${d1(S.w)}</span>, where <span class="mono">L(w) = ${d4(R.Lw)}</span>.</li>` +
+    `<li>Q is one run further, at w + h = <span class="mono">${d2(S.w + S.h)}</span>, where <span class="mono">L(w + h) = ${d4(R.Lh)}</span>.</li>` +
+    `<li>Rise: <span class="mono">${d4(R.Lh)} − ${d4(R.Lw)} = ${d4(R.rise)}</span>.</li>` +
+    `<li>Rise ÷ run: <span class="mono">${S.h === 0 ? '0 ÷ 0, undefined' : `${d4(R.rise)} ÷ ${show(S.h, 2)} = ${d4(R.est)}`}</span>.</li>` +
+    `<li>Exact slope: <span class="mono">−(2/n) Σ eᵢxᵢ = ${d4(R.exact)}</span>.</li>` +
+    `<li>Gap: <span class="mono">${R.gap === null ? 'none' : `${d4(R.est)} − ${d4(R.exact)} = ${d4(R.gap)}`}</span>${R.gap === null ? '' : `, which is A × h = <span class="mono">${d4(A)} × ${show(S.h, 2)}</span>`}.</li>`;
+}
+
+// ---------- section 5: estimate against run ----------
+const hp = document.getElementById('hplot');
+function renderH(R) {
+  const L = 54, Rr = 366, Tp = 16, B = 220, ex = R.exact;
+  const est = hh => (loss(S.w + hh) - loss(S.w)) / hh;
+  const lo = Math.min(ex, est(-1)) - 0.3, hi = Math.max(ex, est(1)) + 0.3;
+  const HX = hh => L + (hh + 1) / 2 * (Rr - L), HY = v => B - (v - lo) / (hi - lo) * (B - Tp);
+  let h = '';
+  for (let k = 0; k <= 4; k++) { const v = lo + (hi - lo) * k / 4; h += `<line class="grid" x1="${L}" x2="${Rr}" y1="${HY(v)}" y2="${HY(v)}"/><text class="tk" x="${L - 6}" y="${HY(v) + 3}" text-anchor="end">${show(v, 1)}</text>`; }
+  for (const t of [-1, -0.5, 0, 0.5, 1]) h += `<text class="tk" x="${HX(t)}" y="${B + 15}" text-anchor="middle">${show(t, 1)}</text>`;
+  h += `<line class="ax" x1="${L}" x2="${Rr}" y1="${B}" y2="${B}"/><line class="ax" x1="${HX(0)}" x2="${HX(0)}" y1="${Tp}" y2="${B}"/>`;
+  h += `<text class="lab-t" x="${Rr}" y="${B + 32}" text-anchor="end">run h</text><text class="lab-t" x="${L + 4}" y="${Tp + 6}">rise ÷ run</text>`;
+  h += `<line x1="${L}" x2="${Rr}" y1="${HY(ex)}" y2="${HY(ex)}" stroke="#71d083" stroke-dasharray="5 5"/><text class="tk" x="${Rr - 4}" y="${HY(ex) - 6}" text-anchor="end" style="fill:#71d083">exact ${show(ex, 3)}</text>`;
+  h += `<line x1="${HX(-1)}" y1="${HY(est(-1))}" x2="${HX(1)}" y2="${HY(est(1))}" stroke="#baa7ff" stroke-width="2" opacity=".5"/>`;
+  for (let k = -20; k <= 20; k++) { const hh = k / 20; if (k) h += `<circle cx="${HX(hh)}" cy="${HY(est(hh))}" r="2.6" fill="#baa7ff" opacity=".6"/>`; }
+  h += `<circle cx="${HX(0)}" cy="${HY(ex)}" r="5" fill="none" stroke="#71d083" stroke-width="2"/>`;
+  if (S.h !== 0) h += `<circle cx="${HX(S.h)}" cy="${HY(R.est)}" r="7.5" fill="#baa7ff" stroke="#0d1520" stroke-width="2"/>`;
+  hp.innerHTML = h;
+  const n = v => `<span class="n">${v}</span>`;
+  document.getElementById('hSentence').innerHTML = S.predicting ? 'Numbers hidden while you predict.'
+    : S.h === 0 ? `At h = 0 there is no dot: 0 ÷ 0. The <mark>exact</mark> slope is where the line is heading, ${n(d4(ex))}.`
+    : `With run ${n(show(S.h, 2))} the estimate is ${n(d4(R.est))}, off by ${n(d4(R.gap))}. The dots form a line that reaches the <mark>exact</mark> slope at h = 0.`;
+}
+let hBack = null;
+GA.stepper('hPlay', { ms: 5200, steps: 19, frame: (t, manual) => {
+  if (manual) hBack = null; else if (hBack === null) hBack = S.h;
+  K.stop(); K.panel.exit(); S.focus = null; K.full();
+  const v = r2(Math.round((1 - 0.95 * t) / 0.05) * 0.05);
+  if (v !== S.h || manual) { S.h = v; K.render(); }
+}, end: () => { if (hBack !== null) { S.h = hBack; hBack = null; } K.render(); }, note: () => {
+  const R = compute();
+  return { title: `h = ${show(S.h, 2)}`, rows: [['run h', S.h, 2], ['rise ÷ run', R.est === null ? '—' : R.est, 4, 'mse'], ['exact', R.exact, 4, 'mae'], ['gap', R.gap === null ? '—' : R.gap, 4]],
+    text: R.gap === null ? '' : `The gap is A × h = ${d4(A)} × ${show(S.h, 2)}: each step of 0.05 in h takes ${show(A * 0.05, 4)} off it.` };
+} });
+
+// ---------- practice ----------
+function renderProblems() {
+  const probs = document.getElementById('probs');
+  if (probs.dataset.built) return;
+  probs.dataset.built = '1';
+  const f = v => v * v, e1 = (f(3 + 1) - f(3)) / 1, e2 = (f(3 + 0.1) - f(3)) / 0.1;
+  probs.innerHTML = `
+  <div class="prob"><div class="tag">By hand</div>
+    <p>f(w) = w². Estimate the slope at w = 3 with a run of 1, then with a run of 0.1. The exact slope is 2w = 6. What are the two gaps?</p>
+    <details><summary>Answer</summary><div class="ans">Run 1: (16 − 9) / 1 = ${show(e1, 0)}, gap ${show(e1 - 6, 0)}. Run 0.1: (9.61 − 9) / 0.1 = ${show(e2, 1)}, gap ${show(e2 - 6, 1)}. Ten times smaller run, ten times smaller gap: here A = 1, so the gap is exactly h.</div></details></div>
+  <div class="prob"><div class="tag">Slider challenge</div>
+    <p>Set the run so that rise ÷ run is within 0.25 of the exact slope. What is the biggest run that works? Use the gap = A·h rule to predict it first.</p>
+    <details><summary>Answer</summary><div class="ans">The gap is A·h with A = ${d4(A)}, so you need h ≤ 0.25 / ${d4(A)} = ${show(0.25 / A, 4)}. On the 0.05 grid the biggest run is ${show(Math.floor(0.25 / A / 0.05) * 0.05, 2)}.</div></details></div>
+  <div class="prob"><div class="tag">Central difference</div>
+    <p>For f(w) = w² at w = 3 with run 1, compute [f(w + h) − f(w − h)] / (2h). Compare with the exact 6.</p>
+    <details><summary>Answer</summary><div class="ans">(16 − 4) / 2 = ${show((16 - 4) / 2, 0)}. Exactly 6 even with a big run: for a parabola the two one-sided errors cancel.</div></details></div>
+  <div class="prob"><div class="tag">Code reading</div>
+    <p>What does this print, and why is it not exactly 2.0?</p>
+    <pre>f = lambda w: w * w
+h = 1e-12
+print((f(1 + h) - f(1)) / h)</pre>
+    <details><summary>Answer</summary><div class="ans">It prints ${String((((1 + 1e-12) * (1 + 1e-12)) - 1) / 1e-12)} in your browser (Python gives the same, both use 64-bit floats). The exact answer is 2. With h = 10⁻¹², f(1 + h) and f(1) share almost all their digits, so the subtraction keeps mostly rounding noise, and dividing by h magnifies it.</div></details></div>
+  <div class="prob"><div class="tag">ML</div>
+    <p>You wrote a custom loss and its gradient by hand. How would you test the gradient before training?</p>
+    <details><summary>Answer</summary><div class="ans">Gradient checking: pick a few random weights, compute your analytic gradient, and compare each entry with a central difference [L(w + h·eᵢ) − L(w − h·eᵢ)] / (2h) with h around 10⁻⁵, using float64. The relative error should be around 10⁻⁷ or smaller. PyTorch has <code>torch.autograd.gradcheck</code> for exactly this.</div></details></div>
+  <div class="prob"><div class="tag">GenAI</div>
+    <p>A 7-billion-parameter LLM takes 1 second per forward pass. How long would one finite-difference gradient take, compared with backprop?</p>
+    <details><summary>Answer</summary><div class="ans">One extra forward pass per parameter: 7 × 10⁹ seconds, about ${Math.round(7e9 / 3.15576e7)} years, for a single training step. Backprop gives the same gradient in about the time of two or three forward passes, a few seconds.</div></details></div>`;
+}
+
+// ---------- theory numbers ----------
+function renderTheory(R) {
+  const set = (id, v) => { document.getElementById(id).textContent = v; };
+  const central = S.h === 0 ? null : (loss(S.w + S.h) - loss(S.w - S.h)) / (2 * S.h);
+  set('th-A', d4(A)); set('th-exact', d4(R.exact)); set('th-exact2', d4(R.exact)); set('th-gap', d4(A * S.h));
+  set('th-central', central === null ? 'undefined (h = 0)' : d4(central)); set('th-mseg', d4(R.exact));
+  const g = hh => Math.abs((loss(S.w + hh) - loss(S.w)) / hh - R.exact).toExponential(1);
+  set('th-e4', g(1e-4)); set('th-e8', g(1e-8)); set('th-e12', g(1e-12));
+}
+
+// ---------- sliders ----------
+const sliders = [];
+const box1 = document.getElementById('sliders'), box2 = document.getElementById('sliders2');
+const mk = (box, k, label, lo, hi, step, full) => sliders.push(GA.slider({ box, id: `s-${k}${box === box1 ? '' : '-2'}`, label, min: lo, max: hi, step, tint: true, full,
+  get: () => S[k], set: v => { S[k] = v; K.changed(); }, before: () => K.markGhost() }));
+
+const K = GA.labKit({
+  S, id: '2.3', file: 'slope.py', nsteps: 6, compute, draw, sentence, steps: STEPS,
+  summary: R => [[`rise ÷ run = ${fmt(R.est)}`, 'big'], [`exact = ${d4(R.exact)}`, 'big blue']],
+  codeLines, codeHL: { 0: [8, 13], 1: [9, 14], 2: [10, 15], 3: [11, 16], 4: [12, 17], 5: [18] },
+  focusHL: f => ({ rise: [10, 15], run: [9], est: [11, 16], exact: [12, 17], gap: [18] }[f] || []),
+  output, shown: [1, 2, 3, 4, 5, 6],
+  reset: () => { S.w = START.w; S.h = START.h; },
+  atStart: () => S.w === START.w && S.h === START.h,
+  ghost: () => ({ w: S.w, h: S.h, est: compute().est }),
+  snap: () => ({ w: S.w, h: S.h }), restore: s => { S.w = s.w; S.h = s.h; },
+  score: () => [compute().est ?? 0, 4, 'rise ÷ run', 'Read L at P and Q, subtract, then divide by the run.'],
+  tol: [0.005, 0.05, 0.25],
+  compare(out) {
+    const line = out.trim().split('\n').find(l => l.startsWith('rise/run')), v = line.split('= ').pop(), bad = [];
+    for (const [k, id] of Object.entries({ formula: 'mathz', table: 'tblz', 'read-out': 'roE', bridge: 'bridgez' })) {
+      const t = document.getElementById(id).textContent.replace('−', '-');
+      if (t !== v && !(v.startsWith('undefined') && t === 'undefined')) bad.push(`${k} shows ${t}, Python says ${v}`);
+    }
+    return bad;
+  },
+});
+mk(box1, 'w', 'w (where P is)', -0.5, 1.5, 0.1); mk(box1, 'h', 'h (the run)', -1, 1, 0.05);
+mk(box2, 'h', 'h (the run)', -1, 1, 0.05); mk(box2, 'w', 'w (where P is)', -0.5, 1.5, 0.1);
+
+K.nudge(() => {
+  const R = compute(), after = exactAt(S.w + 0.01), ratio = (after - R.exact) / 0.01;
+  return `<div class="nrow"><span>exact slope at w = ${d1(S.w)}</span><b>${d4(R.exact)}</b></div>
+    <div class="nrow"><span>exact slope at w + 0.01</span><b>${d4(after)}</b></div>
+    <div class="nrow hl"><span>change ÷ 0.01</span><b>${show(ratio, 4)}</b></div>
+    <div class="nrow"><span>2A</span><b>${d4(2 * A)}</b></div>
+    <p>This is the <b>derivative</b> of the derivative, called the second derivative: how fast the slope itself changes. For this parabola it is the same everywhere, 2A, so the curve bends by the same amount at every w. Try another w: the ratio does not move.</p>`;
+});
+K.breakIt('brkBig', () => { S.h = 1.0; }, (A0, B) =>
+  `<b>Run h = 1.0.</b> Rise ÷ run is ${d4(B.est)} but the exact slope is ${d4(B.exact)}: off by ${d4(B.gap)}. A long secant measures the average slope over a whole stretch of curve, not the slope at P.`);
+K.breakIt('brkBack', () => { S.h = -0.5; }, (A0, B) =>
+  `<b>Run h = −0.5.</b> Now Q is to the left. The estimate ${d4(B.est)} misses on the other side (gap ${d4(B.gap)}). Forward and backward misses have opposite signs, which is why averaging them, the central difference, cancels the error.`);
+K.breakIt('brkZero', () => { S.h = 0; }, () =>
+  `<b>Run h = 0.</b> Q sits on top of P, the rise is 0, and rise ÷ run is 0 ÷ 0: no number at all. The derivative is the value the estimates head towards as h shrinks, not the value at h = 0. The code checks for this instead of crashing.`);
+
+document.getElementById('pre1').textContent = `${show(30 / 600, 2)}. Rise ÷ run = 30 ÷ 600. Every slope in this lesson is a rise divided by a run.`;
+K.start();
+</script>
+</body>
+</html>

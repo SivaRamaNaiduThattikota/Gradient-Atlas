@@ -25,7 +25,7 @@ window.ROADMAP = [
       'Errors drawn as real squares (MSE) and lines (MAE) on a scatter plot; drag the line and watch the squares grow and shrink.'],
     ['2.2', 'The loss curve', 'Loss as a function of one weight: the valley we want the bottom of.', 'lessons/2-2-loss-curve.html',
       'Sweep a weight and the loss traces a valley underneath, point by point.'],
-    ['2.3', 'The derivative is a slope you can see', 'The slope at a point, exactly and by rise over run.', null,
+    ['2.3', 'The derivative is a slope you can see', 'The slope at a point, exactly and by rise over run.', 'lessons/2-3-derivative.html',
       'A tangent line rides the curve; shrink the run and watch the rise-over-run estimate close in on the exact slope.'],
     ['2.4', 'Partial derivatives and the gradient', 'Two weights, two slopes, one arrow.', null,
       'A rotatable 3D loss surface beside its contour map, with the gradient arrow pointing uphill.'],
