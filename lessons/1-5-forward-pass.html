@@ -696,7 +696,7 @@ function breakIt(change, msg) {
   change(); S.focus = null; S.step = LAST; render(); showBreak(msg());
 }
 document.getElementById('brkNone').onclick = () => breakIt(() => { S.f = 'none'; },
-  () => `<b>No activation.</b> The two layers have merged into a single neuron (theory card 2 shows its weights), so section 5 can show at most one straight line, and only ${xorScore().k} of 8 XOR points are right. With these weights the hidden neurons even cancel each other out completely.`);
+  () => `<b>No activation.</b> The two layers have merged into a single neuron (theory card 2 shows its weights), so section 5 can show at most one straight line, and only ${xorScore().k} of 8 XOR points are right.${[0, 1].every(j => Math.abs(S.w2[0] * S.W1[0][j] + S.w2[1] * S.W1[1][j] + S.w2[2] * S.W1[2][j]) < 1e-9) ? ' With these weights the hidden neurons even cancel each other out completely.' : ''}`);
 document.getElementById('brkOut').onclick = () => breakIt(() => { S.w2 = [0, 0, 0]; },
   () => `<b>Output weights silenced.</b> The hidden layer still computes, but the output ignores it: z2 = b2 for every input, so ŷ = ${d4(sig(S.b2))} everywhere and the plane is one flat colour.`);
 document.getElementById('brkDead').onclick = () => breakIt(() => { S.f = 'relu'; S.b1 = [-3, -3, -3]; },
