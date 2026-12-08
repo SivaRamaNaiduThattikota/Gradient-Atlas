@@ -1,0 +1,646 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>2.4 Partial derivatives and the gradient · Gradient Atlas</title>
+<meta name="description" content="Two weights, two slopes, one arrow. A rotatable 3D loss surface next to its contour map, with the gradient pointing uphill.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <a class="brand" href="../index.html">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 5 Q13 34 24 5" fill="none" stroke="#ffc53d" stroke-width="2.2" stroke-linecap="round"/><circle cx="13" cy="15.6" r="3.4" fill="#edeef0"/></svg>
+    Gradient <em>Atlas</em>
+  </a>
+  <a class="crumb" href="../index.html#map">All lessons ›</a>
+</header>
+
+<section class="hero">
+  <div class="kicker">Part 2 · Learning from mistakes</div>
+  <h1>Two weights, two slopes, one <em>arrow</em></h1>
+  <p class="lede">Free both w and b and the loss curve becomes a surface, a bowl over a map. At every spot the bowl has a slope in the w direction and a slope in the b direction. Put the two together and you get one arrow, the gradient, pointing straight uphill.</p>
+  <div class="meta">
+    <div><b>Time</b><span>30 min</span></div>
+    <div><b>Level</b><span>After 2.3</span></div>
+    <div class="wide"><b>You will be able to</b><span>compute a partial derivative, build the gradient from two of them, and read it on a 3D surface and on a contour map</span></div>
+  </div>
+</section>
+
+<h2>1 · <em>Definition</em></h2>
+<div class="card defn">
+  <p>A <b>partial derivative</b> is the slope of the loss along one weight while every other weight is held still. With two weights there are two of them: ∂L/∂w (move only w) and ∂L/∂b (move only b).</p>
+  <p>The <b>gradient</b> collects all the partial derivatives into one vector, ∇L = (∂L/∂w, ∂L/∂b). As an arrow on the map it points in the direction where the loss rises fastest, and its length says how steep that is. Training walks the other way.</p>
+  <p class="muted"><code>∂L/∂w = −(2/n) Σ eᵢxᵢ</code>     <code>∂L/∂b = −(2/n) Σ eᵢ</code></p>
+</div>
+
+<h2>2 · Prerequisite <em>check</em></h2>
+<details><summary>In 2.3, what did the green tangent's slope tell you?</summary><div class="ans">How fast the loss changes as w changes, at that one point, with b fixed. That was already a partial derivative: we just did not need the word while b was frozen.</div></details>
+<details><summary>An arrow goes 3 right and 4 up. How long is it?</summary><div class="ans" id="pre2"></div></details>
+<details><summary>What does a contour line on a hiking map mean?</summary><div class="ans">Every point on the line is at the same height. Lines packed close together mean steep ground. The contour map in the lab works the same way, with loss instead of height.</div></details>
+
+<h2>3 · Every <em>symbol</em>, from scratch</h2>
+<div class="symbols">
+  <div class="sym"><div class="glyph">∂</div><div><h3>Partial</h3><div class="say">say "partial" or "del"</div><p class="muted" style="margin:4px 0 0">A curly d. ∂L/∂w means "the slope of L along w, with everything else held still". With one weight it is the same as dL/dw.</p><div class="bi">a measure's change when one slicer moves and the others stay</div></div></div>
+  <div class="sym"><div class="glyph">∇L</div><div><h3>Gradient</h3><div class="say">say "grad L" or "nabla L"</div><p class="muted" style="margin:4px 0 0">The list of all partial derivatives, one per weight. Here it has two numbers, so it is an arrow on a flat map.</p><div class="bi">a row with one sensitivity per parameter</div></div></div>
+  <div class="sym"><div class="glyph">‖∇L‖</div><div><h3>Length</h3><div class="say">say "the norm of the gradient"</div><p class="muted" style="margin:4px 0 0">√((∂L/∂w)² + (∂L/∂b)²), Pythagoras. How steep the surface is in its steepest direction. 0 means flat, the bottom.</p><div class="bi">one KPI for "how far from done"</div></div></div>
+  <div class="sym"><div class="glyph">L(w, b)</div><div><h3>Loss surface</h3><div class="say">say "L of w and b"</div><p class="muted" style="margin:4px 0 0">One loss for every pair (w, b). Drawn in 3D it is a bowl. Seen from above it is a contour map.</p><div class="bi">a heat-map matrix: w on columns, b on rows</div></div></div>
+  <div class="sym"><div class="glyph">contour</div><div><h3>Level line</h3><div class="say">say "contour"</div><p class="muted" style="margin:4px 0 0">All the (w, b) with the same loss. For MSE and a line they are ellipses around the bottom.</p><div class="bi">cells with the same conditional-format colour</div></div></div>
+  <div class="sym"><div class="glyph">−∇L</div><div><h3>Downhill</h3><div class="say">say "minus the gradient"</div><p class="muted" style="margin:4px 0 0">The arrow turned round: the direction of fastest descent. Gradient descent (2.6) takes small steps this way.</p><div class="bi">the direction that improves the KPI fastest</div></div></div>
+</div>
+
+<h2>4 · The <em>lab</em></h2>
+<p class="muted">Left: the loss surface in 3D, drag it to turn it. Right: the same surface seen from above, with contour lines. The white dot is your (w, b). Drag it on the map, or use the sliders. The blue slice moves only w, the purple slice moves only b, and the yellow arrow is the gradient.</p>
+
+<div class="lab lab2">
+  <div class="left card">
+    <p class="sentence" id="sentence" aria-live="polite"></p>
+    <div class="stage"><svg class="plot plane viz big" id="viz" style="--voff:400px;--vasp:2.0" viewBox="0 0 800 400" role="img" aria-label="A 3D loss bowl on the left and its contour map on the right, with the gradient arrow at the chosen point"></svg></div>
+    <div class="lossro mini">
+      <div class="mse"><span>∂L/∂w</span><b id="roW"></b></div>
+      <div class="mse"><span>∂L/∂b</span><b id="roB"></b></div>
+      <div class="mae"><span>length</span><b id="roLen"></b><i id="roLenG"></i></div>
+    </div>
+    <div class="ctrl" style="margin-top:12px">
+      <button class="primary" id="play">Play</button>
+      <button id="prev" aria-label="Previous step">‹</button>
+      <button id="next" aria-label="Next step">›</button>
+      <button id="reset" class="ghost" aria-label="Reset to the starting values">↺ Reset</button>
+      <div class="dots" id="dots"></div>
+    </div>
+    <div class="sliders three" id="sliders" style="margin-top:12px"></div>
+  </div>
+
+  <div class="right"><div class="rin">
+    <div class="math" id="math" aria-label="The formulas with the current numbers"></div>
+    <div class="stepcard" id="stepCard" aria-live="polite"><div class="sc-h" id="stepHead"></div><div class="sc-b" id="stepBody"></div></div>
+    <details class="allsteps" id="allSteps"><summary>All 6 steps</summary><ol class="steps" id="steps" aria-label="Every step and what it gives"></ol></details>
+    <div class="tools">
+      <div class="tabs" role="tablist">
+        <button role="tab" class="tab-b" data-tab="t-pred" aria-selected="true">Predict</button>
+        <button role="tab" class="tab-b" data-tab="t-nudge" aria-selected="false">Nudge</button>
+        <button role="tab" class="tab-b" data-tab="t-break" aria-selected="false">Break it</button>
+        <button class="i-btn" data-note="n-tools" aria-label="What these tools are for">i</button>
+      </div>
+      <div class="i-note" id="n-tools" hidden>
+        <span class="t">How to use the lab</span>
+        <ul>
+          <li><b>Predict, then reveal:</b> press "Hide the slopes and guess". Work out ∂L/∂b = −(2/n) Σ eᵢ from the errors, type it and press Reveal.</li>
+          <li><b>Tap to follow:</b> tap ∂L/∂w, ∂L/∂b or the gradient in the formula or the table, and the slice or arrow it belongs to lights up on both pictures.</li>
+          <li><b>Nudge:</b> pick w or b and add 0.01 to it. The change in loss ÷ 0.01 is that partial derivative, measured.</li>
+          <li><b>Break it:</b> "Stand at the bottom" makes the arrow vanish. "Climb a steep wall" makes it huge. "Stand off to the side" shows the arrow does not point at the bottom. Undo restores your values.</li>
+          <li><b>Ghost trail:</b> when you move the point, the old point and arrow stay faded on the map for about 2 seconds.</li>
+        </ul>
+      </div>
+      <div class="tab-p" id="t-pred" role="tabpanel">
+        <p class="muted">Pick a point, then hide the slopes and work out ∂L/∂b yourself.</p>
+        <div class="tool-row" id="predIdle"><button class="ghost" id="predStart">Hide the slopes and guess</button></div>
+        <div class="tool-row" id="predAsk" hidden>
+          <label for="guess" class="muted">Your ∂L/∂b</label>
+          <input class="numin wide" id="guess" type="number" step="0.01" placeholder="0.00">
+          <button class="primary" id="predReveal">Reveal</button>
+        </div>
+        <p class="live" id="predOut" aria-live="polite"></p>
+      </div>
+      <div class="tab-p" id="t-nudge" role="tabpanel" hidden>
+        <p class="muted">Pick one weight, add 0.01, and see how far the loss moves.</p>
+        <div class="tool-row" id="nudgePick"></div>
+        <div class="tool-row"><button class="primary" id="nudgeGo">Nudge +0.01</button><button class="ghost" id="nudgeUndo" hidden>↺ Undo nudge</button></div>
+        <div class="nudge-out" id="nudgeOut" aria-live="polite"></div>
+      </div>
+      <div class="tab-p" id="t-break" role="tabpanel" hidden>
+        <p class="muted">Stand in special places and see what the arrow does.</p>
+        <div class="tool-row">
+          <button class="ghost brk" id="brkBottom">Stand at the bottom</button>
+          <button class="ghost brk" id="brkWall">Climb a steep wall</button>
+          <button class="ghost brk" id="brkSide">Stand off to the side</button>
+          <button class="ghost" id="brkUndo" hidden>Undo</button>
+        </div>
+        <p class="live" id="brkOut" aria-live="polite"></p>
+      </div>
+    </div>
+    <div class="editor" id="editor">
+      <div class="bar"><span class="tab">gradient.py</span><span class="sp"></span><button id="edit">Edit</button><button class="i-btn" data-note="n-code" aria-label="About this code">i</button></div>
+      <div class="i-note" id="n-code" hidden>
+        <span class="t">Reading this code</span>
+        <ul>
+          <li><b>err</b> holds the five errors for this (w, b), as in 2.1.</li>
+          <li><b>dL_dw</b> weights each error by its x, <b>dL_db</b> does not, because b is added straight on.</li>
+          <li><b>np.sqrt(dL_dw ** 2 + dL_db ** 2)</b> is Pythagoras: the arrow's length.</li>
+          <li><b>The last line</b> flips both signs to get the downhill direction.</li>
+        </ul>
+      </div>
+      <pre id="code"></pre>
+      <textarea id="area" hidden spellcheck="false" autocapitalize="off" aria-label="Edit the Python code"></textarea>
+    </div>
+    <div class="term">
+      <div class="bar"><span>Terminal</span><span class="sp"></span><button id="runpy">Run in real Python</button><button class="i-btn" data-note="n-py" aria-label="How the real Python works">i</button></div>
+      <div class="i-note" id="n-py" hidden>
+        <span class="t">How "Run in real Python" works</span>
+        <ul>
+          <li><b>Pyodide is Python compiled to WebAssembly</b>, running inside the page with NumPy.</li>
+          <li><b>It runs the exact code in the editor</b> and compares the output with the terminal line by line.</li>
+        </ul>
+        <p><b>Checked before publishing too:</b> the build runs this code for the starting values and 30 random slider states.</p>
+      </div>
+      <pre id="term"></pre>
+      <div class="check" id="check">Numbers above are computed live. Press "Run in real Python" to check them yourself.</div>
+    </div>
+    <div class="card">
+      <h3 style="display:flex;justify-content:space-between;align-items:center">The same thing as a table <button class="i-btn" data-note="n-tbl" aria-label="About the table">i</button></h3>
+      <div class="i-note" id="n-tbl" hidden>
+        <span class="t">Why a table?</span>
+        <p>One row per point with its error and the two weighted versions the partials average. The bottom rows are the averages times −2: the two partial derivatives.</p>
+      </div>
+      <div class="tblwrap"><table id="tbl"></table></div>
+    </div>
+  </div></div>
+</div>
+
+<h2>5 · See the math: two <em>slices</em></h2>
+<p>Cut the bowl through your point along w and you get the loss curve of 2.2. Cut it along b and you get a second curve. Each slice has its own tangent, and each tangent's slope is one partial derivative. Play walks the point in a circle round the bottom: watch both slopes change sign and the arrow turn with them.</p>
+<div class="card slope">
+  <p class="sentence" id="sSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="slices" viewBox="0 0 400 250" role="img" aria-label="The loss along w and the loss along b through the current point, with their tangents"></svg>
+  <div class="sliders two" id="sliders2"></div>
+  <div class="vplay-row"><button class="primary vplay" id="cPlay">▶ Play: circle the bottom</button><button class="vstep" data-for="cPlay" data-dir="-1" aria-label="Step back">‹</button><button class="vstep" data-for="cPlay" data-dir="1" aria-label="Step forward">›</button><button class="ghost reset2" aria-label="Reset to the starting values">↺ Reset</button></div>
+  <div style="margin-top:12px"><button class="i-btn" data-note="n-sl" aria-label="Why two slices are enough">i</button> <span class="muted" style="font-size:calc(14px * var(--ts))">Why are two slices enough?</span></div>
+  <div class="i-note" id="n-sl" hidden>
+    <span class="t">Every direction from two numbers</span>
+    <p>Close up, a smooth surface is almost flat, a tilted plane. A tilted plane is fixed by its slope in two directions. So the slope in any other direction, say 30° between w and b, is a mix of the two: ∂L/∂w · cos 30° + ∂L/∂b · sin 30°. That mix is largest in the direction of the gradient itself, which is why the gradient points steepest uphill.</p>
+  </div>
+</div>
+
+<h2>6 · Theory, in <em>depth</em></h2>
+<p class="muted">Open any card for the full story. Every number in them is computed from your sliders.</p>
+<div class="th-bar"><button class="ghost xall" data-scope="th24">Expand all</button></div>
+<div class="theory" id="th24">
+<details class="th"><summary><b>Partial derivatives, formally</b><span>Hold everything else still</span></summary>
+<div class="thb">
+<p>For a function of two weights, the partial derivative with respect to w is the ordinary derivative you get by treating b as a constant:</p>
+<div class="deriv">∂L/∂w = lim (h → 0) [ L(w + h, b) − L(w, b) ] / h
+∂L/∂b = lim (h → 0) [ L(w, b + h) − L(w, b) ] / h</div>
+<p>The curly ∂ was popularised by Carl Jacobi in the 1840s to warn the reader that other variables are being held fixed. In ML papers you see it everywhere, because models always have many weights.</p>
+</div></details>
+<details class="th"><summary><b>The two partials of MSE</b><span>Derived step by step</span></summary>
+<div class="thb">
+<p>With eᵢ = yᵢ − (w xᵢ + b): raising w by a little lowers each eᵢ by xᵢ times that, and raising b lowers each eᵢ by exactly that.</p>
+<div class="deriv">∂eᵢ/∂w = −xᵢ          ∂eᵢ/∂b = −1
+∂L/∂w = (1/n) Σ 2eᵢ(−xᵢ) = −(2/n) Σ eᵢxᵢ
+∂L/∂b = (1/n) Σ 2eᵢ(−1)  = −(2/n) Σ eᵢ</div>
+<p>With your point: ∂L/∂w = <span class="mono" id="th-gw"></span>, ∂L/∂b = <span class="mono" id="th-gb"></span>. ∂L/∂b is just −2 times the plain mean error, the number 2.1 warned you not to use as a loss. Here it is useful: its sign says whether the line sits too high or too low.</p>
+</div></details>
+<details class="th"><summary><b>Why the gradient points steepest uphill</b><span>The directional derivative</span></summary>
+<div class="thb">
+<p>Walk from (w, b) in a direction given by a unit arrow u = (cos θ, sin θ). The slope you feel is the directional derivative:</p>
+<div class="deriv">D_u L = ∂L/∂w · cos θ + ∂L/∂b · sin θ = ∇L · u = ‖∇L‖ cos(angle between ∇L and u)</div>
+<p>A cosine is largest, 1, at angle 0. So the steepest way up is straight along ∇L, with slope ‖∇L‖ = <span class="mono" id="th-len"></span>. Straight against it (angle 180°) is the steepest way down, slope −<span class="mono" id="th-len2"></span>. At 90° the slope is 0: that direction runs along a contour line.</p>
+</div></details>
+<details class="th"><summary><b>The gradient crosses contours at right angles</b><span>And why the arrow rarely aims at the bottom</span></summary>
+<div class="thb">
+<p>Along a contour the loss does not change, so the directional derivative there is 0, which means the contour runs at 90° to the gradient. That is why the yellow arrow always crosses the ellipses squarely.</p>
+<p>It also means the arrow points at the bottom only when the contours are circles. Here they are long ellipses, so from most points steepest-uphill is not straight away from the bottom. Right now the downhill arrow is <span class="mono" id="th-ang"></span>° away from the straight line to the bottom. Gradient descent zig-zags because of this (Lesson 2.6).</p>
+</div></details>
+<details class="th"><summary><b>The shape of the bowl</b><span>The Hessian and its two curvatures</span></summary>
+<div class="thb">
+<p>Taking partial derivatives of the partials gives four second derivatives, collected in the Hessian matrix. For MSE they do not depend on where you stand:</p>
+<div class="deriv">H = (2/n) [ Σ xᵢ²   Σ xᵢ ]
+          [ Σ xᵢ    n    ]</div>
+<p>Its eigenvalues are the curvature along the two axes of the ellipses: <span class="mono" id="th-l1"></span> and <span class="mono" id="th-l2"></span>. Their ratio, <span class="mono" id="th-cond"></span>, is the condition number: how much longer the ellipses are than they are wide. A big ratio makes training slow. Standardising x (mean 0) shrinks it, because the off-diagonal Σ xᵢ becomes 0.</p>
+</div></details>
+<details class="th"><summary><b>From two weights to millions</b><span>The gradient is a long list</span></summary>
+<div class="thb">
+<p>Nothing in the definition needs two weights. A model with d weights has a gradient with d entries, one partial derivative each. GPT-2 small's gradient has about 124 million numbers, recomputed at every training step.</p>
+<p>We cannot draw a 124-million-dimensional bowl, but every statement on this page still holds: the gradient points steepest uphill, its length is the steepness, and it crosses the level sets at right angles. Backpropagation (Lessons 2.7 and 2.8) is how those numbers are computed efficiently.</p>
+</div></details>
+<details class="th"><summary><b>Surface or map?</b><span>Two views of the same thing</span></summary>
+<div class="thb">
+<p>The 3D surface is easier to feel: you see the bowl. The contour map is easier to measure: distances and angles are not distorted by perspective, and you can draw arrows on it. Papers almost always use contour maps for this reason.</p>
+<p>In Power BI terms the map is a matrix visual with w on the columns, b on the rows and the loss as a conditional-format colour scale. The contour lines are where the colour changes band.</p>
+</div></details>
+</div>
+
+<h2>7 · Step by step, in <em>words</em></h2>
+<ol id="walk" class="walk"></ol>
+
+<h2>8 · The Power BI / SQL <em>bridge</em></h2>
+<p>Each partial derivative is a weighted average of the errors, times −2. The gradient is just the two measures side by side.</p>
+<div class="bridge">
+  <pre><span class="c">-- DAX</span>
+dL dw =
+-2 * AVERAGEX ( Points,
+    ( Points[y] - ( [w] * Points[x] + [b] ) ) * Points[x] )
+
+dL db =
+-2 * AVERAGEX ( Points,
+      Points[y] - ( [w] * Points[x] + [b] ) )</pre>
+  <pre><span class="c">-- SQL</span>
+SELECT
+  -2 * AVG((y - (<span id="sqlw"></span> * x + <span id="sqlb"></span>)) * x) AS dl_dw,
+  -2 * AVG( y - (<span id="sqlw2"></span> * x + <span id="sqlb2"></span>))      AS dl_db
+FROM points;</pre>
+</div>
+<p class="muted" style="margin-top:10px">With your point both return the gradient <b class="mono" id="bridgez"></b>, the same as the terminal.</p>
+
+<h2>9 · Common <em>mistakes</em></h2>
+<ul class="tight">
+  <li><b>Moving both weights while measuring one slope.</b> A partial derivative only means something if every other weight is frozen.</li>
+  <li><b>Thinking the gradient points at the minimum.</b> It points steepest uphill from where you are. Only for round bowls is that straight away from the bottom.</li>
+  <li><b>Mixing up the gradient and the step.</b> The gradient is uphill. Training moves along minus the gradient, scaled by a learning rate.</li>
+</ul>
+
+<h2>10 · Where this shows up in <em>ML</em></h2>
+<ul class="tight">
+  <li><b>Every optimiser</b> (SGD, Adam, RMSprop) starts from the gradient. They differ only in how they turn it into a step.</li>
+  <li><b>Gradient norm</b> is logged in every training run. Exploding norms signal instability, and gradient clipping caps them.</li>
+  <li><b>Input gradients</b> (the partial derivatives of an output with respect to each input pixel or token) power saliency maps and adversarial examples.</li>
+</ul>
+
+<h2>11 · Practice <em>problems</em></h2>
+<div id="probs"></div>
+
+<h2>12 · Interview <em>questions</em></h2>
+<details><summary>Why does the gradient point in the direction of steepest ascent?</summary><div class="ans">Because the slope in any unit direction u is the dot product ∇L · u = ‖∇L‖ cos θ, where θ is the angle between u and the gradient. That is largest when θ = 0, so the steepest direction is the gradient's own direction, and the steepest slope is its length. The negative gradient is therefore the steepest descent direction, which is why gradient descent steps along it.</div></details>
+<details><summary>What does an ill-conditioned loss surface mean for training?</summary><div class="ans">The curvature is very different in different directions: the contours are long thin ellipses. The gradient is then dominated by the steep direction and points mostly across the valley rather than along it. A learning rate small enough to be stable in the steep direction is tiny for the flat one, so plain gradient descent zig-zags and crawls. Fixes include standardising features, momentum, and adaptive methods like Adam that scale each direction separately.</div></details>
+
+<h2>13 · <em>Recap</em></h2>
+<ul class="tight">
+  <li>With two weights the loss is a surface L(w, b). A partial derivative is the slope along one weight with the other held still.</li>
+  <li>The gradient (∂L/∂w, ∂L/∂b) points steepest uphill. Its length is the steepness, 0 at the bottom.</li>
+  <li>It crosses contour lines at right angles, so on long valleys it does not aim at the bottom. Next: the chain rule, the tool for models with layers.</li>
+</ul>
+
+<nav class="lnav" id="lnav" aria-label="Lesson navigation"></nav>
+</div>
+
+<script src="../roadmap.js"></script>
+<script src="../assets/lab.js"></script>
+<script>
+const { py, show, r1, sgn, col, tok: T } = GA;
+const X = [0.5, 1.0, 2.0, 2.5, 3.5], Y = [1.0, 2.0, 1.5, 3.0, 3.0], N = X.length;
+const START = { w: 0.2, b: 0.4, turn: 30 };
+const S = { w: START.w, b: START.b, turn: START.turn };
+const d1 = v => show(v, 1), d2 = v => show(v, 2), d4 = v => show(v, 4), sg2 = v => py(v, 2, true).replace('-', '−');
+const total = a => a.reduce((t, v) => t + v, 0);
+const nsum = a => { let r = 0; for (let i = 1; i < a.length; i++) r += a[i]; return a[0] + r; };
+const mean = a => nsum(a) / a.length;
+const lossAt = (w, b) => mean(X.map((x, i) => { const e = Y[i] - (w * x + b); return e * e; }));
+const gradAt = (w, b) => { const e = X.map((x, i) => Y[i] - (w * x + b)); return [-2 * mean(e.map((v, i) => v * X[i])), -2 * mean(e)]; };
+// the bottom of the bowl (least squares for both weights)
+const MX = total(X) / N, MY = total(Y) / N, SXX = total(X.map(x => (x - MX) ** 2)), SXY = total(X.map((x, i) => (x - MX) * (Y[i] - MY)));
+const WS = SXY / SXX, BS = MY - WS * MX, LS = lossAt(WS, BS);
+function compute() {
+  const e = X.map((x, i) => Y[i] - (S.w * x + S.b)), L = mean(e.map(v => v * v));
+  const gw = -2 * mean(e.map((v, i) => v * X[i])), gb = -2 * mean(e), len = Math.sqrt(gw ** 2 + gb ** 2);
+  return { e, L, gw, gb, len };
+}
+
+// ---------- the pictures ----------
+const svg = document.getElementById('viz');
+const W0 = -0.4, W1 = 1.6, B0 = -0.1, B1 = 1.9;
+const CL = 440, CT = 22, CS = 340, CX = w => CL + (w - W0) / (W1 - W0) * CS, CY = b => CT + CS - (b - B0) / (B1 - B0) * CS;
+const LCAP = 5;
+// 3D: rotate round the vertical axis by "turn", fixed tilt
+function proj(w, b, L) {
+  const t = S.turn * Math.PI / 180, X3 = (w - 0.6) * 120, Y3 = (b - 0.9) * 120, Z = Math.min(L, LCAP) * 34;
+  const u = X3 * Math.cos(t) - Y3 * Math.sin(t), dpt = X3 * Math.sin(t) + Y3 * Math.cos(t);
+  return [205 + u, 250 + dpt * 0.42 - Z, dpt];
+}
+const P2 = p => `${p[0].toFixed(1)} ${p[1].toFixed(1)}`;
+let heat = null;
+function heatmap() {
+  const c = document.createElement('canvas'), n = 120; c.width = c.height = n;
+  const g = c.getContext('2d'), img = g.createImageData(n, n);
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+    const w = W0 + (W1 - W0) * (i + 0.5) / n, b = B1 - (B1 - B0) * (j + 0.5) / n, t = Math.min(1, Math.log1p(lossAt(w, b) - LS) / Math.log1p(6));
+    const k = (j * n + i) * 4;
+    img.data[k] = 13 + t * (92 - 13); img.data[k + 1] = 21 + t * (61 - 21); img.data[k + 2] = 32 + t * (5 - 32); img.data[k + 3] = 255;
+  }
+  g.putImageData(img, 0, 0);
+  return c.toDataURL();
+}
+// contour ellipses: L = LS + c, from the Hessian's eigenvectors
+const Q = [[mean(X.map(x => x * x)), mean(X)], [mean(X), 1]];
+function ellipse(c) {
+  const a = Q[0][0], bq = Q[0][1], d = Q[1][1], tr = a + d, det = a * d - bq * bq, l1 = tr / 2 + Math.sqrt(tr * tr / 4 - det), l2 = tr / 2 - Math.sqrt(tr * tr / 4 - det);
+  const v1 = [bq, l1 - a], n1 = Math.hypot(...v1), u1 = [v1[0] / n1, v1[1] / n1], u2 = [-u1[1], u1[0]];
+  let p = '';
+  for (let k = 0; k <= 72; k++) {
+    const t = 2 * Math.PI * k / 72, r1_ = Math.sqrt(c / l1) * Math.cos(t), r2_ = Math.sqrt(c / l2) * Math.sin(t);
+    const w = WS + r1_ * u1[0] + r2_ * u2[0], b = BS + r1_ * u1[1] + r2_ * u2[1];
+    p += `${k ? 'L' : 'M'}${CX(w).toFixed(1)} ${CY(b).toFixed(1)}`;
+  }
+  return p;
+}
+const LEVELS = [0.05, 0.15, 0.35, 0.7, 1.4, 2.8, 5.6];
+const ELL = LEVELS.map(ellipse);
+const pop = (k, i = 0, c = 'pop') => (S.fresh === k ? ` class="${c}" style="animation-delay:${i * 90}ms"` : '');
+function arrow(x0, y0, dx, dy, color, w = 3, extra = '') {
+  const L = Math.hypot(dx, dy); if (L < 0.5) return '';
+  const ux = dx / L, uy = dy / L, hx = x0 + dx, hy = y0 + dy, s = Math.min(12, L * 0.5);
+  return `<g${extra}><line x1="${x0}" y1="${y0}" x2="${hx - ux * s * 0.6}" y2="${hy - uy * s * 0.6}" stroke="${color}" stroke-width="${w}" stroke-linecap="round"/>
+    <path d="M${hx} ${hy} L${hx - ux * s - uy * s * 0.5} ${hy - uy * s + ux * s * 0.5} L${hx - ux * s + uy * s * 0.5} ${hy - uy * s - ux * s * 0.5} z" fill="${color}"/></g>`;
+}
+function draw(R) {
+  const st = S.step, H = S.predicting, F = S.focus, at = k => !K.live() || st >= k;
+  if (!heat) heat = heatmap();
+  const dim = k => (F === null || F === k || (F === 'grad' && (k === 'gw' || k === 'gb')) ? 1 : 0.2);
+  let h = `<defs><clipPath id="cc"><rect x="${CL}" y="${CT}" width="${CS}" height="${CS}"/></clipPath></defs>`;
+  // ---- 3D surface: lines of constant b and of constant w, far ones drawn first
+  const lines = [];
+  for (let k = 0; k <= 12; k++) {
+    const b = B0 + (B1 - B0) * k / 12, w = W0 + (W1 - W0) * k / 12;
+    const pb = [], pw = [];
+    for (let j = 0; j <= 24; j++) { const ww = W0 + (W1 - W0) * j / 24, bb = B0 + (B1 - B0) * j / 24; pb.push(proj(ww, b, lossAt(ww, b))); pw.push(proj(w, bb, lossAt(w, bb))); }
+    lines.push(pb, pw);
+  }
+  lines.sort((a, b) => b.reduce((t, p) => t + p[2], 0) - a.reduce((t, p) => t + p[2], 0));
+  for (const ln of lines) { const dep = ln.reduce((t, p) => t + p[2], 0) / ln.length; h += `<path d="M${ln.map(P2).join(' L')}" fill="none" stroke="#70b8ff" stroke-width="1.1" opacity="${Math.max(0.12, 0.22 + 0.4 * (0.5 - dep / 300)).toFixed(2)}"/>`; }
+  const bot = proj(WS, BS, LS);
+  h += `<circle cx="${bot[0]}" cy="${bot[1]}" r="5" fill="#71d083"/>`;
+  const here = proj(S.w, S.b, R.L);
+  if (at(1) && !H) {
+    const sl = []; for (let j = 0; j <= 30; j++) { const ww = W0 + (W1 - W0) * j / 30; sl.push(proj(ww, S.b, lossAt(ww, S.b))); }
+    h += `<path${pop(1)} d="M${sl.map(P2).join(' L')}" fill="none" stroke="#70b8ff" stroke-width="3.5" opacity="${dim('gw')}"/>`;
+    const a = proj(S.w - 0.35, S.b, R.L - 0.35 * R.gw), c = proj(S.w + 0.35, S.b, R.L + 0.35 * R.gw);
+    h += `<line${pop(1)} x1="${a[0]}" y1="${a[1]}" x2="${c[0]}" y2="${c[1]}" stroke="#ffe7b3" stroke-width="2.5" opacity="${dim('gw')}"/>`;
+  }
+  if (at(2) && !H) {
+    const sl = []; for (let j = 0; j <= 30; j++) { const bb = B0 + (B1 - B0) * j / 30; sl.push(proj(S.w, bb, lossAt(S.w, bb))); }
+    h += `<path${pop(2)} d="M${sl.map(P2).join(' L')}" fill="none" stroke="#baa7ff" stroke-width="3.5" opacity="${dim('gb')}"/>`;
+    const a = proj(S.w, S.b - 0.35, R.L - 0.35 * R.gb), c = proj(S.w, S.b + 0.35, R.L + 0.35 * R.gb);
+    h += `<line${pop(2)} x1="${a[0]}" y1="${a[1]}" x2="${c[0]}" y2="${c[1]}" stroke="#ffe7b3" stroke-width="2.5" opacity="${dim('gb')}"/>`;
+  }
+  h += `<circle cx="${here[0]}" cy="${here[1]}" r="8" fill="#edeef0" stroke="#0d1520" stroke-width="2.5"/>`;
+  h += `<text class="tk" x="14" y="${CT + 12}">drag to turn · ${Math.round(S.turn)}°</text>`;
+  h += `<rect id="turnpad" x="0" y="0" width="${CL - 30}" height="400" fill="transparent" style="cursor:ew-resize"/>`;
+  // ---- contour map
+  h += `<image href="${heat}" x="${CL}" y="${CT}" width="${CS}" height="${CS}" preserveAspectRatio="none"/>`;
+  h += `<g clip-path="url(#cc)">${ELL.map((p, i) => `<path d="${p}" fill="none" stroke="#ffc53d" stroke-width="1.2" opacity="${0.35 + i * 0.07}"/>`).join('')}`;
+  h += `<circle cx="${CX(WS)}" cy="${CY(BS)}" r="5" fill="#71d083"/>`;
+  for (let w = 0; w <= 1.6; w += 0.5) h += `<text class="tk" x="${CX(w)}" y="${CT + CS + 18}" text-anchor="middle">${show(w, 1)}</text>`;
+  const sc = 26 / Math.max(1, R.len) * Math.min(R.len, 6) / Math.max(R.len, 1e-9), px = CX(S.w), pyy = CY(S.b);
+  const k = Math.min(150, 34 + 22 * R.len) / Math.max(R.len, 1e-9);
+  const gh = S.ghost;
+  if (gh && !H && (gh.w !== S.w || gh.b !== S.b)) {
+    const kk = Math.min(150, 34 + 22 * gh.len) / Math.max(gh.len, 1e-9);
+    h += `<g class="trail"><circle cx="${CX(gh.w)}" cy="${CY(gh.b)}" r="7" fill="none" stroke="#b0b4ba" stroke-width="2"/>${arrow(CX(gh.w), CY(gh.b), gh.gw * kk, -gh.gb * kk, '#b0b4ba', 2)}</g>`;
+  }
+  if (at(1) && !H) h += arrow(px, pyy, R.gw * k, 0, '#70b8ff', 3, `${pop(1)} opacity="${dim('gw')}"`);
+  if (at(2) && !H) h += arrow(px, pyy, 0, -R.gb * k, '#baa7ff', 3, `${pop(2)} opacity="${dim('gb')}"`);
+  if (at(3) && !H) h += arrow(px, pyy, R.gw * k, -R.gb * k, '#ffc53d', 4.5, `${pop(3)} opacity="${dim('grad')}"`);
+  if (at(5) && !H) h += arrow(px, pyy, -R.gw * k, R.gb * k, '#71d083', 4, `${pop(5)}`);
+  h += `</g>`;
+  if (at(4) && !H) h += `<text${pop(4)} class="elab" x="${Math.min(CL + CS - 6, Math.max(CL + 6, px + R.gw * k + 8))}" y="${Math.max(CT + 16, Math.min(CT + CS - 6, pyy - R.gb * k - 8))}" style="fill:#ffc53d">‖∇L‖ = ${d2(R.len)}</text>`;
+  h += `<g data-drag="pt" style="cursor:grab"><circle cx="${px}" cy="${pyy}" r="18" fill="transparent"/><circle cx="${px}" cy="${pyy}" r="8" fill="#edeef0" stroke="#0d1520" stroke-width="2.5"/></g>`;
+  h += `<text class="lab-t" x="${CL + CS}" y="${CT + CS + 40}" text-anchor="end">w</text><text class="lab-t" x="${CL - 10}" y="${CT + 16}" text-anchor="end">b</text>`;
+  for (let b = 0; b <= 1.8; b += 0.5) h += `<text class="tk" x="${CL - 8}" y="${CY(b) + 5}" text-anchor="end">${show(b, 1)}</text>`;
+  h += `<rect id="mappad" x="${CL}" y="${CT}" width="${CS}" height="${CS}" fill="transparent" style="cursor:crosshair"/>`;
+  svg.innerHTML = h;
+  const q = (k2, v) => (H || !at(k2) ? '?' : v);
+  document.getElementById('roW').textContent = q(1, d4(R.gw));
+  document.getElementById('roB').textContent = q(2, d4(R.gb));
+  document.getElementById('roLen').textContent = q(4, d4(R.len));
+  const g = document.getElementById('roLenG'), gt = gh && !H && gh.len !== R.len && !K.live() ? 'was ' + d4(gh.len) : '';
+  g.textContent = gt; g.classList.remove('ghost-t'); void g.offsetWidth; if (gt) g.classList.add('ghost-t');
+  renderMath(R); renderTable(R); renderWalk(R); renderSlices(R); renderProblems(); renderTheory(R);
+  for (const s of sliders) s.sync();
+}
+(function drag() {
+  let d = null;
+  const user = e => { const pt = svg.createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY; return pt.matrixTransform(svg.getScreenCTM().inverse()); };
+  svg.addEventListener('pointerdown', e => {
+    const q = user(e);
+    d = q.x < CL - 20 ? { kind: 'turn', x0: q.x, t0: S.turn } : { kind: 'pt' };
+    svg.setPointerCapture(e.pointerId); if (d.kind === 'pt') move(e);
+  });
+  function move(e) {
+    const q = user(e);
+    if (d.kind === 'turn') { const v = Math.round((d.t0 + (q.x - d.x0) * 0.6) / 15) * 15, vv = ((v + 180) % 360 + 360) % 360 - 180; if (vv !== S.turn) { S.turn = vv; K.render(); } return; }
+    const w = r1(Math.max(W0, Math.min(W1, W0 + (q.x - CL) / CS * (W1 - W0)))), b = r1(Math.max(B0, Math.min(B1, B0 + (CT + CS - q.y) / CS * (B1 - B0))));
+    if (w !== S.w || b !== S.b) { K.markGhost(); S.w = w; S.b = b; K.changed(); }
+  }
+  svg.addEventListener('pointermove', e => { if (d) move(e); });
+  svg.addEventListener('pointerup', () => { d = null; });
+  svg.addEventListener('pointercancel', () => { d = null; });
+})();
+
+// ---------- the formulas ----------
+function renderMath(R) {
+  const H = S.predicting, F = S.focus, at = k => !K.live() || S.step >= k, q = (k, v) => (H || !at(k) ? '?' : v);
+  const tm = (k, html) => `<span class="tm tap${F === k ? ' hl' : ''}" data-f="${k}" role="button" tabindex="0">${html}</span>`;
+  const es = H ? '?, ?, ?, ?, ?' : R.e.map(sg2).join(', ');
+  document.getElementById('math').innerHTML =
+    `<div class="cap"><span>The math · tap a term</span><span>∇L = (∂L/∂w, ∂L/∂b)</span></div>
+     <div class="row">errors e = (${es}),  L = ${q(0, d4(R.L))}</div>
+     <div class="row formula">${tm('gw', '∂L/∂w')} = −(2/n) Σ eᵢxᵢ = <span id="mathgw">${q(1, d4(R.gw))}</span></div>
+     <div class="row formula">${tm('gb', '∂L/∂b')} = −(2/n) Σ eᵢ = <span id="mathgb">${q(2, d4(R.gb))}</span></div>
+     <div class="row res">${tm('grad', '∇L')} = (${q(3, d4(R.gw))}, ${q(3, d4(R.gb))}),  ‖∇L‖ = √(${q(4, d4(R.gw))}² + ${q(4, d4(R.gb))}²) = ${q(4, d4(R.len))}</div>
+     <div class="row">downhill −∇L = (${q(5, d4(-R.gw))}, ${q(5, d4(-R.gb))})</div>`;
+}
+
+function sentence(R) {
+  const n = v => `<span class="n">${v}</span>`, F = S.focus;
+  if (S.predicting) return `Your turn: from the five errors, what is <mark>∂L/∂b</mark>?`;
+  if (F === 'gw') return `<mark>∂L/∂w</mark> = ${n(d4(R.gw))}: the slope of the blue slice, b held still.`;
+  if (F === 'gb') return `<mark>∂L/∂b</mark> = ${n(d4(R.gb))}: the slope of the purple slice, w held still.`;
+  if (F === 'grad') return `Together they make the <mark>gradient</mark> (${n(d2(R.gw))}, ${n(d2(R.gb))}), the yellow arrow.`;
+  if (!K.live()) return R.len < 0.05 ? `At (${n(d1(S.w))}, ${n(d1(S.b))}) the bowl is almost <mark>flat</mark>: the gradient is tiny.`
+    : `At (${n(d1(S.w))}, ${n(d1(S.b))}) the <mark>gradient</mark> is (${n(d2(R.gw))}, ${n(d2(R.gb))}), length ${n(d2(R.len))}. Downhill is the green arrow.`;
+  return [
+    `Stand at (w, b) = (${n(d1(S.w))}, ${n(d1(S.b))}), where the <mark>loss</mark> is ${n(d4(R.L))}.`,
+    `Hold b still and slide w: the blue slice. Its slope is <mark>∂L/∂w</mark> = ${n(d4(R.gw))}.`,
+    `Hold w still and slide b: the purple slice. Its slope is <mark>∂L/∂b</mark> = ${n(d4(R.gb))}.`,
+    `Put the two slopes together: the <mark>gradient</mark> arrow (${n(d2(R.gw))}, ${n(d2(R.gb))}).`,
+    `Its <mark>length</mark> is √(${n(d2(R.gw))}² + ${n(d2(R.gb))}²) = ${n(d4(R.len))}: how steep it is here.`,
+    `Turn it round: <mark>downhill</mark> is (${n(d2(-R.gw))}, ${n(d2(-R.gb))}), the green arrow.`,
+  ][S.step];
+}
+const STEPS = [
+  ['Stand somewhere', 'pick (w, b) and read the loss', R => [[`(${d1(S.w)}, ${d1(S.b)})`, 'blue'], [`L = ${d4(R.L)}`, 'big']]],
+  ['Slope along w', 'hold b still, move w', R => [[`∂L/∂w = ${d4(R.gw)}`, 'big blue']]],
+  ['Slope along b', 'hold w still, move b', R => [[`∂L/∂b = ${d4(R.gb)}`, 'big']]],
+  ['The gradient', 'both slopes as one arrow', R => [[`∇L = (${d2(R.gw)}, ${d2(R.gb)})`, 'big']]],
+  ['Its length', 'how steep it is in the steepest direction', R => [[`‖∇L‖ = ${d4(R.len)}`, 'big']]],
+  ['Downhill', 'minus the gradient: where training will step', R => [[`−∇L = (${d2(-R.gw)}, ${d2(-R.gb)})`, 'pos']]],
+];
+
+// ---------- code + terminal ----------
+const num = v => T(v < 0 ? 'nu neg' : 'nu', v.toFixed(1));
+function codeLines() {
+  const arr = (k, a) => { const t = [T('', `${k} = np.`), T('f', 'array'), T('', '([')]; a.forEach((v, i) => { if (i) t.push(T('', ', ')); t.push(num(v)); }); t.push(T('', '])')); return t; };
+  return [
+    [T('k', 'import'), T('', ' numpy '), T('k', 'as'), T('', ' np')],
+    [],
+    arr('x', X), arr('y', Y),
+    [T('', 'w = '), num(S.w), T('', '; b = '), num(S.b)],
+    [],
+    [T('', 'err = y - (w * x + b)')],
+    [T('', 'L = (err ** 2).mean()')],
+    [T('', 'dL_dw = '), T('nu', '-2'), T('', ' * (err * x).mean()')],
+    [T('', 'dL_db = '), T('nu', '-2'), T('', ' * err.mean()')],
+    [T('', 'size = np.sqrt(dL_dw ** 2 + dL_db ** 2)')],
+    [T('f', 'print'), T('', '('), T('s', 'f"L(w, b)  = {L:.4f}"'), T('', ')')],
+    [T('f', 'print'), T('', '('), T('s', 'f"dL/dw    = {dL_dw:.4f}"'), T('', ')')],
+    [T('f', 'print'), T('', '('), T('s', 'f"dL/db    = {dL_db:.4f}"'), T('', ')')],
+    [T('f', 'print'), T('', '('), T('s', 'f"gradient = ({dL_dw:.4f}, {dL_db:.4f})"'), T('', ')')],
+    [T('f', 'print'), T('', '('), T('s', 'f"length   = {size:.4f}"'), T('', ')')],
+    [T('f', 'print'), T('', '('), T('s', 'f"downhill = ({-dL_dw:.4f}, {-dL_db:.4f})"'), T('', ')')],
+  ];
+}
+function output(R) {
+  return [`L(w, b)  = ${py(R.L, 4)}`, `dL/dw    = ${py(R.gw, 4)}`, `dL/db    = ${py(R.gb, 4)}`,
+    `gradient = (${py(R.gw, 4)}, ${py(R.gb, 4)})`, `length   = ${py(R.len, 4)}`, `downhill = (${py(-R.gw, 4)}, ${py(-R.gb, 4)})`];
+}
+
+// ---------- table, walk, bridge ----------
+function renderTable(R) {
+  const H = S.predicting, F = S.focus, q = v => (H ? '?' : v);
+  document.getElementById('tbl').innerHTML = `<tr><th>point</th><th>x</th><th>e</th><th>e · x</th></tr>` +
+    R.e.map((e, i) => `<tr><td>${i + 1}</td><td>${d1(X[i])}</td><td class="${H ? '' : sgn(e)}">${q(sg2(e))}</td><td>${q(show(e * X[i], 3))}</td></tr>`).join('') +
+    `<tr class="total${F === 'gw' ? ' focus' : ''}" data-f="gw"><td colspan="3">∂L/∂w = −2 × mean(e · x)</td><td id="tblgw">${q(d4(R.gw))}</td></tr>` +
+    `<tr class="total${F === 'gb' ? ' focus' : ''}" data-f="gb"><td colspan="3">∂L/∂b = −2 × mean(e)</td><td id="tblz">${q(d4(R.gb))}</td></tr>` +
+    `<tr class="total${F === 'grad' ? ' focus' : ''}" data-f="grad"><td colspan="3">‖∇L‖</td><td>${q(d4(R.len))}</td></tr>`;
+  for (const id of ['sqlw', 'sqlw2']) document.getElementById(id).textContent = S.w.toFixed(1);
+  for (const id of ['sqlb', 'sqlb2']) document.getElementById(id).textContent = S.b.toFixed(1);
+  document.getElementById('bridgez').textContent = H ? '?' : `(${d4(R.gw)}, ${d4(R.gb)})`;
+}
+function renderWalk(R) {
+  const el = document.getElementById('walk');
+  if (S.predicting) { el.innerHTML = '<li class="muted">Hidden while you predict. Press Reveal in the lab.</li>'; return; }
+  el.innerHTML = `<li>At w = <span class="mono">${d1(S.w)}</span>, b = <span class="mono">${d1(S.b)}</span> the errors are <span class="mono">${R.e.map(sg2).join(', ')}</span> and the loss is <span class="mono">${d4(R.L)}</span>.</li>` +
+    `<li>∂L/∂w: multiply each error by its x, average, times −2: <span class="mono">${d4(R.gw)}</span>.</li>` +
+    `<li>∂L/∂b: average the errors, times −2: <span class="mono">${d4(R.gb)}</span>.</li>` +
+    `<li>The gradient is the pair <span class="mono">(${d4(R.gw)}, ${d4(R.gb)})</span>.</li>` +
+    `<li>Its length by Pythagoras: <span class="mono">√(${d4(R.gw)}² + ${d4(R.gb)}²) = ${d4(R.len)}</span>.</li>` +
+    `<li>Downhill is the opposite arrow <span class="mono">(${d4(-R.gw)}, ${d4(-R.gb)})</span>.</li>`;
+}
+
+// ---------- section 5: the two slices ----------
+const sv = document.getElementById('slices');
+function renderSlices(R) {
+  const panel = (x0, lo, hi, cur, f, g, color, label) => {
+    const L = x0 + 34, Rr = x0 + 186, Tp = 18, B = 200, vals = []; for (let k = 0; k <= 60; k++) vals.push(f(lo + (hi - lo) * k / 60));
+    const top = Math.max(...vals), PXs = v => L + (v - lo) / (hi - lo) * (Rr - L), PYs = v => B - Math.min(v, top) / top * (B - Tp);
+    let h = `<line class="ax" x1="${L}" x2="${Rr}" y1="${B}" y2="${B}"/><line class="ax" x1="${L}" x2="${L}" y1="${Tp}" y2="${B}"/>`;
+    h += `<path d="${vals.map((v, k) => `${k ? 'L' : 'M'}${PXs(lo + (hi - lo) * k / 60).toFixed(1)} ${PYs(v).toFixed(1)}`).join('')}" fill="none" stroke="${color}" stroke-width="2.5"/>`;
+    const fc = f(cur), d = (hi - lo) * 0.18;
+    h += `<line x1="${PXs(cur - d)}" y1="${PYs(fc - g * d)}" x2="${PXs(cur + d)}" y2="${PYs(fc + g * d)}" stroke="#ffe7b3" stroke-width="2.5"/>`;
+    h += `<circle cx="${PXs(cur)}" cy="${PYs(fc)}" r="6" fill="#edeef0" stroke="#0d1520" stroke-width="2"/>`;
+    h += `<text class="tk" x="${(L + Rr) / 2}" y="${B + 16}" text-anchor="middle">${label}</text><text class="tk" x="${(L + Rr) / 2}" y="${B + 32}" text-anchor="middle" style="fill:${color}">slope ${show(g, 3)}</text>`;
+    return h;
+  };
+  sv.innerHTML = panel(0, W0, W1, S.w, w => lossAt(w, S.b), R.gw, '#70b8ff', `w, with b = ${d1(S.b)}`) + panel(200, B0, B1, S.b, b => lossAt(S.w, b), R.gb, '#baa7ff', `b, with w = ${d1(S.w)}`);
+  const n = v => `<span class="n">${v}</span>`;
+  document.getElementById('sSentence').innerHTML = S.predicting ? 'Numbers hidden while you predict.'
+    : `Along w the slope is ${n(d2(R.gw))}, along b it is ${n(d2(R.gb))}. Those two numbers <mark>are</mark> the gradient.`;
+}
+let cBack = null;
+GA.stepper('cPlay', { ms: 7200, steps: 24, frame: (t, manual) => {
+  if (manual) cBack = null; else if (cBack === null) cBack = [S.w, S.b];
+  K.stop(); K.panel.exit(); S.focus = null; K.full();
+  const a = 2 * Math.PI * t, w = r1(WS + 0.6 * Math.cos(a)), b = r1(BS + 0.6 * Math.sin(a));
+  if (w !== S.w || b !== S.b || manual) { S.w = w; S.b = b; K.render(); }
+}, end: () => { if (cBack !== null) { [S.w, S.b] = cBack; cBack = null; } K.render(); }, note: () => {
+  const R = compute(), ang = Math.round(Math.atan2(R.gb, R.gw) * 180 / Math.PI);
+  return { title: `(w, b) = (${d1(S.w)}, ${d1(S.b)})`, rows: [['∂L/∂w', R.gw, 3, 'mae'], ['∂L/∂b', R.gb, 3], ['length', R.len, 3, 'mse'], ['arrow angle', `${ang}°`, 0]],
+    text: 'Walking round the bottom, the arrow keeps pointing outwards, away from the valley floor, and turns a full circle with you.' };
+} });
+
+// ---------- practice ----------
+function renderProblems() {
+  const probs = document.getElementById('probs');
+  if (probs.dataset.built) return;
+  probs.dataset.built = '1';
+  const e = [1, -1, 2], xs = [1, 2, 3], gw = -2 / 3 * (1 * 1 + -1 * 2 + 2 * 3), gb = -2 / 3 * (1 - 1 + 2);
+  probs.innerHTML = `
+  <div class="prob"><div class="tag">By hand</div>
+    <p>Three points with x = [1, 2, 3] give errors e = [1, −1, 2]. Compute ∂L/∂w and ∂L/∂b for the MSE.</p>
+    <details><summary>Answer</summary><div class="ans">Σ eᵢxᵢ = 1 − 2 + 6 = 5, so ∂L/∂w = −(2/3)(5) = ${show(gw, 4)}. Σ eᵢ = 2, so ∂L/∂b = −(2/3)(2) = ${show(gb, 4)}. Both negative: raising w or b lowers the loss, the line is too low.</div></details></div>
+  <div class="prob"><div class="tag">Length</div>
+    <p>A gradient is (0.6, −0.8). How long is it, and what is the downhill direction as a unit arrow?</p>
+    <details><summary>Answer</summary><div class="ans">√(0.36 + 0.64) = ${show(Math.hypot(0.6, 0.8), 1)}. It already has length 1, so downhill is (−0.6, 0.8).</div></details></div>
+  <div class="prob"><div class="tag">Slider challenge</div>
+    <p>Find a point where ∂L/∂w = 0 but ∂L/∂b is not. Which way does the arrow point there, and what does the contour look like at that spot?</p>
+    <details><summary>Answer</summary><div class="ans">Any point on the line where the blue slice is flat. There the arrow is straight up or down on the map (only the b part is left), and the contour line through that point runs flat, left to right, because the arrow always crosses it at a right angle.</div></details></div>
+  <div class="prob"><div class="tag">Code reading</div>
+    <p>What does this print?</p>
+    <pre>g = np.array([3.0, -4.0])
+print(np.linalg.norm(g), -g)</pre>
+    <details><summary>Answer</summary><div class="ans"><code>5.0 [-3.  4.]</code>. <code>np.linalg.norm</code> is the length √(9 + 16). <code>-g</code> flips every entry: the downhill direction. NumPy prints arrays with a dot and padding, which is why you see <code>-3.</code> and <code>4.</code>.</div></details></div>
+  <div class="prob"><div class="tag">ML</div>
+    <p>Your training log shows the gradient norm suddenly jumping from 0.5 to 400. What might be happening, and what is a common fix?</p>
+    <details><summary>Answer</summary><div class="ans">The model has hit a very steep region (a "cliff"), often from a bad batch, a too-high learning rate or exploding activations. One step along a 400-long gradient can throw the weights far away. The common fix is gradient clipping: if ‖∇L‖ is above a threshold like 1.0, scale the whole gradient down to that length, keeping its direction.</div></details></div>
+  <div class="prob"><div class="tag">GenAI</div>
+    <p>An LLM's gradient has billions of entries. Why do training scripts usually log one number, ‖∇L‖, instead?</p>
+    <details><summary>Answer</summary><div class="ans">Because the length summarises how steep the surface is in its steepest direction, whatever the number of weights. A steady or slowly falling norm means healthy training, spikes warn of instability before the loss shows it, and the norm is what gradient clipping acts on.</div></details></div>`;
+}
+
+// ---------- theory numbers ----------
+function renderTheory(R) {
+  const set = (id, v) => { document.getElementById(id).textContent = v; };
+  set('th-gw', d4(R.gw)); set('th-gb', d4(R.gb)); set('th-len', d4(R.len)); set('th-len2', d4(R.len));
+  const dx = WS - S.w, dy = BS - S.b, a1 = Math.atan2(-R.gb, -R.gw), a2 = Math.atan2(dy, dx);
+  let ang = Math.abs((a1 - a2) * 180 / Math.PI) % 360; if (ang > 180) ang = 360 - ang;
+  set('th-ang', R.len < 1e-9 || Math.hypot(dx, dy) < 1e-9 ? '0 (you are at the bottom)' : String(Math.round(ang)));
+  const a = 2 * Q[0][0], b2 = 2 * Q[0][1], d = 2 * Q[1][1], tr = a + d, det = a * d - b2 * b2, l1 = tr / 2 + Math.sqrt(tr * tr / 4 - det), l2 = tr / 2 - Math.sqrt(tr * tr / 4 - det);
+  set('th-l1', d4(l1)); set('th-l2', d4(l2)); set('th-cond', show(l1 / l2, 1));
+}
+
+// ---------- sliders + kit ----------
+const sliders = [];
+const box1 = document.getElementById('sliders'), box2 = document.getElementById('sliders2');
+const mk = (box, k, label, lo, hi, step = 0.1) => sliders.push(GA.slider({ box, id: `s-${k}${box === box1 ? '' : '-2'}`, label, min: lo, max: hi, step, tint: k !== 'turn',
+  get: () => S[k], set: v => { S[k] = v; if (k === 'turn') K.render(); else K.changed(); }, before: () => { if (k !== 'turn') K.markGhost(); } }));
+
+let nudgeK = 'w';
+const K = GA.labKit({
+  S, id: '2.4', file: 'gradient.py', nsteps: 6, compute, draw, sentence, steps: STEPS,
+  summary: R => [[`∇L = (${d2(R.gw)}, ${d2(R.gb)})`, 'big'], [`‖∇L‖ = ${d4(R.len)}`, 'big blue']],
+  codeLines, codeHL: { 0: [4, 6, 7, 11], 1: [8, 12], 2: [9, 13], 3: [14], 4: [10, 15], 5: [16] },
+  focusHL: f => ({ gw: [8, 12], gb: [9, 13], grad: [14, 15] }[f] || []),
+  output, shown: [1, 2, 3, 4, 5, 6],
+  reset: () => { S.w = START.w; S.b = START.b; S.turn = START.turn; },
+  atStart: () => S.w === START.w && S.b === START.b && S.turn === START.turn,
+  ghost: () => { const R = compute(); return { w: S.w, b: S.b, gw: R.gw, gb: R.gb, len: R.len }; },
+  snap: () => ({ w: S.w, b: S.b }), restore: s => { S.w = s.w; S.b = s.b; },
+  score: () => [compute().gb, 4, '∂L/∂b', 'Add up the five errors, divide by 5, then multiply by −2.'],
+  tol: [0.005, 0.05, 0.2],
+  compare(out) {
+    const L = out.trim().split('\n'), gw = L[1].split('= ').pop(), gb = L[2].split('= ').pop(), len = L[4].split('= ').pop(), bad = [];
+    const chk = (name, id, v) => { const t = document.getElementById(id).textContent.replace('−', '-'); if (t !== v) bad.push(`${name} shows ${t}, Python says ${v}`); };
+    chk('formula ∂L/∂w', 'mathgw', gw); chk('formula ∂L/∂b', 'mathgb', gb); chk('table ∂L/∂w', 'tblgw', gw); chk('table ∂L/∂b', 'tblz', gb);
+    chk('read-out ∂L/∂w', 'roW', gw); chk('read-out ∂L/∂b', 'roB', gb); chk('read-out length', 'roLen', len);
+    return bad;
+  },
+});
+mk(box1, 'w', 'w', -0.4, 1.6); mk(box1, 'b', 'b', -0.1, 1.9); mk(box1, 'turn', 'turn (°)', -180, 180, 15);
+mk(box2, 'w', 'w', -0.4, 1.6); mk(box2, 'b', 'b', -0.1, 1.9);
+K.picker('nudgePick', [['w', 'w'], ['b', 'b']], k => { nudgeK = k; });
+K.nudge(() => {
+  const R = compute(), h = 0.01, after = nudgeK === 'w' ? lossAt(S.w + h, S.b) : lossAt(S.w, S.b + h), ratio = (after - R.L) / h, exact = nudgeK === 'w' ? R.gw : R.gb;
+  return `<div class="nrow"><span>L at (${d1(S.w)}, ${d1(S.b)})</span><b>${d4(R.L)}</b></div>
+    <div class="nrow"><span>L after ${nudgeK} + 0.01</span><b>${d4(after)}</b></div>
+    <div class="nrow hl"><span>change ÷ 0.01</span><b>${show(ratio, 4)}</b></div>
+    <div class="nrow"><span>∂L/∂${nudgeK} from the formula</span><b>${show(exact, 4)}</b></div>
+    <p>Moving only ${nudgeK} and dividing by the step measures the partial <b>derivative</b> ∂L/∂${nudgeK}. The other weight stayed exactly where it was, which is what "partial" means.</p>`;
+});
+K.breakIt('brkBottom', () => { S.w = 0.6; S.b = 0.9; }, (A, B) =>
+  `<b>(w, b) = (0.6, 0.9), next to the bottom.</b> The gradient shrank to length ${d4(B.len)}: the bowl is nearly flat here, so no direction goes up much. At the exact bottom (${d4(WS)}, ${d4(BS)}) it would be 0. That is how training knows it has arrived.`);
+K.breakIt('brkWall', () => { S.w = 1.6; S.b = 1.9; }, (A, B) =>
+  `<b>(w, b) = (1.6, 1.9), high up the wall.</b> The gradient length is ${d4(B.len)}, against ${d4(A.len)} before. The further from the bottom, the steeper the bowl, so the bigger the arrow. A plain gradient step from here would be huge, which is why learning rates are small.`);
+K.breakIt('brkSide', () => { S.w = 1.2; S.b = 0.0; }, (A, B) => {
+  const a1 = Math.atan2(-B.gb, -B.gw), a2 = Math.atan2(BS - 0, WS - 1.2); let ang = Math.abs((a1 - a2) * 180 / Math.PI) % 360; if (ang > 180) ang = 360 - ang;
+  return `<b>(w, b) = (1.2, 0.0), off to the side of the long valley.</b> The green downhill arrow misses the green bottom dot by ${Math.round(ang)}°. Steepest down is not straight to the goal on a stretched bowl.`;
+});
+
+document.getElementById('pre2').textContent = `${show(Math.hypot(3, 4), 0)}. By Pythagoras, √(3² + 4²) = √25. The gradient's length is worked out the same way.`;
+K.start();
+</script>
+</body>
+</html>

@@ -27,7 +27,7 @@ window.ROADMAP = [
       'Sweep a weight and the loss traces a valley underneath, point by point.'],
     ['2.3', 'The derivative is a slope you can see', 'The slope at a point, exactly and by rise over run.', 'lessons/2-3-derivative.html',
       'A tangent line rides the curve; shrink the run and watch the rise-over-run estimate close in on the exact slope.'],
-    ['2.4', 'Partial derivatives and the gradient', 'Two weights, two slopes, one arrow.', null,
+    ['2.4', 'Partial derivatives and the gradient', 'Two weights, two slopes, one arrow.', 'lessons/2-4-gradient.html',
       'A rotatable 3D loss surface beside its contour map, with the gradient arrow pointing uphill.'],
     ['2.5', 'The chain rule you can see', 'How rates multiply through nested functions.', null,
       'Connected gears: turn the first and the rates multiply through to the last.'],
