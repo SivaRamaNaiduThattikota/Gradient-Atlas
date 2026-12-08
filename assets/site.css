@@ -70,7 +70,7 @@ p { margin: 0 0 12px; }
 .sentence mark.neg { color: var(--red-9); }
 .sentence .n { font-family: var(--mono); font-size: .72em; font-style: normal; }
 .stage { position: relative; }
-#net { width: 100%; height: auto; display: block; }
+#net { height: auto; display: block; }
 .ctrl { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 button { font: 600 calc(14px * var(--ts)) var(--sans); color: var(--slate-12); background: var(--navy-3); border: 1px solid var(--navy-6); border-radius: 10px; padding: 9px 14px; cursor: pointer; min-height: 40px; }
 button:hover { border-color: var(--navy-11); }
@@ -359,7 +359,6 @@ pre::-webkit-scrollbar-track, .math::-webkit-scrollbar-track, .deriv::-webkit-sc
 .math .row.formula { word-spacing: .28em; }
 @media (min-width: 900px) {
   .sentence { font-size: calc(26px * var(--ts)); min-height: 2.5em; }
-  .lab .plot, .lab #net, .lab .plane { max-width: 440px; margin-left: auto; margin-right: auto; }
   .hero h1 { font-size: calc(72px * var(--ts)); }
 }
 
@@ -488,7 +487,6 @@ button.mc { cursor: pointer; }
 /* lab2: the whole lab on one laptop screen; the right column scrolls on its own; code and output sit below */
 .lab2 .sentence { font-size: calc(clamp(18px, 5vw, 20px) * var(--ts)); min-height: 2.5em; }
 .lab2 .fitrow { display: grid; gap: 10px; margin-top: 8px; }
-.lab2 #fit { width: 100%; max-width: 316px; margin: 0 auto; }
 .lab2 .mode-hint { margin: 6px 0 0; font-size: calc(12.5px * var(--ts)); }
 .lab2 .math .row { font-size: calc(13px * var(--ts)); line-height: 1.8; }
 .lab2 .math .row.formula { font-size: calc(16px * var(--ts)); }
@@ -503,8 +501,6 @@ button.mc { cursor: pointer; }
 @media (min-width: 900px) {
   .lab2 { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: stretch; }
   .lab2 .left { position: static; }
-  .lab2 .fitrow { grid-template-columns: minmax(0, 316px) minmax(0, 1fr); align-items: center; }
-  .lab2 .lossro { flex-direction: column; }
   .lab2 .right { position: relative; min-height: 0; }
   .lab2 .rin { position: absolute; inset: 0; overflow-y: scroll; padding-right: 10px; }
   .lab2 .rin > .stepcard, .lab2 .rin > .allsteps { order: 0; }
@@ -556,10 +552,22 @@ ol.walk .mono { font-size: .9em; padding: 2px 8px; border-radius: 7px; backgroun
 @media (min-width: 900px) { ol.walk { grid-template-columns: repeat(auto-fill, minmax(560px, 1fr)); } }
 /* wide screens: more symbol cards per row, bigger lab plot while the lab still fits one screen */
 @media (min-width: 1400px) { .symbols { grid-template-columns: repeat(3, 1fr); } }
-@media (min-width: 900px) { .lab2 #fit { width: clamp(280px, calc((100vh - 420px) * 0.83), 600px); max-width: none; } .lab2 .fitrow { grid-template-columns: auto minmax(160px, 1fr); } }
 @media (min-width: 1400px) { .lab2 { grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr); } }
 @media (min-width: 900px) {
-  .lab2 #net { max-width: 360px; margin: 0 auto; display: block; }
-  .lab2 .fitrow > .plane { width: clamp(280px, calc(100vh - 430px), 520px); max-width: none; }
-  .lab2 .fitside .fpick { flex-direction: column; align-items: stretch; }
 }
+
+/* the lab's main visual: as big as the column allows, but small enough that the lab fits one screen.
+   --voff is the height of everything else in the left card, --vasp the picture's width / height */
+.lab2 .left .viz { display: block; width: 100%; margin: 0 auto; }
+@media (min-width: 900px) {
+  .lab2 .left .viz { width: min(100%, max(260px, calc((100vh - var(--voff, 400px)) * var(--vasp, 1)))); max-width: none; }
+}
+/* small value chips under a visual (MAE, MSE, …): numbers only, no big cards */
+.lossro.mini { display: flex; flex-wrap: wrap; gap: 6px 8px; margin-top: 8px; align-items: center; }
+.lossro.mini > div { flex: 0 0 auto; display: inline-flex; align-items: baseline; gap: 6px; padding: 3px 10px; border-radius: 999px; }
+.lossro.mini b { font-size: calc(15px * var(--ts)); }
+.lossro.mini i { flex-basis: auto; min-height: 0; }
+.lossro.mini .mode-hint { margin: 0; flex: 1 1 200px; }
+/* 1.1 has seven sliders: on a laptop put each x next to its w, four to a row, so the diagram can be bigger */
+@media (min-width: 1100px) { .lab2 .sliders.four { grid-template-columns: repeat(4, minmax(0, 1fr)); } .lab2 .sliders.four .sl.full { grid-column: auto; } }
+@media (min-width: 1100px) { .lab2 .sliders.three { grid-template-columns: repeat(3, minmax(0, 1fr)); } .lab2 .sliders.three .sl.full { grid-column: auto; } }
