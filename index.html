@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gradient Atlas · the math behind ML, made visible</title>
+<meta name="description" content="Understand the math behind neural networks by seeing it: interactive diagrams, the formula, NumPy code and real Python output that always agree.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/site.css">
+</head>
+<body>
+<div class="wrap">
+<header class="top">
+  <a class="brand" href="index.html">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 5 Q13 34 24 5" fill="none" stroke="#ffc53d" stroke-width="2.2" stroke-linecap="round"/><circle cx="13" cy="15.6" r="3.4" fill="#edeef0"/></svg>
+    Gradient <em>Atlas</em>
+  </a>
+  <span class="crumb" id="count"></span>
+</header>
+
+<section class="hero">
+  <div class="kicker">The math behind ML, made visible</div>
+  <h1>See the <em>math</em>.</h1>
+  <p class="lede">From one neuron to attention, every idea is something you can move, watch and run. Then you build a neural network from scratch in NumPy, and rebuild it in PyTorch and TensorFlow.</p>
+  <div class="progress" aria-hidden="true"><i id="bar"></i></div>
+</section>
+
+<h2>Every idea, <em>three ways</em> at once</h2>
+<div class="ways">
+  <div class="way"><div class="num">1</div><h3>A diagram you can move</h3><p class="muted" style="margin:0">Sliders change the numbers and the picture updates live. Press Play to watch the computation one step at a time.</p></div>
+  <div class="way"><div class="num">2</div><h3>The formula, filling in</h3><p class="muted" style="margin:0">Each symbol is explained from scratch, then the same formula is shown with the live numbers in place.</p></div>
+  <div class="way"><div class="num">3</div><h3>Code and real output</h3><p class="muted" style="margin:0">Short NumPy code and its terminal output, matching the diagram to the last digit. <button class="i-btn" data-note="n-py" aria-label="How the real Python works">i</button></p></div>
+</div>
+<div class="i-note" id="n-py" hidden>
+  <span class="t">How the real Python works</span>
+  <ul>
+    <li><b>Pyodide is Python compiled to WebAssembly.</b> WebAssembly is a fast machine-code format that every modern browser can run, so Pyodide is a complete Python interpreter that works inside a web page. NumPy has been compiled the same way.</li>
+    <li><b>When you press "Run in real Python"</b> on a lesson, the page downloads Pyodide from jsDelivr, a free public file host. That is about 10 MB the first time, plus a few MB for NumPy. The browser caches it, so later runs start in a second or two.</li>
+    <li><b>The page runs the exact code shown in the editor</b> and compares what Python prints with the diagram, line by line. You can also press Edit and run your own version.</li>
+    <li><b>Everything happens on your device.</b> Nothing is sent anywhere, and it works on a phone too.</li>
+    <li><b>Checked before publishing:</b> every lesson's Python is run in the same Pyodide when the site is built, and the build refuses to publish if any number differs.</li>
+  </ul>
+  <p><b>Power BI analogy:</b> like Power BI Desktop running the Mashup engine on your own laptop, rather than sending the query off to the Service.</p>
+</div>
+
+<h2>The <em>roadmap</em></h2>
+<div id="map"></div>
+
+<p class="note">Gradient Atlas · built by Siva Rama Naidu Thattikota. Every number on every lesson is computed by code and checked against real Python.</p>
+</div>
+<script src="roadmap.js"></script>
+<script src="assets/lab.js"></script>
+<script>
+const all = ROADMAP.flatMap(p => p.lessons), built = all.filter(l => l[3]).length;
+document.getElementById('count').textContent = `${built} / ${all.length} lessons`;
+document.getElementById('bar').style.width = (100 * built / all.length).toFixed(1) + '%';
+document.getElementById('map').innerHTML = ROADMAP.map(p => `
+  <section class="part">
+    <div class="pn">Part ${p.part} · ${p.lessons.filter(l => l[3]).length} of ${p.lessons.length} built</div>
+    <h3>${p.title} <em>${p.accent}</em></h3>
+    <p class="muted" style="margin:0">${p.blurb}</p>
+    <ul class="lessons">${p.lessons.map(([id, t, d, href]) => `
+      <li class="${href ? 'built' : ''}"><span class="id">${id}</span>
+        <div><div class="tt">${href ? `<a href="${href}">${t}</a>` : t}</div><div class="ds">${d}</div></div>
+        <span class="chip ${href ? 'built' : ''}">${href ? 'open' : 'soon'}</span></li>`).join('')}
+    </ul>
+  </section>`).join('');
+GA.notes();
+</script>
+</body>
+</html>

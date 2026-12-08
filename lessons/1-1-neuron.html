@@ -1,0 +1,513 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>1.1 The Neuron · Gradient Atlas</title>
+<meta name="description" content="A neuron is a weighted sum plus a bias. See it as a diagram, as the formula, as NumPy code and as the real output.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <a class="brand" href="../index.html">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 5 Q13 34 24 5" fill="none" stroke="#ffc53d" stroke-width="2.2" stroke-linecap="round"/><circle cx="13" cy="15.6" r="3.4" fill="#edeef0"/></svg>
+    Gradient <em>Atlas</em>
+  </a>
+  <span class="crumb">Part 1 · Lesson 1.1</span>
+</header>
+
+<section class="hero">
+  <div class="kicker">Part 1 · The building block</div>
+  <h1>The <em>Neuron</em></h1>
+  <p class="lede">Multiply each input by a weight, add them up, add a bias. One number comes out. That is all a neuron does.</p>
+  <div class="meta">
+    <div><b>Time</b><span>20 min</span></div>
+    <div><b>Level</b><span>From zero</span></div>
+    <div class="wide"><b>You will be able to</b><span>compute a neuron by hand, read its formula, and see why a weight is a slope</span></div>
+  </div>
+</section>
+
+<h2>1 · <em>Definition</em></h2>
+<div class="card defn">
+  <p>A <b>neuron</b> takes a few numbers in, gives each one an importance (a <b>weight</b>), adds the weighted numbers together, then adds one extra number (the <b>bias</b>). The result is a single number called <i>z</i>.</p>
+  <p class="muted">In one line: <code>z = w₁x₁ + w₂x₂ + w₃x₃ + b</code></p>
+</div>
+
+<h2>2 · Prerequisite <em>check</em></h2>
+<details><summary>What is 0.6 × 0.5?</summary><div class="ans" id="pre1"></div></details>
+<details><summary>In SQL, what does <code>SUM(price * qty)</code> return?</summary><div class="ans">One number: each row's price times its quantity, then all of those added up. Keep this in mind, a neuron does exactly the same thing.</div></details>
+
+<h2>3 · Every <em>symbol</em>, from scratch</h2>
+<div class="symbols">
+  <div class="sym"><div class="glyph">x</div><div><h3>Input</h3><div class="say">say "x one", "x two"…</div><p class="muted" style="margin:4px 0 0">A number we already know about one example, like a house's size. The small number underneath (x₁) only says which input it is.</p><div class="bi">one column value in one row</div></div></div>
+  <div class="sym"><div class="glyph">w</div><div><h3>Weight</h3><div class="say">say "w one"</div><p class="muted" style="margin:4px 0 0">How much the neuron cares about that input. Positive pushes z up (yellow), negative pushes it down (red), zero ignores it. Training is the search for good weights.</p><div class="bi">a multiplier column next to each value</div></div></div>
+  <div class="sym"><div class="glyph">b</div><div><h3>Bias</h3><div class="say">say "b" or "bias"</div><p class="muted" style="margin:4px 0 0">One extra number added at the end. It shifts z up or down no matter what the inputs are.</p><div class="bi">a constant added to a measure, like + 100</div></div></div>
+  <div class="sym"><div class="glyph">Σ</div><div><h3>Sum</h3><div class="say">say "sigma", the Greek capital S</div><p class="muted" style="margin:4px 0 0">"Add all of these up." Σ wᵢxᵢ means: multiply each pair, then add the results.</p><div class="bi">SUMX in DAX, SUM() in SQL</div></div></div>
+  <div class="sym"><div class="glyph">i</div><div><h3>Index</h3><div class="say">say "i"</div><p class="muted" style="margin:4px 0 0">A counter that walks through the inputs: i = 1, then 2, then 3. wᵢxᵢ means "the i-th weight times the i-th input".</p><div class="bi">the row number while SUMX iterates</div></div></div>
+  <div class="sym"><div class="glyph">z</div><div><h3>Output</h3><div class="say">say "z"</div><p class="muted" style="margin:4px 0 0">The raw result of the neuron. Next lesson an activation function will bend it, but for now z is the answer.</p><div class="bi">the measure's result in a card visual</div></div></div>
+</div>
+
+<h2>4 · The <em>lab</em></h2>
+<p class="muted">Move any slider. The diagram, the formula, the code and the output all change together. Press Play to watch the neuron work one step at a time.</p>
+
+<div class="lab">
+  <div class="left card">
+    <p class="sentence" id="sentence" aria-live="polite"></p>
+    <div class="stage"><svg id="net" viewBox="0 0 360 272" role="img" aria-label="Neuron diagram: three inputs, three weights, a sum node, a bias and the output z"></svg></div>
+    <div class="math" id="math" aria-label="The formula with the current numbers"></div>
+    <div class="ctrl" style="margin-top:12px">
+      <button class="primary" id="play">Play</button>
+      <button id="prev" aria-label="Previous step">‹</button>
+      <button id="next" aria-label="Next step">›</button>
+      <div class="dots" id="dots"></div>
+    </div>
+    <div class="sliders" id="sliders" style="margin-top:14px"></div>
+  </div>
+
+  <div class="right" style="display:grid;gap:14px">
+    <div class="editor" id="editor">
+      <div class="bar"><span class="tab">neuron.py</span><span class="sp"></span><button id="edit">Edit</button><button class="i-btn" data-note="n-code" aria-label="About this code">i</button></div>
+      <div class="i-note" id="n-code" hidden>
+        <span class="t">Reading this code</span>
+        <ul>
+          <li><b>np.array</b> turns a Python list into a NumPy array, a list built for fast maths on numbers.</li>
+          <li>The <b>for loop</b> does the Σ by hand, one input at a time, so you can see the running sum grow like the Σ node in the diagram.</li>
+          <li><b>w @ x</b> on the last line does the whole multiply-and-add in one go. It must give the same z as the loop, and it does.</li>
+          <li><b>:+.2f</b> inside the f-string means "two decimals, always show the sign".</li>
+        </ul>
+      </div>
+      <pre id="code"></pre>
+      <textarea id="area" hidden spellcheck="false" autocapitalize="off" aria-label="Edit the Python code"></textarea>
+    </div>
+    <div class="term">
+      <div class="bar"><span>Terminal</span><span class="sp"></span><button id="runpy">Run in real Python</button><button class="i-btn" data-note="n-py" aria-label="How the real Python works">i</button></div>
+      <div class="i-note" id="n-py" hidden>
+        <span class="t">How "Run in real Python" works</span>
+        <ul>
+          <li><b>Pyodide is Python compiled to WebAssembly.</b> WebAssembly is a fast machine-code format that every modern browser can run, so Pyodide is a complete Python interpreter that works inside a web page. NumPy has been compiled the same way.</li>
+          <li><b>When you click the button</b>, the page downloads Pyodide from jsDelivr, a free public file host. That is about 10 MB the first time, and NumPy adds a few MB more. The browser then caches it, so later runs start in a second or two.</li>
+          <li><b>The page runs the exact code shown in the editor</b>, captures what Python prints, and compares it line by line with the diagram and the terminal. You see either a match or the mismatch.</li>
+          <li><b>Everything happens on your device.</b> Nothing is sent anywhere, and it works on a phone too.</li>
+          <li><b>Press Edit</b> to change the code and run your own version. The diagram stays tied to the sliders.</li>
+        </ul>
+        <p><b>Power BI analogy:</b> it is like Power BI Desktop running the Mashup engine on your own laptop, rather than sending the query off to the Service.</p>
+        <p><b>Checked before publishing too:</b> every lesson's Python is run in the same Pyodide when the site is built, and the build refuses to publish if any number differs. The button is a live extra, not the only guarantee.</p>
+      </div>
+      <pre id="term"></pre>
+      <div class="check" id="check">Numbers above are computed live. Press "Run in real Python" to check them yourself.</div>
+    </div>
+    <div class="card">
+      <h3 style="display:flex;justify-content:space-between;align-items:center">The same thing as a table <button class="i-btn" data-note="n-tbl" aria-label="About the table">i</button></h3>
+      <div class="i-note" id="n-tbl" hidden>
+        <span class="t">Why a table?</span>
+        <p>This is the neuron as a Power BI table visual: one row per input, a calculated column <b>x × w</b>, and the total row is Σ. Adding the bias to the total gives z. Every neuron in every network is a small table like this.</p>
+      </div>
+      <table id="tbl"></table>
+    </div>
+  </div>
+</div>
+
+<h2>5 · See the math: a weight is a <em>slope</em></h2>
+<p>Hold everything still and move only x₁. z changes along a <b>straight line</b>. The steepness of that line is w₁, and the other inputs and the bias only lift the whole line up or down. That straight-line shape is why a neuron is called <b>linear</b>.</p>
+<div class="card">
+  <p class="sentence" id="slopeSentence" style="font-size:clamp(20px,5.4vw,26px);min-height:0"></p>
+  <svg class="plot" id="plot" viewBox="0 0 360 236" role="img" aria-label="z plotted against x1"></svg>
+  <div class="sliders two" id="sliders2"></div>
+  <button class="i-btn" data-note="n-slope" aria-label="Why the line is straight" style="margin-top:10px">i</button> <span class="muted" style="font-size:14px">Why is it a straight line?</span>
+  <div class="i-note" id="n-slope" hidden>
+    <span class="t">Slope and intercept</span>
+    <p>Group the formula: z = <b>w₁</b>·x₁ + <b>(w₂x₂ + w₃x₃ + b)</b>. With the other inputs fixed, the bracket is just one number. So z = (slope)·x₁ + (intercept), the same y = mx + c from school, and the same line Power BI draws as a trend line.</p>
+    <p>Training a neuron is turning these slopes until the line fits the data. Lesson 2.2 plots how wrong each slope is.</p>
+  </div>
+</div>
+
+<h2>6 · Step by step, in <em>words</em></h2>
+<ol id="walk" class="tight" style="padding-left:22px"></ol>
+
+<h2>7 · The Power BI / SQL <em>bridge</em></h2>
+<p>If you have written a measure that multiplies two columns and sums the result, you have already built a neuron. The inputs and weights are two columns of a small table, and the bias is a constant.</p>
+<div class="bridge">
+  <pre><span class="c">-- DAX measure</span>
+z =
+SUMX ( Inputs, Inputs[x] * Inputs[w] )
+    + [Bias]</pre>
+  <pre><span class="c">-- SQL</span>
+SELECT SUM(x * w) + <span id="sqlb"></span> AS z
+FROM inputs;</pre>
+</div>
+<p class="muted" style="margin-top:10px">With the current sliders both return <b class="mono" id="bridgez"></b>, the same number as the terminal.</p>
+
+<h2>8 · Common <em>mistakes</em></h2>
+<ul class="tight">
+  <li><b>Treating the bias as an input.</b> It is not multiplied by anything. Set every x to 0 in the lab and z becomes exactly b.</li>
+  <li><b>Reading a big weight as "this input matters most".</b> Only true if the inputs are on the same scale. An input measured in grams needs a tiny weight to have the same effect as one measured in kilograms.</li>
+  <li><b>Thinking z is a probability.</b> z can be any number, like 4.7 or −12. Squashing it into a range is the activation's job (next lesson).</li>
+</ul>
+
+<h2>9 · Where this shows up in <em>ML</em></h2>
+<ul class="tight">
+  <li><b>Linear regression</b> is one neuron with no activation: z = w·x + b. The weights are the coefficients, the bias is the intercept.</li>
+  <li><b>Logistic regression</b> is one neuron followed by a sigmoid (Lesson 1.2).</li>
+  <li><b>An LLM</b> is mostly this operation repeated billions of times. A "7B parameter" model has about 7 billion numbers like w and b.</li>
+</ul>
+
+<h2>10 · Practice <em>problems</em></h2>
+<div id="probs"></div>
+
+<h2>11 · Interview <em>questions</em></h2>
+<details><summary>What does the bias do, and what goes wrong without it?</summary><div class="ans">The bias lets the neuron move its output up or down independently of the inputs. Without it, z is forced to be 0 whenever every input is 0, so the line (or plane) the neuron draws must pass through the origin. That is the same as fitting a linear regression with the intercept forced to zero: on most real data the fit gets worse. With a bias, the neuron can choose where its threshold sits.</div></details>
+<details><summary>Is a single neuron without an activation more powerful than linear regression?</summary><div class="ans">No. It is linear regression: z = w·x + b is the same formula. Stacking more of them without an activation does not help either, because a linear function of a linear function is still linear: W₂(W₁x + b₁) + b₂ = (W₂W₁)x + (W₂b₁ + b₂). The non-linear activation in Lesson 1.2 is what lets networks learn curves.</div></details>
+
+<h2>12 · <em>Recap</em></h2>
+<ul class="tight">
+  <li>A neuron computes z = Σ wᵢxᵢ + b: multiply, add, shift.</li>
+  <li>Each weight is the slope of z along its input. The bias lifts the whole result.</li>
+  <li>In NumPy the whole thing is one line: <code>w @ x + b</code>.</li>
+</ul>
+
+<div class="next">
+  <a href="../index.html" class="muted">‹ All lessons</a>
+  <span class="big">1.2 · <em>Activation</em> functions <span class="chip">soon</span></span>
+</div>
+</div>
+
+<script src="../assets/lab.js"></script>
+<script>
+const { py, show, r1, sgn, col, tok: T } = GA;
+const S = { x: [1.0, 0.5, 0.7], w: [0.6, -0.4, 0.9], b: -0.5, step: 5, playing: false, touchedB: false };
+const NSTEPS = 6, LAST = NSTEPS - 1;
+const sub = ['₁', '₂', '₃'];
+const d1 = v => show(v, 1), d2 = v => show(v, 2);
+
+// the one formula everything on the page uses (same order of additions as the Python loop)
+function compute(x, w, b) {
+  const p = [], cum = [];
+  let running = 0.0;
+  for (let i = 0; i < x.length; i++) { const v = w[i] * x[i]; p.push(v); running += v; cum.push(running); }
+  return { p, cum, sum: running, z: running + b };
+}
+
+// ---------- sliders (several sliders can share one value) ----------
+const sliders = [];
+const getV = (k, i) => (k === 'b' ? S.b : S[k][i]);
+function slider(box, k, i, lo, hi, full) {
+  const id = `s-${k}${i ?? ''}${box.id === 'sliders' ? '' : '-2'}`;
+  const d = document.createElement('div');
+  d.className = 'sl' + (full ? ' full' : '');
+  d.innerHTML = `<label for="${id}"><span>${k}${i === null ? '' : sub[i]}${k === 'b' ? ' (bias)' : ''}</span><b></b></label>
+    <input type="range" id="${id}" min="${lo}" max="${hi}" step="0.1" value="${getV(k, i)}">`;
+  const inp = d.querySelector('input');
+  inp.addEventListener('input', () => {
+    const v = r1(parseFloat(inp.value));
+    if (k === 'b') { S.b = v; S.touchedB = true; } else S[k][i] = v;
+    panel.exit(); stop(); S.step = LAST; render();
+  });
+  sliders.push({ d, inp, k, i });
+  box.appendChild(d);
+}
+const box1 = document.getElementById('sliders'), box2 = document.getElementById('sliders2');
+for (let i = 0; i < 3; i++) { slider(box1, 'x', i, -1, 1); slider(box1, 'w', i, -2, 2); }
+slider(box1, 'b', null, -2, 2, true);
+slider(box2, 'x', 0, -1, 1); slider(box2, 'w', 0, -2, 2); slider(box2, 'b', null, -2, 2, true);
+function renderSliders() {
+  for (const s of sliders) {
+    const v = getV(s.k, s.i);
+    s.d.querySelector('b').textContent = d1(v);
+    if (document.activeElement !== s.inp) s.inp.value = v;
+    s.d.classList.remove('pos', 'neg');
+    if (s.k !== 'x' && v !== 0) s.d.classList.add(sgn(v));
+  }
+}
+
+// ---------- diagram ----------
+const NS = 'http://www.w3.org/2000/svg';
+const el = (tag, attrs, parent) => { const e = document.createElementNS(NS, tag); for (const a in attrs) e.setAttribute(a, attrs[a]); parent.appendChild(e); return e; };
+const svg = document.getElementById('net');
+svg.innerHTML = `<defs><filter id="glow" filterUnits="userSpaceOnUse" x="-20" y="-20" width="400" height="320"><feGaussianBlur stdDeviation="3" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>`;
+const IN = [[46, 46], [46, 132], [46, 218]], SIG = [212, 132], SR = 38, BIAS = [212, 244], OUT = [320, 132];
+const edge = (a, b, ra, rb) => { const dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy); return { x1: a[0] + dx / L * ra, y1: a[1] + dy / L * ra, x2: b[0] - dx / L * rb, y2: b[1] - dy / L * rb }; };
+const G = { lines: [], pills: [], inputs: [] };
+for (let i = 0; i < 3; i++) G.lines.push(el('line', { ...edge(IN[i], SIG, 22, SR), class: 'wline' }, svg));
+G.bline = el('line', { ...edge(BIAS, SIG, 18, SR), class: 'wline' }, svg);
+G.oline = el('line', { ...edge(SIG, OUT, SR, 28), class: 'wline', stroke: '#70b8ff', 'stroke-width': 3 }, svg);
+for (let i = 0; i < 3; i++) {
+  const g = el('g', {}, svg), t = 0.42;
+  const px = IN[i][0] + (SIG[0] - IN[i][0]) * t + 8, py_ = IN[i][1] + (SIG[1] - IN[i][1]) * t;
+  const r = el('rect', { x: px - 31, y: py_ - 11, width: 62, height: 22, rx: 11, class: 'pill' }, g);
+  const tx = el('text', { x: px, y: py_ + 0.5, class: 'ptext' }, g);
+  G.pills.push({ r, tx });
+}
+for (let i = 0; i < 3; i++) {
+  const g = el('g', {}, svg);
+  const c = el('circle', { cx: IN[i][0], cy: IN[i][1], r: 22, class: 'node' }, g);
+  const t = el('text', { x: IN[i][0], y: IN[i][1], class: 'ntext' }, g);
+  el('text', { x: IN[i][0] - 2, y: IN[i][1] - 28, class: 'nlabel' }, g).innerHTML = `x<tspan font-size="11" dy="3">${i + 1}</tspan>`;
+  G.inputs.push({ c, t });
+}
+G.bnode = el('circle', { cx: BIAS[0], cy: BIAS[1], r: 18, class: 'node' }, svg);
+G.btext = el('text', { x: BIAS[0], y: BIAS[1], class: 'ntext', style: 'font-size:11px' }, svg);
+el('text', { x: BIAS[0] - 30, y: BIAS[1] + 5, class: 'nlabel' }, svg).textContent = 'b';
+G.snode = el('circle', { cx: SIG[0], cy: SIG[1], r: SR, class: 'node' }, svg);
+el('text', { x: SIG[0], y: SIG[1] - 14, class: 'sig' }, svg).textContent = 'Σ';
+G.stext = el('text', { x: SIG[0], y: SIG[1] + 6, class: 'ntext', style: 'font-size:15px' }, svg);
+G.onode = el('circle', { cx: OUT[0], cy: OUT[1], r: 28, class: 'node' }, svg);
+G.otext = el('text', { x: OUT[0], y: OUT[1], class: 'ntext', style: 'font-size:14px' }, svg);
+el('text', { x: OUT[0], y: OUT[1] - 36, class: 'nlabel' }, svg).textContent = 'z';
+G.pulse = el('circle', { r: 5, fill: '#ffe7b3', opacity: 0, filter: 'url(#glow)' }, svg);
+
+const lineState = (k, st) => (st === k + 1 ? 'on' : st > k + 1 ? 'done' : 'off');
+function renderDiagram(R) {
+  const st = S.step;
+  for (let i = 0; i < 3; i++) {
+    const w = S.w[i], ln = G.lines[i], p = G.pills[i];
+    ln.setAttribute('stroke', col(w));
+    ln.setAttribute('stroke-width', (1.5 + 2.4 * Math.abs(w)).toFixed(2));
+    ln.setAttribute('stroke-dasharray', w === 0 ? '4 5' : 'none');
+    ln.setAttribute('class', 'wline ' + (st === LAST ? 'done' : lineState(i, st)));
+    p.r.setAttribute('fill', w > 0 ? '#302008' : w < 0 ? '#3b1219' : '#18191b');
+    p.r.setAttribute('stroke', col(w));
+    p.tx.setAttribute('fill', w > 0 ? '#ffca16' : w < 0 ? '#ff9592' : '#b0b4ba');
+    p.tx.textContent = 'w' + sub[i] + ' ' + d1(w);
+    G.inputs[i].t.textContent = d1(S.x[i]);
+    G.inputs[i].c.classList.toggle('lit', st === 0 || st === i + 1);
+  }
+  G.bline.setAttribute('stroke', col(S.b));
+  G.bline.setAttribute('stroke-width', (1.5 + 1.2 * Math.abs(S.b)).toFixed(2));
+  G.bline.setAttribute('stroke-dasharray', S.b === 0 ? '4 5' : 'none');
+  G.bline.setAttribute('class', 'wline ' + (st === LAST ? 'done' : lineState(3, st)));
+  G.btext.textContent = d1(S.b);
+  G.bnode.classList.toggle('lit', st === 4);
+  G.oline.setAttribute('class', 'wline ' + lineState(4, st));
+  G.stext.textContent = d2(st === 0 ? 0 : st <= 3 ? R.cum[st - 1] : R.z);
+  G.snode.classList.toggle('lit', st >= 1 && st <= 4);
+  G.otext.textContent = st === LAST ? d2(R.z) : '?';
+  G.onode.classList.toggle('lit', st === LAST);
+}
+let pulseId = 0;
+function pulse(step) {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const ln = step >= 1 && step <= 3 ? G.lines[step - 1] : step === 4 ? G.bline : step === 5 ? G.oline : null;
+  if (!ln) return;
+  const a = ['x1', 'y1', 'x2', 'y2'].map(k => +ln.getAttribute(k)), t0 = performance.now(), id = ++pulseId;
+  const tick = now => {
+    if (id !== pulseId) return;
+    const t = Math.min(1, (now - t0) / 650), e = 1 - Math.pow(1 - t, 3);
+    G.pulse.setAttribute('cx', a[0] + (a[2] - a[0]) * e);
+    G.pulse.setAttribute('cy', a[1] + (a[3] - a[1]) * e);
+    G.pulse.setAttribute('opacity', t < 1 ? 1 : 0);
+    if (t < 1) requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+}
+
+// ---------- the formula, filling in ----------
+function renderMath(R) {
+  const st = S.step;
+  const on = k => (st === LAST ? false : k === 'x' ? st === 0 : k === 'b' ? st === 4 : st === k + 1);
+  const tm = (k, html, v) => `<span class="tm ${v === undefined ? '' : sgn(v)}${on(k) ? ' hl' : ''}">${html}</span>`;
+  const term = i => `w<sub>${i + 1}</sub>x<sub>${i + 1}</sub>`;
+  const sym = [0, 1, 2].map(i => tm(i, term(i))).join(' + ') + ' + ' + tm('b', 'b');
+  const nums = [0, 1, 2].map(i => tm(i, `(${d1(S.w[i])})(${d1(S.x[i])})`, S.w[i])).join(' + ') + ' + ' + tm('b', `(${d1(S.b)})`, S.b);
+  const prods = [0, 1, 2].map(i => tm(i, d2(R.p[i]), R.p[i])).join(' + ') + ' + ' + tm('b', d2(S.b), S.b);
+  const res = st === LAST ? d2(R.z) : st === 0 ? '?' : st <= 3 ? `${d2(R.cum[st - 1])} so far` : `${d2(R.z)}`;
+  document.getElementById('math').innerHTML =
+    `<div class="cap"><span>The math</span><span>z = Σ wᵢxᵢ + b</span></div>
+     <div class="row formula"><i>z</i> = ${sym}</div>
+     <div class="row">= ${nums}</div>
+     <div class="row">= ${prods}</div>
+     <div class="row res">= <span class="tm${st === LAST ? ' hl' : ''}" id="mathz">${res}</span></div>`;
+}
+
+// ---------- sentence ----------
+function sentence(R) {
+  const st = S.step, n = v => `<span class="n">${v}</span>`;
+  if (st === 0) return `Three <mark>inputs</mark> arrive: the numbers we already know about one example.`;
+  if (st <= 3) {
+    const i = st - 1, p = R.p[i];
+    const how = i === 0 ? `, so the sum starts at ${n(d2(R.cum[0]))}` : `, so the sum ${p > 0 ? 'grows' : p < 0 ? 'drops' : 'stays'} to ${n(d2(R.cum[i]))}`;
+    return `Multiply input ${i + 1} by its <mark class="${S.w[i] < 0 ? 'neg' : ''}">weight</mark>: ${n(d1(S.w[i]) + ' × ' + d1(S.x[i]) + ' = ' + d2(p))}${how}.`;
+  }
+  if (st === 4) return `Add the <mark class="${S.b < 0 ? 'neg' : ''}">bias</mark> ${n(d1(S.b))}: it shifts the sum to ${n(d2(R.z))} without looking at any input.`;
+  return `Out comes one number, the <mark>output</mark> z = ${n(d2(R.z))}.`;
+}
+
+// ---------- code + terminal ----------
+const num = v => T(v < 0 ? 'nu neg' : 'nu', v.toFixed(1));
+function codeLines() {
+  const arr = k => [T('', `${k} = np.`), T('f', 'array'), T('', '(['), num(S[k][0]), T('', ', '), num(S[k][1]), T('', ', '), num(S[k][2]), T('', '])')];
+  return [
+    [T('k', 'import'), T('', ' numpy '), T('k', 'as'), T('', ' np')],
+    [],
+    [...arr('x'), T('c', '  # inputs')],
+    [...arr('w'), T('c', '  # weights')],
+    [T('', 'b = '), num(S.b), T('c', '  # bias')],
+    [],
+    [T('', 'running = '), T('nu', '0.0')],
+    [T('k', 'for'), T('', ' i '), T('k', 'in'), T('', ' '), T('f', 'range'), T('', '('), T('nu', '3'), T('', '):')],
+    [T('', '    p = w[i] * x[i]')],
+    [T('', '    running += p')],
+    [T('', '    '), T('f', 'print'), T('', '('), T('s', 'f"step {i+1}: {p:+.2f} -> sum {running:.2f}"'), T('', ')')],
+    [],
+    [T('', 'z = running + b')],
+    [T('f', 'print'), T('', '('), T('s', 'f"z = {running:.2f} + ({b:.2f}) = {z:.2f}"'), T('', ')')],
+    [T('f', 'print'), T('', '('), T('s', 'f"w @ x + b = {w @ x + b:.2f}"'), T('', ')')],
+  ];
+}
+const codeHL = { 0: [2, 3, 4], 1: [7, 8, 9, 10], 2: [7, 8, 9, 10], 3: [7, 8, 9, 10], 4: [12, 13], 5: [14] };
+const plainCode = () => GA.plain(codeLines());
+function outputLines(R) {
+  const L = R.p.map((p, i) => `step ${i + 1}: ${py(p, 2, true)} -> sum ${py(R.cum[i])}`);
+  L.push(`z = ${py(R.sum)} + (${py(S.b)}) = ${py(R.z)}`);
+  L.push(`w @ x + b = ${py(R.z)}`);
+  return L;
+}
+const term = document.getElementById('term');
+function renderTerm(R) {
+  const all = outputLines(R), st = S.step;
+  const shown = st === 0 ? 0 : Math.min(st, 5);
+  const fresh = S.playing ? shown - 1 : -1;
+  term.innerHTML = `<span class="prompt">$ python neuron.py</span>\n` +
+    all.slice(0, shown).map((l, i) => `<span class="out${i === fresh ? ' new' : ''}">${GA.esc(l)}</span>`).join('') +
+    (shown < all.length ? '<span class="cursor"></span>' : '');
+}
+function renderCode() {
+  if (!panel || !panel.editing) document.getElementById('code').innerHTML = GA.codeHTML(codeLines(), codeHL[S.step]);
+}
+
+// ---------- table, walkthrough, bridge ----------
+function renderTable(R) {
+  const c = v => `<td class="${sgn(v)}">${d2(v)}</td>`;
+  document.getElementById('tbl').innerHTML = `<tr><th>Input</th><th>x</th><th>w</th><th>x × w</th></tr>` +
+    R.p.map((p, i) => `<tr><td>x${sub[i]}</td><td>${d1(S.x[i])}</td><td class="${sgn(S.w[i])}">${d1(S.w[i])}</td>${c(p)}</tr>`).join('') +
+    `<tr class="total"><td>Σ (total)</td><td></td><td></td><td>${d2(R.sum)}</td></tr>` +
+    `<tr><td>+ bias b</td><td></td><td></td><td class="${sgn(S.b)}">${d2(S.b)}</td></tr>` +
+    `<tr class="total"><td>= z</td><td></td><td></td><td id="tblz">${d2(R.z)}</td></tr>`;
+  document.getElementById('walk').innerHTML =
+    R.p.map((p, i) => `<li>Input ${i + 1}: weight × input = <span class="mono">${d1(S.w[i])} × ${d1(S.x[i])} = ${d2(p)}</span>. Running sum: <span class="mono">${d2(R.cum[i])}</span>.</li>`).join('') +
+    `<li>Add the bias: <span class="mono">${d2(R.sum)} + (${d2(S.b)}) = ${d2(R.z)}</span>.</li>` +
+    `<li>The neuron's output is <span class="mono">z = ${d2(R.z)}</span>. NumPy's one-liner <code>w @ x + b</code> gives the same number.</li>`;
+  document.getElementById('sqlb').textContent = S.b.toFixed(1);
+  document.getElementById('bridgez').textContent = d2(R.z);
+}
+
+// ---------- slope plot: z against x1 ----------
+const plot = document.getElementById('plot');
+function renderPlot(R) {
+  const rest = S.w[1] * S.x[1] + S.w[2] * S.x[2] + S.b;          // everything except w1*x1
+  const top = Math.max(1, Math.ceil(Math.abs(S.w[0]) + Math.abs(rest)));
+  const stepY = top <= 4 ? 1 : 2;
+  const L = 36, Rr = 348, Tp = 14, B = 206;
+  const X = t => L + (t + 1) / 2 * (Rr - L), Y = v => Tp + (top - v) / (2 * top) * (B - Tp);
+  let h = '';
+  for (let v = -top; v <= top; v += stepY) h += `<line class="grid" x1="${L}" x2="${Rr}" y1="${Y(v)}" y2="${Y(v)}"/><text class="tk" x="${L - 6}" y="${Y(v) + 3}" text-anchor="end">${show(v, 0)}</text>`;
+  for (const t of [-1, -0.5, 0, 0.5, 1]) h += `<text class="tk" x="${X(t)}" y="${B + 14}" text-anchor="middle">${show(t, 1)}</text>`;
+  h += `<line class="ax" x1="${L}" x2="${Rr}" y1="${Y(0)}" y2="${Y(0)}"/><line class="ax" x1="${X(0)}" x2="${X(0)}" y1="${Tp}" y2="${B}"/>`;
+  h += `<text class="lab-t" x="${Rr}" y="${B + 28}" text-anchor="end">x₁</text><text class="lab-t" x="${L + 4}" y="${Tp + 4}">z</text>`;
+  const c = col(S.w[0]);
+  h += `<line x1="${X(-1)}" y1="${Y(-S.w[0] + rest)}" x2="${X(1)}" y2="${Y(S.w[0] + rest)}" stroke="${c}" stroke-width="3" stroke-linecap="round" filter="url(#glow2)"/>`;
+  // rise over run triangle from x1=0 to x1=0.5
+  const y0 = Y(rest), y5 = Y(rest + S.w[0] * 0.5);
+  h += `<path d="M${X(0)} ${y0} H${X(0.5)} V${y5}" fill="none" stroke="#b0b4ba" stroke-dasharray="3 4"/>`;
+  h += `<circle cx="${X(0)}" cy="${y0}" r="4.5" fill="#70b8ff"/>`;
+  h += `<circle cx="${X(S.x[0])}" cy="${Y(R.z)}" r="7" fill="#edeef0" stroke="${c}" stroke-width="3"/>`;
+  h += `<text class="tk" x="${X(S.x[0]) + (S.x[0] > 0.5 ? -10 : 10)}" y="${Y(R.z) - 10}" text-anchor="${S.x[0] > 0.5 ? 'end' : 'start'}" style="fill:#edeef0;font-size:11px">z = ${d2(R.z)}</text>`;
+  plot.innerHTML = `<defs><filter id="glow2" filterUnits="userSpaceOnUse" x="0" y="0" width="360" height="236"><feGaussianBlur stdDeviation="2.5" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>` + h;
+  const w1 = S.w[0];
+  document.getElementById('slopeSentence').innerHTML = w1 === 0
+    ? `With <mark>w₁</mark> = 0 the line is flat: x₁ has no effect at all, z stays at <span class="n">${d2(rest)}</span>.`
+    : `The <mark class="${w1 < 0 ? 'neg' : ''}">slope</mark> is w₁ = <span class="n">${d1(w1)}</span>: every +0.5 in x₁ ${w1 > 0 ? 'adds' : 'takes away'} <span class="n">${show(Math.abs(w1 * 0.5), 2)}</span>. The rest lifts the line to <span class="n">${d2(rest)}</span> at x₁ = 0.`;
+}
+
+// ---------- practice problems (answers computed, not typed) ----------
+function renderProblems(R) {
+  const p1 = compute([2, -1, 0.5], [0.3, 0.8, -2], 1);
+  const solved = py(R.z) === '0.00' || py(R.z) === '-0.00', D = 768;
+  const probs = document.getElementById('probs');
+  if (!probs.dataset.built) {
+    probs.dataset.built = '1';
+    probs.innerHTML = `
+    <div class="prob"><div class="tag">By hand</div>
+      <p>x = [2, −1, 0.5], w = [0.3, 0.8, −2], b = 1. What is z? Write out each product first.</p>
+      <details><summary>Answer</summary><div class="ans">Products: ${p1.p.map(d2).join(', ')}. Sum: ${d2(p1.sum)}. Plus bias: z = ${d2(p1.z)}.</div></details></div>
+    <div class="prob"><div class="tag">Slider challenge</div>
+      <p>In the lab, make z exactly 0.00 without touching the bias slider. Then explain with the slope picture why there are many answers.</p>
+      <p class="live" id="chal"></p></div>
+    <div class="prob"><div class="tag">Read the slope</div>
+      <p>In section 5, set w₁ = 1.5. If x₁ goes from −1 to 1 (a change of 2), how much does z change? Predict, then check on the plot.</p>
+      <details><summary>Answer</summary><div class="ans">z changes by slope × change = 1.5 × 2 = ${show(1.5 * 2, 1)}, whatever the other sliders are. They only move the line up or down, not its steepness.</div></details></div>
+    <div class="prob"><div class="tag">Code reading</div>
+      <p>What does this print?</p>
+      <pre>x = np.array([1.0, 2.0])
+w = np.array([0.5, 0.5])
+print(w @ x + 3)</pre>
+      <details><summary>Answer</summary><div class="ans"><code>${String(0.5 * 1 + 0.5 * 2 + 3)}</code>. 0.5×1 + 0.5×2 = 1.5, plus 3. NumPy prints a plain float.</div></details></div>
+    <div class="prob"><div class="tag">ML / GenAI</div>
+      <p>A neuron reads a ${D}-number text embedding. How many weights does it have, how many parameters in total, and how many multiplications per input?</p>
+      <details><summary>Answer</summary><div class="ans">${D} weights (one per input), plus 1 bias = ${D + 1} parameters. ${D} multiplications, then ${D - 1} additions to sum them and 1 more for the bias.</div></details></div>`;
+  }
+  const ch = document.getElementById('chal');
+  ch.className = 'live' + (solved && !S.touchedB ? ' ok' : '');
+  ch.textContent = S.touchedB ? 'You moved b. Reload the page to try again without it.' : solved ? 'Solved: z = 0.00 with the bias unchanged.' : 'Current z = ' + d2(R.z);
+}
+
+// ---------- play / step ----------
+let timer = null;
+const playBtn = document.getElementById('play');
+function stop() { S.playing = false; clearTimeout(timer); playBtn.textContent = 'Play'; }
+function go(step) { S.step = Math.max(0, Math.min(LAST, step)); render(); pulse(S.step); }
+function tick() {
+  if (!S.playing) return;
+  if (S.step >= LAST) { stop(); render(); return; }
+  go(S.step + 1);
+  timer = setTimeout(tick, 1700);
+}
+playBtn.onclick = () => {
+  if (S.playing) { stop(); render(); return; }
+  panel.exit();
+  S.playing = true; playBtn.textContent = 'Pause';
+  go(0); timer = setTimeout(tick, 1700);
+};
+document.getElementById('prev').onclick = () => { stop(); go(S.step - 1); };
+document.getElementById('next').onclick = () => { stop(); go(S.step + 1); };
+const dots = document.getElementById('dots');
+for (let i = 0; i < NSTEPS; i++) dots.appendChild(document.createElement('i'));
+
+let panel = null;
+function render() {
+  const R = compute(S.x, S.w, S.b);
+  renderSliders(); renderDiagram(R); renderMath(R); renderCode(); renderTerm(R); renderTable(R); renderPlot(R); renderProblems(R);
+  document.getElementById('sentence').innerHTML = sentence(R);
+  [...dots.children].forEach((d, i) => d.classList.toggle('on', i === S.step));
+}
+panel = GA.codePanel({
+  editor: document.getElementById('editor'), area: document.getElementById('area'),
+  runBtn: document.getElementById('runpy'), editBtn: document.getElementById('edit'),
+  check: document.getElementById('check'), code: plainCode,
+  expected: () => outputLines(compute(S.x, S.w, S.b)),
+  showOutput: text => { term.innerHTML = `<span class="prompt">$ python neuron.py</span>\n` + text.split('\n').map(l => `<span class="out">${GA.esc(l)}</span>`).join(''); },
+  reset: render,
+});
+document.getElementById('pre1').textContent = String(r1(0.6 * 0.5)) + '. Multiply 6 × 5 = 30, then move the decimal point two places.';
+GA.notes();
+render();
+
+// used by build/check.mjs: compares every number the page shows with what Python printed
+window.__lab = {
+  code: plainCode,
+  terminal: () => [...term.querySelectorAll('.out')].map(e => e.textContent).join('\n'),
+  compare(out) {
+    const z = out.trim().split('\n').pop().split('= ').pop(), bad = [];
+    const seen = { diagram: G.otext.textContent, sigma: G.stext.textContent, math: document.getElementById('mathz').textContent,
+      table: document.getElementById('tblz').textContent, bridge: document.getElementById('bridgez').textContent };
+    for (const [k, v] of Object.entries(seen)) if (v.replace('−', '-') !== z) bad.push(`${k} shows ${v}, Python says ${z}`);
+    return bad;
+  },
+};
+</script>
+</body>
+</html>

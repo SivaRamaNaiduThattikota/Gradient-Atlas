@@ -1,0 +1,58 @@
+// The course map. status: "built" lessons are linked and checked by build/check.mjs.
+window.ROADMAP = [
+  { part: 1, title: 'The', accent: 'neuron', blurb: 'One neuron, then many: the forward pass.', lessons: [
+    ['1.1', 'The neuron: weighted sum + bias', 'Inputs, weight lines and a Σ node with a running sum; the formula fills in as you watch.', 'lessons/1-1-neuron.html'],
+    ['1.2', 'Activation functions', 'Slide z and watch step, sigmoid, tanh and ReLU bend it.'],
+    ['1.3', 'One neuron draws a line', 'Two inputs on a plane; weights rotate and the bias shifts the boundary between two classes.'],
+    ['1.4', 'A layer is a matrix multiply', 'Three neurons side by side become Wx + b; each row of W lights up its neuron.'],
+    ['1.5', 'The forward pass', 'A 2-3-1 network step by step, and why stacking layers without activations stays linear.'],
+  ]},
+  { part: 2, title: 'Learning from', accent: 'mistakes', blurb: 'Loss, slopes, the chain rule and backpropagation.', lessons: [
+    ['2.1', 'Loss: how wrong is the guess?', 'Errors drawn as real squares (MSE) and lines (MAE) on a scatter plot.'],
+    ['2.2', 'The loss curve', 'Sweep one weight and watch the loss trace a valley.'],
+    ['2.3', 'The derivative is a slope you can see', 'A tangent line rides the curve; the exact slope next to rise over run.'],
+    ['2.4', 'Partial derivatives and the gradient', 'Two weights on a contour map; the gradient arrow points uphill.'],
+    ['2.5', 'The chain rule you can see', 'Nested functions as connected gears; turn one and the rates multiply.'],
+    ['2.6', 'Gradient descent', 'A ball rolls down the curve: weight minus learning rate times slope, every step shown.'],
+    ['2.7', 'Backpropagation step by step', 'A 2-2-1 network; the error flows backwards with every partial derivative on screen.'],
+    ['2.8', 'Backprop as matrices', 'The same thing vectorised, checked against numerical gradients.'],
+  ]},
+  { part: 3, title: 'Training for', accent: 'real', blurb: 'The loop, the knobs, and a full network from scratch.', lessons: [
+    ['3.1', 'The training loop', 'Forward, loss, backward, update as a cycle with a live loss chart.'],
+    ['3.2', 'Learning rate', 'Three balls race: too small, just right, too big.'],
+    ['3.3', 'Mini-batches and SGD', 'Noisy small-batch steps next to smooth full-batch steps.'],
+    ['3.4', 'Initialisation and vanishing gradients', 'Signal and gradient sizes shrink or explode layer by layer.'],
+    ['3.5', 'Overfitting', 'Train and validation curves split; L2, early stopping and dropout pull them back.'],
+    ['3.6', 'Optimisers', 'SGD, momentum and Adam race on the same loss landscape.'],
+    ['3.7', 'Capstone: an MLP from scratch', 'Train on sklearn digits (8×8 images) with live accuracy and the digits it gets wrong.'],
+  ]},
+  { part: 4, title: 'Vectors and matrices,', accent: 'visually', blurb: 'The geometry behind every layer.', lessons: [
+    ['4.1', 'Vectors as arrows', 'Drag to add and scale them.'],
+    ['4.2', 'The dot product is similarity', 'Angle and projection, leading to cosine similarity and embeddings.'],
+    ['4.3', 'Matrices transform space', 'A grid warps as you edit a 2×2 matrix.'],
+    ['4.4', 'Shapes, batches and broadcasting', 'How (batch, features) @ (features, units) lines up.'],
+    ['4.5', 'What a layer really does', 'A network untangles two spirals into separable groups.'],
+  ]},
+  { part: 5, title: 'Probability for', accent: 'classification', blurb: 'From scores to probabilities to the loss that trains them.', lessons: [
+    ['5.1', 'Just-enough probability', 'Distributions as bars that must add up to 1.'],
+    ['5.2', 'Softmax', 'Scores become probabilities; a temperature slider shows how LLM sampling works.'],
+    ['5.3', 'Logs and likelihood', 'Why multiplying many probabilities breaks, and how logs fix it.'],
+    ['5.4', 'Cross-entropy', 'The loss spikes when confident and wrong; softmax with cross-entropy has the gradient p − y.'],
+    ['5.5', 'Upgrade the digits MLP', 'Ten-class softmax output with a live confusion matrix.'],
+  ]},
+  { part: 6, title: 'From NumPy to', accent: 'frameworks', blurb: 'Your network, rebuilt in PyTorch and TensorFlow.', lessons: [
+    ['6.1', 'A tiny autograd engine', 'A scalar Value class builds the graph, then backprop runs over it.'],
+    ['6.2', 'The same MLP in PyTorch', 'Your NumPy code and the torch code, mapped line by line.'],
+    ['6.3', 'The same MLP in TensorFlow/Keras', 'The same mapping for Keras.'],
+    ['6.4', 'One network, three frameworks', 'NumPy, PyTorch and TensorFlow give identical gradients.'],
+  ]},
+  { part: 7, title: 'Capstone: CNN and', accent: 'attention', blurb: 'The two ideas behind modern vision and language models.', lessons: [
+    ['7.1', 'Convolution', 'A filter slides over a digit and the feature map fills in.'],
+    ['7.2', 'Pooling and channels', 'A tiny CNN forward pass.'],
+    ['7.3', 'Training a tiny CNN in NumPy', 'Compared with your Part 3 MLP on the same digits.'],
+    ['7.4', 'Embeddings', 'Words as vectors; nearest neighbours by dot product.'],
+    ['7.5', 'Attention: queries, keys, values', 'A heat-map of attention weights for a short sentence.'],
+    ['7.6', 'Self-attention and multi-head', 'Several heads attending to different words.'],
+    ['7.7', 'The transformer block', 'How GPT is these pieces stacked.'],
+  ]},
+];

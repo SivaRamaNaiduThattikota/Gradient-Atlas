@@ -1,0 +1,99 @@
+// Refuses to publish unless every built lesson passes:
+//  - its Python panel, run in Pyodide, prints exactly what the page's terminal shows
+//  - every number the diagram, formula and table show matches that output
+//  - checked for the default sliders and 30 random slider states, set through the real inputs
+//  - no console errors, nothing wider than a 390px phone, Play, step and (i) buttons work
+// usage: node build/check.mjs        (needs playwright-core and pyodide, see README)
+import { createRequire } from 'node:module';
+import { pathToFileURL, fileURLToPath } from 'node:url';
+import fs from 'node:fs';
+import path from 'node:path';
+import vm from 'node:vm';
+
+const SITE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const TOOLS = process.env.GA_TOOLS || 'C:/Users/THATTSR/Downloads/VSCode';
+const require = createRequire(TOOLS + '/build-tools/pw/package.json');
+const { chromium } = require('playwright-core');
+const { loadPyodide } = await import(pathToFileURL(TOOLS + '/Python Engineering Practice/build/node_modules/pyodide/pyodide.mjs'));
+
+const ctx = { window: {} };
+vm.runInNewContext(fs.readFileSync(path.join(SITE, 'roadmap.js'), 'utf8'), ctx);
+const lessons = ctx.window.ROADMAP.flatMap(p => p.lessons).filter(l => l[3]);
+
+const pyo = await loadPyodide();
+await pyo.loadPackage('numpy', { messageCallback: () => {} });
+const runPy = code => {
+  const out = [];
+  pyo.setStdout({ batched: s => out.push(s) });
+  pyo.runPython(`for _k in [k for k in globals() if not k.startswith('__')]: del globals()[_k]`);
+  pyo.runPython(code);
+  return out.join('\n').trim();
+};
+
+const shots = path.join(SITE, 'build', 'shots');
+fs.mkdirSync(shots, { recursive: true });
+const browser = await chromium.launch({ executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe' });
+const fails = [];
+
+async function phone(url, name) {
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+  if (process.env.GA_NOFONTS) await page.route(/fonts.(googleapis|gstatic).com/, r => r.abort());
+  page.on('pageerror', e => fails.push(`${name}: page error ${e}`));
+  page.on('console', m => m.type() === 'error' && !(process.env.GA_NOFONTS && /Failed to load resource/.test(m.text())) && fails.push(`${name}: console ${m.text()}`));
+  await page.goto(url, { waitUntil: 'domcontentloaded' });
+  await page.waitForLoadState('load', { timeout: 8000 }).catch(() => {});
+  await page.waitForTimeout(500);
+  const w = await page.evaluate(() => document.documentElement.scrollWidth);
+  if (w > 390) fails.push(`${name}: page is ${w}px wide on a 390px phone`);
+  for (const b of await page.locator('.i-btn').all()) {
+    await b.scrollIntoViewIfNeeded(); await b.click();
+    const id = await b.getAttribute('data-note');
+    if (!(await page.locator('#' + id).isVisible())) fails.push(`${name}: (i) note ${id} did not open`);
+    await b.click();
+  }
+  return page;
+}
+
+const home = await phone(pathToFileURL(path.join(SITE, 'index.html')).href, 'home');
+for (const [, , , href] of lessons) if (!(await home.locator(`a[href="${href}"]`).count())) fails.push(`home: no link to ${href}`);
+await home.screenshot({ path: path.join(shots, 'home.png'), fullPage: true });
+
+for (const [id, , , href] of lessons) {
+  const page = await phone(pathToFileURL(path.join(SITE, href)).href, id);
+  const check = async label => {
+    const code = await page.evaluate(() => __lab.code());
+    const shown = (await page.evaluate(() => __lab.terminal())).trim();
+    let out;
+    try { out = runPy(code); } catch (e) { fails.push(`${id} ${label}: Python error ${String(e).split('\n').slice(-2).join(' ')}`); return; }
+    if (shown !== out) fails.push(`${id} ${label}: terminal differs from Python\n page:\n${shown}\n python:\n${out}`);
+    for (const m of await page.evaluate(o => __lab.compare(o), out)) fails.push(`${id} ${label}: ${m}`);
+  };
+  await check('defaults');
+
+  await page.locator('.lab').scrollIntoViewIfNeeded();
+  await page.click('#play');
+  await page.waitForTimeout(2200);
+  await page.locator('.lab .left').screenshot({ path: path.join(shots, `${id}-playing.png`) });
+  await page.waitForFunction(() => document.getElementById('play').textContent === 'Play', null, { timeout: 20000 })
+    .catch(() => fails.push(`${id}: Play never finished`));
+  await page.click('#prev'); await page.click('#next');
+  await check('after play');
+
+  const inputs = await page.locator('.lab input[type=range]').all();
+  for (let t = 0; t < 30; t++) {
+    for (const inp of inputs) {
+      const [lo, hi, st] = await inp.evaluate(e => [+e.min, +e.max, +e.step]);
+      const v = t === 0 ? (Math.abs(lo) === Math.abs(hi) && (await inp.getAttribute('id')).includes('-w') ? 0 : lo)
+        : lo + Math.round(Math.random() * (hi - lo) / st) * st;
+      await inp.fill(v.toFixed(1));
+    }
+    await check(`state ${t}`);
+  }
+  await page.locator('.lab').screenshot({ path: path.join(shots, `${id}-lab.png`) });
+  const w = await page.evaluate(() => document.documentElement.scrollWidth);
+  if (w > 390) fails.push(`${id}: ${w}px wide after slider changes`);
+  console.log(`${id}: checked defaults, play and 30 slider states`);
+}
+await browser.close();
+console.log(fails.length ? `FAIL (${fails.length})\n` + fails.join('\n\n') : `PASS: ${lessons.length} lesson(s)`);
+process.exit(fails.length ? 1 : 0);
