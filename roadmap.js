@@ -56,7 +56,7 @@ window.ROADMAP = [
   ]},
   { part: 4, title: 'Vectors and matrices,', accent: 'visually', blurb: 'The geometry behind every layer.', lessons: [
     ['4.1', 'Vectors as arrows', 'Adding and scaling.', 'lessons/4-1-vectors.html', 'Drag arrow tips to add and scale vectors.'],
-    ['4.2', 'The dot product is similarity', 'Angle, projection, cosine similarity, embeddings.', null,
+    ['4.2', 'The dot product is similarity', 'Angle, projection, cosine similarity, embeddings.', 'lessons/4-2-dot-product.html',
       'Two arrows with their angle and projection shown live; the dot product drops to 0 as they turn apart.'],
     ['4.3', 'Matrices transform space', 'A matrix as a way to stretch, turn and shear.', null,
       'A grid warps live as you edit a 2×2 matrix.'],

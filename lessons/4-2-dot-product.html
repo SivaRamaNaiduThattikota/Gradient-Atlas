@@ -1,0 +1,601 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>4.2 The dot product is similarity · Gradient Atlas</title>
+<meta name="description" content="Multiply matching parts and add: the dot product. It measures how much two arrows agree, and turns into cosine similarity for embeddings.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <a class="brand" href="../index.html">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 5 Q13 34 24 5" fill="none" stroke="#ffc53d" stroke-width="2.2" stroke-linecap="round"/><circle cx="13" cy="15.6" r="3.4" fill="#edeef0"/></svg>
+    Gradient <em>Atlas</em>
+  </a>
+  <a class="crumb" href="../index.html#map">All lessons ›</a>
+</header>
+
+<section class="hero">
+  <div class="kicker">Part 4 · Vectors and matrices, visually</div>
+  <h1>The dot product is <em>similarity</em></h1>
+  <p class="lede">Multiply the matching parts of two vectors and add them up. That one number, the dot product, is inside every neuron you have built. It also has a picture: it is big when two arrows point the same way, zero when they are at a right angle, and negative when they point apart. Divide out the lengths and you get cosine similarity, the score behind embedding search.</p>
+  <div class="meta">
+    <div><b>Time</b><span>25 min</span></div>
+    <div><b>Level</b><span>After 4.1</span></div>
+    <div class="wide"><b>You will be able to</b><span>compute a dot product two ways, read its sign as an angle, find a projection, and explain why embeddings are compared with cosine similarity</span></div>
+  </div>
+</section>
+
+<h2>1 · <em>Definition</em></h2>
+<div class="card defn">
+  <p>The <b>dot product</b> of a and b multiplies matching components and adds them: a · b = aₓbₓ + a_y b_y. The result is a single number, not a vector.</p>
+  <p>The same number also equals |a| · |b| · cos θ, where θ is the angle between the arrows. So dividing by the two lengths leaves cos θ, the <b>cosine similarity</b>: 1 for the same direction, 0 for a right angle, −1 for opposite.</p>
+  <p class="muted"><code>a · b = Σ aᵢbᵢ = |a| |b| cos θ      cos θ = a · b / (|a| |b|)</code></p>
+</div>
+
+<h2>2 · Prerequisite <em>check</em></h2>
+<details><summary>In 1.1, the neuron computed z = w₁x₁ + w₂x₂ + b. Which part of that is a dot product?</summary><div class="ans">w₁x₁ + w₂x₂ is the dot product w · x of the weight vector and the input vector. The neuron is a dot product plus a bias.</div></details>
+<details><summary>What is |(3, 4)|?</summary><div class="ans">√(9 + 16) = 5, from Lesson 4.1.</div></details>
+
+<h2>3 · Every <em>symbol</em>, from scratch</h2>
+<div class="symbols">
+  <div class="sym"><div class="glyph">a · b</div><div><h3>Dot product</h3><div class="say">say "a dot b"</div><p class="muted" style="margin:4px 0 0">Matching parts multiplied, then added. NumPy: a @ b or np.dot(a, b).</p><div class="bi">SUMX of a column times a column</div></div></div>
+  <div class="sym"><div class="glyph">Σ</div><div><h3>Sum</h3><div class="say">say "sigma, the sum of"</div><p class="muted" style="margin:4px 0 0">Σ aᵢbᵢ means: for every component i, multiply, then add them all.</p><div class="bi">SUM over rows</div></div></div>
+  <div class="sym"><div class="glyph">θ</div><div><h3>Angle</h3><div class="say">say "theta"</div><p class="muted" style="margin:4px 0 0">The angle between the two arrows, from 0° (same way) to 180° (opposite).</p><div class="bi">how far two trends disagree</div></div></div>
+  <div class="sym"><div class="glyph">cos θ</div><div><h3>Cosine similarity</h3><div class="say">say "cos theta"</div><p class="muted" style="margin:4px 0 0">The dot product with the lengths divided out. Always between −1 and 1.</p><div class="bi">a correlation-like score</div></div></div>
+  <div class="sym"><div class="glyph">â</div><div><h3>Unit vector</h3><div class="say">say "a hat"</div><p class="muted" style="margin:4px 0 0">a divided by its length: same direction, length 1. Then â · b̂ = cos θ.</p><div class="bi">a value normalised to 100%</div></div></div>
+  <div class="sym"><div class="glyph">⊥</div><div><h3>Orthogonal</h3><div class="say">say "perpendicular"</div><p class="muted" style="margin:4px 0 0">At a right angle. Exactly when a · b = 0.</p><div class="bi">two unrelated measures</div></div></div>
+</div>
+
+<h2>4 · The <em>lab</em></h2>
+<p class="muted">Drag the tips of <b>a</b> (amber) and <b>b</b> (blue), or use the sliders. Right: the two matching products and their sum, and how a · b would change if b turned round at the same length. Press › to build it one step at a time.</p>
+
+<div class="lab lab2">
+  <div class="left card">
+    <p class="sentence" id="sentence" aria-live="polite"></p>
+    <div class="stage"><svg class="plot plane viz big" id="viz" style="--voff:440px;--vasp:2.05" viewBox="0 0 820 400" role="img" aria-label="Two arrows with the angle between them and the shadow of one on the other, next to the products that make up the dot product and a curve of the dot product against the angle"></svg></div>
+    <div class="lossro mini">
+      <div class="mae"><span>a · b</span><b id="ro1"></b></div>
+      <div class="mae"><span>cos θ</span><b id="ro2"></b></div>
+      <div class="mse"><span>θ</span><b id="ro3"></b><i id="ro3G"></i></div>
+    </div>
+    <div class="ctrl" style="margin-top:12px">
+      <button class="primary" id="play">Play</button>
+      <button id="prev" aria-label="Previous step">‹</button>
+      <button id="next" aria-label="Next step">›</button>
+      <button id="reset" class="ghost" aria-label="Reset to the starting values">↺ Reset</button>
+      <div class="dots" id="dots"></div>
+    </div>
+    <div class="sliders four" id="sliders" style="margin-top:12px"></div>
+  </div>
+
+  <div class="right"><div class="rin">
+    <div class="math" id="math" aria-label="The dot product, the lengths and the cosine with the current numbers"></div>
+    <div class="stepcard" id="stepCard" aria-live="polite"><div class="sc-h" id="stepHead"></div><div class="sc-b" id="stepBody"></div></div>
+    <details class="allsteps" id="allSteps"><summary>All 7 steps</summary><ol class="steps" id="steps" aria-label="Every step and what it gives"></ol></details>
+    <div class="tools">
+      <div class="tabs" role="tablist">
+        <button role="tab" class="tab-b" data-tab="t-pred" aria-selected="true">Predict</button>
+        <button role="tab" class="tab-b" data-tab="t-nudge" aria-selected="false">Nudge</button>
+        <button role="tab" class="tab-b" data-tab="t-break" aria-selected="false">Break it</button>
+        <button class="i-btn" data-note="n-tools" aria-label="What these tools are for">i</button>
+      </div>
+      <div class="i-note" id="n-tools" hidden>
+        <span class="t">How to use the lab</span>
+        <ul>
+          <li><b>Predict, then reveal:</b> press "Hide the results and guess", estimate cos θ from the picture or the numbers, then press Reveal.</li>
+          <li><b>Tap to follow:</b> tap the x part, the y part or a · b in the math or the table to light up that piece.</li>
+          <li><b>Nudge:</b> add 0.1 to bₓ and see a · b change by exactly 0.1 × aₓ.</li>
+          <li><b>Break it:</b> "Right angle", "Opposite" and "Same direction" put b at the three landmark angles. Undo restores your values.</li>
+          <li><b>Ghost trail:</b> while you drag or slide, the old b stays as a dashed arrow, and "was …" shows the old angle.</li>
+        </ul>
+      </div>
+      <div class="tab-p" id="t-pred" role="tabpanel">
+        <p class="muted">Set a and b, then hide the results and work out cos θ.</p>
+        <div class="tool-row" id="predIdle"><button class="ghost" id="predStart">Hide the results and guess</button></div>
+        <div class="tool-row" id="predAsk" hidden>
+          <label for="guess" class="muted">cos θ</label>
+          <input class="numin wide" id="guess" type="number" step="0.01" placeholder="0.00">
+          <button class="primary" id="predReveal">Reveal</button>
+        </div>
+        <p class="live" id="predOut" aria-live="polite"></p>
+      </div>
+      <div class="tab-p" id="t-nudge" role="tabpanel" hidden>
+        <p class="muted">Add 0.1 to the x component of b and measure the change in a · b.</p>
+        <div class="tool-row"><button class="primary" id="nudgeGo">Nudge bₓ +0.1</button><button class="ghost" id="nudgeUndo" hidden>↺ Undo nudge</button></div>
+        <div class="nudge-out" id="nudgeOut" aria-live="polite"></div>
+      </div>
+      <div class="tab-p" id="t-break" role="tabpanel" hidden>
+        <p class="muted">Turn b to the three landmark angles.</p>
+        <div class="tool-row">
+          <button class="ghost brk" id="brkRight">Right angle</button>
+          <button class="ghost brk" id="brkOpp">Opposite</button>
+          <button class="ghost brk" id="brkSame">Same direction</button>
+          <button class="ghost" id="brkUndo" hidden>Undo</button>
+        </div>
+        <p class="live" id="brkOut" aria-live="polite"></p>
+      </div>
+    </div>
+    <div class="editor" id="editor">
+      <div class="bar"><span class="tab">dot.py</span><span class="sp"></span><button id="edit">Edit</button><button class="i-btn" data-note="n-code" aria-label="About this code">i</button></div>
+      <div class="i-note" id="n-code" hidden>
+        <span class="t">Reading this code</span>
+        <ul>
+          <li><b>a * b</b> multiplies matching parts and keeps them as a vector. <b>a @ b</b> also adds them up into one number: the dot product.</li>
+          <li><b>if na * nb &gt; 0 else 0.0</b> avoids dividing by zero when an arrow has length 0. A zero arrow has no direction.</li>
+          <li><b>np.clip(cos, -1, 1)</b> keeps tiny rounding errors (like 1.0000000002) from making arccos fail.</li>
+          <li><b>np.degrees</b> turns the angle from radians into degrees.</li>
+        </ul>
+      </div>
+      <pre id="code"></pre>
+      <textarea id="area" hidden spellcheck="false" autocapitalize="off" aria-label="Edit the Python code"></textarea>
+    </div>
+    <div class="term">
+      <div class="bar"><span>Terminal</span><span class="sp"></span><button id="runpy">Run in real Python</button><button class="i-btn" data-note="n-py" aria-label="How the real Python works">i</button></div>
+      <div class="i-note" id="n-py" hidden>
+        <span class="t">How "Run in real Python" works</span>
+        <ul>
+          <li><b>Pyodide is Python compiled to WebAssembly</b>, running inside the page with NumPy.</li>
+          <li><b>It runs the exact code in the editor</b> and compares the output with the terminal line by line.</li>
+        </ul>
+        <p><b>Checked before publishing too:</b> the build runs this code for the starting values and 30 random slider states.</p>
+      </div>
+      <pre id="term"></pre>
+      <div class="check" id="check">Numbers above are computed live. Press "Run in real Python" to check them yourself.</div>
+    </div>
+    <div class="card">
+      <h3 style="display:flex;justify-content:space-between;align-items:center">The dot product as a table <button class="i-btn" data-note="n-tbl" aria-label="About the table">i</button></h3>
+      <div class="i-note" id="n-tbl" hidden>
+        <span class="t">Why a table?</span>
+        <p>One row per component. Multiply across each row, then add down the last column. With 768 components it is the same table, just longer: that is all an embedding comparison does.</p>
+      </div>
+      <div class="tblwrap"><table id="tbl"></table></div>
+    </div>
+  </div></div>
+</div>
+
+<h2>5 · See the math: ranking <em>embeddings</em></h2>
+<p>An embedding turns each word into a vector, so that words with similar meanings point in similar directions. These six are made-up two-number embeddings, so you can see them. The purple arrow is a search query. Rank the words by cosine similarity and the closest direction wins. Switch to the raw dot product and the long, generic word "animal" jumps up the list just for being long. Play turns the query all the way round.</p>
+<div class="card slope">
+  <p class="sentence" id="eSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="emb" viewBox="0 0 400 300" role="img" aria-label="Six word arrows and a query arrow, with the words ranked by similarity to the query"></svg>
+  <div class="tool-row" id="eMode"><button class="chip-b" data-m="cos" aria-pressed="true">rank by cosine</button><button class="chip-b" data-m="dot" aria-pressed="false">rank by dot product</button></div>
+  <div class="sliders two" id="sliders2"></div>
+  <div class="vplay-row"><button class="primary vplay" id="ePlay">▶ Play: turn the query</button><button class="vstep" data-for="ePlay" data-dir="-1" aria-label="Step back">‹</button><button class="vstep" data-for="ePlay" data-dir="1" aria-label="Step forward">›</button><button class="ghost" id="eReset" aria-label="Reset the query">↺ Reset</button></div>
+  <div style="margin-top:12px"><button class="i-btn" data-note="n-emb" aria-label="Why normalise">i</button> <span class="muted" style="font-size:calc(14px * var(--ts))">Why do search systems normalise?</span></div>
+  <div class="i-note" id="n-emb" hidden>
+    <span class="t">Length is not meaning</span>
+    <p>In real embedding models, frequent and generic words or texts often end up with longer vectors. The raw dot product rewards length, so they would match everything. Dividing by the lengths (or storing every embedding at length 1, so the dot product already is the cosine) makes the score depend on direction only. Most vector databases offer cosine, dot product and Euclidean distance, and for normalised embeddings all three rank the results the same way.</p>
+  </div>
+</div>
+
+<h2>6 · Theory, in <em>depth</em></h2>
+<p class="muted">Open any card for the full story. Every number in them is computed from your sliders.</p>
+<div class="th-bar"><button class="ghost xall" data-scope="th42">Expand all</button></div>
+<div class="theory" id="th42">
+<details class="th"><summary><b>Why the two formulas agree</b><span>Σ aᵢbᵢ = |a| |b| cos θ</span></summary>
+<div class="thb">
+<p>Turn the picture so a lies along the x axis. Rotating both arrows together changes neither the angle nor the lengths, and it does not change Σ aᵢbᵢ either (the angle between them is all it depends on). Now a = (|a|, 0), and b = (|b| cos θ, |b| sin θ). Multiply and add: |a| · |b| cos θ + 0. Right now both sides give <span class="mono" id="th-two"></span>.</p>
+</div></details>
+<details class="th"><summary><b>The sign is the angle</b><span>Positive, zero, negative</span></summary>
+<div class="thb">
+<p>The lengths are never negative, so the sign of a · b is the sign of cos θ. Under 90°: positive, the arrows agree. Exactly 90°: zero, they are <b>orthogonal</b>. Over 90°: negative, they disagree. Here θ = <span class="mono" id="th-th"></span>.</p>
+</div></details>
+<details class="th"><summary><b>Projection: the shadow</b><span>How much of b points along a</span></summary>
+<div class="thb">
+<p>Shine a light straight down onto the line of a. b's shadow on it has signed length a · b / |a| = <span class="mono" id="th-sh"></span>. The shadow as a vector is (a · b / |a|²) · a. This is the closest point to b on a's line, the same idea as the closest point in 4.1 and as least squares.</p>
+</div></details>
+<details class="th"><summary><b>A neuron is a dot product</b><span>z = w · x + b</span></summary>
+<div class="thb">
+<p>Every neuron in Parts 1 to 3 computed the dot product of its weight vector with the input, then added a bias. So a neuron asks: how much does this input point along my weight arrow? The decision line from 1.3 is where w · x = −b, a line at a right angle to w.</p>
+<p>That also explains the gradient from 2.7: the derivative of w · x with respect to wᵢ is xᵢ, which the Nudge shows directly.</p>
+</div></details>
+<details class="th"><summary><b>Cosine similarity for embeddings</b><span>Direction is meaning</span></summary>
+<div class="thb">
+<p>Semantic search embeds the question and every document, then returns the documents whose vectors have the highest cosine with the question's vector. In section 5, with your query, cosine puts <span class="mono" id="th-top"></span> first, and the raw dot product puts <span class="mono" id="th-topd"></span> first.</p>
+</div></details>
+<details class="th"><summary><b>Attention scores</b><span>Queries dot keys</span></summary>
+<div class="thb">
+<p>Inside a transformer, every token makes a query vector q and a key vector k, and the attention score between two tokens is q · k / √d, where d is the number of components. Dividing by √d keeps the scores from growing just because the vectors are long. Part 7 builds it.</p>
+</div></details>
+</div>
+
+<h2>7 · Step by step, in <em>words</em></h2>
+<ol id="walk" class="walk"></ol>
+
+<h2>8 · The Power BI / SQL <em>bridge</em></h2>
+<p>With one row per component, the dot product is a SUMX of one column times another. Cosine similarity divides by two square roots of sums of squares. This is how you would score similarity between two products' feature rows in a report.</p>
+<div class="bridge">
+  <pre><span class="c">-- DAX: Components table, one row per component</span>
+Dot = SUMX ( Components, Components[a] * Components[b] )
+Cosine =
+DIVIDE ( [Dot],
+  SQRT ( SUMX ( Components, Components[a] ^ 2 ) ) *
+  SQRT ( SUMX ( Components, Components[b] ^ 2 ) ) )</pre>
+  <pre><span class="c">-- SQL: join the two vectors on the component</span>
+SELECT SUM(a.value * b.value) AS dot
+FROM vec_a a
+JOIN vec_b b ON b.component = a.component;</pre>
+</div>
+<p class="muted" style="margin-top:10px">Here the dot is <b class="mono" id="bridgez"></b>, the same as the terminal.</p>
+
+<h2>9 · Common <em>mistakes</em></h2>
+<ul class="tight">
+  <li><b>Using a * b when you mean a @ b.</b> a * b keeps the products as a vector. The dot product adds them up.</li>
+  <li><b>Reading a big dot product as "very similar".</b> It may just mean long vectors. Use the cosine to compare directions.</li>
+  <li><b>Thinking a dot product of 0 means one vector is zero.</b> It usually means they are at a right angle.</li>
+</ul>
+
+<h2>10 · Where this shows up in <em>ML</em></h2>
+<ul class="tight">
+  <li><b>Every neuron and every layer</b> is dot products: a layer with 16 neurons computes 16 of them at once (4.4 and 4.5).</li>
+  <li><b>Retrieval for RAG</b> ranks document chunks by cosine similarity to the question's embedding.</li>
+  <li><b>Recommenders</b> score a user and an item by the dot product of their learned vectors.</li>
+</ul>
+
+<h2>11 · Practice <em>problems</em></h2>
+<div id="probs"></div>
+
+<h2>12 · Interview <em>questions</em></h2>
+<details><summary>When would you use cosine similarity, the dot product, or Euclidean distance to compare embeddings?</summary><div class="ans">Cosine similarity compares directions only, so it is the safe default when vector lengths carry no meaning or vary for unrelated reasons (word frequency, text length). The raw dot product also rewards length, which is right when the model was trained with it as the score, as many recommenders and some retrieval models are. Euclidean distance measures how far apart the points are, so it mixes direction and length. If every embedding is normalised to length 1, all three give the same ranking, because |a − b|² = 2 − 2 cos θ, and the dot product is then the cosine.</div></details>
+<details><summary>Why are two random high-dimensional vectors almost orthogonal?</summary><div class="ans">The dot product of two random vectors is a sum of many products with random signs, so they mostly cancel. The sum grows like √d while the lengths' product grows like d, so the cosine shrinks like 1/√d. In 1,000 dimensions random directions have cosines around ±0.03. That is why a cosine of 0.3 or 0.5 between embeddings is already a strong signal, and why there is room for very many nearly independent directions.</div></details>
+
+<h2>13 · <em>Recap</em></h2>
+<ul class="tight">
+  <li>a · b = Σ aᵢbᵢ = |a| |b| cos θ: one number from two vectors.</li>
+  <li>The sign is the angle: positive agree, zero right angle, negative disagree. a · b / |a| is b's shadow on a.</li>
+  <li>Cosine similarity ignores length, which is why embedding search uses it. Next: a matrix moves every vector at once.</li>
+</ul>
+
+<nav class="lnav" id="lnav" aria-label="Lesson navigation"></nav>
+</div>
+
+<script src="../roadmap.js"></script>
+<script src="../assets/lab.js"></script>
+<script>
+const { py, show, r1, tok: T } = GA;
+const START = { ax: 2.0, ay: 1.0, bx: 1.0, by: 2.0 };
+const S = { ...START };
+const CA = '#ffc53d', CB = '#70b8ff', CC = '#d19dff', CW = '#edeef0';
+const d2 = v => show(v, 2), d4 = v => show(v, 4);
+const norm = u => Math.sqrt(0 + u[0] * u[0] + u[1] * u[1]);
+const dotp = (u, v) => 0 + u[0] * v[0] + u[1] * v[1];      // numpy's dot adds from +0, left to right
+const pair = u => `(${d2(u[0])}, ${d2(u[1])})`;
+const DEG = 180 / Math.PI;
+function compute() {
+  const a = [S.ax, S.ay], b = [S.bx, S.by], p = [a[0] * b[0], a[1] * b[1]], dot = dotp(a, b), na = norm(a), nb = norm(b);
+  const cos = na * nb > 0 ? dot / (na * nb) : 0.0, th = Math.acos(Math.min(1, Math.max(-1, cos))) * DEG, sh = na > 0 ? dot / na : 0.0;
+  return { a, b, p, dot, na, nb, cos, th, sh };
+}
+const LAST = 6;
+const kNow = () => (K.live() ? S.step : LAST);
+
+// ---------- the picture ----------
+const svg = document.getElementById('viz');
+const CX = 205, CY = 200, HALF = 182, f1 = v => v.toFixed(1);
+let RG = 3;
+const P = (x, y) => [CX + x / RG * HALF, CY - y / RG * HALF];
+const nice = m => [2, 3, 4, 5, 6, 8, 10].find(r => r >= m * 1.08) || 10;
+function arrow(x0, y0, x1, y1, col, { w = 3.5, op = 1, dash = '', cls = '' } = {}, toP = P) {
+  const [X0, Y0] = toP(x0, y0), [X1, Y1] = toP(x1, y1), dx = X1 - X0, dy = Y1 - Y0, L = Math.hypot(dx, dy);
+  if (L < 3) return `<circle${cls} cx="${f1(X1)}" cy="${f1(Y1)}" r="5" fill="${col}" opacity="${op}"/>`;
+  const ux = dx / L, uy = dy / L, hl = Math.min(15, L * 0.45), hw = hl * 0.5, bx = X1 - ux * hl, by = Y1 - uy * hl;
+  return `<g${cls} opacity="${op}"><line x1="${f1(X0)}" y1="${f1(Y0)}" x2="${f1(bx)}" y2="${f1(by)}" stroke="${col}" stroke-width="${w}" stroke-linecap="round"${dash ? ` stroke-dasharray="${dash}"` : ''}/><polygon points="${f1(X1)},${f1(Y1)} ${f1(bx - uy * hw)},${f1(by + ux * hw)} ${f1(bx + uy * hw)},${f1(by - ux * hw)}" fill="${col}"/></g>`;
+}
+function tipLabel(x, y, text, col, toP = P) {
+  const [X, Y] = toP(x, y), [X0, Y0] = toP(0, 0), L = Math.hypot(X - X0, Y - Y0) || 1;
+  return `<text class="elab" x="${f1(X + (X - X0) / L * 18)}" y="${f1(Y + (Y - Y0) / L * 18 + 5)}" text-anchor="middle" style="fill:${col}">${text}</text>`;
+}
+const pop = (st, i = 0) => (S.fresh === st ? ` class="pop" style="animation-delay:${i * 90}ms"` : '');
+function draw(R) {
+  const H = S.predicting, s = kNow(), F = S.focus;
+  const g = S.ghost && !H && !K.live() && (S.ghost.b[0] !== R.b[0] || S.ghost.b[1] !== R.b[1]) ? S.ghost : null;
+  RG = nice(Math.max(1.5, ...[R.a, R.b, g ? g.b : [0, 0]].flat().map(Math.abs)));
+  const gs = RG <= 5 ? 1 : 2, [a, b] = [R.a, R.b];
+  let h = '';
+  for (let v = -RG; v <= RG + 1e-9; v += gs) {
+    const [x] = P(v, 0), [, y] = P(0, v);
+    h += `<line class="grid" x1="${f1(x)}" x2="${f1(x)}" y1="${CY - HALF}" y2="${CY + HALF}"/><line class="grid" x1="${CX - HALF}" x2="${CX + HALF}" y1="${f1(y)}" y2="${f1(y)}"/>`;
+  }
+  h += `<line class="ax" x1="${CX - HALF}" x2="${CX + HALF}" y1="${CY}" y2="${CY}"/><line class="ax" x1="${CX}" x2="${CX}" y1="${CY - HALF}" y2="${CY + HALF}"/>`;
+  h += `<text class="tk" x="${CX + HALF - 2}" y="${CY + 18}" text-anchor="end">${RG}</text><text class="tk" x="${CX + 8}" y="${CY - HALF + 14}">${RG}</text>`;
+  // component legs: the parts that get multiplied
+  const legs = s === 1 || F === 'x' || F === 'y';
+  if (legs) {
+    const [ox, oy] = P(0, 0);
+    for (const [u, col, o] of [[a, CA, 0], [b, CB, 7]]) {
+      const [px] = P(u[0], 0), [, qy] = P(0, u[1]);
+      if (F !== 'y') h += `<line${pop(1)} x1="${ox}" y1="${oy + o}" x2="${f1(px)}" y2="${oy + o}" stroke="${col}" stroke-width="${F === 'x' ? 5 : 3}" stroke-dasharray="5 5" opacity=".9"/>`;
+      if (F !== 'x') h += `<line${pop(1)} x1="${ox - o}" y1="${oy}" x2="${ox - o}" y2="${f1(qy)}" stroke="${col}" stroke-width="${F === 'y' ? 5 : 3}" stroke-dasharray="5 5" opacity=".9"/>`;
+    }
+  }
+  if (g) h += arrow(0, 0, g.b[0], g.b[1], CB, { w: 2.5, op: 0.4, dash: '6 6' });
+  // the angle arc
+  if (s >= 5 && !H && R.na > 0 && R.nb > 0) {
+    const t1 = Math.atan2(a[1], a[0]), t2 = Math.atan2(b[1], b[0]); let d = t2 - t1;
+    while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI;
+    const rr = Math.min(52, 0.45 * Math.min(R.na, R.nb) / RG * HALF), pts = [];
+    for (let i = 0; i <= 24; i++) { const t = t1 + d * i / 24; pts.push(`${f1(CX + rr * Math.cos(t))} ${f1(CY - rr * Math.sin(t))}`); }
+    const tm = t1 + d / 2;
+    h += `<g${pop(5)}><path d="M${pts.join(' L')}" fill="none" stroke="${CW}" stroke-width="2"/><text class="elab" x="${f1(CX + (rr + 22) * Math.cos(tm))}" y="${f1(CY - (rr + 22) * Math.sin(tm) + 5)}" text-anchor="middle" style="fill:${CW}">${show(R.th, 1)}°</text></g>`;
+  }
+  // b's shadow on a's line
+  if (s >= 6 && !H && R.na > 0) {
+    const t = R.dot / (R.na * R.na), foot = [t * a[0], t * a[1]], [fx, fy] = P(...foot), [bx, by] = P(...b), [ox, oy] = P(0, 0);
+    const [lx0, ly0] = P(-a[0] / R.na * RG * 1.5, -a[1] / R.na * RG * 1.5), [lx1, ly1] = P(a[0] / R.na * RG * 1.5, a[1] / R.na * RG * 1.5);
+    h += `<g${pop(6)}><line x1="${f1(lx0)}" y1="${f1(ly0)}" x2="${f1(lx1)}" y2="${f1(ly1)}" stroke="${CA}" stroke-width="1" opacity=".35"/><line x1="${f1(bx)}" y1="${f1(by)}" x2="${f1(fx)}" y2="${f1(fy)}" stroke="${CW}" stroke-width="1.5" stroke-dasharray="4 4" opacity=".8"/>`;
+    h += `<line x1="${ox}" y1="${oy}" x2="${f1(fx)}" y2="${f1(fy)}" stroke="${CW}" stroke-width="7" stroke-linecap="round" opacity=".55"/>`;
+    const L = Math.hypot(fx - ox, fy - oy) || 1, side = ((fx - ox) * (by - oy) - (fy - oy) * (bx - ox)) > 0 ? -1 : 1;
+    const nx = -(fy - oy) / L * side, ny = (fx - ox) / L * side;
+    h += `<text class="elab" x="${f1((ox + fx) / 2 + nx * 22)}" y="${f1((oy + fy) / 2 + ny * 22 + 5)}" text-anchor="middle" style="fill:${CW}">shadow ${d2(R.sh)}</text></g>`;
+  }
+  h += arrow(0, 0, b[0], b[1], CB, { op: F === 'dot' || F === null || legs ? 1 : 0.4 }) + tipLabel(b[0], b[1], 'b', CB);
+  h += arrow(0, 0, a[0], a[1], CA) + tipLabel(a[0], a[1], 'a', CA);
+  if (s === 3) {
+    for (const [u, L, col] of [[a, R.na, CA], [b, R.nb, CB]]) { const [mx, my] = P(u[0] / 2, u[1] / 2); h += `<text${pop(3)} class="elab" x="${f1(mx + 12)}" y="${f1(my + 20)}" style="fill:${col}">${d4(L)}</text>`; }
+  }
+  for (const [u, col] of [[a, CA], [b, CB]]) { const [x, y] = P(u[0], u[1]); h += `<circle cx="${f1(x)}" cy="${f1(y)}" r="8" fill="none" stroke="${col}" stroke-width="1.5" opacity=".55"/>`; }
+  h += drawRight(R, s, H, F);
+  svg.innerHTML = h;
+  document.getElementById('ro1').textContent = K.hide(2) ? '?' : d4(R.dot);
+  document.getElementById('ro2').textContent = K.hide(4) ? '?' : d4(R.cos);
+  document.getElementById('ro3').textContent = K.hide(5) ? '?' : show(R.th, 2) + '°';
+  const gEl = document.getElementById('ro3G'), gt = g ? 'was ' + show(g.th, 2) + '°' : '';
+  gEl.textContent = gt; gEl.classList.remove('ghost-t'); void gEl.offsetWidth; if (gt) gEl.classList.add('ghost-t');
+  renderMath(R); renderTable(R); renderWalk(R); renderEmb(); renderProblems(); renderTheory(R);
+  for (const sl of sliders) sl.sync();
+}
+// right half: the products and their sum, then a · b against the angle
+function drawRight(R, s, H, F) {
+  const L0 = 470, L1 = 800, Z = 640, M = Math.max(1, Math.abs(R.p[0]), Math.abs(R.p[1]), Math.abs(R.dot)), SC = 92 / M, op = k => (F === null || F === k || (F === 'dot') ? 1 : 0.25);
+  let h = `<text class="lab-t" x="${L0 - 10}" y="26">matching parts, multiplied</text><line class="grid" x1="${Z}" x2="${Z}" y1="40" y2="150"/>`;
+  const bar = (v, y, col, o, cls = '') => `<rect${cls} x="${f1(Math.min(Z, Z + v * SC))}" y="${y}" width="${f1(Math.max(2, Math.abs(v) * SC))}" height="16" rx="3" fill="${col}" opacity="${o}"/>`;
+  const rows = [['x', 'aₓ·bₓ', R.p[0], 50, 1], ['y', 'a_y·b_y', R.p[1], 82, 1], ['dot', 'a · b', R.dot, 122, 2]];
+  for (const [k, nm, v, y, st] of rows) {
+    if (H && k === 'dot') continue;
+    if (s < st) continue;
+    const col = k === 'dot' ? CC : v >= 0 ? CA : '#e5484d';
+    h += bar(v, y, col, k === 'dot' ? 1 : op(k), pop(st)) + `<text class="tk" x="${L0}" y="${y + 13}">${nm}</text><text class="tk" x="${L1}" y="${y + 13}" text-anchor="end">${d2(v)}</text>`;
+  }
+  if (s >= 2 && !H) h += `<line x1="${L0}" x2="${L1}" y1="114" y2="114" stroke="#5a6169" stroke-width="1"/>`;
+  // a · b if b were turned to every angle, length kept
+  const T0 = 200, B0 = 360, AM = R.na * R.nb || 1, AX = d => L0 + d / 180 * (L1 - L0), AY = v => (T0 + B0) / 2 - v / AM * (B0 - T0) / 2;
+  h += `<text class="lab-t" x="${L0 - 10}" y="184">a · b as b turns</text>`;
+  if (s >= 4) {
+    h += `<line class="ax" x1="${L0}" x2="${L1}" y1="${AY(0)}" y2="${AY(0)}"/><line class="grid" x1="${AX(90)}" x2="${AX(90)}" y1="${T0}" y2="${B0}"/>`;
+    for (const d of [0, 90, 180]) h += `<text class="tk" x="${AX(d)}" y="${B0 + 18}" text-anchor="${d ? d === 180 ? 'end' : 'middle' : 'start'}">${d}°</text>`;
+    let p = ''; for (let i = 0; i <= 60; i++) { const d = i * 3; p += `${i ? 'L' : 'M'}${f1(AX(d))} ${f1(AY(AM * Math.cos(d / DEG)))}`; }
+    h += `<path${pop(4)} d="${p}" fill="none" stroke="${CC}" stroke-width="2.5" opacity=".85"/>`;
+    h += `<text class="tk" x="${L1}" y="${T0 + 8}" text-anchor="end">+|a||b| = ${d2(R.na * R.nb)}</text><text class="tk" x="${AX(90) + 6}" y="${AY(0) - 8}">0 at 90°</text>`;
+    if (!H) { const th = s >= 5 ? R.th : null; if (th !== null) h += `<circle cx="${f1(AX(th))}" cy="${f1(AY(R.dot))}" r="7" fill="${CC}" stroke="#0d1520" stroke-width="2.5"/>`; else h += `<line x1="${L0}" x2="${L1}" y1="${f1(AY(R.dot))}" y2="${f1(AY(R.dot))}" stroke="${CC}" stroke-dasharray="3 4" opacity=".6"/>`; }
+  }
+  return h;
+}
+(function drag() {
+  let on = null;
+  const toXY = e => { const pt = svg.createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY; const q = pt.matrixTransform(svg.getScreenCTM().inverse()); return { x: (q.x - CX) / HALF * RG, y: (CY - q.y) / HALF * RG, sx: q.x }; };
+  const clamp = v => Math.max(-3, Math.min(3, r1(v)));
+  svg.addEventListener('pointerdown', e => {
+    const p = toXY(e); if (p.sx > 430) return;
+    on = Math.hypot(p.x - S.ax, p.y - S.ay) <= Math.hypot(p.x - S.bx, p.y - S.by) ? 'a' : 'b'; svg.setPointerCapture(e.pointerId); move(e);
+  });
+  function move(e) {
+    const p = toXY(e), x = clamp(p.x), y = clamp(p.y);
+    if (S[on + 'x'] !== x || S[on + 'y'] !== y) { K.markGhost(); S[on + 'x'] = x; S[on + 'y'] = y; K.changed(); }
+  }
+  svg.addEventListener('pointermove', e => { if (on) move(e); });
+  svg.addEventListener('pointerup', () => { on = null; });
+})();
+
+function renderMath(R) {
+  const q = (st, v) => (K.hide(st) ? '?' : v);
+  document.getElementById('math').innerHTML = `<div class="cap"><span>The math · step ${kNow() + 1} of 7</span><span>a · b = Σ aᵢbᵢ</span></div>` +
+    `<div class="row">a · b = <span class="tm tap" data-f="x" role="button" tabindex="0" style="color:${CA}">${d2(R.a[0])} × ${d2(R.b[0])}</span> + <span class="tm tap" data-f="y" role="button" tabindex="0" style="color:${CA}">${d2(R.a[1])} × ${d2(R.b[1])}</span></div>` +
+    `<div class="row">      = ${q(1, d2(R.p[0]))} + ${q(1, d2(R.p[1]))} = <span class="tm tap hl" data-f="dot" role="button" tabindex="0" id="mathz">${q(2, d4(R.dot))}</span></div>` +
+    `<div class="row">cos θ = ${q(2, d4(R.dot))} / (${q(3, d4(R.na))} × ${q(3, d4(R.nb))}) = ${q(4, d4(R.cos))}</div>` +
+    `<div class="row res">θ = ${q(5, show(R.th, 2) + '°')},  shadow = a · b / |a| = ${q(6, d4(R.sh))}</div>`;
+}
+function verdict(R) { return R.na * R.nb === 0 ? 'one arrow has no length, so there is no angle' : Math.abs(R.dot) < 1e-12 ? 'exactly at a right angle' : R.dot > 0 ? 'they broadly agree' : 'they point apart'; }
+function sentence(R) {
+  const n = v => `<span class="n">${v}</span>`, F = S.focus;
+  if (S.predicting) return `Your turn: a = ${n(pair(R.a))}, b = ${n(pair(R.b))}. What is <mark>cos θ</mark>?`;
+  if (F === 'x') return `The <mark>x parts</mark>: ${n(d2(R.a[0]))} × ${n(d2(R.b[0]))} = ${n(d2(R.p[0]))}. Same sign means they agree along x.`;
+  if (F === 'y') return `The <mark>y parts</mark>: ${n(d2(R.a[1]))} × ${n(d2(R.b[1]))} = ${n(d2(R.p[1]))}.`;
+  if (F === 'dot') return `<mark>a · b</mark> = ${n(d2(R.p[0]))} + ${n(d2(R.p[1]))} = ${n(d4(R.dot))}: ${verdict(R)}.`;
+  if (K.live()) {
+    const st = S.step;
+    if (st === 0) return `Two arrows: a = ${n(pair(R.a))} and b = ${n(pair(R.b))}. How much do they <mark>agree</mark>?`;
+    if (st === 1) return `Multiply the <mark>matching parts</mark>: x with x gives ${n(d2(R.p[0]))}, y with y gives ${n(d2(R.p[1]))}.`;
+    if (st === 2) return `Add them: <mark>a · b</mark> = ${n(d4(R.dot))}.`;
+    if (st === 3) return `The <mark>lengths</mark>: |a| = ${n(d4(R.na))}, |b| = ${n(d4(R.nb))}.`;
+    if (st === 4) return `Divide them out: <mark>cos θ</mark> = ${n(d4(R.cos))}. Length no longer matters.`;
+    if (st === 5) return `So the <mark>angle</mark> between them is ${n(show(R.th, 2) + '°')}.`;
+  }
+  return `a · b = ${n(d4(R.dot))} and the angle is ${n(show(R.th, 1) + '°')}: ${verdict(R)}. b's <mark>shadow</mark> on a is ${n(d4(R.sh))} long.`;
+}
+const STEPS = [
+  ['Two arrows', 'a and b, as in 4.1. The question: how much do they point the same way?', R => [[`a ${pair(R.a)}`, 'pos'], [`b ${pair(R.b)}`, 'blue']]],
+  ['Multiply matching parts', 'x with x and y with y: the dashed legs, multiplied.', R => [[`aₓbₓ ${d2(R.p[0])}`, 'pos'], [`a_y b_y ${d2(R.p[1])}`, 'pos']]],
+  ['Add them up', 'The sum of the products is the dot product: one number.', R => [[`a · b ${d4(R.dot)}`, 'big']]],
+  ['Lengths', 'The length of each arrow, from 4.1.', R => [[`|a| ${d4(R.na)}`, 'pos'], [`|b| ${d4(R.nb)}`, 'blue']]],
+  ['Divide by the lengths', 'a · b / (|a| |b|) = cos θ. On the right: how a · b would change as b turns.', R => [[`cos θ ${d4(R.cos)}`, 'big']]],
+  ['The angle', 'θ = arccos(cos θ). 0° same way, 90° right angle, 180° opposite.', R => [[`θ ${show(R.th, 2)}°`, 'big']]],
+  ['The shadow', 'a · b / |a| is how far b reaches along a\'s line: its projection.', R => [[`shadow ${d4(R.sh)}`, 'big'], [`a · b ${d4(R.dot)}`, '']]],
+];
+
+// ---------- code + terminal ----------
+const num = (v, dg = 1) => T(v < 0 ? 'nu neg' : 'nu', v.toFixed(dg));
+function codeLines() {
+  const pr = (name, body) => [T('f', 'print'), T('', '('), T('s', `f"{'${name}':<10} = ${body}"`), T('', ')')];
+  return [
+    [T('k', 'import'), T('', ' numpy '), T('k', 'as'), T('', ' np')],
+    [],
+    [T('', 'a = np.'), T('f', 'array'), T('', '(['), num(S.ax), T('', ', '), num(S.ay), T('', '])')],
+    [T('', 'b = np.'), T('f', 'array'), T('', '(['), num(S.bx), T('', ', '), num(S.by), T('', '])')],
+    [],
+    [T('k', 'def'), T('f', ' show'), T('', '(name, u):')],
+    [T('', '    '), T('f', 'print'), T('', '('), T('s', 'f"{name:<10} = ({u[0]:.2f}, {u[1]:.2f})"'), T('', ')')],
+    [],
+    [T('f', 'show'), T('', '('), T('s', '"a * b"'), T('', ', a * b)'), T('c', '  # matching parts multiplied')],
+    [T('', 'dot = a @ b'), T('c', '  # ... and added up')],
+    pr('a · b', '{dot:.4f}'),
+    [T('', 'na, nb = np.linalg.norm(a), np.linalg.norm(b)')],
+    pr('|a|, |b|', '{na:.4f}, {nb:.4f}'),
+    [T('', 'cos = dot / (na * nb) '), T('k', 'if'), T('', ' na * nb > '), T('nu', '0'), T('k', ' else'), T('nu', ' 0.0')],
+    pr('cos θ', '{cos:.4f}'),
+    [T('', 'theta = np.degrees(np.arccos(np.clip(cos, '), T('nu', '-1'), T('', ', '), T('nu', '1'), T('', ')))')],
+    pr('θ (deg)', '{theta:.2f}'),
+    [T('', 'shadow = dot / na '), T('k', 'if'), T('', ' na > '), T('nu', '0'), T('k', ' else'), T('nu', ' 0.0'), T('c', '  # b along a')],
+    pr('shadow', '{shadow:.4f}'),
+  ];
+}
+const pad = s => s.padEnd(10);
+function output(R) {
+  return [`${pad('a * b')} = (${py(R.p[0], 2)}, ${py(R.p[1], 2)})`, `${pad('a · b')} = ${py(R.dot, 4)}`, `${pad('|a|, |b|')} = ${py(R.na, 4)}, ${py(R.nb, 4)}`,
+    `${pad('cos θ')} = ${py(R.cos, 4)}`, `${pad('θ (deg)')} = ${py(R.th, 2)}`, `${pad('shadow')} = ${py(R.sh, 4)}`];
+}
+
+function renderTable(R) {
+  const F = S.focus, q = (st, v) => (K.hide(st) ? '?' : v);
+  document.getElementById('tbl').innerHTML = `<tr><th>part</th><th>a</th><th>b</th><th>a × b</th></tr>` +
+    [['x', 0], ['y', 1]].map(([k, i]) => `<tr data-f="${k}"${F === k ? ' class="focus"' : ''} style="cursor:pointer"><td>${k}</td><td style="color:${CA}">${d2(R.a[i])}</td><td style="color:${CB}">${d2(R.b[i])}</td><td>${q(1, d2(R.p[i]))}</td></tr>`).join('') +
+    `<tr data-f="dot"${F === 'dot' ? ' class="focus"' : ''} style="cursor:pointer"><td>sum</td><td></td><td></td><td id="tblz">${q(2, d4(R.dot))}</td></tr>`;
+  document.getElementById('bridgez').textContent = K.hide(2) ? '?' : d4(R.dot);
+}
+function renderWalk(R) {
+  const el = document.getElementById('walk');
+  if (S.predicting) { el.innerHTML = '<li class="muted">Hidden while you predict. Press Reveal in the lab.</li>'; return; }
+  el.innerHTML = `<li>Matching parts: <span class="mono">${d2(R.a[0])} × ${d2(R.b[0])} = ${d2(R.p[0])}</span> and <span class="mono">${d2(R.a[1])} × ${d2(R.b[1])} = ${d2(R.p[1])}</span>.</li>` +
+    `<li>Added: <span class="mono">a · b = ${d4(R.dot)}</span>.</li>` +
+    `<li>Lengths <span class="mono">|a| = ${d4(R.na)}</span> and <span class="mono">|b| = ${d4(R.nb)}</span>, so <span class="mono">cos θ = ${d4(R.dot)} / ${d4(R.na * R.nb)} = ${d4(R.cos)}</span>.</li>` +
+    `<li>The angle is <span class="mono">θ = ${show(R.th, 2)}°</span>: ${verdict(R)}.</li>` +
+    `<li>b's shadow on a is <span class="mono">${d4(R.dot)} / ${d4(R.na)} = ${d4(R.sh)}</span>.</li>`;
+}
+
+// ---------- section 5: ranking made-up embeddings ----------
+const WORDS = [['cat', 2.2, 0.4], ['kitten', 1.3, 0.5], ['dog', 1.2, 1.5], ['animal', 3.0, 1.9], ['car', -0.6, 2.0], ['banana', -1.6, -1.1]];
+const Q0 = { qx: 2.0, qy: 0.4 };
+const S3 = { ...Q0, mode: 'cos', i: null };
+const ev = document.getElementById('emb');
+function ranked() {
+  const q = [S3.qx, S3.qy], nq = norm(q);
+  return WORDS.map(([w, x, y]) => { const d = dotp(q, [x, y]), c = nq ? d / (nq * norm([x, y])) : 0; return { w, x, y, d, c }; })
+    .sort((u, v) => (S3.mode === 'cos' ? v.c - u.c : v.d - u.d));
+}
+function renderEmb() {
+  const cx = 120, cy = 150, hf = 108, RR = 3.2, Q = (x, y) => [cx + x / RR * hf, cy - y / RR * hf], r = ranked(), top = r[0].w;
+  let h = `<line class="ax" x1="${cx - hf}" x2="${cx + hf}" y1="${cy}" y2="${cy}"/><line class="ax" x1="${cx}" x2="${cx}" y1="${cy - hf}" y2="${cy + hf}"/>`;
+  for (const { w, x, y } of r) {
+    const on = w === top, col = on ? CA : '#8b8d98';
+    h += arrow(0, 0, x, y, col, { w: on ? 3 : 1.8, op: on ? 1 : 0.7 }, Q) + `<text class="tk" x="${f1(Q(x, y)[0] + (x >= 0 ? 6 : -6))}" y="${f1(Q(x, y)[1] - 6)}" text-anchor="${x >= 0 ? 'start' : 'end'}" style="fill:${col}">${w}</text>`;
+  }
+  h += arrow(0, 0, S3.qx, S3.qy, CC, { w: 3.5 }, Q) + `<text class="elab" x="${f1(Q(S3.qx / 2, S3.qy / 2)[0] + (S3.qy >= 0 ? 10 : -10))}" y="${f1(Q(S3.qx / 2, S3.qy / 2)[1] + (S3.qy >= 0 ? 22 : -12))}" text-anchor="middle" style="fill:${CC}">query</text>`;
+  const BX = 262, BW = 90, key = S3.mode === 'cos' ? 'c' : 'd', M = Math.max(...r.map(u => Math.abs(u[key]))) || 1;
+  h += `<text class="tk" x="${BX}" y="22">${S3.mode === 'cos' ? 'cosine' : 'dot product'}</text>`;
+  r.forEach((u, i) => {
+    const y = 40 + i * 40, v = u[key], wdt = Math.abs(v) / M * BW;
+    h += `<text class="tk" x="${BX}" y="${y + 6}" style="fill:${i ? '#b0b4ba' : CA}">${i + 1}. ${u.w}</text><rect x="${BX}" y="${y + 12}" width="${f1(Math.max(2, wdt))}" height="9" rx="2" fill="${v < 0 ? '#e5484d' : i ? '#5a6169' : CA}"/><text class="tk" x="${BX + BW + 44}" y="${y + 21}" text-anchor="end" style="fill:#b0b4ba">${show(v, 2)}</text>`;
+  });
+  ev.innerHTML = h;
+  const byC = [...ranked()].sort((u, v) => v.c - u.c)[0].w, byD = [...ranked()].sort((u, v) => v.d - u.d)[0].w, n = v => `<span class="n">${v}</span>`;
+  document.getElementById('eSentence').innerHTML = `Query ${n(pair([S3.qx, S3.qy]))}: by cosine the closest word is <mark>${byC}</mark>${byC === byD ? ', and the dot product agrees.' : `, but the dot product picks <mark class="neg">${byD}</mark>.`}`;
+}
+GA.stepper('ePlay', { ms: 7200, steps: 36, frame: t => { const a = Math.round(t * 36) * 10 / DEG; S3.qx = r1(2 * Math.cos(a)); S3.qy = r1(2 * Math.sin(a)); renderEmb(); for (const sl of sliders) sl.sync(); }, end: () => {}, note: () => {
+  const r = ranked(), byC = [...r].sort((u, v) => v.c - u.c)[0], byD = [...r].sort((u, v) => v.d - u.d)[0], ang = (Math.atan2(S3.qy, S3.qx) * DEG + 360) % 360;
+  return { title: `query at ${show(ang, 0)}°`, rows: [['query angle', ang, 0], ['best cosine', byC.c, 3, 'mse'], ['best dot', byD.d, 2]],
+    text: `Cosine picks ${byC.w}, dot picks ${byD.w}.${byC.w !== byD.w ? ' Length is winning over direction.' : ''}` };
+} });
+document.getElementById('eMode').addEventListener('click', e => {
+  const btn = e.target.closest('.chip-b'); if (!btn) return;
+  S3.mode = btn.dataset.m; for (const o of e.currentTarget.children) o.setAttribute('aria-pressed', String(o === btn)); renderEmb(); renderTheory(compute());
+});
+document.getElementById('eReset').addEventListener('click', () => { Object.assign(S3, Q0); renderEmb(); renderTheory(compute()); for (const sl of sliders) sl.sync(); });
+
+// ---------- practice ----------
+function renderProblems() {
+  const probs = document.getElementById('probs');
+  if (probs.dataset.built) return;
+  probs.dataset.built = '1';
+  probs.innerHTML = `
+  <div class="prob"><div class="tag">By hand</div>
+    <p>a = (3, 4), b = (4, −3). Find a · b and the angle. Then do the same for a and c = (6, 8).</p>
+    <details><summary>Answer</summary><div class="ans">a · b = 12 − 12 = 0: a right angle. a · c = 18 + 32 = 50, and |a| |c| = 5 × 10 = 50, so cos θ = 1 and θ = 0°: c is just a stretched.</div></details></div>
+  <div class="prob"><div class="tag">Slider challenge</div>
+    <p>Keep a = (2, 1). Find two different b with a · b = 0. What do they have in common?</p>
+    <details><summary>Answer</summary><div class="ans">For example b = (−1, 2) and b = (1, −2), or (−0.5, 1). All of them lie on one line through the origin at a right angle to a: 2bₓ + b_y = 0.</div></details></div>
+  <div class="prob"><div class="tag">Read the picture</div>
+    <p>On the "a · b as b turns" curve, the dot sits below the zero line. What can you say about θ without reading it?</p>
+    <details><summary>Answer</summary><div class="ans">θ is more than 90°: the arrows point apart, so b's shadow on a falls behind the origin and the dot product is negative.</div></details></div>
+  <div class="prob"><div class="tag">Code reading</div>
+    <p>What do these print?</p>
+    <pre>a = np.array([1.0, 2.0, 3.0])
+b = np.array([4.0, -1.0, 0.5])
+print(a * b)
+print(a @ b)</pre>
+    <details><summary>Answer</summary><div class="ans"><code>[ 4.  -2.   1.5]</code> and <code>3.5</code>. The first keeps the products, the second adds them: 4 − 2 + 1.5.</div></details></div>
+  <div class="prob"><div class="tag">ML</div>
+    <p>A neuron has weights w = (0.5, −1.0, 2.0) and bias 0.1. For the input x = (2, 1, 0.5), what is z? Which input would make z as big as possible among all inputs of the same length as x?</p>
+    <details><summary>Answer</summary><div class="ans">z = 1 − 1 + 1 + 0.1 = 1.1. For a fixed length, w · x is biggest when x points the same way as w (θ = 0), so the neuron responds most to inputs that look like its weight vector.</div></details></div>
+  <div class="prob"><div class="tag">GenAI</div>
+    <p>Your RAG system stores embeddings at length 1. A colleague wants to switch the vector search from cosine to dot product "for speed". Does the ranking change?</p>
+    <details><summary>Answer</summary><div class="ans">No. With |a| = |b| = 1, a · b = cos θ exactly, so the scores and the ranking are identical, and the dot product skips two square roots and a division. It would change the ranking if the stored vectors were not normalised.</div></details></div>`;
+}
+
+function renderTheory(R) {
+  const set = (id, v) => { document.getElementById(id).textContent = v; };
+  set('th-two', `${d4(R.dot)} = ${d4(R.na)} × ${d4(R.nb)} × ${d4(R.cos)}`); set('th-th', show(R.th, 2) + '°'); set('th-sh', d4(R.sh));
+  const r = ranked();
+  set('th-top', [...r].sort((u, v) => v.c - u.c)[0].w); set('th-topd', [...r].sort((u, v) => v.d - u.d)[0].w);
+}
+
+// ---------- sliders + kit ----------
+const sliders = [];
+const box1 = document.getElementById('sliders'), box2 = document.getElementById('sliders2');
+const mk = (box, id, label, lo, hi, step, k, tint = false) => sliders.push(GA.slider({ box, id, label, min: lo, max: hi, step, tint, get: () => S[k], set: v => { S[k] = v; K.changed(); }, before: () => K.markGhost() }));
+const K = GA.labKit({
+  S, id: '4.2', file: 'dot.py', nsteps: 7, compute, draw, sentence, steps: STEPS, stepMs: 1500,
+  summary: R => [[`a · b ${d4(R.dot)}`, 'big'], [`cos θ ${d4(R.cos)}`, 'big'], [`θ ${show(R.th, 2)}°`, 'pos']],
+  codeLines, codeHL: { 0: [2, 3], 1: [8], 2: [9, 10], 3: [11, 12], 4: [13, 14], 5: [15, 16], 6: [17, 18] },
+  focusHL: f => ({ x: [8, 9], y: [8, 9], dot: [9, 10] })[f],
+  output, shown: [0, 1, 2, 3, 4, 5, 6],
+  reset: () => { Object.assign(S, START); },
+  atStart: () => Object.keys(START).every(k => S[k] === START[k]),
+  ghost: () => { const R = compute(); return { b: R.b, th: R.th }; },
+  snap: () => Object.fromEntries(Object.keys(START).map(k => [k, S[k]])), restore: s => { for (const k of Object.keys(START)) S[k] = s[k]; },
+  score: () => [compute().cos, 2, 'cos θ', 'Multiply x by x and y by y, add, then divide by |a| × |b|.'],
+  tol: [0.005, 0.03, 0.1], focusKey: f => f,
+  compare(out) {
+    const v = out.trim().split('\n')[1].split('=').pop().trim(), bad = [];
+    for (const [k, id] of Object.entries({ formula: 'mathz', table: 'tblz', bridge: 'bridgez', 'read-out': 'ro1' })) { const t = document.getElementById(id).textContent.replace('−', '-'); if (t !== '?' && t !== v) bad.push(`${k} shows ${t}, Python says ${v}`); }
+    return bad;
+  },
+});
+mk(box1, 's-ax', 'a x', -3, 3, 0.1, 'ax', true);
+mk(box1, 's-ay', 'a y', -3, 3, 0.1, 'ay', true);
+mk(box1, 's-bx', 'b x', -3, 3, 0.1, 'bx', true);
+mk(box1, 's-by', 'b y', -3, 3, 0.1, 'by', true);
+for (const [id, label, k] of [['s-qx-2', 'query x', 'qx'], ['s-qy-2', 'query y', 'qy']])
+  sliders.push(GA.slider({ box: box2, id, label, min: -3, max: 3, step: 0.1, tint: true, get: () => S3[k], set: v => { S3[k] = v; renderEmb(); renderTheory(compute()); } }));
+K.nudge(() => {
+  const R = compute(), d2v = dotp(R.a, [S.bx + 0.1, S.by]), ratio = (d2v - R.dot) / 0.1;
+  return `<div class="nrow"><span>a · b now</span><b>${d4(R.dot)}</b></div>
+    <div class="nrow"><span>with bₓ + 0.1</span><b>${d4(d2v)}</b></div>
+    <div class="nrow hl"><span>change ÷ 0.1</span><b>${show(ratio, 4)}</b></div>
+    <p>This is the <b>derivative</b> of a · b with respect to bₓ, and it is just aₓ = ${d2(S.ax)}. The dot product is linear in each component, so the slope is the matching component of the other vector. That is why, in backprop, the gradient of w · x with respect to the weights is the input x.</p>`;
+});
+K.breakIt('brkRight', () => { const bx = r1(-S.ay), by = r1(S.ax); S.bx = bx; S.by = by; }, (A, B) =>
+  `<b>b = (−a_y, aₓ) = ${pair(B.b)}.</b> The products ${d2(B.p[0])} and ${d2(B.p[1])} cancel exactly, so a · b = ${d4(B.dot)} and θ = ${show(B.th, 2)}°. b has no shadow on a at all.`);
+K.breakIt('brkOpp', () => { S.bx = r1(-S.ax); S.by = r1(-S.ay); }, (A, B) =>
+  `<b>b = −a.</b> Every product is negative: a · b = ${d4(B.dot)}, which is −|a|², and cos θ = ${d4(B.cos)}. As different as two directions can be.`);
+K.breakIt('brkSame', () => { S.bx = S.ax; S.by = S.ay; }, (A, B) =>
+  `<b>b = a.</b> a · a = ${d4(B.dot)}, which is |a|² (${d4(B.na)}²). cos θ = ${d4(B.cos)} and θ = ${show(B.th, 2)}°. The dot product of a vector with itself is its squared length.`);
+K.start();
+</script>
+</body>
+</html>
