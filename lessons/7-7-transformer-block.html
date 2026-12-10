@@ -1,0 +1,530 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>7.7 The transformer block · Gradient Atlas</title>
+<meta name="description" content="One word traced through a transformer block: layer norm, multi-head attention, a residual connection, layer norm again, an MLP and a second residual, with every shape shown. GPT is this block, stacked.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <a class="brand" href="../index.html">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 5 Q13 34 24 5" fill="none" stroke="#ffc53d" stroke-width="2.2" stroke-linecap="round"/><circle cx="13" cy="15.6" r="3.4" fill="#edeef0"/></svg>
+    Gradient <em>Atlas</em>
+  </a>
+  <a class="crumb" href="../index.html#map">All lessons ›</a>
+</header>
+
+<section class="hero">
+  <div class="kicker">Part 7 · Capstone: CNN and attention</div>
+  <h1>The transformer <em>block</em></h1>
+  <p class="lede">Every piece is now on the table: vectors and matrices (Part 4), softmax (Part 5), attention and heads (7.5, 7.6), and the dense layers and ReLU you have used since Part 1. A transformer block is these pieces in a fixed order: normalise, let the words exchange information through attention, add the result back, normalise again, let each word think on its own in a small MLP, and add that back too. GPT-2 is this block 12 times; the largest models, about 100. Here you follow the word "it" through every stage and every shape.</p>
+  <div class="meta">
+    <div><b>Time</b><span>35 min</span></div>
+    <div><b>Level</b><span>After 7.6</span></div>
+    <div class="wide"><b>You will be able to</b><span>trace a token through a transformer block, name every shape, and explain what layer norm and the residual connections are for</span></div>
+  </div>
+</section>
+
+<h2>1 · <em>Definition</em></h2>
+<div class="card defn">
+  <p>A (pre-norm) <b>transformer block</b> takes the sequence X, one row per token, and returns a sequence of the same shape. <b>Layer norm</b> rescales each token's vector to mean 0 and spread 1. <b>Multi-head attention</b> (7.6) mixes information between tokens, W_o projects it back to the model width, and the <b>residual connection</b> adds it to the input instead of replacing it. A second layer norm, then a two-layer <b>MLP</b> applied to each token on its own (widen, ReLU, narrow), and a second residual.</p>
+  <p class="muted"><code>X₁ = X + Attention(LN(X)) · W_o      X₂ = X₁ + ReLU(LN(X₁) W₁) W₂</code></p>
+</div>
+
+<h2>2 · Prerequisite <em>check</em></h2>
+<details><summary>From 7.6: what shape does 3-head attention give for 6 words with 2 numbers per head?</summary><div class="ans">(6, 6): one row per word, two columns per head, side by side.</div></details>
+<details><summary>From 3.4: what goes wrong when a signal passes through many layers?</summary><div class="ans">It can shrink to nothing or blow up, and so can the gradient. Residual connections and normalisation are the two tools a transformer uses against both.</div></details>
+
+<h2>3 · Every <em>symbol</em>, from scratch</h2>
+<div class="symbols">
+  <div class="sym"><div class="glyph">LN</div><div><h3>Layer norm</h3><div class="say">say "layer norm"</div><p class="muted" style="margin:4px 0 0">Per token: subtract the mean of its numbers, divide by their spread.</p><div class="bi">a z-score per row</div></div></div>
+  <div class="sym"><div class="glyph">X + f(X)</div><div><h3>Residual</h3><div class="say">say "skip connection"</div><p class="muted" style="margin:4px 0 0">Add a layer's result to its input instead of replacing it.</p><div class="bi">a running total plus a change</div></div></div>
+  <div class="sym"><div class="glyph">W_o</div><div><h3>Output projection</h3><div class="say">say "W o"</div><p class="muted" style="margin:4px 0 0">Mixes the concatenated heads back into the model width.</p><div class="bi">a combining step</div></div></div>
+  <div class="sym"><div class="glyph">MLP</div><div><h3>Feed-forward</h3><div class="say">say "the MLP"</div><p class="muted" style="margin:4px 0 0">6 → 12 → 6 here, usually 4 times wider in the middle. Each token on its own.</p><div class="bi">a calculated column per row</div></div></div>
+  <div class="sym"><div class="glyph">d_model</div><div><h3>Width</h3><div class="say">say "d model"</div><p class="muted" style="margin:4px 0 0">Numbers per token, the same at the start and end of every block: 6 here, 768 in GPT-2.</p><div class="bi">columns kept constant</div></div></div>
+  <div class="sym"><div class="glyph">L</div><div><h3>Depth</h3><div class="say">say "layers"</div><p class="muted" style="margin:4px 0 0">How many blocks are stacked.</p><div class="bi">steps in a pipeline</div></div></div>
+</div>
+
+<h2>4 · The <em>lab</em></h2>
+<p class="muted">The sentence and the three heads of 7.6. W_o is 0.5 × the identity, and the MLP's weights are seeded random numbers: this block is not trained, it shows the flow. Left: the block as a pipeline, with the chosen word's 6 numbers drawn as a strip at every stage and the shape beside it. Right: the length of that word's vector after each stacked block. Press › to go through the block one stage at a time.</p>
+
+<div class="lab lab2">
+  <div class="left card">
+    <p class="sentence" id="sentence" aria-live="polite"></p>
+    <div class="stage"><svg class="plot plane viz big" id="viz" style="--voff:480px;--vasp:2.05" viewBox="0 0 820 400" role="img" aria-label="A transformer block as a pipeline with one word's vector at every stage, and the vector's length after each stacked block"></svg></div>
+    <div class="fpick" id="fpick" role="group" aria-label="Block parts"></div>
+    <div class="lossro mini">
+      <div class="mae"><span>shape in and out</span><b id="ro1"></b></div>
+      <div class="mae"><span>attention: "it" looks at</span><b id="ro2"></b></div>
+      <div class="mse"><span>|it| after the stack</span><b id="ro3"></b><i id="ro3G"></i></div>
+    </div>
+    <div class="ctrl" style="margin-top:12px">
+      <button class="primary" id="play">Play</button>
+      <button id="prev" aria-label="Previous step">‹</button>
+      <button id="next" aria-label="Next step">›</button>
+      <button id="reset" class="ghost" aria-label="Reset to the starting values">↺ Reset</button>
+      <div class="dots" id="dots"></div>
+    </div>
+    <div class="sliders three" id="sliders" style="margin-top:12px"></div>
+  </div>
+
+  <div class="right"><div class="rin">
+    <div class="math" id="math" aria-label="The chosen word's vector at each stage with the current numbers"></div>
+    <div class="stepcard" id="stepCard" aria-live="polite"><div class="sc-h" id="stepHead"></div><div class="sc-b" id="stepBody"></div></div>
+    <details class="allsteps" id="allSteps"><summary>All 9 steps</summary><ol class="steps" id="steps" aria-label="Every step and what it gives"></ol></details>
+    <div class="tools">
+      <div class="tabs" role="tablist">
+        <button role="tab" class="tab-b" data-tab="t-pred" aria-selected="true">Predict</button>
+        <button role="tab" class="tab-b" data-tab="t-nudge" aria-selected="false">Nudge</button>
+        <button role="tab" class="tab-b" data-tab="t-break" aria-selected="false">Break it</button>
+        <button class="i-btn" data-note="n-tools" aria-label="What these tools are for">i</button>
+      </div>
+      <div class="i-note" id="n-tools" hidden>
+        <span class="t">How to use the lab</span>
+        <ul>
+          <li><b>Predict, then reveal:</b> press "Hide the result and guess", estimate the length of the word's vector after the stack, then press Reveal.</li>
+          <li><b>Tap to follow:</b> tap a stage in the math or the table to light it up in the pipeline and the code.</li>
+          <li><b>Nudge:</b> scale the MLP's weights up by 10% and see how much the final vector length moves.</li>
+          <li><b>Break it:</b> "No residuals", "No layer norm" and "No attention" each remove one part of the block. Undo restores your values.</li>
+          <li><b>Ghost trail:</b> after a change, the old lengths stay as outlines, and "was …" shows the old final length.</li>
+        </ul>
+      </div>
+      <div class="tab-p" id="t-pred" role="tabpanel">
+        <p class="muted">Set the depth and the parts, then hide the result and estimate the final length.</p>
+        <div class="tool-row" id="predIdle"><button class="ghost" id="predStart">Hide the result and guess</button></div>
+        <div class="tool-row" id="predAsk" hidden>
+          <label for="guess" class="muted">final length</label>
+          <input class="numin wide" id="guess" type="number" step="0.01" placeholder="0.00">
+          <button class="primary" id="predReveal">Reveal</button>
+        </div>
+        <p class="live" id="predOut" aria-live="polite"></p>
+      </div>
+      <div class="tab-p" id="t-nudge" role="tabpanel" hidden>
+        <p class="muted">Make the MLP's weights 10% bigger and measure the change in the final length.</p>
+        <div class="tool-row"><button class="primary" id="nudgeGo">Nudge MLP × 1.1</button><button class="ghost" id="nudgeUndo" hidden>↺ Undo nudge</button></div>
+        <div class="nudge-out" id="nudgeOut" aria-live="polite"></div>
+      </div>
+      <div class="tab-p" id="t-break" role="tabpanel" hidden>
+        <p class="muted">Take one part out of every block.</p>
+        <div class="tool-row">
+          <button class="ghost brk" id="brkRes">No residuals</button>
+          <button class="ghost brk" id="brkLN">No layer norm</button>
+          <button class="ghost brk" id="brkAttn">No attention</button>
+          <button class="ghost" id="brkUndo" hidden>Undo</button>
+        </div>
+        <p class="live" id="brkOut" aria-live="polite"></p>
+      </div>
+    </div>
+    <div class="editor" id="editor">
+      <div class="bar"><span class="tab">block.py</span><span class="sp"></span><button id="edit">Edit</button><button class="i-btn" data-note="n-code" aria-label="About this code">i</button></div>
+      <div class="i-note" id="n-code" hidden>
+        <span class="t">Reading this code</span>
+        <ul>
+          <li><b>X</b> and <b>heads</b> are 7.6's. <b>Wo</b> is 0.5 × the identity, and <b>W1</b>, <b>W2</b> are seeded random numbers, scaled by <b>m</b>.</li>
+          <li><b>ln</b> is layer norm for every row at once: mean 0 and spread 1 across a token's 6 numbers.</li>
+          <li><b>block</b> is the whole transformer block. The flags turn the residuals, the layer norms and the attention on or off.</li>
+          <li>The loop applies the same block <b>depth</b> times. Real models use different weights in every block.</li>
+        </ul>
+      </div>
+      <pre id="code"></pre>
+      <textarea id="area" hidden spellcheck="false" autocapitalize="off" aria-label="Edit the Python code"></textarea>
+    </div>
+    <div class="term">
+      <div class="bar"><span>Terminal</span><span class="sp"></span><button id="runpy">Run in real Python</button><button class="i-btn" data-note="n-py" aria-label="How the real Python works">i</button></div>
+      <div class="i-note" id="n-py" hidden>
+        <span class="t">How "Run in real Python" works</span>
+        <ul>
+          <li><b>Pyodide is Python compiled to WebAssembly</b>, running inside the page with NumPy.</li>
+          <li><b>It runs the exact code in the editor</b> and compares the output with the terminal line by line.</li>
+        </ul>
+        <p><b>Checked before publishing too:</b> the build runs this code for the starting values and 30 random settings.</p>
+      </div>
+      <pre id="term"></pre>
+      <div class="check" id="check">Numbers above are computed live. Press "Run in real Python" to check them yourself.</div>
+    </div>
+    <div class="card">
+      <h3 style="display:flex;justify-content:space-between;align-items:center">Every stage, every shape <button class="i-btn" data-note="n-tbl" aria-label="About the table">i</button></h3>
+      <div class="i-note" id="n-tbl" hidden>
+        <span class="t">Why a table?</span>
+        <p>One row per stage of the first block: its shape and the chosen word's vector there. The width goes 6 → 6 → 12 → 6: only the MLP's middle is wider, and every block ends where it started.</p>
+      </div>
+      <div class="tblwrap"><table id="tbl"></table></div>
+    </div>
+  </div></div>
+</div>
+
+<h2>5 · See the math: why residuals keep deep stacks <em>alive</em></h2>
+<p>Stack the block up to 12 times and measure how much the chosen word's vector still points like its input (the cosine of 4.2), with and without residual connections. Without them, each block replaces the vector with a new one, and with these untrained blocks it swings from one direction to nearly the opposite and back, block after block. With them, each block only adds a change, so the direction drifts slowly and settles: part of the word's own information rides along the whole way, and gradients have a direct path back. Play adds blocks one at a time.</p>
+<div class="card slope">
+  <p class="sentence" id="dSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="deep" viewBox="0 0 400 300" role="img" aria-label="How similar the word's vector stays to its input as blocks are stacked, with and without residual connections"></svg>
+  <div class="sliders two" id="sliders2"></div>
+  <div class="vplay-row"><button class="primary vplay" id="dPlay">▶ Play: stack blocks</button><button class="vstep" data-for="dPlay" data-dir="-1" aria-label="Step back">‹</button><button class="vstep" data-for="dPlay" data-dir="1" aria-label="Step forward">›</button><button class="ghost reset2" aria-label="Reset to the starting values">↺ Reset</button></div>
+  <div style="margin-top:12px"><button class="i-btn" data-note="n-deep" aria-label="What the residual stream is">i</button> <span class="muted" style="font-size:calc(14px * var(--ts))">What is the "residual stream"?</span></div>
+  <div class="i-note" id="n-deep" hidden>
+    <span class="t">One vector per token, edited by every block</span>
+    <p>With residuals, each token's vector is a running total: the embedding plus every block's contribution. Researchers call it the residual stream. Each attention and MLP layer reads from it and writes a small change back. It is also why gradient descent works through 100 blocks: the derivative of X + f(X) with respect to X is 1 plus something, never close to 0 (3.4, 6.1).</p>
+  </div>
+</div>
+
+<h2>6 · Theory, in <em>depth</em></h2>
+<p class="muted">Open any card for the full story. Every number in them is computed from your sliders.</p>
+<div class="th-bar"><button class="ghost xall" data-scope="th77">Expand all</button></div>
+<div class="theory" id="th77">
+<details class="th"><summary><b>Layer norm</b><span>A z-score per token</span></summary>
+<div class="thb">
+<p>For each token, subtract the mean of its numbers and divide by their standard deviation (plus a tiny 10⁻⁵ so it never divides by 0). Every token then enters attention and the MLP at the same scale, whatever the blocks before did. Here "it" goes in as <span class="mono" id="th-x"></span> and comes out of the first layer norm as <span class="mono" id="th-ln"></span>. Real layer norms also learn a scale and shift per feature.</p>
+</div></details>
+<details class="th"><summary><b>Two kinds of mixing</b><span>Between tokens, within a token</span></summary>
+<div class="thb">
+<p>Attention is the only place where tokens exchange information: each token's output is a mix of other tokens' values. The MLP works on each token alone, the same small network applied to every row. A block alternates "talk to the others" and "think about it", and stacking blocks repeats that.</p>
+</div></details>
+<details class="th"><summary><b>The MLP is most of the weights</b><span>Widen, ReLU, narrow</span></summary>
+<div class="thb">
+<p>Here W₁ is 6 × 12 and W₂ is 12 × 6: 144 weights, against 3 heads × 3 × 6 × 2 = 108 for attention and 36 for W_o. In GPT-2 each block's MLP has 768 × 3,072 × 2 ≈ 4.7 million weights and attention about 2.4 million. The MLPs are where much of a model's stored knowledge is thought to live.</p>
+</div></details>
+<details class="th"><summary><b>Same shape in, same shape out</b><span>Why blocks stack</span></summary>
+<div class="thb">
+<p>A block maps (tokens, d_model) to (tokens, d_model): here <span class="mono" id="th-shape"></span>. So the output of one block is a valid input for the next, and depth is just a loop. At the end, a final layer norm and a matrix that maps d_model to the vocabulary (often the embedding table of 7.4, transposed) gives next-token scores, and softmax gives probabilities (5.2).</p>
+</div></details>
+<details class="th"><summary><b>Why residuals</b><span>Information and gradients both flow</span></summary>
+<div class="thb">
+<p>Without residuals, each block's output is a brand new vector, and after a few blocks the input is lost: in section 5, the vector's similarity to the word's input falls to <span class="mono" id="th-nores"></span> after 12 blocks, against <span class="mono" id="th-res"></span> with residuals. ResNet (2015) introduced the idea for image networks; it is what made very deep networks trainable.</p>
+</div></details>
+<details class="th"><summary><b>From here to GPT</b><span>The whole model</span></summary>
+<div class="thb">
+<p>Tokenise the text, look up embeddings (7.4), add positions (7.6), run L blocks with a causal mask (7.5), map to vocabulary scores, softmax, and train with cross-entropy on the next token (5.4) using backprop through everything (6.1) and an optimizer such as Adam (3.6). Every step of that sentence is a lesson in this course.</p>
+</div></details>
+</div>
+
+<h2>7 · Step by step, in <em>words</em></h2>
+<ol id="walk" class="walk"></ol>
+
+<h2>8 · The Power BI / SQL <em>bridge</em></h2>
+<p>A transformer block is a fixed pipeline of transformations on a table with one row per token, like a dataflow with steps that always output the same columns. Layer norm is a z-score per row, the residual is "previous value plus change".</p>
+<div class="bridge">
+  <pre><span class="c">-- SQL: layer norm as a z-score per token</span>
+SELECT token, feature,
+       (value - AVG(value) OVER (PARTITION BY token))
+       / SQRT(VAR_POP(value) OVER (PARTITION BY token) + 0.00001) AS normed
+FROM residual_stream;</pre>
+  <pre><span class="c">-- the residual: keep the running total</span>
+SELECT s.token, s.feature, s.value + a.value AS value     <span class="c">-- stream + attention's change</span>
+FROM residual_stream s JOIN attention_out a USING (token, feature);</pre>
+</div>
+<p class="muted" style="margin-top:10px">The length of "<span id="bw"></span>" after the stack is <b class="mono" id="bridgez"></b>, the same as the terminal.</p>
+
+<h2>9 · Common <em>mistakes</em></h2>
+<ul class="tight">
+  <li><b>Mixing up where layer norm goes.</b> Modern models normalise before each sub-layer (pre-norm); the original transformer did it after.</li>
+  <li><b>Applying the MLP across tokens.</b> It works on each token's vector separately.</li>
+  <li><b>Forgetting that width stays constant</b>: only the MLP's hidden layer is wider.</li>
+</ul>
+
+<h2>10 · Where this shows up in <em>ML</em></h2>
+<ul class="tight">
+  <li><b>Every GPT-style LLM</b> is token embeddings, a stack of these blocks, and an output layer.</li>
+  <li><b>BERT</b> uses the same block without the causal mask, for understanding rather than generating.</li>
+  <li><b>Vision transformers</b> feed image patches (7.1's GenAI problem) through the same blocks.</li>
+</ul>
+
+<h2>11 · Practice <em>problems</em></h2>
+<div id="probs"></div>
+
+<h2>12 · Interview <em>questions</em></h2>
+<details><summary>Walk through what happens to one token in a transformer block.</summary><div class="ans">Its vector of width d_model is layer-normalised, projected to a query, key and value per head, and each head's query is compared with the keys of all (allowed) tokens; softmax weights mix their values. The heads are concatenated and projected by W_o, and the result is added to the token's original vector (residual). That vector is layer-normalised again and passed through a two-layer MLP, typically 4 × d_model wide in the middle with a GELU or ReLU, applied to this token alone, and the MLP output is added back with a second residual. The output has the same shape as the input, ready for the next block.</div></details>
+<details><summary>Why do transformers use residual connections and layer normalisation?</summary><div class="ans">Residual connections let each sub-layer learn a change to its input rather than a full replacement, so information from the embedding survives through many layers, and the gradient has a path with derivative 1 straight back to early layers, which prevents vanishing gradients in deep stacks. Layer normalisation keeps each token's vector at a consistent scale before attention and the MLP, so activations neither explode nor shrink as the residual stream accumulates contributions, which makes training stable and less sensitive to the learning rate. Pre-norm placement, normalising the input of each sub-layer, is the common choice today because it trains more stably at depth.</div></details>
+
+<h2>13 · <em>Recap</em></h2>
+<ul class="tight">
+  <li>A block: LN → attention → W_o → add, then LN → MLP → add. Same shape in and out.</li>
+  <li>Attention mixes between tokens, the MLP thinks within each token, residuals keep a running total.</li>
+  <li>Stack the block, add embeddings and an output softmax, and you have a GPT. You have built every part of it in this course.</li>
+</ul>
+
+<nav class="lnav" id="lnav" aria-label="Lesson navigation"></nav>
+</div>
+
+<script src="../roadmap.js"></script>
+<script src="../assets/lab.js"></script>
+<script>
+const { py, show, r1, tok: T } = GA;
+const TOK = ['the', 'cat', 'sat', 'because', 'it', 'purred'], N = 6, D = 6, HID = 12;
+const FEAT = [[0.1, 0.0, 0.0], [1.0, 0.1, 0.0], [0.0, 1.0, 0.0], [0.0, 0.2, 0.1], [0.2, 0.0, 1.0], [0.3, 1.0, 0.0]];
+const POS = [[1.0, 0.0], [0.825, 0.565], [0.362, 0.932], [-0.227, 0.974], [-0.737, 0.675], [-0.99, 0.141]];
+const X0 = FEAT.map((f, j) => [...f, 1.0, ...POS[j]]);
+const Z6 = () => Array.from({ length: 6 }, () => [0, 0]);
+const set = (M, r, a, b) => { M[r] = [a, b]; return M; };
+const HEADS = [
+  { q: set(Z6(), 2, 2, 0), k: set(Z6(), 0, 2, 0), v: set(set(Z6(), 0, 1, 0), 1, 0, 1) },
+  { q: set(set(Z6(), 4, 1.65, -1.13), 5, 1.13, 1.65), k: set(set(Z6(), 4, 2, 0), 5, 0, 2), v: set(set(Z6(), 0, 1, 0), 2, 0, 1) },
+  { q: set(Z6(), 3, 1.5, 0), k: set(Z6(), 1, 1.5, 0), v: set(set(Z6(), 1, 1, 0), 0, 0, 1) },
+];
+const W1R = (() => { let s = 2024; const rand = () => { s = s * 48271 % 2147483647; return s / 2147483647; }; const a = Array.from({ length: D }, () => Array.from({ length: HID }, () => rand() - 0.5)), b = Array.from({ length: HID }, () => Array.from({ length: D }, () => rand() - 0.5)); return { a, b }; })();
+const START = { s: 1.0, i: 4, depth: 3, m: 1.0, res: 1, ln: 1, attn: 1 };
+const S = { ...START };
+const KEYS = Object.keys(START);
+const CA = '#ffc53d', CB = '#70b8ff', CC = '#d19dff', CW = '#edeef0', CR = '#e5484d', CG = '#71d083';
+const d3 = v => show(v, 3), d4 = v => show(v, 4);
+const seqsum = a => { let r = a[0]; for (let i = 1; i < a.length; i++) r += a[i]; return r; };
+const mm = (A, B) => A.map(r => B[0].map((_, j) => { let t = 0; for (let q = 0; q < r.length; q++) t += r[q] * B[q][j]; return t; }));
+const norm = v => { let t = 0; for (const x of v) t += x * x; return Math.sqrt(t); };
+function ln(X) { return X.map(r => { const m = seqsum(r) / D, d = r.map(x => x - m), v = seqsum(d.map(x => x * x)) / D, sd = Math.sqrt(v + 1e-5); return d.map(x => x / sd); }); }
+function attend(X, h, s) {
+  const Q = mm(X, h.q), Kk = mm(X, h.k), V = mm(X, h.v), r2 = Math.sqrt(2);
+  const w = Q.map(q => { const sc = Kk.map(k => s * (0 + q[0] * k[0] + q[1] * k[1]) / r2); let mx = sc[0]; for (const v of sc) if (v > mx) mx = v; const e = sc.map(v => GA.npexp(v - mx)), t = seqsum(e); return e.map(v => v / t); });
+  return { w, out: mm(w, V) };
+}
+const W1 = () => W1R.a.map(r => r.map(v => S.m * v)), W2 = () => W1R.b.map(r => r.map(v => S.m * v));
+function block(X, o = S) {
+  const w1 = W1R.a.map(r => r.map(v => o.m * v)), w2 = W1R.b.map(r => r.map(v => o.m * v));
+  const a = o.ln ? ln(X) : X;
+  const A = HEADS.map(h => attend(a, h, o.s)), cat = a.map((_, r) => A.flatMap(x => x.out[r]));
+  const proj = cat.map(r => r.map(v => o.attn ? 0.5 * v : 0 * v));   // Wo = 0.5 × identity; "no attention" multiplies by 0
+  const x1 = o.res ? X.map((r, i) => r.map((v, j) => v + proj[i][j])) : proj;
+  const b = o.ln ? ln(x1) : x1, up = mm(b, w1).map(r => r.map(v => Math.max(0, v))), down = mm(up, w2);
+  const x2 = o.res ? x1.map((r, i) => r.map((v, j) => v + down[i][j])) : down;
+  return { a, A, cat, proj, x1, b, up, down, x2 };
+}
+function run(o = S, depth = o.depth) { let X = X0.map(r => [...r]); const blocks = [], lens = [norm(X[o.i])]; for (let l = 0; l < depth; l++) { const B = block(X, o); blocks.push(B); X = B.x2; lens.push(norm(X[o.i])); } return { blocks, lens, final: X }; }
+function compute() { const Rn = run(), B = Rn.blocks[0]; const w = B.A[0].w[S.i]; let top = 0; w.forEach((v, j) => { if (v > w[top]) top = j; }); return { ...Rn, B, top, flen: Rn.lens[Rn.lens.length - 1] }; }
+const LAST = 8;
+const kNow = () => (K.live() ? S.step : LAST);
+const STAGES = [['x', 'input X', '(6, 6)'], ['a', 'layer norm', '(6, 6)'], ['cat', '3 heads, concat', '(6, 6)'], ['proj', '· W_o', '(6, 6)'], ['x1', '+ residual', '(6, 6)'], ['b', 'layer norm', '(6, 6)'], ['up', 'MLP up + ReLU', '(6, 12)'], ['down', 'MLP down', '(6, 6)'], ['x2', '+ residual: out', '(6, 6)']];
+const stageVec = (R, k) => (k === 0 ? X0[S.i] : R.B[STAGES[k][0]][S.i]);
+
+// ---------- the picture ----------
+const svg = document.getElementById('viz');
+const f1 = v => v.toFixed(1);
+const pop = (st, i = 0) => (S.fresh === st ? ` class="pop" style="animation-delay:${i * 60}ms"` : '');
+function strip(v, x0, y0, cw) { const mx = Math.max(1e-9, ...v.map(Math.abs)); return v.map((x, q) => `<rect x="${f1(x0 + q * cw)}" y="${y0}" width="${f1(cw - 1.5)}" height="16" rx="2" fill="${x >= 0 ? CA : CB}" opacity="${f1(0.12 + 0.88 * Math.abs(x) / mx)}"/>`).join(''); }
+function draw(R) {
+  const H = S.predicting, s = kNow(), F = S.focus, fk = F === null ? null : +F;
+  const g = S.ghost && !H && !K.live() && S.ghost.flen !== R.flen ? S.ghost : null;
+  let h = `<text class="lab-t" x="14" y="22">block 1, following "${TOK[S.i]}"</text>`;
+  STAGES.forEach(([key, name, shp], k) => {
+    const y = 36 + k * 39, on = s >= k, cur = (K.live() && s === k) || fk === k, skip = (k === 2 || k === 3) && !S.attn || (k === 1 || k === 5) && !S.ln || (k === 4 || k === 8) && !S.res;
+    h += `<g${cur && S.fresh === s ? ' class="pop"' : ''} opacity="${on ? 1 : 0.25}"><rect x="14" y="${y}" width="420" height="32" rx="6" fill="${cur ? '#2a2414' : '#161b22'}" stroke="${cur ? CA : '#26292e'}"/>`;
+    h += `<text x="24" y="${y + 21}" style="font:600 12px var(--mono);fill:${skip ? '#5a6169' : CW}">${name}${skip ? ' (off)' : ''}</text><text x="170" y="${y + 21}" style="font:600 11px var(--mono);fill:#8b8d98">${shp}</text>`;
+    if (on && !(H && k === 8)) { const v = stageVec(R, k); h += strip(v, 230, y + 8, Math.min(16, 196 / v.length)); }
+    h += `</g>`;
+    if (k < 8) h += `<line x1="226" x2="226" y1="${y + 32}" y2="${y + 39}" stroke="#3a3f45"/>`;
+  });
+  // residual bypass arrows
+  for (const [from, to, col] of [[0, 4, CG], [4, 8, CG]]) { const y0 = 36 + from * 39 + 16, y1 = 36 + to * 39 + 16; h += `<path d="M14 ${y0} C-6 ${y0}, -6 ${y1}, 14 ${y1}" fill="none" stroke="${col}" stroke-width="2" stroke-dasharray="${S.res ? '' : '4 5'}" opacity="${S.res ? (s >= to ? 0.9 : 0.3) : 0.2}" transform="translate(4 0)"/>`; }
+  // depth chart
+  const L0 = 480, L1 = 800, T0 = 50, B0 = 300, mx = Math.max(1, ...R.lens, ...(g ? g.lens : [])) * 1.1, bw = (L1 - L0) / Math.max(4, R.lens.length);
+  h += `<text class="lab-t" x="${L0 - 8}" y="26">|${TOK[S.i]}| after each block</text><line class="ax" x1="${L0}" x2="${L1}" y1="${B0}" y2="${B0}"/>`;
+  R.lens.forEach((l, k) => { const x = L0 + k * bw + 4, hh = l / mx * (B0 - T0), show2 = !H || k === 0; if (g && g.lens[k] !== undefined) h += `<rect x="${f1(x)}" y="${f1(B0 - g.lens[k] / mx * (B0 - T0))}" width="${f1(bw - 8)}" height="${f1(g.lens[k] / mx * (B0 - T0))}" fill="none" stroke="${CW}" stroke-dasharray="3 3" opacity=".5"/>`; if (show2 && (s >= 8 || k === 0)) h += `<rect${pop(8, k)} x="${f1(x)}" y="${f1(B0 - hh)}" width="${f1(bw - 8)}" height="${f1(hh)}" rx="3" fill="${k ? CC : '#5a6169'}"/><text class="tk" x="${f1(x + (bw - 8) / 2)}" y="${f1(B0 - hh - 6)}" text-anchor="middle">${show(l, 2)}</text>`; h += `<text class="tk" x="${f1(x + (bw - 8) / 2)}" y="${B0 + 16}" text-anchor="middle">${k ? k : 'in'}</text>`; });
+  h += `<text class="tk" x="${L0}" y="${B0 + 40}">block</text>`;
+  if (s >= 2 && !H && S.attn) h += `<text class="tk" x="${L0}" y="${B0 + 64}" style="fill:${CW}">head 1: "${TOK[S.i]}" → "${TOK[R.top]}" (${show(R.B.A[0].w[S.i][R.top], 2)})</text>`;
+  svg.innerHTML = h;
+  document.getElementById('ro1').textContent = '(6, 6) → (6, 6)';
+  document.getElementById('ro2').textContent = K.hide(2) ? '?' : S.attn ? TOK[R.top] : 'off';
+  document.getElementById('ro3').textContent = K.hide(8) ? '?' : d4(R.flen);
+  const gEl = document.getElementById('ro3G'), gt = g ? 'was ' + d4(g.flen) : '';
+  gEl.textContent = gt; gEl.classList.remove('ghost-t'); void gEl.offsetWidth; if (gt) gEl.classList.add('ghost-t');
+  for (const b of document.querySelectorAll('#fpick [data-pick]')) b.setAttribute('aria-pressed', String(!!S[b.dataset.pick]));
+  renderMath(R); renderTable(R); renderWalk(R); renderDeep(); renderProblems(); renderTheory(R);
+  for (const sl of sliders) sl.sync();
+}
+
+function renderMath(R) {
+  const q = (st, v) => (K.hide(st) ? '?' : v), v3 = v => `(${v.map(x => show(x, 2)).join(', ')})`, tap = k => `<span class="tm tap" data-f="${k}" role="button" tabindex="0">${STAGES[k][1]}</span>`;
+  document.getElementById('math').innerHTML = `<div class="cap"><span>The math · step ${kNow() + 1} of 9</span><span>${S.depth} block${S.depth > 1 ? 's' : ''}, MLP × ${show(S.m, 1)}</span></div>` +
+    `<div class="row">${tap(0)}: ${v3(X0[S.i])}</div>` +
+    `<div class="row">${tap(1)}: ${q(1, v3(R.B.a[S.i]))}</div>` +
+    `<div class="row">${tap(4)}: ${q(4, v3(R.B.x1[S.i]))}</div>` +
+    `<div class="row">${tap(8)}: ${q(8, v3(R.B.x2[S.i]))}</div>` +
+    `<div class="row res">|${TOK[S.i]}| after ${S.depth} block${S.depth > 1 ? 's' : ''} = <span class="tm hl" id="mathz">${q(8, d4(R.flen))}</span></div>`;
+}
+function sentence(R) {
+  const n = v => `<span class="n">${v}</span>`, F = S.focus, w = TOK[S.i];
+  if (S.predicting) return `Your turn: how long is ${n(`"${w}"`)}'s vector after ${n(S.depth)} block${S.depth > 1 ? 's' : ''}? It starts at ${n(d3(R.lens[0]))}.`;
+  if (F !== null) { const k = +F, v = stageVec(R, k); return `<mark>${STAGES[k][1]}</mark>, shape ${n(STAGES[k][2])}: "${w}" is ${n(`(${v.slice(0, 6).map(x => show(x, 2)).join(', ')}${v.length > 6 ? ', …' : ''})`)}.`; }
+  if (K.live()) {
+    const st = S.step, v = stageVec(R, st);
+    const m = [`"${w}" enters as 6 numbers: content and position. Every token is a row of ${n('(6, 6)')}.`, `<mark>Layer norm</mark>: mean 0, spread 1 for each token.`, S.attn ? `<mark>Attention</mark>: 3 heads mix information from the other words (head 1 sends "${w}" to "${TOK[R.top]}").` : 'Attention is <mark class="neg">off</mark>.', `<mark>W_o</mark> projects the heads back to the model width.`, S.res ? `<mark>Residual</mark>: add it to the input, so "${w}" keeps its own information.` : 'No residual: the input is <mark class="neg">replaced</mark>.', `Layer norm again before the MLP.`, `The <mark>MLP</mark> widens to 12 numbers and applies ReLU: ${n(v.filter(x => x > 0).length)} of 12 are active.`, `And narrows back to 6.`];
+    if (st <= 7) return m[st];
+  }
+  return `After ${n(S.depth)} block${S.depth > 1 ? 's' : ''}, "${w}" has length ${n(d3(R.flen))} (it started at ${n(d3(R.lens[0]))}). ${S.res ? 'Each block <mark>added</mark> a change to the running total.' : 'Without residuals each block <mark class="neg">replaced</mark> it.'} Same shape in, same shape out: ${n('(6, 6)')}.`;
+}
+const STEPS = STAGES.map(([key, name, shp], k) => [name, () => [`Every token is a row; "${TOK[S.i]}" is row ${S.i}.`, 'Per token: subtract the mean, divide by the spread.', 'Three heads, each 6 → 2, side by side.', 'Multiply by W_o (0.5 × identity here).', 'Add the attention result to the input.', 'Normalise again before the MLP.', 'Widen to 12 and apply ReLU, each token on its own.', 'Narrow back to 6.', 'Add the MLP result: the block\'s output.'][k], R => [[`${shp}`, k === 8 ? 'big' : ''], ...(k === 8 ? [[`|${TOK[S.i]}| ${d3(norm(R.B.x2[S.i]))}`, 'pos']] : [])]]);
+
+// ---------- code + terminal ----------
+const num = (v, dg = 1) => T(v < 0 ? 'nu neg' : 'nu', v.toFixed(dg));
+const L = s => [T('', s)];
+const fm = v => (Number.isInteger(v) ? v.toFixed(1) : String(v));
+const mat = M => `np.array([${M.map(r => `[${r.map(fm).join(', ')}]`).join(', ')}])`;
+function codeLines() {
+  const b = v => (v ? 'True' : 'False');
+  return [
+    [T('k', 'import'), T('', ' numpy '), T('k', 'as'), T('', ' np')],
+    [],
+    [T('', 'words = ['), T('s', TOK.map(t => `"${t}"`).join(', ')), T('', ']')],
+    [T('', `X = ${mat(X0)}`), T('c', '  # 7.6: animal, verb, pronoun, 1, position')],
+    [T('', 'heads = [')],
+    ...HEADS.map((hh, k) => [T('', `    (${mat(hh.q)}, ${mat(hh.k)}, ${mat(hh.v)}),`)]),
+    [T('', ']')],
+    [T('', 's, i, depth, m = '), num(S.s), T('', `, ${S.i}, ${S.depth}, `), num(S.m)],
+    [T('', 'residual, layernorm, attention = '), T('k', b(S.res)), T('', ', '), T('k', b(S.ln)), T('', ', '), T('k', b(S.attn))],
+    L('seed = 2024'),
+    L('def rand():'),
+    L('    global seed; seed = seed * 48271 % 2147483647; return seed / 2147483647'),
+    L('W1 = np.array([[rand() - 0.5 for _ in range(12)] for _ in range(6)])  # MLP: 6 -> 12'),
+    L('W2 = np.array([[rand() - 0.5 for _ in range(6)] for _ in range(12)])  # 12 -> 6'),
+    L('W1, W2 = m * W1, m * W2'),
+    [],
+    L('def ln(X):  # layer norm: per row, mean 0 and spread 1'),
+    L('    mu = X.mean(axis=1, keepdims=True); d = X - mu'),
+    L('    return d / np.sqrt((d ** 2).mean(axis=1, keepdims=True) + 1e-5)'),
+    L('def attend(X, Wq, Wk, Wv):'),
+    L('    Q, K, V = X @ Wq, X @ Wk, X @ Wv; sc = s * (Q @ K.T) / np.sqrt(2)'),
+    L('    w = np.exp(sc - sc.max(axis=1, keepdims=True)); w = w / w.sum(axis=1, keepdims=True); return w @ V'),
+    L('def block(X):'),
+    L('    a = ln(X) if layernorm else X'),
+    L('    cat = np.concatenate([attend(a, *h) for h in heads], axis=1)  # (6, 6)'),
+    L('    proj = cat @ (0.5 * np.eye(6)) if attention else 0 * cat  # Wo'),
+    L('    x1 = X + proj if residual else proj'),
+    L('    b = ln(x1) if layernorm else x1'),
+    L('    up = np.maximum(0, b @ W1)  # (6, 12)'),
+    L('    down = up @ W2  # (6, 6)'),
+    L('    return x1 + down if residual else down'),
+    [],
+    L('lens = [np.linalg.norm(X[i])]'),
+    L('for _ in range(depth):'),
+    L('    X = block(X); lens.append(np.linalg.norm(X[i]))'),
+    L('print("shape in", (6, 6), "out", X.shape)'),
+    L('print(f"|{words[i]}| per block:", " ".join(f"{v:.4f}" for v in lens))'),
+    L('print(f"{words[i]} after {depth} blocks:", " ".join(f"{v:.3f}" for v in X[i]))'),
+    L('print(f"final length {lens[-1]:.4f}")'),
+  ];
+}
+function output(R) {
+  return ['shape in (6, 6) out (6, 6)', `|${TOK[S.i]}| per block: ${R.lens.map(v => py(v, 4)).join(' ')}`,
+    `${TOK[S.i]} after ${S.depth} blocks: ${R.final[S.i].map(v => py(v, 3)).join(' ')}`, `final length ${py(R.flen, 4)}`];
+}
+
+function renderTable(R) {
+  const F = S.focus, q = (st, v) => (K.hide(st) ? '?' : v);
+  document.getElementById('tbl').innerHTML = `<tr><th>stage</th><th>shape</th><th>"${TOK[S.i]}" (first 4)</th></tr>` +
+    STAGES.map(([key, name, shp], k) => { const v = stageVec(R, k); return `<tr data-f="${k}"${F === String(k) ? ' class="focus"' : ''} style="cursor:pointer"><td>${name}</td><td>${shp}</td><td>${q(k, v.slice(0, 4).map(x => show(x, 2)).join(', '))}</td></tr>`; }).join('') +
+    `<tr><td>after ${S.depth} blocks</td><td>(6, 6)</td><td id="tblz">${q(8, d4(R.flen))}</td></tr>`;
+  document.getElementById('bw').textContent = TOK[S.i];
+  document.getElementById('bridgez').textContent = K.hide(8) ? '?' : d4(R.flen);
+}
+function renderWalk(R) {
+  const el = document.getElementById('walk'), v3 = v => `(${v.map(x => show(x, 2)).join(', ')})`;
+  if (S.predicting) { el.innerHTML = '<li class="muted">Hidden while you predict. Press Reveal in the lab.</li>'; return; }
+  el.innerHTML = `<li>"${TOK[S.i]}" enters as <span class="mono">${v3(X0[S.i])}</span>, length ${d3(R.lens[0])}.</li>` +
+    `<li>${S.ln ? 'Layer norm gives' : 'Without layer norm it stays'} <span class="mono">${v3(R.B.a[S.i])}</span>; ${S.attn ? 'attention and W_o add' : 'attention is off and adds'} <span class="mono">${v3(R.B.proj[S.i])}</span>.</li>` +
+    `<li>After the first residual: <span class="mono">${v3(R.B.x1[S.i])}</span>. The MLP widens to 12 numbers, ${R.B.up[S.i].filter(x => x > 0).length} of them active after ReLU, and narrows back.</li>` +
+    `<li>Block 1's output: <span class="mono">${v3(R.B.x2[S.i])}</span>. After ${S.depth} block${S.depth > 1 ? 's' : ''} the length is <span class="mono">${d4(R.flen)}</span>.</li>`;
+}
+
+// ---------- section 5: deep stacks ----------
+const dv = document.getElementById('deep');
+const S2 = { k: 12 };
+const cosv = (a, b) => { let d = 0, x = 0, y = 0; a.forEach((v, i) => { d += v * b[i]; x += v * v; y += b[i] * b[i]; }); return x && y ? d / Math.sqrt(x * y) : 0; };
+function sims(res) { const o = { ...S, res: res ? 1 : 0 }; let X = X0.map(r => [...r]); const out = [1]; for (let l = 0; l < 12; l++) { X = block(X, o).x2; out.push(cosv(X[S.i], X0[S.i])); } return out; }
+function renderDeep() {
+  const a = sims(true), b = sims(false), k = S2.k, L0 = 40, R0 = 390, T0 = 20, B0 = 240, X = l => L0 + l / 12 * (R0 - L0), Y = v => B0 - (v + 1) / 2 * (B0 - T0);
+  let h = `<line class="ax" x1="${L0}" x2="${R0}" y1="${B0}" y2="${B0}"/><line class="ax" x1="${L0}" x2="${L0}" y1="${T0}" y2="${B0}"/><line x1="${L0}" x2="${R0}" y1="${Y(0)}" y2="${Y(0)}" stroke="#26292e" stroke-dasharray="3 4"/>`;
+  h += `<text class="tk" x="${L0 - 6}" y="${T0 + 5}" text-anchor="end">1</text><text class="tk" x="${L0 - 6}" y="${Y(0) + 4}" text-anchor="end">0</text><text class="tk" x="${L0 - 6}" y="${B0}" text-anchor="end">−1</text><text class="tk" x="${R0}" y="${B0 + 18}" text-anchor="end">blocks stacked</text><text class="tk" x="${L0 + 6}" y="${T0 + 12}">cosine with the input</text>`;
+  for (const [arr, col, nm, dy] of [[a, CG, 'with residuals', -8], [b, CR, 'without', 16]]) h += `<path d="${arr.slice(0, k + 1).map((v, l) => `${l ? 'L' : 'M'}${f1(X(l))} ${f1(Y(v))}`).join('')}" fill="none" stroke="${col}" stroke-width="2.5"/><circle cx="${f1(X(k))}" cy="${f1(Y(arr[k]))}" r="5" fill="${col}"/><text class="tk" x="${f1(Math.min(X(k) + 8, R0 - 100))}" y="${f1(Y(arr[k]) + dy)}" style="fill:${col}">${nm}</text>`;
+  dv.innerHTML = h;
+  const n = v => `<span class="n">${v}</span>`;
+  document.getElementById('dSentence').innerHTML = `After ${n(k)} block${k === 1 ? '' : 's'}, "${TOK[S.i]}" still points like its input with a cosine of ${n(show(a[k], 2))} with residuals, and ${n(show(b[k], 2))} without. ${k >= 2 ? (Math.abs(b[k] - b[k - 1]) > Math.abs(a[k] - a[k - 1]) * 3 ? 'Without them the vector <mark class="neg">swings</mark> from block to block; with them it changes <mark>gradually</mark>.' : 'With them the direction changes <mark>gradually</mark>.') : ''}`;
+}
+GA.stepper('dPlay', { ms: 6000, steps: 12, frame: t => { S2.k = Math.round(t * 12); renderDeep(); }, end: () => {}, note: () => {
+  const a = sims(true), b = sims(false), k = S2.k;
+  return { title: `${k} blocks`, rows: [['blocks', k, 0], ['cosine, with residuals', a[k], 3, 'mse'], ['cosine, without', b[k], 3]],
+    text: 'Each step adds one more copy of the block.' };
+} });
+
+// ---------- practice ----------
+function renderProblems() {
+  const probs = document.getElementById('probs');
+  if (probs.dataset.built) return;
+  probs.dataset.built = '1';
+  probs.innerHTML = `
+  <div class="prob"><div class="tag">By hand</div>
+    <p>Layer-normalise the vector (1, 2, 3, 6), ignoring the tiny 10⁻⁵.</p>
+    <details><summary>Answer</summary><div class="ans">Mean 3, deviations (−2, −1, 0, 3), variance (4 + 1 + 0 + 9)/4 = 3.5, spread ≈ 1.871. Result ≈ (−1.069, −0.535, 0, 1.604): mean 0, spread 1.</div></details></div>
+  <div class="prob"><div class="tag">Slider challenge</div>
+    <p>Find a depth and MLP scale where the vector's length stays roughly constant from block to block. Predict whether residuals make lengths grow or stay put.</p>
+    <details><summary>Answer</summary><div class="ans">With residuals each block adds a change, so lengths tend to grow slowly with depth; a smaller MLP scale makes the changes smaller. Layer norm keeps what each sub-layer sees at the same scale, but the stream itself can grow, which is why models add a final layer norm.</div></details></div>
+  <div class="prob"><div class="tag">Read the picture</div>
+    <p>With "No attention", "it" ends with the same vector as … which word? Why can it no longer know it refers to the cat?</p>
+    <details><summary>Answer</summary><div class="ans">Without attention no token can read any other: each word goes through only layer norms and its own MLP, so "it" is transformed exactly as it would be in any other sentence. Attention is the only place where context enters.</div></details></div>
+  <div class="prob"><div class="tag">Code reading</div>
+    <p>What shapes do <code>up</code> and <code>down</code> have for a batch of 32 sequences of 128 tokens in GPT-2 small (d_model 768, MLP 3,072)?</p>
+    <details><summary>Answer</summary><div class="ans"><code>up</code>: (32, 128, 3072) and <code>down</code>: (32, 128, 768). The MLP acts on the last axis only, so every token of every sequence is processed the same way, at once.</div></details></div>
+  <div class="prob"><div class="tag">ML</div>
+    <p>Count the weights in one block of GPT-2 small, ignoring biases and layer-norm parameters: attention (Q, K, V and W_o) and the MLP.</p>
+    <details><summary>Answer</summary><div class="ans">Attention: 4 × 768 × 768 ≈ 2.36 million. MLP: 2 × 768 × 3,072 ≈ 4.72 million. About 7.1 million per block, 85 million for 12 blocks, plus 38.6 million in the embedding table: roughly GPT-2 small's 124 million.</div></details></div>
+  <div class="prob"><div class="tag">GenAI</div>
+    <p>An LLM has 32 blocks. When it generates one new token, which parts run for that token, and what does the KV cache save?</p>
+    <details><summary>Answer</summary><div class="ans">The new token goes through all 32 blocks: layer norms, attention, MLP. In attention its query is compared with the keys and values of every earlier token, which were already computed when those tokens were processed, so the KV cache stores them per block instead of recomputing the whole prefix for every new token.</div></details></div>`;
+}
+
+function renderTheory(R) {
+  const set2 = (id, v) => { document.getElementById(id).textContent = v; }, v3 = v => `(${v.map(x => show(x, 2)).join(', ')})`;
+  set2('th-x', v3(X0[S.i])); set2('th-ln', v3(ln(X0)[S.i])); set2('th-shape', `(6, 6) in, (6, 6) out, after ${S.depth} block${S.depth > 1 ? 's' : ''}`);
+  const a = sims(true), b = sims(false); set2('th-nores', show(b[12], 2)); set2('th-res', show(a[12], 2));
+}
+
+// ---------- sliders + kit ----------
+const sliders = [];
+const box1 = document.getElementById('sliders'), box2 = document.getElementById('sliders2');
+const mk = (box, id, label, lo, hi, step, k) => sliders.push(GA.slider({ box, id, label, min: lo, max: hi, step, get: () => S[k], set: v => { S[k] = v; K.changed(); }, before: () => K.markGhost() }));
+const K = GA.labKit({
+  S, id: '7.7', file: 'block.py', nsteps: 9, compute, draw, sentence, steps: STEPS, stepMs: 1300,
+  summary: R => [[`(6, 6) → (6, 6)`, ''], [`|${TOK[S.i]}| ${d3(R.flen)}`, 'big']],
+  codeLines, codeHL: { 0: [3], 1: [16, 17, 18, 23], 2: [19, 20, 21, 24], 3: [25], 4: [26], 5: [27], 6: [12, 28], 7: [13, 29], 8: [30] },
+  focusHL: f => [[3], [23], [24], [25], [26], [27], [28], [29], [30]][+f] || [],
+  output, shown: [0, 0, 0, 0, 0, 0, 0, 0, 99],
+  reset: () => { Object.assign(S, START); S2.k = 12; },
+  atStart: () => KEYS.every(k => S[k] === START[k]),
+  ghost: () => { const R = compute(); return { flen: R.flen, lens: R.lens }; },
+  snap: () => Object.fromEntries(KEYS.map(k => [k, S[k]])), restore: s => { for (const k of KEYS) S[k] = s[k]; },
+  score: () => [compute().flen, 2, 'final length', 'With residuals each block adds a change, so the length usually grows a little per block.'],
+  tol: [0.01, 0.1, 0.4], focusKey: f => f,
+  compare(out) {
+    const m = out.match(/final length (\S+)/), v = m ? m[1] : '', bad = [];
+    for (const [k, id] of Object.entries({ formula: 'mathz', table: 'tblz', bridge: 'bridgez', 'read-out': 'ro3' })) { const t = document.getElementById(id).textContent.replace('−', '-'); if (t !== '?' && t !== v) bad.push(`${k} shows ${t}, Python says ${v}`); }
+    return bad;
+  },
+});
+mk(box1, 's-m', 'MLP scale m', 0, 3, 0.1, 'm');
+mk(box1, 's-i', 'word', 0, 5, 1, 'i');
+mk(box1, 's-depth', 'blocks', 1, 6, 1, 'depth');
+mk(box2, 's-m-2', 'MLP scale m', 0, 3, 0.1, 'm');
+mk(box2, 's-i-2', 'word', 0, 5, 1, 'i');
+const fpick = document.getElementById('fpick');
+fpick.innerHTML = [['res', 'residuals'], ['ln', 'layer norm'], ['attn', 'attention']].map(([k, t]) => `<button class="chip-b" data-pick="${k}" aria-pressed="true">${t}</button>`).join('');
+fpick.addEventListener('click', e => { const b = e.target.closest('[data-pick]'); if (!b) return; K.markGhost(); S[b.dataset.pick] = S[b.dataset.pick] ? 0 : 1; K.changed(); });
+K.nudge(() => {
+  const R = compute(), m2 = Math.round(S.m * 1.1 * 1000) / 1000, l2 = run({ ...S, m: m2 }).lens.slice(-1)[0], ratio = (l2 - R.flen) / (m2 - S.m || 1);
+  return `<div class="nrow"><span>final length now</span><b>${d4(R.flen)}</b></div>
+    <div class="nrow"><span>with the MLP × 1.1</span><b>${d4(l2)}</b></div>
+    <div class="nrow hl"><span>change ÷ change in m</span><b>${S.m ? show(ratio, 4) : 'n/a'}</b></div>
+    <p>A <b>derivative</b> of the whole stack's output length with respect to the MLP's scale. ${S.res ? 'With residuals the MLP only adds to the stream, so a bigger MLP mostly makes the changes bigger.' : 'Without residuals the MLP output is the whole vector, so its scale sets the length directly.'}</p>`;
+});
+K.breakIt('brkRes', () => { S.res = 0; }, (A, B) =>
+  `<b>No residuals.</b> Each block's output replaces its input. "${TOK[S.i]}"'s length goes ${B.lens.map(v => show(v, 2)).join(' → ')}, and section 5 shows its direction drifting away from the input. Deep stacks without residuals forget the word and are very hard to train.`);
+K.breakIt('brkLN', () => { S.ln = 0; }, (A, B) =>
+  `<b>No layer norm.</b> Attention and the MLP now see the raw stream, whose scale changes from block to block: lengths ${B.lens.map(v => show(v, 2)).join(' → ')} against ${A.lens.map(v => show(v, 2)).join(' → ')}. In big models this makes training unstable.`);
+K.breakIt('brkAttn', () => { S.attn = 0; }, (A, B) =>
+  `<b>No attention.</b> Every word now goes through layer norms and its own MLP only, so no word can read any other: "${TOK[S.i]}" has no way to know about "cat". Its final length is ${d4(B.flen)}. Attention is the only place context enters a transformer.`);
+K.start();
+</script>
+</body>
+</html>
