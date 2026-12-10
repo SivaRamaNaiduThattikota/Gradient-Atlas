@@ -73,7 +73,7 @@ window.ROADMAP = [
       'Multiply 50 small probabilities and watch the number vanish; take logs and it stays readable.'],
     ['5.4', 'Cross-entropy', 'The loss for classification, and its neat gradient p − y.', 'lessons/5-4-cross-entropy.html',
       'The loss curve spikes as a confident prediction turns wrong.'],
-    ['5.5', 'Upgrade the digits MLP', 'Ten classes with softmax and cross-entropy.', null,
+    ['5.5', 'Upgrade the digits MLP', 'Ten classes with softmax and cross-entropy.', 'lessons/5-5-digits-softmax.html',
       'A live confusion matrix fills in as the network trains.'],
   ]},
   { part: 6, title: 'From NumPy to', accent: 'frameworks', blurb: 'Your network, rebuilt in PyTorch and TensorFlow.', lessons: [
