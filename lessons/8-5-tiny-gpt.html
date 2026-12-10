@@ -1,0 +1,603 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>8.5 Training a tiny GPT · Gradient Atlas</title>
+<meta name="description" content="A character-level GPT with 112 numbers, trained in NumPy on one sentence. Watch the loss fall and its own text turn from 'tee eeee' into 'the cat ate the cat'.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <a class="brand" href="../index.html">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 5 Q13 34 24 5" fill="none" stroke="#ffc53d" stroke-width="2.2" stroke-linecap="round"/><circle cx="13" cy="15.6" r="3.4" fill="#edeef0"/></svg>
+    Gradient <em>Atlas</em>
+  </a>
+  <a class="crumb" href="../index.html#map">All lessons ›</a>
+</header>
+
+<section class="hero">
+  <div class="kicker">Part 8 · A tiny GPT from scratch</div>
+  <h1>Training a tiny <em>GPT</em></h1>
+  <p class="lede">Everything so far, in one program. Characters become ids (8.1), ids become embeddings plus learned position vectors (8.2), causal attention mixes them (7.5, 8.3), a residual keeps the input (8.4), and an output layer turns each position into next-character probabilities. The loss is next-token cross-entropy, the gradients are worked out by hand as in 2.8, and gradient descent does the rest. The model has 112 numbers and reads one sentence. At first it writes "tee eeee"; a few hundred steps later it writes "the cat ate the cat".</p>
+  <div class="meta">
+    <div><b>Time</b><span>40 min</span></div>
+    <div><b>Level</b><span>After 8.4</span></div>
+    <div class="wide"><b>You will be able to</b><span>trace a GPT's forward pass and backward pass in NumPy, read its training curve, and generate text from it one character at a time</span></div>
+  </div>
+</section>
+
+<h2>1 · <em>Definition</em></h2>
+<div class="card defn">
+  <p>A <b>GPT</b> (generatively pre-trained transformer) is a stack of causal transformer blocks between an embedding layer and an output layer, trained on next-token prediction. To <b>generate</b>, it reads the text so far, picks a next token from its output probabilities, appends it, and repeats.</p>
+  <p>This lab's GPT has one block with one attention head and no MLP or LayerNorm, so every line fits on screen: a context of 4 characters, vectors of 4 numbers, a 6-character vocabulary, and 112 parameters. It picks the most likely next character each time, which is called <b>greedy</b> decoding.</p>
+  <p class="muted"><code>X = E[x] + P,   H = X + softmax(mask(Q Kᵀ / √d)) V,   p = softmax(H W_o),   loss = mean of −ln p(next)</code></p>
+</div>
+
+<h2>2 · Prerequisite <em>check</em></h2>
+<details><summary>From 8.3: a training text of 20 windows, each 4 tokens long. How many next-token predictions does one pass score?</summary><div class="ans">20 × 4 = 80: every position of every window predicts the token after it, all in one forward pass, thanks to the causal mask.</div></details>
+<details><summary>From 5.4: what is the derivative of softmax plus cross-entropy with respect to the logits?</summary><div class="ans">p − y: the predicted probabilities minus the one-hot target. It is the first line of every backward pass in this lesson.</div></details>
+
+<h2>3 · Every <em>symbol</em>, from scratch</h2>
+<div class="symbols">
+  <div class="sym"><div class="glyph">E</div><div><h3>Token embeddings</h3><div class="say">say "E"</div><p class="muted" style="margin:4px 0 0">6 rows of 4: one vector per character.</p><div class="bi">a dimension table</div></div></div>
+  <div class="sym"><div class="glyph">P</div><div><h3>Position embeddings</h3><div class="say">say "P"</div><p class="muted" style="margin:4px 0 0">4 rows of 4, learned, one per position in the window.</p><div class="bi">a lookup by row number</div></div></div>
+  <div class="sym"><div class="glyph">H</div><div><h3>Hidden state</h3><div class="say">say "H"</div><p class="muted" style="margin:4px 0 0">X plus attention's output: the residual stream.</p><div class="bi">opening balance + movement</div></div></div>
+  <div class="sym"><div class="glyph">W_o</div><div><h3>Output layer</h3><div class="say">say "W out"</div><p class="muted" style="margin:4px 0 0">4 × 6: turns each H row into 6 logits.</p><div class="bi">a scoring formula</div></div></div>
+  <div class="sym"><div class="glyph">η</div><div><h3>Learning rate</h3><div class="say">say "eta"</div><p class="muted" style="margin:4px 0 0">How far each gradient step moves the 112 numbers.</p><div class="bi">the step size</div></div></div>
+  <div class="sym"><div class="glyph">argmax</div><div><h3>Greedy pick</h3><div class="say">say "arg max"</div><p class="muted" style="margin:4px 0 0">The character with the highest probability.</p><div class="bi">TOPN(1)</div></div></div>
+</div>
+
+<h2>4 · The <em>lab</em></h2>
+<p class="muted">The training text is "the cat ate the hat ", read in windows of 4 characters that wrap around. Top: the text with one window and its targets. Middle left: the training loss. Middle right: what the model thinks comes after "the ", before training (outlines) and after. Bottom: text the trained model writes by itself, starting from "t". Press › to go through one training run step by step.</p>
+
+<div class="lab lab2">
+  <div class="left card">
+    <p class="sentence" id="sentence" aria-live="polite"></p>
+    <div class="stage"><svg class="plot plane viz big" id="viz" style="--voff:470px;--vasp:2.05" viewBox="0 0 820 400" role="img" aria-label="The training text, the loss curve, the next-character probabilities after 'the ', and the model's own generated text"></svg></div>
+    <div class="lossro mini">
+      <div class="mae"><span>loss at epoch 0</span><b id="ro1"></b></div>
+      <div class="mae"><span>p("c" after "the ")</span><b id="ro2"></b></div>
+      <div class="mse"><span>loss after training</span><b id="ro3"></b><i id="ro3G"></i></div>
+    </div>
+    <div class="ctrl" style="margin-top:12px">
+      <button class="primary" id="play">Play</button>
+      <button id="prev" aria-label="Previous step">‹</button>
+      <button id="next" aria-label="Next step">›</button>
+      <button id="reset" class="ghost" aria-label="Reset to the starting values">↺ Reset</button>
+      <div class="dots" id="dots"></div>
+    </div>
+    <div class="sliders two" id="sliders" style="margin-top:12px"></div>
+  </div>
+
+  <div class="right"><div class="rin">
+    <div class="math" id="math" aria-label="The model's pieces, the loss before and after training and the next-character probabilities"></div>
+    <div class="stepcard" id="stepCard" aria-live="polite"><div class="sc-h" id="stepHead"></div><div class="sc-b" id="stepBody"></div></div>
+    <details class="allsteps" id="allSteps"><summary>All 8 steps</summary><ol class="steps" id="steps" aria-label="Every step and what it gives"></ol></details>
+    <div class="tools">
+      <div class="tabs" role="tablist">
+        <button role="tab" class="tab-b" data-tab="t-pred" aria-selected="true">Predict</button>
+        <button role="tab" class="tab-b" data-tab="t-nudge" aria-selected="false">Nudge</button>
+        <button role="tab" class="tab-b" data-tab="t-break" aria-selected="false">Break it</button>
+        <button class="i-btn" data-note="n-tools" aria-label="What these tools are for">i</button>
+      </div>
+      <div class="i-note" id="n-tools" hidden>
+        <span class="t">How to use the lab</span>
+        <ul>
+          <li><b>Predict, then reveal:</b> press "Hide the results and guess", estimate the loss after training, then press Reveal. It starts near ln 6 ≈ 1.79.</li>
+          <li><b>Tap to follow:</b> tap a character in the math or the table to light up its bar and its places in the text.</li>
+          <li><b>Nudge:</b> add 0.1 to the learning rate and see how the final loss moves.</li>
+          <li><b>Break it:</b> "η = 3", "No attention" and "No positions" blow training up or take a piece of the model away. Undo restores your values.</li>
+          <li><b>Ghost trail:</b> while you slide, the old loss curve and the old text stay faintly, and "was …" shows the old final loss.</li>
+        </ul>
+      </div>
+      <div class="tab-p" id="t-pred" role="tabpanel">
+        <p class="muted">Set the learning rate and the epochs, then hide the results and estimate the final loss.</p>
+        <div class="tool-row" id="predIdle"><button class="ghost" id="predStart">Hide the results and guess</button></div>
+        <div class="tool-row" id="predAsk" hidden>
+          <label for="guess" class="muted">loss after training</label>
+          <input class="numin wide" id="guess" type="number" step="0.01" placeholder="0.00">
+          <button class="primary" id="predReveal">Reveal</button>
+        </div>
+        <p class="live" id="predOut" aria-live="polite"></p>
+      </div>
+      <div class="tab-p" id="t-nudge" role="tabpanel" hidden>
+        <p class="muted">Add 0.1 to η, train again from the same start, and measure the change in the final loss.</p>
+        <div class="tool-row"><button class="primary" id="nudgeGo">Nudge η +0.1</button><button class="ghost" id="nudgeUndo" hidden>↺ Undo nudge</button></div>
+        <div class="nudge-out" id="nudgeOut" aria-live="polite"></div>
+      </div>
+      <div class="tab-p" id="t-break" role="tabpanel" hidden>
+        <p class="muted">Take the model apart.</p>
+        <div class="tool-row">
+          <button class="ghost brk" id="brkLr">η = 3</button>
+          <button class="ghost brk" id="brkAttn">No attention</button>
+          <button class="ghost brk" id="brkPos">No positions</button>
+          <button class="ghost" id="brkUndo" hidden>Undo</button>
+        </div>
+        <p class="live" id="brkOut" aria-live="polite"></p>
+      </div>
+    </div>
+    <div class="editor" id="editor">
+      <div class="bar"><span class="tab">tiny_gpt.py</span><span class="sp"></span><button id="edit">Edit</button><button class="i-btn" data-note="n-code" aria-label="About this code">i</button></div>
+      <div class="i-note" id="n-code" hidden>
+        <span class="t">Reading this code</span>
+        <ul>
+          <li><b>init</b> fills each matrix from a simple formula instead of random numbers, so the page and real Python start from exactly the same model.</li>
+          <li><b>forward</b> is the whole GPT: embeddings plus positions, causal attention, the residual, and the output softmax. It works on all 20 windows at once.</li>
+          <li><b>The backward pass</b> is the chain rule written out, from p − y at the top down to the embeddings. Each <b>dW</b> has the same shape as its <b>W</b>.</li>
+          <li><b>sample</b> feeds the model its own output: the last 4 characters in, the most likely next one out, 19 times.</li>
+        </ul>
+      </div>
+      <pre id="code"></pre>
+      <textarea id="area" hidden spellcheck="false" autocapitalize="off" aria-label="Edit the Python code"></textarea>
+    </div>
+    <div class="term">
+      <div class="bar"><span>Terminal</span><span class="sp"></span><button id="runpy">Run in real Python</button><button class="i-btn" data-note="n-py" aria-label="How the real Python works">i</button></div>
+      <div class="i-note" id="n-py" hidden>
+        <span class="t">How "Run in real Python" works</span>
+        <ul>
+          <li><b>Pyodide is Python compiled to WebAssembly</b>, running inside the page with NumPy. Training takes a few seconds there.</li>
+          <li><b>It runs the exact code in the editor</b> and compares the output with the terminal line by line.</li>
+        </ul>
+        <p><b>Checked before publishing too:</b> the build runs this code for the starting values and 30 random settings, and every printed digit must match.</p>
+      </div>
+      <pre id="term"></pre>
+      <div class="check" id="check">Numbers above are computed live. Press "Run in real Python" to check them yourself.</div>
+    </div>
+    <div class="card">
+      <h3 style="display:flex;justify-content:space-between;align-items:center">What comes after "the "? <button class="i-btn" data-note="n-tbl" aria-label="About the table">i</button></h3>
+      <div class="i-note" id="n-tbl" hidden>
+        <span class="t">Why a table?</span>
+        <p>The model's probability for each of the 6 characters at the last position of the window "the ", before and after training. In the training text "the " is followed by "c" once and by "h" once.</p>
+      </div>
+      <div class="tblwrap"><table id="tbl"></table></div>
+    </div>
+  </div></div>
+</div>
+
+<h2>5 · See the math: from noise to <em>words</em></h2>
+<p>The same training run, 600 epochs long, paused every 50. Top: the loss so far. Bottom: what the model writes at that moment, starting from the character you choose. Early on it repeats the most common character. Then it learns which characters follow which, then whole words, then the order of the words. It never learns the sentence perfectly: after "the " it cannot know whether "cat" or "hat" comes, because 4 characters of context do not reach back far enough.</p>
+<div class="card slope">
+  <p class="sentence" id="cSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="story" viewBox="0 0 400 300" role="img" aria-label="The loss curve and the model's own text at one point of training"></svg>
+  <div class="sliders two" id="sliders2"></div>
+  <div class="vplay-row"><button class="primary vplay" id="cPlay">▶ Play: train</button><button class="vstep" data-for="cPlay" data-dir="-1" aria-label="Step back">‹</button><button class="vstep" data-for="cPlay" data-dir="1" aria-label="Step forward">›</button><button class="ghost reset2" aria-label="Reset to the starting values">↺ Reset</button></div>
+  <div style="margin-top:12px"><button class="i-btn" data-note="n-story" aria-label="Why the text repeats">i</button> <span class="muted" style="font-size:calc(14px * var(--ts))">Why does the text repeat itself?</span></div>
+  <div class="i-note" id="n-story" hidden>
+    <span class="t">Greedy decoding loops</span>
+    <p>Each next character depends only on the last 4, and greedy decoding always takes the top choice. So as soon as the same 4 characters come back, the same continuation follows, and the text cycles: "the cat ate the cat ate…". Large models loop the same way under greedy decoding. Sampling from the probabilities instead of taking the top one, the subject of 8.6, breaks the loop.</p>
+  </div>
+</div>
+
+<h2>6 · Theory, in <em>depth</em></h2>
+<p class="muted">Open any card for the full story. Every number in them is computed from your sliders.</p>
+<div class="th-bar"><button class="ghost xall" data-scope="th85">Expand all</button></div>
+<div class="theory" id="th85">
+<details class="th"><summary><b>The whole model</b><span>112 numbers</span></summary>
+<div class="thb">
+<p>E has 6 × 4 = 24 numbers, P 4 × 4 = 16, W_q, W_k and W_v 16 each, and W_o 4 × 6 = 24: <span class="mono" id="th-n"></span> in total. GPT-2 small has the same parts at a different size: 50,257 tokens, 1,024 positions, vectors of 768, 12 blocks with 12 heads and an MLP each, 124 million numbers. The training loop is the same.</p>
+</div></details>
+<details class="th"><summary><b>Why the loss stops above 0</b><span>Two right answers</span></summary>
+<div class="thb">
+<p>"the " is followed by "c" in one place and by "h" in the other, and the window cannot see further back. The best possible answer is about half and half, and the trained model gives <span class="mono" id="th-ch"></span>. A loss of 0 would need probability 1 on both, which is impossible. Real language is full of such forks, which is why language models end training with a loss well above 0.</p>
+</div></details>
+<details class="th"><summary><b>What attention does here</b><span>Looking back in the window</span></summary>
+<div class="thb">
+<p>Without attention, each position could only use its own character, so after "e" it could not tell "the" from "ate". With attention it can read the earlier characters of the window. For the window "the ", the last position spreads its attention as <span class="mono" id="th-att"></span> over "t", "h", "e" and " " after training.</p>
+</div></details>
+<details class="th"><summary><b>The backward pass is the chain rule</b><span>No magic in autograd</span></summary>
+<div class="thb">
+<p>The code starts from p − y, divided by the 80 predictions, and works down: through W_o, through the residual (where the gradient splits and both paths add up), through attention's weighted sum, through softmax, into W_q, W_k and W_v, and finally into the embedding rows that were used. Frameworks do the same work automatically (6.1). After epoch 0 the biggest single gradient here is <span class="mono" id="th-g"></span>.</p>
+</div></details>
+<details class="th"><summary><b>What was left out</b><span>And why it matters at scale</span></summary>
+<div class="thb">
+<p>This GPT has no MLP, no LayerNorm, one head and one block, and it trains on all its data at once with plain gradient descent. Real GPTs add all of those, train on random mini-batches (3.3) with AdamW (3.6), warm up the learning rate and clip gradients. None of it changes the idea; it is what makes the idea work with billions of numbers.</p>
+</div></details>
+<details class="th"><summary><b>Memorising, not understanding</b><span>One sentence of data</span></summary>
+<div class="thb">
+<p>With one sentence, the best this model can do is memorise it. It has no idea what a cat is. The same objective, applied to trillions of tokens with billions of parameters, forces a model to compress patterns of grammar, facts and reasoning, because memorising is no longer possible. That jump in scale, not a different algorithm, is the difference between this lab and a chatbot.</p>
+</div></details>
+</div>
+
+<h2>7 · Step by step, in <em>words</em></h2>
+<ol id="walk" class="walk"></ol>
+
+<h2>8 · The Power BI / SQL <em>bridge</em></h2>
+<p>A GROUP BY over (character, next character) gives you a counting model that only looks one character back. The GPT does better because attention reads the whole window, but its training data looks the same: a table of positions, each with its next character.</p>
+<div class="bridge">
+  <pre><span class="c">-- SQL: the one-character-back model you could build without training</span>
+SELECT cur, nxt, COUNT(*) * 1.0 / SUM(COUNT(*)) OVER (PARTITION BY cur) AS p
+FROM (SELECT ch AS cur, LEAD(ch) OVER (ORDER BY pos) AS nxt FROM text_chars) t
+WHERE nxt IS NOT NULL
+GROUP BY cur, nxt;</pre>
+  <pre><span class="c">-- DAX: share of each next character after the selected one</span>
+P Next = DIVIDE ( COUNTROWS ( Pairs ), CALCULATE ( COUNTROWS ( Pairs ), ALL ( Pairs[Next] ) ) )</pre>
+</div>
+<p class="muted" style="margin-top:10px">The trained GPT's loss is <b class="mono" id="bridgez"></b>, the same as the terminal.</p>
+
+<h2>9 · Common <em>mistakes</em></h2>
+<ul class="tight">
+  <li><b>Reading a low training loss as intelligence.</b> On one sentence, a low loss means it memorised the sentence.</li>
+  <li><b>A learning rate that is too big.</b> The loss jumps, then overflows to inf and nan, and every parameter is lost.</li>
+  <li><b>Forgetting that the gradient splits at the residual.</b> dX gets dH directly and through attention, and the two add up.</li>
+</ul>
+
+<h2>10 · Where this shows up in <em>ML</em></h2>
+<ul class="tight">
+  <li><b>nanoGPT and minGPT</b> are this lab scaled up: a few hundred lines of PyTorch that train real GPT-2-sized models.</li>
+  <li><b>Pre-training</b> large models is this loop on clusters of GPUs for weeks, with the loss curve watched the same way.</li>
+  <li><b>Fine-tuning</b> (8.7) starts from trained weights instead of the init formula and continues the same loop on new text.</li>
+</ul>
+
+<h2>11 · Practice <em>problems</em></h2>
+<div id="probs"></div>
+
+<h2>12 · Interview <em>questions</em></h2>
+<details><summary>Walk through one training step of a GPT.</summary><div class="ans">Take a batch of token sequences. Look up each token's embedding and add the position embedding. Run the blocks: in each, causal self-attention with a residual, then an MLP with a residual, each with LayerNorm. Apply a final LayerNorm and the output projection to get logits for every position, softmax them, and compute the average cross-entropy against the next tokens. Backpropagate: the gradient at the logits is p − y over the number of predictions, and the chain rule carries it through the output layer, the residuals, the MLPs, attention's weighted sum and softmax, into every weight matrix and the embedding rows used. Then the optimiser updates every parameter, usually AdamW with a scheduled learning rate and gradient clipping.</div></details>
+<details><summary>Why does greedy decoding produce repetitive text, and what is used instead?</summary><div class="ans">Greedy decoding always picks the most likely next token, so the output is a deterministic function of the context. Once a recent stretch of text repeats, the same continuation follows and the model falls into a loop, and it also never produces less likely but better continuations. Instead, models sample from the predicted distribution, usually reshaped with a temperature and cut with top-k or top-p, or use beam search for tasks with one right answer, plus repetition penalties.</div></details>
+
+<h2>13 · <em>Recap</em></h2>
+<ul class="tight">
+  <li>A GPT: embeddings plus positions, causal attention with a residual, an output softmax, trained on next-token cross-entropy.</li>
+  <li>The backward pass is the chain rule from p − y down to the embeddings. The loss falls from ln 6 towards the limit the data allows.</li>
+  <li>Greedy decoding takes the top token and loops. Next: sampling, and the knobs that control it.</li>
+</ul>
+
+<nav class="lnav" id="lnav" aria-label="Lesson navigation"></nav>
+</div>
+
+<script src="../roadmap.js"></script>
+<script src="../assets/lab.js"></script>
+<script>
+const { py, show, tok: T } = GA;
+const TEXT = 'the cat ate the hat ', VOC = [...new Set(TEXT)].sort(), V = VOC.length, TT = 4, DD = 4, EMAX = 600;
+const IDS = [...(TEXT + TEXT)].map(c => VOC.indexOf(c)), NW = TEXT.length, MM = NW * TT;
+const XS = Array.from({ length: NW }, (_, n) => IDS.slice(n, n + TT)), YS = Array.from({ length: NW }, (_, n) => IDS.slice(n + 1, n + TT + 1));
+const START = { lr: 1.0, ep: 400, pos: true, attn: true };
+const S = { ...START };
+const KEYS = Object.keys(START);
+const CA = '#ffc53d', CB = '#70b8ff', CC = '#d19dff', CW = '#edeef0', CR = '#e5484d', CG = '#71d083';
+const pf = (v, dg) => (Number.isNaN(v) ? 'nan' : v === Infinity ? 'inf' : v === -Infinity ? '-inf' : py(v, dg));
+const sf = (v, dg) => pf(v, dg).replace('-', '−');
+const d3 = v => sf(v, 3), d4 = v => sf(v, 4);
+const seqsum = a => { let r = a[0]; for (let i = 1; i < a.length; i++) r += a[i]; return r; };   // numpy, under 8 items
+function npsum(a) {   // numpy's pairwise sum of a contiguous float64 array
+  const n = a.length;
+  if (n < 8) { let r = 0; for (const v of a) r += v; return r; }
+  if (n <= 128) { const r = a.slice(0, 8); let i = 8; for (; i < n - (n % 8); i += 8) for (let j = 0; j < 8; j++) r[j] += a[i + j]; let res = ((r[0] + r[1]) + (r[2] + r[3])) + ((r[4] + r[5]) + (r[6] + r[7])); for (; i < n; i++) res += a[i]; return res; }
+  let n2 = Math.floor(n / 2); n2 -= n2 % 8; return npsum(a.slice(0, n2)) + npsum(a.slice(n2));
+}
+const npmax = r => { let m = r[0]; for (const v of r) { if (Number.isNaN(v)) return NaN; if (v > m) m = v; } return m; };
+const argmax = r => { let b = 0; for (let i = 0; i < r.length; i++) { if (Number.isNaN(r[i])) return i; if (r[i] > r[b]) b = i; } return b; };
+const softmax = r => { const m = npmax(r), e = r.map(v => GA.npexp(v - m)), t = seqsum(e); return e.map(v => v / t); };
+const mm = (A, B) => A.map(r => B[0].map((_, j) => { let s = 0; for (let q = 0; q < r.length; q++) s += r[q] * B[q][j]; return s; }));
+const tr = A => A[0].map((_, j) => A.map(r => r[j]));
+const oh = id => VOC.map((_, v) => (v === id ? 1 : 0));
+const init = (r, c, s) => Array.from({ length: r }, (_, i) => Array.from({ length: c }, (_, j) => (((i * c + j) * 7 + s) % 11 - 5) / 20));
+const NAMES = ['E', 'P', 'Wq', 'Wk', 'Wv', 'Wo'];
+// the model in the editor, line for line
+function forward(W, x, pos, attn) {
+  const t = x[0].length;
+  const X = x.map(w => mm(w.map(oh), W.E).map((r, ti) => r.map((v, k) => v + pos * W.P[ti][k])));
+  const q = X.map(m => mm(m, W.Wq)), k = X.map(m => mm(m, W.Wk)), v = X.map(m => mm(m, W.Wv));
+  const A = X.map((_, n) => mm(q[n], tr(k[n])).map((r, i) => softmax(r.map((s, j) => (j <= i ? s / 2 : -Infinity)))));
+  const H = X.map((m, n) => { const av = mm(A[n], v[n]); return m.map((r, i) => r.map((val, kk) => val + attn * av[i][kk])); });
+  return { X, q, k, v, A, H, p: H.map(m => mm(m, W.Wo).map(softmax)) };
+}
+function sample(W, pos, attn, start = 't') {
+  const out = [VOC.indexOf(start)];
+  for (let s = 0; s < 19; s++) { const w = out.slice(-TT), F = forward(W, [w], pos, attn); out.push(argmax(F.p[0][w.length - 1])); }
+  return out.map(i => VOC[i]).join('');
+}
+const after = (W, pos, attn) => { const F = forward(W, [[...'the '].map(c => VOC.indexOf(c))], pos, attn); return { p: F.p[0][3], a: F.A[0][3] }; };
+const MEMO = new Map();
+function train(lr, pos, attn) {
+  const key = `${lr}|${pos}|${attn}`;
+  if (MEMO.has(key)) return MEMO.get(key);
+  let W = { E: init(V, DD, 1), P: init(TT, DD, 2), Wq: init(DD, DD, 3), Wk: init(DD, DD, 4), Wv: init(DD, DD, 5), Wo: init(DD, V, 6) };
+  const losses = [], snaps = [], p1 = pos ? 1 : 0, a1 = attn ? 1 : 0;
+  let g0 = 0;
+  for (let ep = 0; ep <= EMAX; ep++) {
+    const F = forward(W, XS, p1, a1);
+    const L = []; F.p.forEach((pn, n) => pn.forEach((r, t) => L.push(-Math.log(r[YS[n][t]]))));
+    losses.push(npsum(L) / MM);
+    if (ep % 50 === 0) snaps.push(W);
+    if (ep === EMAX) break;
+    const g = F.p.map((pn, n) => pn.map((r, t) => r.map((val, c) => (c === YS[n][t] ? val - 1 : val) / MM)));
+    const dWo = mm(tr(F.H.flat()), g.flat()), dH = g.map(m => mm(m, tr(W.Wo)));
+    const da = dH.map(m => m.map(r => r.map(x => a1 * x)));
+    const dA = da.map((m, n) => mm(m, tr(F.v[n]))), dv = F.A.map((m, n) => mm(tr(m), da[n]));
+    const dS = F.A.map((An, n) => An.map((r, i) => { const s = seqsum(r.map((a, j) => dA[n][i][j] * a)); return r.map((a, j) => a * (dA[n][i][j] - s) / 2); }));
+    const dq = dS.map((m, n) => mm(m, F.k[n])), dk = dS.map((m, n) => mm(tr(m), F.q[n]));
+    const Xf = tr(F.X.flat());
+    const dWq = mm(Xf, dq.flat()), dWk = mm(Xf, dk.flat()), dWv = mm(Xf, dv.flat());
+    const tq = tr(W.Wq), tk = tr(W.Wk), tv = tr(W.Wv);
+    const dX = dH.map((m, n) => { const a = mm(dq[n], tq), b = mm(dk[n], tk), c = mm(dv[n], tv); return m.map((r, i) => r.map((val, kk) => val + a[i][kk] + b[i][kk] + c[i][kk])); });
+    const dE = mm(tr(XS.flat().map(oh)), dX.flat());
+    const dP = Array.from({ length: TT }, (_, t) => Array.from({ length: DD }, (_, kk) => { let s = 0; for (let n = 0; n < NW; n++) s += dX[n][t][kk]; return p1 * s; }));
+    const G = { E: dE, P: dP, Wq: dWq, Wk: dWk, Wv: dWv, Wo: dWo };
+    if (ep === 0) g0 = Math.max(...NAMES.flatMap(nm => G[nm].flat().map(Math.abs)));
+    W = Object.fromEntries(NAMES.map(nm => [nm, W[nm].map((r, i) => r.map((val, j) => val - lr * G[nm][i][j]))]));
+  }
+  const res = { losses, snaps, g0 };
+  MEMO.set(key, res);
+  if (MEMO.size > 60) MEMO.delete(MEMO.keys().next().value);
+  return res;
+}
+function compute(lr = S.lr) {
+  const run = train(lr, S.pos, S.attn), pn = S.pos ? 1 : 0, an = S.attn ? 1 : 0, Wt = run.snaps[S.ep / 50], W0 = run.snaps[0];
+  const prints = run.snaps.slice(0, S.ep / 50 + 1).map((W, i) => ({ ep: i * 50, loss: run.losses[i * 50], text: sample(W, pn, an) }));
+  const aT = after(Wt, pn, an), a0 = after(W0, pn, an);
+  return { run, prints, l0: run.losses[0], lend: run.losses[S.ep], pend: aT.p, att: aT.a, p0: a0.p, text: prints[prints.length - 1].text };
+}
+const LAST = 7;
+const kNow = () => (K.live() ? S.step : LAST);
+
+// ---------- the picture ----------
+const svg = document.getElementById('viz');
+const f1 = v => v.toFixed(1);
+const pop = (st, i = 0) => (S.fresh === st ? ` class="pop" style="animation-delay:${i * 30}ms"` : '');
+const shown = c => (c === ' ' ? '␣' : c);
+function charRow(str, x, y, w, { hl = null, col = CW, fade = 1, lit = null } = {}) {
+  let h = '';
+  [...str].forEach((c, i) => {
+    const on = hl && i >= hl[0] && i < hl[1], li = lit !== null && c === VOC[lit];
+    h += `<g opacity="${fade}"><rect x="${f1(x + i * w)}" y="${y}" width="${f1(w - 3)}" height="24" rx="4" fill="${on ? '#2a2414' : '#161b22'}" stroke="${on ? CA : li ? CW : '#26292e'}"/><text x="${f1(x + i * w + (w - 3) / 2)}" y="${y + 17}" text-anchor="middle" style="font:600 13px var(--mono);fill:${li ? CA : c === ' ' ? '#5a6169' : col}">${shown(c)}</text></g>`;
+  });
+  return h;
+}
+function draw(R) {
+  const H = S.predicting, s = kNow(), F = S.focus, fi = F === null ? null : +F;
+  const g = S.ghost && !H && !K.live() && S.ghost.lend !== R.lend ? S.ghost : null;
+  let h = `<text class="lab-t" x="14" y="16">training text</text>`;
+  h += charRow(TEXT, 14, 24, 39.4, { hl: s >= 1 ? [0, 4] : null, lit: fi });
+  if (s >= 1) h += `<g${pop(1)}>${charRow(TEXT.slice(1, 5), 14 + 39.4, 52, 39.4, { col: CG })}<text class="tk" x="${14 + 5 * 39.4 + 6}" y="68" style="fill:${CG}">targets: the same window, one step on · 20 windows, 80 predictions</text></g>`;
+  // loss curve
+  const L0 = 52, R0 = 400, T0 = 112, B0 = 262, top = 2, X = e => L0 + e / EMAX * (R0 - L0), Y = l => B0 - Math.min(top, Number.isFinite(l) ? l : top) / top * (B0 - T0);
+  h += `<text class="lab-t" x="14" y="100">training loss</text><line class="ax" x1="${L0}" x2="${R0}" y1="${B0}" y2="${B0}"/><line class="ax" x1="${L0}" x2="${L0}" y1="${T0}" y2="${B0}"/>`;
+  for (const l of [0, 1, 2]) h += `<text class="tk" x="${L0 - 6}" y="${f1(Y(l) + 4)}" text-anchor="end">${l}</text>`;
+  h += `<text class="tk" x="${R0}" y="${B0 + 16}" text-anchor="end">epoch ${EMAX}</text><text class="tk" x="${L0}" y="${B0 + 16}">0</text>`;
+  if (s >= 2) h += `<line x1="${L0}" x2="${R0}" y1="${f1(Y(Math.log(6)))}" y2="${f1(Y(Math.log(6)))}" stroke="#5a6169" stroke-dasharray="4 3"/><text class="tk" x="${R0}" y="${f1(Y(Math.log(6)) - 5)}" text-anchor="end">ln 6, guessing</text>`;
+  if (s >= 4 && !H) h += `<circle${pop(4)} cx="${L0}" cy="${f1(Y(R.l0))}" r="5" fill="${CC}"/>`;
+  if (g && s >= 6) h += `<path d="${g.curve}" fill="none" stroke="${CW}" stroke-width="1.5" opacity=".3"/>`;
+  if (s >= 6 && !H) { const c = R.run.losses.slice(0, S.ep + 1).map((l, e) => `${e ? 'L' : 'M'}${f1(X(e))} ${f1(Y(l))}`).join(''); h += `<path${pop(6)} d="${c}" fill="none" stroke="${CC}" stroke-width="2.5"/><circle cx="${f1(X(S.ep))}" cy="${f1(Y(R.lend))}" r="5" fill="${CA}"/><text class="tk" x="${f1(Math.min(X(S.ep) + 8, R0 - 40))}" y="${f1(Y(R.lend) - 8)}" style="fill:${CW}">${d3(R.lend)}</text>`; }
+  // after "the "
+  const BX = 470, bw = 50, bh = 120, BY = 112;
+  h += `<text class="lab-t" x="${BX}" y="100">after "the ", next character</text><line class="ax" x1="${BX}" x2="${BX + V * (bw + 6)}" y1="${BY + bh}" y2="${BY + bh}"/>`;
+  VOC.forEach((c, i) => {
+    const x = BX + i * (bw + 6), lit = fi === i, p0 = R.p0[i], p1 = R.pend[i], ok = Number.isFinite(p1);
+    h += `<text x="${x + bw / 2}" y="${BY + bh + 16}" text-anchor="middle" style="font:600 13px var(--mono);fill:${lit ? CA : CW}">${shown(c)}</text>`;
+    if (s >= 3) h += `<rect${pop(3, i)} x="${x}" y="${f1(BY + bh - p0 * bh)}" width="${bw}" height="${f1(Math.max(1, p0 * bh))}" rx="3" fill="none" stroke="#8b8d98" stroke-dasharray="3 2"/>`;
+    if (s >= 6 && !H) h += `<rect${pop(6, i)} x="${x + 6}" y="${f1(BY + bh - (ok ? p1 : 0) * bh)}" width="${bw - 12}" height="${f1(Math.max(1, (ok ? p1 : 0) * bh))}" rx="3" fill="${lit ? CA : c === 'c' || c === 'h' ? CB : '#5a6169'}"/><text x="${x + bw / 2}" y="${f1(BY + bh - (ok ? p1 : 0) * bh - 5)}" text-anchor="middle" style="font:600 10px var(--mono);fill:#b0b4ba">${sf(p1, 2)}</text>`;
+  });
+  if (s >= 5 && s < 6 && !H) h += `<text${pop(5)} class="tk" x="${BX}" y="${BY + bh + 34}" style="fill:${CW}">largest gradient at epoch 0: ${show(R.run.g0, 4)}</text>`;
+  // the model's own text
+  h += `<line class="ax" x1="14" x2="806" y1="290" y2="290"/><text class="lab-t" x="14" y="314">the model writes, starting from "t"${s >= 7 && !H ? `, after ${S.ep} epochs` : ''}</text>`;
+  if (s >= 7 && !H) { h += `<g${pop(7)}>${charRow(R.text, 14, 326, 39.4, { col: CA, lit: fi })}</g>`; if (g) h += charRow(g.text, 14, 356, 39.4, { fade: 0.3 }); }
+  else if (s >= 3 && !H) h += charRow(R.prints[0].text, 14, 326, 39.4, { fade: 0.6 }) + `<text class="tk" x="14" y="372">before training: the start formula writes this</text>`;
+  else if (H) h += `<text class="tk" x="14" y="344" style="fill:${CA}">how low will the loss get?</text>`;
+  svg.innerHTML = h;
+  document.getElementById('ro1').textContent = K.hide(4) ? '?' : d4(R.l0);
+  document.getElementById('ro2').textContent = K.hide(6) ? '?' : d3(R.pend[VOC.indexOf('c')]);
+  document.getElementById('ro3').textContent = K.hide(6) ? '?' : d4(R.lend);
+  const gEl = document.getElementById('ro3G'), gt = g ? 'was ' + d4(g.lend) : '';
+  gEl.textContent = gt; gEl.classList.remove('ghost-t'); void gEl.offsetWidth; if (gt) gEl.classList.add('ghost-t');
+  renderMath(R); renderTable(R); renderWalk(R); renderStory(); renderProblems(); renderTheory(R);
+  for (const sl of sliders) sl.sync();
+}
+
+function renderMath(R) {
+  const q = (st, v) => (K.hide(st) ? '?' : v), tap = i => `<span class="tm tap" data-f="${i}" role="button" tabindex="0">"${VOC[i]}"</span>`;
+  document.getElementById('math').innerHTML = `<div class="cap"><span>The math · step ${kNow() + 1} of 8</span><span>loss = mean −ln p(next)</span></div>` +
+    `<div class="row">vocab: ${VOC.map((_, i) => tap(i)).join(' ')}</div>` +
+    `<div class="row">112 numbers · η ${show(S.lr, 1)} · ${S.ep} epochs${S.attn ? '' : ' · no attention'}${S.pos ? '' : ' · no positions'}</div>` +
+    `<div class="row">loss at epoch 0 = ${q(4, d4(R.l0))} (ln 6 = 1.7918)</div>` +
+    `<div class="row res">loss after training = <span class="tm hl" id="mathz">${q(6, d4(R.lend))}</span></div>`;
+}
+function sentence(R) {
+  const n = v => `<span class="n">${v}</span>`, F = S.focus;
+  if (S.predicting) return `Your turn: after ${n(S.ep)} epochs at η = ${n(show(S.lr, 1))}, what is the <mark>loss</mark>?`;
+  if (F !== null) { const i = +F; return `<mark>"${VOC[i]}"</mark> after "the ": ${n(d3(R.p0[i]))} before training, ${n(d3(R.pend[i]))} after.`; }
+  if (K.live()) {
+    const st = S.step;
+    const m = [`One sentence of training text, ${n(20)} characters from a <mark>vocabulary</mark> of ${n(6)}.`, `Cut it into <mark>windows</mark> of 4: each position's target is the next character.`, `<mark>112 numbers</mark> start from a fixed formula. A model that knows nothing scores ln 6 = ${n('1.792')}.`, `The <mark>forward pass</mark>: embeddings plus positions, causal attention, residual, softmax. Before training, every character gets about 1/6.`, `The <mark>loss</mark> over all 80 predictions: ${n(d4(R.l0))}.`, `The <mark>backward pass</mark>: the chain rule from p − y gives a gradient for each of the 112 numbers.`, `Repeat ${n(S.ep)} times: the loss falls to ${n(d4(R.lend))}.`];
+    if (st <= 6) return m[st];
+  }
+  if (!Number.isFinite(R.lend)) return `The loss became ${n(sf(R.lend, 4))}: the steps were so big that the numbers <mark>overflowed</mark>, and the model writes "${R.text.trimEnd()}".`;
+  return `After ${n(S.ep)} epochs the loss is ${n(d4(R.lend))}, and the model writes <mark>"${R.text}"</mark>.`;
+}
+const STEPS = [
+  ['The text', '20 characters, 6 different ones.', R => [['V = 6', '']]],
+  ['Windows', 'Windows of 4, targets shifted by one.', R => [['80 predictions', 'pos']]],
+  ['Parameters', 'E, P, W_q, W_k, W_v, W_o from the init formula.', R => [['112 numbers', '']]],
+  ['Forward pass', 'Embed, attend with the mask, add the residual, softmax.', R => [[`p("c") ${d3(R.p0[VOC.indexOf('c')])}`, '']]],
+  ['Loss', 'Average −ln p over the 80 predictions.', R => [[`${d4(R.l0)}`, 'big']]],
+  ['Backward pass', 'The chain rule, from p − y down to the embeddings.', R => [[`max |grad| ${show(R.run.g0, 3)}`, 'pos']]],
+  ['Train', () => `${S.ep} steps of gradient descent with η = ${show(S.lr, 1)}.`, R => [[`${d4(R.lend)}`, 'big']]],
+  ['Generate', 'Feed the model its own output, one character at a time.', R => [[`"${R.text.slice(0, 12)}…"`, '']]],
+];
+
+// ---------- code + terminal ----------
+const num = (v, dg = 1) => T(v < 0 ? 'nu neg' : 'nu', v.toFixed(dg));
+const L = s => [T('', s)];
+const K_ = w => T('k', w);
+function codeLines() {
+  return [
+    [K_('import'), T('', ' numpy '), K_('as'), T('', ' np')],
+    [T('', 'np.seterr(all='), T('s', '"ignore"'), T('', ')'), T('c', '  # a too-big learning rate gives nan, not an error')],
+    [],
+    [T('', 'text = '), T('s', '"the cat ate the hat "')],
+    [T('', 'vocab = sorted(set(text))'), T('c', '  # 6 characters')],
+    L('V, T, d = len(vocab), 4, 4'),
+    [T('', 'lr, epochs, use_pos, use_attn = '), num(S.lr), T('', ', '), T('nu', String(S.ep)), T('', ', '), K_(S.pos ? 'True' : 'False'), T('', ', '), K_(S.attn ? 'True' : 'False')],
+    [T('', 'ids = [vocab.index(c) '), K_('for'), T('', ' c '), K_('in'), T('', ' text * 2]')],
+    [T('', 'xs = np.array([ids[n:n + T] '), K_('for'), T('', ' n '), K_('in'), T('', ' range(len(text))])'), T('c', '  # 20 windows of 4')],
+    [T('', 'ys = np.array([ids[n + 1:n + T + 1] '), K_('for'), T('', ' n '), K_('in'), T('', ' range(len(text))])'), T('c', '  # shifted by one')],
+    L('N, M = len(xs), len(xs) * T'),
+    [],
+    [K_('def'), T('', ' init(r, c, s): '), K_('return'), T('', ' ((np.arange(r * c).reshape(r, c) * 7 + s) % 11 - 5) / 20')],
+    L('E, P, Wq, Wk, Wv, Wo = init(V, d, 1), init(T, d, 2), init(d, d, 3), init(d, d, 4), init(d, d, 5), init(d, V, 6)'),
+    L('mask = np.tril(np.ones((T, T))) == 1'),
+    [],
+    [K_('def'), T('', ' softmax(z):')],
+    [T('', '    e = np.exp(z - z.max(axis=-1, keepdims=True)); '), K_('return'), T('', ' e / e.sum(axis=-1, keepdims=True)')],
+    [K_('def'), T('', ' forward(x):')],
+    L('    t = x.shape[1]'),
+    [T('', '    X = np.eye(V)[x] @ E + use_pos * P[:t]'), T('c', '  # token + position')],
+    L('    q, k, v = X @ Wq, X @ Wk, X @ Wv'),
+    L('    A = softmax(np.where(mask[:t, :t], q @ k.transpose(0, 2, 1) / np.sqrt(d), -np.inf))'),
+    [T('', '    H = X + use_attn * (A @ v)'), T('c', '  # attention + residual')],
+    [K_('    return'), T('', ' X, q, k, v, A, H, softmax(H @ Wo)')],
+    [K_('def'), T('', ' sample(start='), T('s', '"t"'), T('', '):')],
+    L('    out = [vocab.index(start)]'),
+    [K_('    for'), T('', ' _ '), K_('in'), T('', ' range(19): out.append(int(forward(np.array([out[-T:]]))[-1][0, -1].argmax()))')],
+    [K_('    return'), T('', ' '), T('s', '""'), T('', '.join(vocab[i] '), K_('for'), T('', ' i '), K_('in'), T('', ' out)')],
+    [],
+    [K_('for'), T('', ' ep '), K_('in'), T('', ' range(epochs + 1):')],
+    L('    X, q, k, v, A, H, p = forward(xs)'),
+    [K_('    if'), T('', ' ep % 50 == 0:')],
+    L('        loss = -np.log(p[np.arange(N)[:, None], np.arange(T), ys]).mean()'),
+    [T('', '        print(f'), T('s', '\'epoch {ep:>3}  loss {loss:.4f}  "{sample()}"\''), T('', ')')],
+    [K_('    if'), T('', ' ep == epochs: '), K_('break')],
+    [T('', '    g = p.copy(); g[np.arange(N)[:, None], np.arange(T), ys] -= 1; g /= M'), T('c', '  # dloss / dlogits = p - y')],
+    L('    dWo, dH = H.reshape(M, d).T @ g.reshape(M, V), g @ Wo.T'),
+    L('    da = use_attn * dH'),
+    L('    dA, dv = da @ v.transpose(0, 2, 1), A.transpose(0, 2, 1) @ da'),
+    [T('', '    dS = A * (dA - (dA * A).sum(axis=-1, keepdims=True)) / np.sqrt(d)'), T('c', '  # back through softmax')],
+    L('    dq, dk = dS @ k, dS.transpose(0, 2, 1) @ q'),
+    L('    Xf = X.reshape(M, d)'),
+    L('    dWq, dWk, dWv = Xf.T @ dq.reshape(M, d), Xf.T @ dk.reshape(M, d), Xf.T @ dv.reshape(M, d)'),
+    [T('', '    dX = dH + dq @ Wq.T + dk @ Wk.T + dv @ Wv.T'), T('c', '  # the residual path plus the three branches')],
+    L('    dE, dP = np.eye(V)[xs].reshape(M, V).T @ dX.reshape(M, d), use_pos * dX.sum(axis=0)'),
+    [K_('    for'), T('', ' W, dW '), K_('in'), T('', ' ((E, dE), (P, dP), (Wq, dWq), (Wk, dWk), (Wv, dWv), (Wo, dWo)): W -= lr * dW')],
+    [],
+    [T('', 'p = forward(np.array([[vocab.index(c) '), K_('for'), T('', ' c '), K_('in'), T('', ' '), T('s', '"the "'), T('', ']]))[-1][0, -1]')],
+    [T('', 'print('), T('s', '\'after "the ":\''), T('', ', '), T('s', '" "'), T('', '.join(f'), T('s', '"{vocab[i]!r} {p[i]:.3f}"'), T('', ' '), K_('for'), T('', ' i '), K_('in'), T('', ' range(V)))')],
+  ];
+}
+function output(R) {
+  return [...R.prints.map(o => `epoch ${String(o.ep).padStart(3)}  loss ${pf(o.loss, 4)}  "${o.text}"`), `after "the ": ${VOC.map((c, i) => `'${c}' ${pf(R.pend[i], 3)}`).join(' ')}`];
+}
+
+function renderTable(R) {
+  const F = S.focus, q = (st, v) => (K.hide(st) ? '?' : v);
+  document.getElementById('tbl').innerHTML = `<tr><th>next</th><th>before</th><th>after</th></tr>` +
+    VOC.map((c, i) => `<tr data-f="${i}"${F === String(i) ? ' class="focus"' : ''} style="cursor:pointer"><td>"${shown(c)}"</td><td>${q(3, d3(R.p0[i]))}</td><td>${q(6, d3(R.pend[i]))}</td></tr>`).join('') +
+    `<tr><td>loss</td><td>${q(4, d4(R.l0))}</td><td id="tblz">${q(6, d4(R.lend))}</td></tr>`;
+  document.getElementById('bridgez').textContent = K.hide(6) ? '?' : d4(R.lend);
+}
+function renderWalk(R) {
+  const el = document.getElementById('walk');
+  if (S.predicting) { el.innerHTML = '<li class="muted">Hidden while you predict. Press Reveal in the lab.</li>'; return; }
+  const mid = R.prints[Math.min(2, R.prints.length - 1)];
+  el.innerHTML = `<li>Before training the model gives every character about 1/6 and the loss is <span class="mono">${d4(R.l0)}</span>, close to ln 6. It writes <span class="mono">"${R.prints[0].text}"</span>.</li>` +
+    `<li>At epoch ${mid.ep} the loss is <span class="mono">${d4(mid.loss)}</span> and it writes <span class="mono">"${mid.text}"</span>.</li>` +
+    `<li>After ${S.ep} epochs the loss is <span class="mono">${d4(R.lend)}</span>: after "the " it gives "c" <span class="mono">${d3(R.pend[VOC.indexOf('c')])}</span> and "h" <span class="mono">${d3(R.pend[VOC.indexOf('h')])}</span>.</li>` +
+    `<li>Starting from "t" and always taking the top character, it writes <span class="mono">"${R.text}"</span>.</li>`;
+}
+
+// ---------- section 5: noise to words ----------
+const stv = document.getElementById('story');
+const S2 = { k: 8, start: 5 };
+function renderStory() {
+  const run = train(S.lr, S.pos, S.attn), pn = S.pos ? 1 : 0, an = S.attn ? 1 : 0, ep = S2.k * 50, txt = sample(run.snaps[S2.k], pn, an, VOC[S2.start]);
+  const L0 = 40, R0 = 390, T0 = 20, B0 = 150, top = 2, X = e => L0 + e / EMAX * (R0 - L0), Y = l => B0 - Math.min(top, Number.isFinite(l) ? l : top) / top * (B0 - T0);
+  let h = `<line class="ax" x1="${L0}" x2="${R0}" y1="${B0}" y2="${B0}"/><line class="ax" x1="${L0}" x2="${L0}" y1="${T0}" y2="${B0}"/>`;
+  for (const l of [0, 1, 2]) h += `<text class="tk" x="${L0 - 6}" y="${f1(Y(l) + 4)}" text-anchor="end">${l}</text>`;
+  h += `<text class="tk" x="${R0}" y="${B0 + 16}" text-anchor="end">epoch ${EMAX}</text><text class="tk" x="${L0}" y="${B0 + 16}">loss</text>`;
+  h += `<path d="${run.losses.slice(0, ep + 1).map((l, e) => `${e ? 'L' : 'M'}${f1(X(e))} ${f1(Y(l))}`).join('')}" fill="none" stroke="${CC}" stroke-width="2.4"/><circle cx="${f1(X(ep))}" cy="${f1(Y(run.losses[ep]))}" r="5" fill="${CA}"/>`;
+  h += `<text class="lab-t" x="10" y="196">epoch ${ep}, it writes:</text>`;
+  [...txt].forEach((c, i) => { const x = 10 + (i % 10) * 38, y = 208 + Math.floor(i / 10) * 40; h += `<rect x="${x}" y="${y}" width="34" height="32" rx="5" fill="#161b22" stroke="#26292e"/><text x="${x + 17}" y="${y + 22}" text-anchor="middle" style="font:600 15px var(--mono);fill:${c === ' ' ? '#5a6169' : CA}">${shown(c)}</text>`; });
+  stv.innerHTML = h;
+  const n = v => `<span class="n">${v}</span>`, words = txt.trim().split(/ +/).filter(w => ['the', 'cat', 'ate', 'hat'].includes(w)).length;
+  document.getElementById('cSentence').innerHTML = `Epoch ${n(ep)}, loss ${n(sf(run.losses[ep], 3))}, starting from "${shown(VOC[S2.start])}": ${words === 0 ? 'no real <mark>words</mark> yet.' : `${n(words)} real word${words > 1 ? 's' : ''} out of the training text.`}`;
+}
+GA.stepper('cPlay', { ms: 7000, steps: 12, frame: t => { S2.k = Math.round(t * 12); renderStory(); }, end: () => {}, note: () => {
+  const run = train(S.lr, S.pos, S.attn), ep = S2.k * 50;
+  return { title: `epoch ${ep}`, rows: [['epoch', ep, 0], ['loss', run.losses[ep], 3, 'mse'], ['ln 6, guessing', Math.log(6), 3]],
+    text: 'Each step is 50 more epochs of gradient descent on all 80 predictions.' };
+} });
+
+// ---------- practice ----------
+function renderProblems() {
+  const probs = document.getElementById('probs');
+  if (probs.dataset.built) return;
+  probs.dataset.built = '1';
+  probs.innerHTML = `
+  <div class="prob"><div class="tag">By hand</div>
+    <p>Count the parameters of a GPT like this one with a vocabulary of 50, a context of 8 and vectors of 16 (one head, no MLP).</p>
+    <details><summary>Answer</summary><div class="ans">E 50 × 16 = 800, P 8 × 16 = 128, W_q, W_k, W_v 3 × 256 = 768, W_o 16 × 50 = 800. Total 2,496.</div></details></div>
+  <div class="prob"><div class="tag">Slider challenge</div>
+    <p>Find the largest η that still trains well over 600 epochs. Predict what the loss curve looks like just past it.</p>
+    <details><summary>Answer</summary><div class="ans">Somewhere around 1 to 2 the curve stops falling smoothly and starts to wobble, because each step overshoots. Further up the steps become so large that the numbers overflow and the loss turns into nan: everything the model knew is lost at once.</div></details></div>
+  <div class="prob"><div class="tag">Read the picture</div>
+    <p>After training, the bars after "the " are tall for "c" and "h" and nearly 0 for the rest. Why not one tall bar?</p>
+    <details><summary>Answer</summary><div class="ans">The text has both "the cat" and "the hat", and a 4-character window cannot see what came before "the ". Splitting the probability between them gives the lowest average loss: any guess that put everything on one would be very wrong half the time.</div></details></div>
+  <div class="prob"><div class="tag">Code reading</div>
+    <p>What does this print?</p>
+    <pre>p = np.array([[0.7, 0.2, 0.1]]); y = np.array([0])
+g = p.copy(); g[np.arange(1), y] -= 1
+print(g)</pre>
+    <details><summary>Answer</summary><div class="ans"><code>[[-0.3  0.2  0.1]]</code>: p − y for a target of class 0. The gradient pushes up the right logit and down the others, each by how much probability it took.</div></details></div>
+  <div class="prob"><div class="tag">ML</div>
+    <p>A training loss falls to 0.35 and stays there for 200 epochs. Name two reasons it might not go lower.</p>
+    <details><summary>Answer</summary><div class="ans">The data itself may not allow it: here two continuations of "the " are equally right, so some loss is unavoidable. Or the model is too small or too short-sighted to capture more, for example a context of 4 characters. A learning rate that is too large can also make it bounce around a minimum without settling.</div></details></div>
+  <div class="prob"><div class="tag">GenAI</div>
+    <p>nanoGPT trains a character-level model on all of Shakespeare. Its samples look like Shakespeare but make no sense. Using this lesson, explain both halves.</p>
+    <details><summary>Answer</summary><div class="ans">Next-token prediction on that text rewards getting spelling, word shapes, line breaks and speaker names right, so those come out well. Meaning needs much longer context and far more data and parameters than a small model trained for minutes has, so the sentences are locally plausible and globally empty: the same way this lab's model writes words without knowing what a cat is.</div></details></div>`;
+}
+
+function renderTheory(R) {
+  const set = (id, v) => { document.getElementById(id).textContent = v; };
+  set('th-n', '112'); set('th-ch', `"c" ${d3(R.pend[VOC.indexOf('c')])} and "h" ${d3(R.pend[VOC.indexOf('h')])}`);
+  set('th-att', S.attn ? R.att.map(v => sf(v, 2)).join(', ') : '(attention is switched off)'); set('th-g', show(R.run.g0, 4));
+}
+
+// ---------- sliders + kit ----------
+const sliders = [];
+const box1 = document.getElementById('sliders'), box2 = document.getElementById('sliders2');
+const mk = (box, id, label, lo, hi, step, k, obj = S, after = () => K.changed()) => sliders.push(GA.slider({ box, id, label, min: lo, max: hi, step, get: () => obj[k], set: v => { obj[k] = v; after(); }, before: () => (obj === S ? K.markGhost() : null) }));
+const K = GA.labKit({
+  S, id: '8.5', file: 'tiny_gpt.py', nsteps: 8, compute, draw, sentence, steps: STEPS, stepMs: 1500,
+  summary: R => [[`loss ${d4(R.l0)} → ${d4(R.lend)}`, 'big']],
+  codeLines, codeHL: { 0: [3, 4, 5, 7], 1: [8, 9, 10], 2: [12, 13], 3: [16, 17, 18, 19, 20, 21, 22, 23, 24], 4: [31, 32, 33, 34], 5: [36, 37, 38, 39, 40, 41, 42, 43, 44, 45], 6: [30, 46], 7: [25, 26, 27, 28, 48, 49] },
+  focusHL: () => [48, 49],
+  output, get shown() { const n = S.ep / 50 + 1; return [0, 0, 0, 0, 1, 1, n, 99]; },
+  reset: () => { Object.assign(S, START); S2.k = 8; S2.start = 5; },
+  atStart: () => KEYS.every(k => S[k] === START[k]) && S2.start === 5,
+  ghost: () => { const R = compute(); return { lend: R.lend, text: R.text, curve: R.run.losses.slice(0, S.ep + 1).map((l, e) => `${e ? 'L' : 'M'}${f1(52 + e / EMAX * 348)} ${f1(262 - Math.min(2, Number.isFinite(l) ? l : 2) / 2 * 150)}`).join('') }; },
+  snap: () => Object.fromEntries(KEYS.map(k => [k, S[k]])), restore: s => { for (const k of KEYS) S[k] = s[k]; },
+  score: () => [compute().lend, 3, 'loss after training', 'It starts near ln 6 = 1.79 and cannot reach 0, because "the " can be followed by "c" or "h".'],
+  tol: [0.01, 0.05, 0.15], focusKey: f => f,
+  compare(out) {
+    const lines = out.trim().split('\n').filter(l => l.startsWith('epoch')), m = lines.length ? lines[lines.length - 1].match(/loss (\S+)/) : null, v = m ? m[1] : '', bad = [];
+    for (const [k, id] of Object.entries({ formula: 'mathz', table: 'tblz', bridge: 'bridgez', 'read-out': 'ro3' })) { const t = document.getElementById(id).textContent.replace('−', '-'); if (t !== '?' && t !== v) bad.push(`${k} shows ${t}, Python says ${v}`); }
+    return bad;
+  },
+});
+mk(box1, 's-lr', 'learning rate η', 0.1, 3, 0.1, 'lr');
+mk(box1, 's-ep', 'epochs', 0, 600, 50, 'ep');
+mk(box2, 's-lr-2', 'learning rate η', 0.1, 3, 0.1, 'lr');
+mk(box2, 's-start', 'first character', 0, 5, 1, 'start', S2, () => { renderStory(); K.render(); });
+K.nudge(() => {
+  const R = compute(), R2 = compute(S.lr + 0.1), ratio = (R2.lend - R.lend) / 0.1;
+  return `<div class="nrow"><span>final loss now</span><b>${d4(R.lend)}</b></div>
+    <div class="nrow"><span>with η + 0.1</span><b>${d4(R2.lend)}</b></div>
+    <div class="nrow hl"><span>change ÷ 0.1</span><b>${sf(ratio, 4)}</b></div>
+    <p>A <b>derivative</b> of a whole training run: how the final loss responds to the learning rate. ${Number.isFinite(ratio) ? (ratio < 0 ? 'It is negative: a slightly bigger step gets further in the same number of epochs.' : 'It is positive: steps this big already overshoot, so bigger ones make the result worse.') : 'It is not a number: one of the two runs blew up.'} Tuning η by trying values like this is what a learning-rate sweep does, and it costs one training run per value.</p>`;
+});
+K.breakIt('brkLr', () => { S.lr = 3; }, (A, B) =>
+  `<b>η = 3.</b> The final loss is ${d4(B.lend)}. Each step overshoots so far that the numbers grow until they overflow, and once one is inf the rest turn into nan. The model writes "${B.text.trimEnd()}". This is why large models use small learning rates, warm-up and gradient clipping.`);
+K.breakIt('brkAttn', () => { S.attn = false; }, (A, B) =>
+  `<b>No attention.</b> Each position only knows its own character and its position, so it cannot read the rest of the window. The loss stops at ${d4(B.lend)} instead of ${d4(A.lend)}, and the model writes "${B.text}".`);
+K.breakIt('brkPos', () => { S.pos = false; }, (A, B) =>
+  `<b>No positions.</b> The loss reaches ${d4(B.lend)} instead of ${d4(A.lend)}, and the model writes "${B.text}". Less damage than you might expect: with the causal mask, position i averages over exactly i + 1 tokens, so the mask itself leaks some order. Without the mask, a model with no positions would be order-blind (8.2).`);
+K.start();
+</script>
+</body>
+</html>
