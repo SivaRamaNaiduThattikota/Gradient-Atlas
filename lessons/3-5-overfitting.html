@@ -1,0 +1,550 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>3.5 Overfitting · Gradient Atlas</title>
+<meta name="description" content="When the model memorises instead of learning, and the fixes. Train and validation curves split apart; switch on L2 or early stopping and watch them pull back together.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <a class="brand" href="../index.html">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 5 Q13 34 24 5" fill="none" stroke="#ffc53d" stroke-width="2.2" stroke-linecap="round"/><circle cx="13" cy="15.6" r="3.4" fill="#edeef0"/></svg>
+    Gradient <em>Atlas</em>
+  </a>
+  <a class="crumb" href="../index.html#map">All lessons ›</a>
+</header>
+
+<section class="hero">
+  <div class="kicker">Part 3 · Training for real</div>
+  <h1><em>Overfitting</em></h1>
+  <p class="lede">A model with enough freedom can bend through every training point, noise and all. Its training loss keeps falling while its error on new data starts to climb: it has memorised the sample instead of learning the pattern. Hold some data back, watch both losses, and the moment they split tells you when to stop.</p>
+  <div class="meta">
+    <div><b>Time</b><span>30 min</span></div>
+    <div><b>Level</b><span>After 3.4</span></div>
+    <div class="wide"><b>You will be able to</b><span>spot overfitting from train and validation curves, and fix it with early stopping, L2 regularisation or a simpler model</span></div>
+  </div>
+</section>
+
+<h2>1 · <em>Definition</em></h2>
+<div class="card defn">
+  <p><b>Overfitting</b> is when a model fits its training data better and better while getting worse on data it has not seen. It is learning the noise in this particular sample, not the pattern behind it.</p>
+  <p>To see it, split the data: a <b>training set</b> the model learns from, and a <b>validation set</b> it never trains on. The training loss always falls. The validation loss falls, reaches a lowest point, then rises. The gap between them is how much the model has memorised.</p>
+  <p class="muted"><code>gap = validation loss − training loss</code></p>
+</div>
+
+<h2>2 · Prerequisite <em>check</em></h2>
+<details><summary>Through 10 points with different x, can a polynomial of degree 9 go exactly through all of them?</summary><div class="ans">Yes. A degree-9 polynomial has 10 coefficients, one per point, so it can be made to pass through every one. That is the extreme of overfitting: training error 0, and wild wiggles in between.</div></details>
+<details><summary>In Power BI, if a forecast matches last year's sales exactly, every day, is it a good forecast?</summary><div class="ans">Probably not. It has fitted last year's one-off spikes and quirks, which will not repeat. A good forecast captures the trend and seasonality and ignores the noise. That is the same idea as this lesson.</div></details>
+
+<h2>3 · Every <em>symbol</em>, from scratch</h2>
+<div class="symbols">
+  <div class="sym"><div class="glyph">d</div><div><h3>Degree</h3><div class="say">say "degree"</div><p class="muted" style="margin:4px 0 0">The highest power in the polynomial w₀ + w₁x + … + w_d x^d. Higher degree means more freedom, d + 1 weights.</p><div class="bi">how many terms a trend line may use</div></div></div>
+  <div class="sym"><div class="glyph">train</div><div><h3>Training set</h3><div class="say">say "training set"</div><p class="muted" style="margin:4px 0 0">The 10 white points. Gradient descent only ever sees these.</p><div class="bi">the history you fit on</div></div></div>
+  <div class="sym"><div class="glyph">val</div><div><h3>Validation set</h3><div class="say">say "validation set"</div><p class="muted" style="margin:4px 0 0">The 10 yellow rings, held back. Their loss is the honest estimate of how the model does on new data.</p><div class="bi">a hold-out period</div></div></div>
+  <div class="sym"><div class="glyph">λ</div><div><h3>L2 strength</h3><div class="say">say "lambda"</div><p class="muted" style="margin:4px 0 0">How much the loss charges for big weights: loss + λ Σ w². Bigger λ forces a smoother curve.</p><div class="bi">a penalty for complexity</div></div></div>
+  <div class="sym"><div class="glyph">gap</div><div><h3>Generalisation gap</h3><div class="say">say "the gap"</div><p class="muted" style="margin:4px 0 0">Validation loss minus training loss. Small means the model generalises, big means it memorised.</p><div class="bi">in-sample against out-of-sample error</div></div></div>
+  <div class="sym"><div class="glyph">early stop</div><div><h3>Early stopping</h3><div class="say">say "early stopping"</div><p class="muted" style="margin:4px 0 0">Keep the weights from the epoch with the lowest validation loss, and stop there.</p><div class="bi">freezing the best snapshot</div></div></div>
+</div>
+
+<h2>4 · The <em>lab</em></h2>
+<p class="muted">A polynomial of degree d trained by gradient descent on the 10 white points. The yellow rings are held back. Left: the fitted curve after the chosen number of epochs. Right: training loss (blue) and validation loss (yellow) for every epoch. Raise the degree and the epochs and watch the curves split. Drag a white point to see how much one noisy point moves the fit.</p>
+
+<div class="lab lab2">
+  <div class="left card">
+    <p class="sentence" id="sentence" aria-live="polite"></p>
+    <div class="stage"><svg class="plot plane viz big" id="viz" style="--voff:400px;--vasp:2.05" viewBox="0 0 820 400" role="img" aria-label="Training points, validation points and the fitted polynomial, with training and validation loss curves"></svg></div>
+    <div class="lossro mini">
+      <div class="mae"><span>train</span><b id="roT"></b></div>
+      <div class="mse"><span>validation</span><b id="roV"></b><i id="roVG"></i></div>
+      <div class="mae"><span>gap</span><b id="roGap"></b></div>
+    </div>
+    <div class="ctrl" style="margin-top:12px">
+      <button class="primary" id="play">Play</button>
+      <button id="prev" aria-label="Previous step">‹</button>
+      <button id="next" aria-label="Next step">›</button>
+      <button id="reset" class="ghost" aria-label="Reset to the starting values">↺ Reset</button>
+      <div class="dots" id="dots"></div>
+    </div>
+    <div class="sliders four" id="sliders" style="margin-top:12px"></div>
+  </div>
+
+  <div class="right"><div class="rin">
+    <div class="math" id="math" aria-label="The losses with the current numbers"></div>
+    <div class="stepcard" id="stepCard" aria-live="polite"><div class="sc-h" id="stepHead"></div><div class="sc-b" id="stepBody"></div></div>
+    <details class="allsteps" id="allSteps"><summary>All 6 steps</summary><ol class="steps" id="steps" aria-label="Every step and what it gives"></ol></details>
+    <div class="tools">
+      <div class="tabs" role="tablist">
+        <button role="tab" class="tab-b" data-tab="t-pred" aria-selected="true">Predict</button>
+        <button role="tab" class="tab-b" data-tab="t-nudge" aria-selected="false">Nudge</button>
+        <button role="tab" class="tab-b" data-tab="t-break" aria-selected="false">Break it</button>
+        <button class="i-btn" data-note="n-tools" aria-label="What these tools are for">i</button>
+      </div>
+      <div class="i-note" id="n-tools" hidden>
+        <span class="t">How to use the lab</span>
+        <ul>
+          <li><b>Predict, then reveal:</b> press "Hide the losses and guess". From the picture, guess the gap between validation and training loss, then press Reveal.</li>
+          <li><b>Tap to follow:</b> tap a point to see its error under the current fit, and whether it is a training or a validation point.</li>
+          <li><b>Nudge:</b> raise training point 2 by 0.01 and measure how much the validation loss moves. A model that moves a lot for one point is overfitting it.</li>
+          <li><b>Break it:</b> "Memorise" sets degree 9, no L2 and 3000 epochs. "Stop early" jumps to the epoch with the best validation loss. "Add L2" switches on weight decay. Undo restores your values.</li>
+          <li><b>Ghost trail:</b> after a change, the old curve stays dashed and "was …" shows the old validation loss for about 2 seconds.</li>
+        </ul>
+      </div>
+      <div class="tab-p" id="t-pred" role="tabpanel">
+        <p class="muted">Set the degree and epochs, then hide the losses and guess the gap.</p>
+        <div class="tool-row" id="predIdle"><button class="ghost" id="predStart">Hide the losses and guess</button></div>
+        <div class="tool-row" id="predAsk" hidden>
+          <label for="guess" class="muted">Your gap</label>
+          <input class="numin wide" id="guess" type="number" step="0.01" placeholder="0.00">
+          <button class="primary" id="predReveal">Reveal</button>
+        </div>
+        <p class="live" id="predOut" aria-live="polite"></p>
+      </div>
+      <div class="tab-p" id="t-nudge" role="tabpanel" hidden>
+        <p class="muted">Raise training point 2 by 0.01 and see how far the validation loss moves.</p>
+        <div class="tool-row"><button class="primary" id="nudgeGo">Nudge point 2 +0.01</button><button class="ghost" id="nudgeUndo" hidden>↺ Undo nudge</button></div>
+        <div class="nudge-out" id="nudgeOut" aria-live="polite"></div>
+      </div>
+      <div class="tab-p" id="t-break" role="tabpanel" hidden>
+        <p class="muted">Overfit on purpose, then fix it two ways.</p>
+        <div class="tool-row">
+          <button class="ghost brk" id="brkMem">Memorise</button>
+          <button class="ghost brk" id="brkStop">Stop early</button>
+          <button class="ghost brk" id="brkL2">Add L2</button>
+          <button class="ghost" id="brkUndo" hidden>Undo</button>
+        </div>
+        <p class="live" id="brkOut" aria-live="polite"></p>
+      </div>
+    </div>
+    <div class="editor" id="editor">
+      <div class="bar"><span class="tab">overfit.py</span><span class="sp"></span><button id="edit">Edit</button><button class="i-btn" data-note="n-code" aria-label="About this code">i</button></div>
+      <div class="i-note" id="n-code" hidden>
+        <span class="t">Reading this code</span>
+        <ul>
+          <li><b>np.vander(x, d + 1, increasing=True)</b> builds the columns 1, x, x², …, x^d: a polynomial is a linear model on these features.</li>
+          <li><b>The update</b> is gradient descent on MSE plus λ Σ w². The extra <code>2 * lam * w</code> pulls every weight towards 0, which is why L2 is also called weight decay.</li>
+          <li><b>Every 100 epochs</b> the code checks the validation loss and remembers the best one: that is early stopping's bookkeeping.</li>
+          <li><b>The validation data never enters the update</b>, only the losses.</li>
+        </ul>
+      </div>
+      <pre id="code"></pre>
+      <textarea id="area" hidden spellcheck="false" autocapitalize="off" aria-label="Edit the Python code"></textarea>
+    </div>
+    <div class="term">
+      <div class="bar"><span>Terminal</span><span class="sp"></span><button id="runpy">Run in real Python</button><button class="i-btn" data-note="n-py" aria-label="How the real Python works">i</button></div>
+      <div class="i-note" id="n-py" hidden>
+        <span class="t">How "Run in real Python" works</span>
+        <ul>
+          <li><b>Pyodide is Python compiled to WebAssembly</b>, running inside the page with NumPy.</li>
+          <li><b>It runs the exact code in the editor</b>, all the epochs included, and compares the output with the terminal line by line.</li>
+        </ul>
+        <p><b>Checked before publishing too:</b> the build runs this code for the starting values and 30 random slider states.</p>
+      </div>
+      <pre id="term"></pre>
+      <div class="check" id="check">Numbers above are computed live. Press "Run in real Python" to check them yourself.</div>
+    </div>
+    <div class="card">
+      <h3 style="display:flex;justify-content:space-between;align-items:center">Every point, train and validation <button class="i-btn" data-note="n-tbl" aria-label="About the table">i</button></h3>
+      <div class="i-note" id="n-tbl" hidden>
+        <span class="t">Why a table?</span>
+        <p>Every point with its split, its true value, the model's prediction and the squared error. Averaging the training rows gives the training loss, averaging the validation rows gives the validation loss: like comparing in-sample and hold-out months in a forecast accuracy report.</p>
+      </div>
+      <div class="tblwrap"><table id="tbl"></table></div>
+    </div>
+  </div></div>
+</div>
+
+<h2>5 · See the math: too simple, just right, too <em>flexible</em></h2>
+<p>Fix the training time and change only the degree. Low degrees cannot follow the curve, so both losses are high (underfitting). High degrees follow the noise, so the training loss keeps falling while the validation loss climbs back up (overfitting). The best degree sits at the bottom of the validation curve. Play sweeps the degree from 1 to 9.</p>
+<div class="card slope">
+  <p class="sentence" id="dSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="deg" viewBox="0 0 400 260" role="img" aria-label="Training and validation loss against polynomial degree"></svg>
+  <div class="sliders two" id="sliders2"></div>
+  <div class="vplay-row"><button class="primary vplay" id="dPlay">▶ Play: sweep the degree</button><button class="vstep" data-for="dPlay" data-dir="-1" aria-label="Step back">‹</button><button class="vstep" data-for="dPlay" data-dir="1" aria-label="Step forward">›</button><button class="ghost reset2" aria-label="Reset to the starting values">↺ Reset</button></div>
+  <div style="margin-top:12px"><button class="i-btn" data-note="n-deg" aria-label="What bias and variance mean">i</button> <span class="muted" style="font-size:calc(14px * var(--ts))">What are bias and variance here?</span></div>
+  <div class="i-note" id="n-deg" hidden>
+    <span class="t">Two ways to be wrong</span>
+    <p><b>Bias</b>: the model family is too simple to follow the real pattern, so it is wrong in the same way whatever sample it gets (degree 1 here). <b>Variance</b>: the model is so flexible that a different random sample would give a very different curve, because it chases each sample's noise (degree 9). The validation loss is lowest where the two balance.</p>
+  </div>
+</div>
+
+<h2>6 · Theory, in <em>depth</em></h2>
+<p class="muted">Open any card for the full story. Every number in them is computed from your sliders.</p>
+<div class="th-bar"><button class="ghost xall" data-scope="th35">Expand all</button></div>
+<div class="theory" id="th35">
+<details class="th"><summary><b>Train, validation, test</b><span>Three splits, three jobs</span></summary>
+<div class="thb">
+<p>The <b>training set</b> is what the weights learn from. The <b>validation set</b> is for choices: degree, λ, when to stop. Because you keep choosing by it, you slowly fit it too, so a third <b>test set</b>, touched once at the very end, gives the honest final number. A common split is 70 / 15 / 15, or k-fold cross-validation when data is small.</p>
+</div></details>
+<details class="th"><summary><b>Early stopping</b><span>Keep the best snapshot</span></summary>
+<div class="thb">
+<p>Watch the validation loss during training, remember the weights from its best epoch, and stop when it has not improved for a while (the "patience"). With your settings the best validation loss so far was at epoch <span class="mono" id="th-best"></span>, <span class="mono" id="th-bestv"></span>, against <span class="mono" id="th-now"></span> now.</p>
+<p>Early stopping works because gradient descent fits the big, smooth patterns first and the small wiggles (the noise) late. Stopping early keeps the patterns and skips the noise.</p>
+</div></details>
+<details class="th"><summary><b>L2 regularisation (weight decay)</b><span>Charging for big weights</span></summary>
+<div class="thb">
+<p>Add λ Σ w² to the loss. Its gradient is 2λw, so every update also shrinks each weight a little towards 0:</p>
+<div class="deriv">w ← w − η (∇MSE + 2λ w) = (1 − 2ηλ) w − η ∇MSE</div>
+<p>Wiggly polynomials need huge coefficients that cancel each other, so charging for size pushes towards smooth curves. With your λ = <span class="mono" id="th-lam"></span>, the largest weight is <span class="mono" id="th-wmax"></span>. In deep learning this is <code>weight_decay</code> in the optimizer.</p>
+</div></details>
+<details class="th"><summary><b>Dropout</b><span>Training with random neurons switched off</span></summary>
+<div class="thb">
+<p>For neural networks, dropout sets a random fraction of hidden units (often 10 to 50%) to 0 on every training step, and scales the rest up to keep the total the same. No unit can rely on any particular other unit, so the network learns redundant, more general features. At test time every unit is on. Srivastava, Hinton and colleagues introduced it in 2014, and transformers still use it.</p>
+</div></details>
+<details class="th"><summary><b>More data is the best fix</b><span>Why the gap closes with more rows</span></summary>
+<div class="thb">
+<p>With 10 points, a degree-9 polynomial has as many weights as data points and can memorise everything. With 1000 points it cannot fit every bit of noise, and the noise in different points averages out. More (or augmented) data shrinks variance without making the model simpler. That is why large models need large datasets.</p>
+</div></details>
+<details class="th"><summary><b>Bias, variance and the U</b><span>Section 5 as a formula</span></summary>
+<div class="thb">
+<p>Expected validation error splits into three parts:</p>
+<div class="deriv">error = bias² + variance + noise</div>
+<p>Bias falls as the model gets more flexible, variance rises, noise is the floor nobody can beat. Their sum is the U in section 5. With your epochs the best degree is <span class="mono" id="th-bd"></span>.</p>
+<p>Very large neural networks complicate the picture ("double descent": past the point where they can memorise, the error can fall again), but the train/validation discipline stays the same.</p>
+</div></details>
+<details class="th"><summary><b>Reading real learning curves</b><span>What to do for each shape</span></summary>
+<div class="thb">
+<ul class="tight">
+  <li><b>Both high and close:</b> underfitting. Bigger model, more features, train longer.</li>
+  <li><b>Train low, validation rising:</b> overfitting. Early stopping, L2, dropout, more data, smaller model.</li>
+  <li><b>Both falling together:</b> keep training.</li>
+  <li><b>Validation below training:</b> often dropout (on during training only) or an easier validation set. Check the split.</li>
+</ul>
+</div></details>
+</div>
+
+<h2>7 · Step by step, in <em>words</em></h2>
+<ol id="walk" class="walk"></ol>
+
+<h2>8 · The Power BI / SQL <em>bridge</em></h2>
+<p>A train/validation split is an in-sample against hold-out comparison: fit on some periods, measure on others the model never saw. Forecast accuracy reports do exactly this.</p>
+<div class="bridge">
+  <pre><span class="c">-- DAX: error on each split</span>
+Train MSE = CALCULATE ( [MSE], Points[Split] = "train" )
+Val MSE   = CALCULATE ( [MSE], Points[Split] = "val" )
+Gap       = [Val MSE] - [Train MSE]</pre>
+  <pre><span class="c">-- SQL: the same split report</span>
+SELECT split,
+       AVG(POWER(y - y_hat, 2)) AS mse
+FROM predictions
+WHERE degree = <span id="sqld"></span> AND epoch = <span id="sqle"></span>
+GROUP BY split;</pre>
+</div>
+<p class="muted" style="margin-top:10px">The validation loss is <b class="mono" id="bridgez"></b>, the same as the terminal.</p>
+
+<h2>9 · Common <em>mistakes</em></h2>
+<ul class="tight">
+  <li><b>Judging a model by its training loss.</b> It always improves with more freedom. Only held-out data tells you about new data.</li>
+  <li><b>Leaking the validation set into training.</b> Scaling, feature selection or tuning on the full data quietly lets the model see validation rows.</li>
+  <li><b>Tuning on the test set.</b> Every choice made by looking at it makes it less honest. Use validation for choices, test once.</li>
+</ul>
+
+<h2>10 · Where this shows up in <em>ML</em></h2>
+<ul class="tight">
+  <li><b>Every training run</b> reports a validation metric next to the training loss, and keeps the best checkpoint by it.</li>
+  <li><b>scikit-learn</b>'s <code>Ridge</code> is linear regression with L2, and <code>validation_curve</code> draws section 5 for any model.</li>
+  <li><b>LLM fine-tuning</b> on a small dataset overfits within a few epochs: the model starts parroting training answers. Low learning rates, few epochs and a held-out eval set are standard.</li>
+</ul>
+
+<h2>11 · Practice <em>problems</em></h2>
+<div id="probs"></div>
+
+<h2>12 · Interview <em>questions</em></h2>
+<details><summary>How do you detect and prevent overfitting?</summary><div class="ans">Detect it by holding out data the model never trains on and comparing: if the training loss keeps falling while the validation loss stops falling or rises, the model is overfitting, and the gap measures how much. Prevent it with more data or augmentation, a simpler model or fewer features, regularisation (L2 weight decay, L1, dropout for networks), and early stopping on the validation loss. Keep a separate test set for the final number, since tuning on validation slowly overfits it too.</div></details>
+<details><summary>Explain the bias-variance trade-off.</summary><div class="ans">Expected error on new data splits into bias squared, variance and irreducible noise. Bias is error from a model too simple to capture the true relationship, the same mistake whatever the sample. Variance is error from sensitivity to the particular training sample, a flexible model chasing its noise. Making a model more flexible lowers bias but raises variance, so validation error is U-shaped in model complexity. Regularisation and more data reduce variance, richer models reduce bias.</div></details>
+
+<h2>13 · <em>Recap</em></h2>
+<ul class="tight">
+  <li>Overfitting: training loss keeps falling, validation loss turns up. The gap is the memorisation.</li>
+  <li>Fixes: early stopping at the best validation epoch, L2 weight decay, dropout, a simpler model, more data.</li>
+  <li>Use validation for choices and a test set once. Next: smarter optimisers than plain gradient descent.</li>
+</ul>
+
+<nav class="lnav" id="lnav" aria-label="Lesson navigation"></nav>
+</div>
+
+<script src="../roadmap.js"></script>
+<script src="../assets/lab.js"></script>
+<script>
+const { py, show, r1, sgn, col, tok: T } = GA;
+const XT = [-0.95, -0.7, -0.45, -0.3, -0.1, 0.1, 0.25, 0.5, 0.7, 0.9], YT0 = [0.28, -1.33, -0.68, -0.77, -0.35, 0.18, 0.04, 0.74, 0.47, 1.17];
+const XV = [-0.85, -0.6, -0.35, -0.2, 0.0, 0.2, 0.4, 0.6, 0.8, 0.95], YV = [-0.39, -0.87, -0.76, -0.62, -0.26, 0.35, 0.87, 0.72, 0.78, 0.18];
+const LAMS = [0, 0.0001, 0.001, 0.01, 0.1], LR = 0.09;
+const START = { y2: -1.3, deg: 9, ep: 1000, lam: 0 };
+const S = { ...START };
+const d2 = v => show(v, 2), d4 = v => show(v, 4);
+const seqsum = a => {
+  if (a.length < 8) { let r = a[0]; for (let i = 1; i < a.length; i++) r += a[i]; return r; }
+  const r = a.slice(0, 8), m = a.length - (a.length % 8); let i = 8;
+  for (; i < m; i += 8) for (let j = 0; j < 8; j++) r[j] += a[i + j];
+  let res = ((r[0] + r[1]) + (r[2] + r[3])) + ((r[4] + r[5]) + (r[6] + r[7]));
+  for (; i < a.length; i++) res += a[i];
+  return res;
+};
+const yt = (y2 = S.y2) => { const y = [...YT0]; y[1] = y2; return y; };
+const vander = (x, d) => x.map(v => { const r = [1]; for (let k = 1; k <= d; k++) r.push(r[k - 1] * v); return r; });
+const dot = (r, w) => { let s = 0; for (let k = 0; k < r.length; k++) s += r[k] * w[k]; return s; };
+const mse = (X, w, y) => seqsum(X.map((r, i) => { const e = dot(r, w) - y[i]; return e * e; })) / y.length;
+const cache = new Map();
+// train for E epochs, recording train and validation loss after every epoch
+function train(deg = S.deg, E = S.ep, lam = LAMS[S.lam], y2 = S.y2) {
+  const key = [deg, E, lam, y2].join('|'); if (cache.has(key)) return cache.get(key);
+  const y = yt(y2), X = vander(XT, deg), V = vander(XV, deg); let w = Array(deg + 1).fill(0);
+  const tr = [mse(X, w, y)], va = [mse(V, w, YV)];
+  for (let e = 0; e < E; e++) {
+    const r = X.map((row, i) => dot(row, w) - y[i]);
+    const g = w.map((_, k) => { let s = 0; for (let i = 0; i < X.length; i++) s += X[i][k] * r[i]; return s; });
+    w = w.map((v, k) => v - LR * (2 / 10 * g[k] + 2 * lam * v));
+    tr.push(mse(X, w, y)); va.push(mse(V, w, YV));
+  }
+  let best = 0; for (let e = 0; e <= E; e += 100) if (va[e] < va[best]) best = e;
+  const out = { w, tr, va, best, y };
+  if (cache.size > 200) cache.clear(); cache.set(key, out); return out;
+}
+function compute() { const R = train(); return { ...R, T: R.tr[S.ep], V: R.va[S.ep], gap: R.va[S.ep] - R.tr[S.ep] }; }
+const poly = (w, x) => { let s = 0, p = 1; for (const c of w) { s += c * p; p *= x; } return s; };
+
+// ---------- the picture ----------
+const svg = document.getElementById('viz');
+const PL = 50, PR = 440, PT = 20, PB = 340, XL = -1.1, XR = 1.1, YL = -2, YH = 2;
+const PX = x => PL + (x - XL) / (XR - XL) * (PR - PL), PY = y => PB - (Math.max(YL - 1, Math.min(YH + 1, y)) - YL) / (YH - YL) * (PB - PT);
+const pop = (k, i = 0, c = 'pop') => (S.fresh === k ? ` class="${c}" style="animation-delay:${i * 60}ms"` : '');
+function draw(R) {
+  const H = S.predicting, live = K.live(), st = live ? S.step : 5, F = S.focus;
+  let h = `<defs><clipPath id="cf"><rect x="${PL}" y="${PT}" width="${PR - PL}" height="${PB - PT}"/></clipPath></defs>`;
+  for (let v = -2; v <= 2; v++) h += `<line class="grid" x1="${PL}" x2="${PR}" y1="${PY(v)}" y2="${PY(v)}"/><text class="tk" x="${PL - 6}" y="${PY(v) + 5}" text-anchor="end">${v}</text>`;
+  for (const v of [-1, -0.5, 0, 0.5, 1]) h += `<text class="tk" x="${PX(v)}" y="${PB + 20}" text-anchor="middle">${show(v, 1)}</text>`;
+  h += `<line class="ax" x1="${PL}" x2="${PR}" y1="${PY(0)}" y2="${PY(0)}"/><text class="lab-t" x="${PR}" y="${PB + 44}" text-anchor="end">x</text>`;
+  const path = w => { let p = ''; for (let k = 0; k <= 120; k++) { const x = XL + (XR - XL) * k / 120; p += `${k ? 'L' : 'M'}${PX(x).toFixed(1)} ${PY(poly(w, x)).toFixed(1)}`; } return p; };
+  h += `<g clip-path="url(#cf)">`;
+  if (S.ghost && !H) h += `<path class="trail" d="${path(S.ghost.w)}" fill="none" stroke="#b0b4ba" stroke-width="2" stroke-dasharray="5 5"/>`;
+  if (!live || st >= 1) h += `<path${pop(1)} d="${path(R.w)}" fill="none" stroke="#70b8ff" stroke-width="3"/>`;
+  h += `</g>`;
+  XV.forEach((x, i) => { const on = F === null || F === 'v' + i; h += `<g data-f="v${i}" style="cursor:pointer" opacity="${on ? 1 : 0.4}"><circle cx="${PX(x)}" cy="${PY(YV[i])}" r="13" fill="transparent"/><circle${pop(0, i)} cx="${PX(x)}" cy="${PY(YV[i])}" r="6" fill="none" stroke="#ffc53d" stroke-width="2.5"/></g>`; });
+  XT.forEach((x, i) => { const on = F === null || F === 't' + i; h += `<g data-f="t${i}" data-drag="${i}" style="cursor:${i === 1 ? 'ns-resize' : 'pointer'}" opacity="${on ? 1 : 0.4}"><circle cx="${PX(x)}" cy="${PY(R.y[i])}" r="13" fill="transparent"/><circle${pop(0, i)} cx="${PX(x)}" cy="${PY(R.y[i])}" r="${i === 1 ? 7.5 : 6}" fill="#edeef0" stroke="${i === 1 ? '#70b8ff' : '#0d1520'}" stroke-width="2"/></g>`; });
+  h += `<text class="tk" x="${PL + 6}" y="${PT + 14}">degree ${S.deg}, epoch ${S.ep}${LAMS[S.lam] ? `, λ = ${LAMS[S.lam]}` : ''}</text>`;
+  // loss curves
+  const QL = 510, QR = 800, QT = 20, QB = 340, E = Math.max(S.ep, 100), top = 0.45;
+  const QX = e => QL + e / E * (QR - QL), QY = v => QB - Math.min(v, top) / top * (QB - QT);
+  for (let i = 0; i <= 3; i++) { const v = top * i / 3; h += `<line class="grid" x1="${QL}" x2="${QR}" y1="${QY(v)}" y2="${QY(v)}"/><text class="tk" x="${QL - 6}" y="${QY(v) + 5}" text-anchor="end">${show(v, 2)}</text>`; }
+  h += `<line class="ax" x1="${QL}" x2="${QR}" y1="${QB}" y2="${QB}"/><line class="ax" x1="${QL}" x2="${QL}" y1="${QT}" y2="${QB}"/><text class="tk" x="${QR}" y="${QB + 20}" text-anchor="end">epoch ${S.ep}</text><text class="tk" x="${QL}" y="${QB + 20}">0</text><text class="tk" x="${QL + 6}" y="${QT + 14}">loss per epoch</text>`;
+  const curve = arr => { const n = arr.length - 1, stp = Math.max(1, Math.floor(n / 150)); let p = ''; for (let e = 0; e <= n; e += stp) p += `${e ? 'L' : 'M'}${QX(e).toFixed(1)} ${QY(arr[e]).toFixed(1)}`; return p + `L${QX(n).toFixed(1)} ${QY(arr[n]).toFixed(1)}`; };
+  if (!H && (!live || st >= 2)) h += `<path${pop(2)} d="${curve(R.tr)}" fill="none" stroke="#70b8ff" stroke-width="2.5"/>`;
+  if (!H && (!live || st >= 3)) h += `<path${pop(3)} d="${curve(R.va)}" fill="none" stroke="#ffc53d" stroke-width="2.5"/>`;
+  if (!H && (!live || st >= 4)) h += `<line${pop(4)} x1="${QX(S.ep)}" x2="${QX(S.ep)}" y1="${QY(R.T)}" y2="${QY(R.V)}" stroke="#e5484d" stroke-width="3"/><text class="elab" x="${QX(S.ep) - 8}" y="${(QY(R.T) + QY(R.V)) / 2}" text-anchor="end" style="fill:#ff9592">gap</text>`;
+  if (!H && (!live || st >= 5)) h += `<line${pop(5)} x1="${QX(R.best)}" x2="${QX(R.best)}" y1="${QT}" y2="${QB}" stroke="#71d083" stroke-dasharray="5 5"/><text class="tk" x="${QX(R.best) + 4}" y="${QT + 30}" style="fill:#71d083">best val, epoch ${R.best}</text>`;
+  svg.innerHTML = h;
+  const q = (k, v) => (H || (live && st < k) ? '?' : v);
+  document.getElementById('roT').textContent = q(2, d4(R.T)); document.getElementById('roV').textContent = q(3, d4(R.V)); document.getElementById('roGap').textContent = q(4, d4(R.gap));
+  const g = document.getElementById('roVG'), gt = S.ghost && !H && !live && S.ghost.V !== R.V ? 'was ' + d4(S.ghost.V) : '';
+  g.textContent = gt; g.classList.remove('ghost-t'); void g.offsetWidth; if (gt) g.classList.add('ghost-t');
+  renderMath(R); renderTable(R); renderWalk(R); renderDeg(); renderProblems(); renderTheory(R);
+  for (const s of sliders) s.sync();
+}
+(function drag() {
+  let on = false;
+  const toY = e => { const pt = svg.createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY; const q = pt.matrixTransform(svg.getScreenCTM().inverse()); return YL + (PB - q.y) / (PB - PT) * (YH - YL); };
+  svg.addEventListener('pointerdown', e => { const t = e.target.closest('[data-drag]'); if (!t || t.dataset.drag !== '1') return; on = true; svg.setPointerCapture(e.pointerId); });
+  svg.addEventListener('pointermove', e => { if (!on) return; const v = r1(Math.max(-1.5, Math.min(1.5, toY(e)))); if (v !== S.y2) { K.markGhost(); S.y2 = v; K.changed(); } });
+  svg.addEventListener('pointerup', () => { on = false; });
+  svg.addEventListener('click', e => { const t = e.target.closest('[data-f]'); if (t && !on) K.setFocus(t.dataset.f); });
+})();
+
+function renderMath(R) {
+  const H = S.predicting, live = K.live(), st = live ? S.step : 5, q = (k, v) => (H || (live && st < k) ? '?' : v);
+  document.getElementById('math').innerHTML = `<div class="cap"><span>The math · tap a loss</span><span>gap = val − train</span></div>
+    <div class="row formula">ŷ = w₀ + w₁x + … + w${'₀₁₂₃₄₅₆₇₈₉'[S.deg]}x${'⁰¹²³⁴⁵⁶⁷⁸⁹'[S.deg]}   (${S.deg + 1} weights)</div>
+    <div class="row">loss = mean((ŷ − y)²)${LAMS[S.lam] ? ` + ${LAMS[S.lam]} × Σ w²` : ''}, ${S.ep} epochs of gradient descent, η = ${LR}</div>
+    <div class="row"><span class="tm tap" data-f="t0" role="button" tabindex="0">train</span> ${q(2, d4(R.T))}   <span class="tm tap" data-f="v0" role="button" tabindex="0">validation</span> <span id="mathz">${q(3, d4(R.V))}</span></div>
+    <div class="row res">gap = ${q(3, d4(R.V))} − ${q(2, d4(R.T))} = ${q(4, d4(R.gap))}</div>
+    <div class="row">best validation: epoch ${q(5, String(R.best))}, ${q(5, d4(R.va[R.best]))}</div>`;
+}
+function sentence(R) {
+  const n = v => `<span class="n">${v}</span>`, F = S.focus;
+  if (S.predicting) return `Your turn: degree ${n(S.deg)}, ${n(S.ep)} epochs. How big is the <mark>gap</mark> between validation and training loss?`;
+  if (F && /^[tv]\d/.test(F)) { const v = F[0] === 'v', i = +F.slice(1), x = v ? XV[i] : XT[i], y = v ? YV[i] : R.y[i], p = poly(R.w, x); return `${v ? 'Validation' : 'Training'} point at x = ${n(show(x, 2))}: truth ${n(d2(y))}, model ${n(d2(p))}, squared error ${n(d4((p - y) ** 2))}.`; }
+  if (!K.live()) return R.gap > 0.08 ? `<mark class="neg">Overfitting</mark>: training ${n(d4(R.T))}, validation ${n(d4(R.V))}. The best validation was at epoch ${n(R.best)}.`
+    : R.T > 0.15 ? `<mark>Underfitting</mark>: both losses are high (${n(d4(R.T))}, ${n(d4(R.V))}). The model is too simple or not trained enough.`
+    : `A good fit: training ${n(d4(R.T))}, validation ${n(d4(R.V))}, a small <mark>gap</mark> of ${n(d4(R.gap))}.`;
+  return [
+    `Ten <mark>training</mark> points (white) and ten held back for <mark>validation</mark> (yellow rings).`,
+    `After ${n(S.ep)} epochs the degree-${S.deg} <mark>curve</mark> looks like this.`,
+    `The <mark>training</mark> loss, on the points it learned from: ${n(d4(R.T))}.`,
+    `The <mark>validation</mark> loss, on points it never saw: ${n(d4(R.V))}.`,
+    `The <mark>gap</mark> between them: ${n(d4(R.gap))}.`,
+    `The lowest validation loss came at epoch ${n(R.best)}: an <mark>early stop</mark> would keep that snapshot.`,
+  ][S.step];
+}
+const STEPS = [
+  ['Split', 'train on 10, hold 10 back', R => [['10 train', 'blue'], ['10 validation', 'pos']]],
+  ['Fit', 'gradient descent for the chosen epochs', R => [[`degree ${S.deg}`, 'blue'], [`${S.ep} epochs`, 'muted']]],
+  ['Train loss', 'on the points it learned from', R => [[`${d4(R.T)}`, 'big blue']]],
+  ['Validation loss', 'on the points it never saw', R => [[`${d4(R.V)}`, 'big']]],
+  ['Gap', 'validation minus training', R => [[`${d4(R.gap)}`, R.gap > 0.08 ? 'neg' : 'pos']]],
+  ['Best epoch', 'where validation loss was lowest', R => [[`epoch ${R.best}`, 'pos'], [`${d4(R.va[R.best])}`, 'muted']]],
+];
+
+// ---------- code + terminal ----------
+const num = (v, dg = 1) => T(v < 0 ? 'nu neg' : 'nu', v.toFixed(dg));
+const list = (a, dg) => { const t = [T('', 'np.'), T('f', 'array'), T('', '([')]; a.forEach((v, i) => { if (i) t.push(T('', ', ')); t.push(num(v, dg)); }); t.push(T('', '])')); return t; };
+function codeLines() {
+  return [
+    [T('k', 'import'), T('', ' numpy '), T('k', 'as'), T('', ' np')],
+    [],
+    [T('', 'xt = '), ...list(XT, 2)],
+    [T('', 'yt = '), ...list(yt(), 2)],
+    [T('', 'xv = '), ...list(XV, 2)],
+    [T('', 'yv = '), ...list(YV, 2)],
+    [T('', 'd, epochs, lam, lr = '), T('nu', String(S.deg)), T('', ', '), T('nu', String(S.ep)), T('', ', '), T('nu', String(LAMS[S.lam])), T('', ', '), T('nu', String(LR))],
+    [],
+    [T('', 'X = np.vander(xt, d + '), T('nu', '1'), T('', ', increasing='), T('k', 'True'), T('', ')'), T('c', '  # columns 1, x, x², …')],
+    [T('', 'V = np.vander(xv, d + '), T('nu', '1'), T('', ', increasing='), T('k', 'True'), T('', ')')],
+    [T('', 'w = np.zeros(d + '), T('nu', '1'), T('', ')')],
+    [T('', 'mse = '), T('k', 'lambda'), T('', ' A, y: ((A @ w - y) ** '), T('nu', '2'), T('', ').mean()')],
+    [T('', 'best, best_v = '), T('nu', '0'), T('', ', mse(V, yv)')],
+    [T('k', 'for'), T('', ' e '), T('k', 'in'), T('f', ' range'), T('', '('), T('nu', '1'), T('', ', epochs + '), T('nu', '1'), T('', '):')],
+    [T('', '    r = X @ w - yt')],
+    [T('', '    w = w - lr * ('), T('nu', '2'), T('', ' / '), T('nu', '10'), T('', ' * (X.T @ r) + '), T('nu', '2'), T('', ' * lam * w)')],
+    [T('k', '    if'), T('', ' e % '), T('nu', '100'), T('', ' == '), T('nu', '0'), T('k', ' and'), T('', ' mse(V, yv) < best_v:')],
+    [T('', '        best, best_v = e, mse(V, yv)'), T('c', '  # early stopping bookkeeping')],
+    [T('', 'tr, va = mse(X, yt), mse(V, yv)')],
+    [T('f', 'print'), T('', '('), T('s', 'f"degree {d}, lambda {lam}, epochs {epochs}"'), T('', ')')],
+    [T('f', 'print'), T('', '('), T('s', 'f"train loss {tr:.4f}"'), T('', ')')],
+    [T('f', 'print'), T('', '('), T('s', 'f"val loss   {va:.4f}"'), T('', ')')],
+    [T('f', 'print'), T('', '('), T('s', 'f"gap        {va - tr:.4f}"'), T('', ')')],
+    [T('f', 'print'), T('', '('), T('s', 'f"best val so far: epoch {best}, {best_v:.4f}"'), T('', ')')],
+  ];
+}
+function output(R) {
+  return [`degree ${S.deg}, lambda ${LAMS[S.lam]}, epochs ${S.ep}`, `train loss ${py(R.T, 4)}`, `val loss   ${py(R.V, 4)}`, `gap        ${py(R.V - R.T, 4)}`, `best val so far: epoch ${R.best}, ${py(R.va[R.best], 4)}`];
+}
+
+function renderTable(R) {
+  const H = S.predicting, F = S.focus, q = v => (H ? '?' : v);
+  const rows = XT.map((x, i) => ['t' + i, 'train', x, R.y[i]]).concat(XV.map((x, i) => ['v' + i, 'val', x, YV[i]])).sort((a, b) => a[2] - b[2]);
+  document.getElementById('tbl').innerHTML = `<tr><th>split</th><th>x</th><th>y</th><th>ŷ</th><th>error²</th></tr>` +
+    rows.map(([k, sp, x, y]) => { const p = poly(R.w, x); return `<tr data-f="${k}"${F === k ? ' class="focus"' : ''} style="cursor:pointer"><td style="color:${sp === 'val' ? 'var(--amber-11)' : 'inherit'}">${sp}</td><td>${show(x, 2)}</td><td>${d2(y)}</td><td>${q(d2(p))}</td><td>${q(d4((p - y) ** 2))}</td></tr>`; }).join('') +
+    `<tr class="total"><td colspan="4">validation loss</td><td id="tblz">${q(d4(R.V))}</td></tr>`;
+  document.getElementById('sqld').textContent = String(S.deg); document.getElementById('sqle').textContent = String(S.ep);
+  document.getElementById('bridgez').textContent = H ? '?' : d4(R.V);
+}
+function renderWalk(R) {
+  const el = document.getElementById('walk');
+  if (S.predicting) { el.innerHTML = '<li class="muted">Hidden while you predict. Press Reveal in the lab.</li>'; return; }
+  el.innerHTML = `<li>Build the features 1, x, …, x^${S.deg} for each of the 10 training points: a ${10} × ${S.deg + 1} table.</li>` +
+    `<li>Start every weight at 0 and run ${S.ep} epochs of gradient descent with η = <span class="mono">${LR}</span>${LAMS[S.lam] ? ` and L2 strength <span class="mono">${LAMS[S.lam]}</span>` : ''}.</li>` +
+    `<li>Training loss now: <span class="mono">${d4(R.T)}</span>. It fell from <span class="mono">${d4(R.tr[0])}</span> at epoch 0.</li>` +
+    `<li>Validation loss now: <span class="mono">${d4(R.V)}</span>. Its best was <span class="mono">${d4(R.va[R.best])}</span> at epoch ${R.best}.</li>` +
+    `<li>Gap: <span class="mono">${d4(R.V)} − ${d4(R.T)} = ${d4(R.gap)}</span>. ${R.gap > 0.08 ? 'Large: the model fits noise in the training points.' : 'Small: what it learned carries over to new points.'}</li>`;
+}
+
+// ---------- section 5: degree sweep ----------
+const dv = document.getElementById('deg');
+const S2 = { ep: 1000, d: 9 };
+function renderDeg() {
+  const L = 44, Rr = 390, Tp = 14, B = 216, top = 0.45, res = Array.from({ length: 9 }, (_, i) => { const R = train(i + 1, S2.ep); return [R.tr[S2.ep], R.va[S2.ep]]; });
+  const DX = d => L + (d - 1) / 8 * (Rr - L), DY = v => B - Math.min(v, top) / top * (B - Tp);
+  let h = `<line class="ax" x1="${L}" x2="${Rr}" y1="${B}" y2="${B}"/><line class="ax" x1="${L}" x2="${L}" y1="${Tp}" y2="${B}"/>`;
+  for (let d = 1; d <= 9; d++) h += `<text class="tk" x="${DX(d)}" y="${B + 15}" text-anchor="middle">${d}</text>`;
+  for (const v of [0, 0.15, 0.3, 0.45]) h += `<text class="tk" x="${L - 4}" y="${DY(v) + 3}" text-anchor="end">${show(v, 2)}</text>`;
+  h += `<text class="lab-t" x="${Rr}" y="${B + 32}" text-anchor="end">degree</text>`;
+  h += `<path d="${res.map(([t], i) => `${i ? 'L' : 'M'}${DX(i + 1)} ${DY(t)}`).join('')}" fill="none" stroke="#70b8ff" stroke-width="2.5"/><path d="${res.map(([, v], i) => `${i ? 'L' : 'M'}${DX(i + 1)} ${DY(v)}`).join('')}" fill="none" stroke="#ffc53d" stroke-width="2.5"/>`;
+  res.forEach(([t, v], i) => { const on = i + 1 === S2.d; h += `<circle cx="${DX(i + 1)}" cy="${DY(t)}" r="${on ? 6.5 : 3.5}" fill="#70b8ff"/><circle cx="${DX(i + 1)}" cy="${DY(v)}" r="${on ? 6.5 : 3.5}" fill="#ffc53d"/>`; });
+  h += `<text class="tk" x="${L + 6}" y="${Tp + 10}" style="fill:#70b8ff">train</text><text class="tk" x="${L + 50}" y="${Tp + 10}" style="fill:#ffc53d">validation</text>`;
+  dv.innerHTML = h;
+  const [t, v] = res[S2.d - 1], n = x => `<span class="n">${x}</span>`;
+  document.getElementById('dSentence').innerHTML = `Degree ${n(S2.d)} after ${n(S2.ep)} epochs: train ${n(d4(t))}, validation ${n(d4(v))}. ${S2.d <= 2 ? 'Too <mark>simple</mark>: both high.' : v - t > 0.08 ? 'Too <mark class="neg">flexible</mark>: the gap opens.' : 'About <mark>right</mark>.'}`;
+}
+GA.stepper('dPlay', { ms: 5200, steps: 8, frame: t => { S2.d = 1 + Math.round(t * 8); renderDeg(); }, end: () => {}, note: () => {
+  const R = train(S2.d, S2.ep);
+  return { title: `degree ${S2.d}`, rows: [['weights', S2.d + 1, 0], ['train loss', R.tr[S2.ep], 4, 'mae'], ['validation loss', R.va[S2.ep], 4, 'mse'], ['gap', R.va[S2.ep] - R.tr[S2.ep], 4]],
+    text: 'One more degree gives one more weight: the training loss can only go down, the validation loss can go either way.' };
+} });
+
+// ---------- practice ----------
+function renderProblems() {
+  const probs = document.getElementById('probs');
+  if (probs.dataset.built) return;
+  probs.dataset.built = '1';
+  probs.innerHTML = `
+  <div class="prob"><div class="tag">Read a log</div>
+    <p>Epoch: 1, 2, 3, 4, 5. Train loss: 0.90, 0.60, 0.40, 0.30, 0.22. Validation loss: 0.95, 0.70, 0.62, 0.65, 0.74. Which epoch do you keep, and why?</p>
+    <details><summary>Answer</summary><div class="ans">Epoch 3, where the validation loss is lowest (0.62). After it the training loss keeps falling but validation rises: the model starts overfitting. Early stopping keeps epoch 3's weights.</div></details></div>
+  <div class="prob"><div class="tag">By hand</div>
+    <p>With λ = 0.01 and η = 0.1, a weight of 5 gets a data gradient of 0. What is it after one update? After 100?</p>
+    <details><summary>Answer</summary><div class="ans">Each update multiplies it by 1 − 2ηλ = ${show(1 - 2 * 0.1 * 0.01, 3)}: after one, ${show(5 * 0.998, 3)}; after 100, about ${show(5 * Math.pow(0.998, 100), 2)}. Weight decay steadily shrinks weights the data does not support.</div></details></div>
+  <div class="prob"><div class="tag">Slider challenge</div>
+    <p>With degree 9, find a combination of epochs and L2 that gets the validation loss below its value for degree 3 at 3000 epochs.</p>
+    <details><summary>Answer</summary><div class="ans">Stopping early (a few hundred epochs) or λ = 0.001 to 0.01 brings degree 9 close to degree 3's validation loss, because both stop the high powers from chasing noise. A flexible model plus regularisation is often as good as a simpler model.</div></details></div>
+  <div class="prob"><div class="tag">Code reading</div>
+    <p>What does this print?</p>
+    <pre>import numpy as np
+print(np.vander(np.array([2.0, 3.0]), 3, increasing=True))</pre>
+    <details><summary>Answer</summary><div class="ans"><code>[[1. 2. 4.]<br> [1. 3. 9.]]</code>. Each row is 1, x, x² for one point: the polynomial's features.</div></details></div>
+  <div class="prob"><div class="tag">ML</div>
+    <p>A model gets 99% accuracy on training data and 70% on validation. Name four things you would try, in order.</p>
+    <details><summary>Answer</summary><div class="ans">Check the split for leakage or a distribution difference first. Then regularise: early stopping, weight decay or dropout. Then get more or augmented data. Then try a smaller model or fewer features. Re-measure after each change.</div></details></div>
+  <div class="prob"><div class="tag">GenAI</div>
+    <p>You fine-tune an LLM on 500 support tickets for 10 epochs. It now answers new questions with sentences copied from the training tickets. What happened, and what would you change?</p>
+    <details><summary>Answer</summary><div class="ans">It overfit: 10 passes over 500 examples let it memorise them. Use 1 to 3 epochs, a lower learning rate, keep a held-out set of tickets and stop when its loss stops improving, and consider LoRA or more varied data.</div></details></div>`;
+}
+
+function renderTheory(R) {
+  const set = (id, v) => { document.getElementById(id).textContent = v; };
+  set('th-best', String(R.best)); set('th-bestv', d4(R.va[R.best])); set('th-now', d4(R.V));
+  set('th-lam', String(LAMS[S.lam])); set('th-wmax', d2(Math.max(...R.w.map(Math.abs))));
+  let bd = 1, bv = Infinity; for (let d = 1; d <= 9; d++) { const v = train(d, S.ep).va[S.ep]; if (v < bv) { bv = v; bd = d; } }
+  set('th-bd', String(bd));
+}
+
+// ---------- sliders + kit ----------
+const sliders = [];
+const box1 = document.getElementById('sliders'), box2 = document.getElementById('sliders2');
+const mk = (box, id, label, lo, hi, step, k, tint = false) => sliders.push(GA.slider({ box, id, label, min: lo, max: hi, step, tint, get: () => S[k], set: v => { S[k] = v; K.changed(); }, before: () => K.markGhost() }));
+const K = GA.labKit({
+  S, id: '3.5', file: 'overfit.py', nsteps: 6, compute, draw, sentence, steps: STEPS, stepMs: 1500,
+  summary: R => [[`train ${d4(R.T)}`, 'blue'], [`val ${d4(R.V)}`, 'big'], [`gap ${d4(R.gap)}`, R.gap > 0.08 ? 'neg' : 'pos']],
+  codeLines, codeHL: { 0: [2, 3, 4, 5], 1: [13, 14, 15], 2: [18, 20], 3: [18, 21], 4: [22], 5: [16, 17, 23] }, focusHL: () => [11, 18],
+  output, shown: [1, 1, 2, 3, 4, 5],
+  reset: () => { Object.assign(S, START); },
+  atStart: () => Object.keys(START).every(k => S[k] === START[k]),
+  ghost: () => { const R = compute(); return { w: R.w, V: R.V }; },
+  snap: () => Object.fromEntries(Object.keys(START).map(k => [k, S[k]])), restore: s => { Object.assign(S, s); },
+  score: () => [compute().gap, 2, 'gap', 'Compare how far the curve misses the yellow rings with how far it misses the white points.'],
+  tol: [0.01, 0.03, 0.08], focusKey: f => f,
+  compare(out) {
+    const L = out.trim().split('\n'), v = L[2].split(/\s+/).pop(), bad = [];
+    for (const [k, id] of Object.entries({ formula: 'mathz', table: 'tblz', bridge: 'bridgez', 'read-out': 'roV' })) { const t = document.getElementById(id).textContent.replace('−', '-'); if (t !== '?' && t !== v) bad.push(`${k} shows ${t}, Python says ${v}`); }
+    return bad;
+  },
+});
+mk(box1, 's-y2', 'training point 2', -1.5, 1.5, 0.1, 'y2', true);
+mk(box1, 's-deg', 'degree', 1, 9, 1, 'deg');
+mk(box1, 's-ep', 'epochs', 0, 3000, 100, 'ep');
+sliders.push(GA.slider({ box: box1, id: 's-lam', label: 'L2: 0, 1e-4, 1e-3, 1e-2, 1e-1', min: 0, max: 4, step: 1, get: () => S.lam, set: v => { S.lam = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: box2, id: 's-ep2-2', label: 'epochs for every degree', min: 100, max: 3000, step: 100, get: () => S2.ep, set: v => { S2.ep = v; renderDeg(); } }));
+mk(box2, 's-y2-2', 'training point 2', -1.5, 1.5, 0.1, 'y2', true);
+K.nudge(() => {
+  const R = compute(), R2 = train(S.deg, S.ep, LAMS[S.lam], S.y2 + 0.01), ratio = (R2.va[S.ep] - R.V) / 0.01;
+  return `<div class="nrow"><span>validation loss now</span><b>${d4(R.V)}</b></div>
+    <div class="nrow"><span>with point 2 raised 0.01</span><b>${d4(R2.va[S.ep])}</b></div>
+    <div class="nrow hl"><span>change ÷ 0.01</span><b>${show(ratio, 4)}</b></div>
+    <p>This is the <b>derivative</b> of the validation loss with respect to one training label: how much one noisy point drives the model. Try it at degree 3 and degree 9: the flexible model reacts much more, which is exactly what high variance means.</p>`;
+});
+K.breakIt('brkMem', () => { S.deg = 9; S.lam = 0; S.ep = 3000; }, (A, B) =>
+  `<b>Degree 9, no L2, 3000 epochs.</b> Training loss ${d4(B.T)}, validation ${d4(B.V)}: a gap of ${d4(B.gap)}. The curve threads through the white points and swings between them. The best validation loss was back at epoch ${B.best}.`);
+K.breakIt('brkStop', () => { S.ep = train(S.deg, Math.max(S.ep, 100)).best; }, (A, B) =>
+  `<b>Stopped at epoch ${S.ep}</b>, where the validation loss was lowest: ${d4(B.V)}, against ${d4(A.V)} before. The training loss is higher (${d4(B.T)}), but that is the point: the noise has not been learned yet.`);
+K.breakIt('brkL2', () => { S.lam = 3; }, (A, B) =>
+  `<b>L2 with λ = 0.01.</b> Big coefficients now cost loss, so the curve stays smooth. Validation ${d4(B.V)} (was ${d4(A.V)}), gap ${d4(B.gap)}. The largest weight is ${d2(Math.max(...B.w.map(Math.abs)))}.`);
+
+K.start();
+</script>
+</body>
+</html>

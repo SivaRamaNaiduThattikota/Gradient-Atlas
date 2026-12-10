@@ -47,7 +47,7 @@ window.ROADMAP = [
       'Small-batch steps zigzag across the contour map next to smooth full-batch steps.'],
     ['3.4', 'Initialisation and vanishing gradients', 'Why starting weights decide whether deep networks learn.', 'lessons/3-4-initialisation.html',
       'Signal and gradient sizes as bars through ten layers, shrinking or exploding as you change the starting scale.'],
-    ['3.5', 'Overfitting', 'When the model memorises instead of learning, and the fixes.', null,
+    ['3.5', 'Overfitting', 'When the model memorises instead of learning, and the fixes.', 'lessons/3-5-overfitting.html',
       'Train and validation curves split apart; switch on L2, early stopping or dropout and watch them pull back together.'],
     ['3.6', 'Optimisers', 'SGD, momentum and Adam.', null,
       'Three optimisers race on the same 3D loss surface, leaving trails.'],
