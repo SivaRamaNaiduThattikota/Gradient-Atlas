@@ -1,0 +1,551 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>8.2 Positional encoding · Gradient Atlas</title>
+<meta name="description" content="Attention cannot tell 'dog bites man' from 'man bites dog'. Add a position vector to every token and it can. See the sines and cosines that do it.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <a class="brand" href="../index.html">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 5 Q13 34 24 5" fill="none" stroke="#ffc53d" stroke-width="2.2" stroke-linecap="round"/><circle cx="13" cy="15.6" r="3.4" fill="#edeef0"/></svg>
+    Gradient <em>Atlas</em>
+  </a>
+  <a class="crumb" href="../index.html#map">All lessons ›</a>
+</header>
+
+<section class="hero">
+  <div class="kicker">Part 8 · A tiny GPT from scratch</div>
+  <h1>Positional <em>encoding</em></h1>
+  <p class="lede">Attention compares every token with every other token, and nothing in that comparison says where a token sits. So "dog bites man" and "man bites dog" give "dog" exactly the same output: the same words, the same dot products, only listed in another order. The fix is simple. Before attention, add to each token a vector that depends only on its position. Here you switch that vector on and off and watch "dog" become different in the two sentences.</p>
+  <div class="meta">
+    <div><b>Time</b><span>25 min</span></div>
+    <div><b>Level</b><span>After 8.1</span></div>
+    <div class="wide"><b>You will be able to</b><span>show why attention ignores word order, compute a sinusoidal position vector, and explain why sines and cosines at many speeds are used</span></div>
+  </div>
+</section>
+
+<h2>1 · <em>Definition</em></h2>
+<div class="card defn">
+  <p>A <b>positional encoding</b> is a vector PE(p) for each position p = 0, 1, 2, … in the sequence. It has the same length d as the token embeddings, and it is added to them: the model reads <b>x = e + PE(p)</b>, so the same word at two positions enters attention as two different vectors.</p>
+  <p>The original transformer uses <b>sinusoidal</b> encodings. Columns come in pairs, a sine and a cosine, and pair i turns at its own speed: column 2i is sin(p / 10000<sup>2i/d</sup>) and column 2i + 1 is the cosine of the same angle. The first pair turns fast, the last ones very slowly.</p>
+  <p class="muted"><code>PE(p, 2i) = sin(p / 10000^(2i/d)),  PE(p, 2i+1) = cos(p / 10000^(2i/d))</code></p>
+</div>
+
+<h2>2 · Prerequisite <em>check</em></h2>
+<details><summary>From 7.5: if you swap the order of the rows of X, what happens to the rows of softmax(X Xᵀ) X?</summary><div class="ans">They swap the same way, and nothing else changes. Each row only depends on which vectors are present, not on where they are. That is the problem this lesson fixes.</div></details>
+<details><summary>From 4.1: what are (cos θ, sin θ) for θ = 0 and θ = π/2?</summary><div class="ans">(1, 0) and (0, 1): a point going round a circle of radius 1. Sines and cosines never grow beyond 1, whatever the angle.</div></details>
+
+<h2>3 · Every <em>symbol</em>, from scratch</h2>
+<div class="symbols">
+  <div class="sym"><div class="glyph">p</div><div><h3>Position</h3><div class="say">say "position p"</div><p class="muted" style="margin:4px 0 0">Where a token sits: 0 for the first, 1 for the next.</p><div class="bi">ROW_NUMBER()</div></div></div>
+  <div class="sym"><div class="glyph">PE</div><div><h3>Position vector</h3><div class="say">say "P E of p"</div><p class="muted" style="margin:4px 0 0">A fixed vector for each position, d numbers long.</p><div class="bi">a lookup by row number</div></div></div>
+  <div class="sym"><div class="glyph">e</div><div><h3>Token embedding</h3><div class="say">say "embedding"</div><p class="muted" style="margin:4px 0 0">The word's vector from 7.4, the same at every position.</p><div class="bi">a dimension attribute</div></div></div>
+  <div class="sym"><div class="glyph">α</div><div><h3>Strength</h3><div class="say">say "alpha"</div><p class="muted" style="margin:4px 0 0">A lab-only knob: x = e + α · PE. Real models use α = 1.</p><div class="bi">a weight on a measure</div></div></div>
+  <div class="sym"><div class="glyph">ω</div><div><h3>Speed</h3><div class="say">say "omega"</div><p class="muted" style="margin:4px 0 0">How fast a column pair turns: 1 / 10000<sup>2i/d</sup>.</p><div class="bi">daily, monthly, yearly</div></div></div>
+  <div class="sym"><div class="glyph">‖·‖</div><div><h3>Distance</h3><div class="say">say "distance"</div><p class="muted" style="margin:4px 0 0">How far apart two output vectors are. 0 means identical.</p><div class="bi">a difference measure</div></div></div>
+</div>
+
+<h2>4 · The <em>lab</em></h2>
+<p class="muted">Three words with made-up 4-number embeddings, in two sentences: A is "dog bites man", B is "man bites dog". Every token's vector is shown as four bars: blue is the word's embedding, yellow is what the position adds. Attention here is plain self-attention with W_q = W_k = W_v = I, so you can see the effect of the inputs alone. Pick a word with the slider and compare its output in A and in B.</p>
+
+<div class="lab lab2">
+  <div class="left card">
+    <p class="sentence" id="sentence" aria-live="polite"></p>
+    <div class="stage"><svg class="plot plane viz big" id="viz" style="--voff:470px;--vasp:2.05" viewBox="0 0 820 400" role="img" aria-label="Two sentences with each token's vector as bars, their attention matrices, and the chosen word's output in both"></svg></div>
+    <div class="lossro mini">
+      <div class="mae"><span>weights in A</span><b id="ro1"></b></div>
+      <div class="mae"><span>weights in B</span><b id="ro2"></b></div>
+      <div class="mse"><span>distance A to B</span><b id="ro3"></b><i id="ro3G"></i></div>
+    </div>
+    <div class="ctrl" style="margin-top:12px">
+      <button class="primary" id="play">Play</button>
+      <button id="prev" aria-label="Previous step">‹</button>
+      <button id="next" aria-label="Next step">›</button>
+      <button id="reset" class="ghost" aria-label="Reset to the starting values">↺ Reset</button>
+      <div class="dots" id="dots"></div>
+    </div>
+    <div class="sliders two" id="sliders" style="margin-top:12px"></div>
+  </div>
+
+  <div class="right"><div class="rin">
+    <div class="math" id="math" aria-label="The position vectors, the chosen word's attention in both sentences and the distance"></div>
+    <div class="stepcard" id="stepCard" aria-live="polite"><div class="sc-h" id="stepHead"></div><div class="sc-b" id="stepBody"></div></div>
+    <details class="allsteps" id="allSteps"><summary>All 8 steps</summary><ol class="steps" id="steps" aria-label="Every step and what it gives"></ol></details>
+    <div class="tools">
+      <div class="tabs" role="tablist">
+        <button role="tab" class="tab-b" data-tab="t-pred" aria-selected="true">Predict</button>
+        <button role="tab" class="tab-b" data-tab="t-nudge" aria-selected="false">Nudge</button>
+        <button role="tab" class="tab-b" data-tab="t-break" aria-selected="false">Break it</button>
+        <button class="i-btn" data-note="n-tools" aria-label="What these tools are for">i</button>
+      </div>
+      <div class="i-note" id="n-tools" hidden>
+        <span class="t">How to use the lab</span>
+        <ul>
+          <li><b>Predict, then reveal:</b> press "Hide the outputs and guess", estimate how far apart the chosen word's two outputs are, then press Reveal. Start with α = 0.</li>
+          <li><b>Tap to follow:</b> tap a word in the math or the table to light up its tokens in both sentences.</li>
+          <li><b>Nudge:</b> add 0.1 to α and see how fast the distance grows.</li>
+          <li><b>Break it:</b> "No positions", "Positions only" and "Raw index" remove a part or use a bad encoding. Undo restores your values.</li>
+          <li><b>Ghost trail:</b> while you slide, the old output bars stay as faint outlines, and "was …" shows the old distance.</li>
+        </ul>
+      </div>
+      <div class="tab-p" id="t-pred" role="tabpanel">
+        <p class="muted">Set α, then hide the outputs and estimate the distance between the word's output in A and in B.</p>
+        <div class="tool-row" id="predIdle"><button class="ghost" id="predStart">Hide the outputs and guess</button></div>
+        <div class="tool-row" id="predAsk" hidden>
+          <label for="guess" class="muted">distance</label>
+          <input class="numin wide" id="guess" type="number" step="0.01" placeholder="0.00">
+          <button class="primary" id="predReveal">Reveal</button>
+        </div>
+        <p class="live" id="predOut" aria-live="polite"></p>
+      </div>
+      <div class="tab-p" id="t-nudge" role="tabpanel" hidden>
+        <p class="muted">Add 0.1 to α and measure the change in the distance.</p>
+        <div class="tool-row"><button class="primary" id="nudgeGo">Nudge α +0.1</button><button class="ghost" id="nudgeUndo" hidden>↺ Undo nudge</button></div>
+        <div class="nudge-out" id="nudgeOut" aria-live="polite"></div>
+      </div>
+      <div class="tab-p" id="t-break" role="tabpanel" hidden>
+        <p class="muted">Take a piece away, or use a worse encoding.</p>
+        <div class="tool-row">
+          <button class="ghost brk" id="brkNone">No positions</button>
+          <button class="ghost brk" id="brkOnly">Positions only</button>
+          <button class="ghost brk" id="brkRaw">Raw index</button>
+          <button class="ghost" id="brkUndo" hidden>Undo</button>
+        </div>
+        <p class="live" id="brkOut" aria-live="polite"></p>
+      </div>
+    </div>
+    <div class="editor" id="editor">
+      <div class="bar"><span class="tab">positions.py</span><span class="sp"></span><button id="edit">Edit</button><button class="i-btn" data-note="n-code" aria-label="About this code">i</button></div>
+      <div class="i-note" id="n-code" hidden>
+        <span class="t">Reading this code</span>
+        <ul>
+          <li><b>A</b> and <b>B</b> list word ids in order. <b>E[ids]</b> picks one embedding row per token, so the same three rows come back in a different order.</li>
+          <li><b>pe(n)</b> builds one row per position: a sine and a cosine for each pair of columns, the second pair turning 100 times slower than the first.</li>
+          <li><b>attend</b> is the attention from 7.5 with the weight matrices left out, so only the inputs decide the weights.</li>
+          <li>The last line is the ordinary distance between two vectors: the square root of the summed squared differences.</li>
+        </ul>
+      </div>
+      <pre id="code"></pre>
+      <textarea id="area" hidden spellcheck="false" autocapitalize="off" aria-label="Edit the Python code"></textarea>
+    </div>
+    <div class="term">
+      <div class="bar"><span>Terminal</span><span class="sp"></span><button id="runpy">Run in real Python</button><button class="i-btn" data-note="n-py" aria-label="How the real Python works">i</button></div>
+      <div class="i-note" id="n-py" hidden>
+        <span class="t">How "Run in real Python" works</span>
+        <ul>
+          <li><b>Pyodide is Python compiled to WebAssembly</b>, running inside the page with NumPy.</li>
+          <li><b>It runs the exact code in the editor</b> and compares the output with the terminal line by line.</li>
+        </ul>
+        <p><b>Checked before publishing too:</b> the build runs this code for the starting values and 30 random settings.</p>
+      </div>
+      <pre id="term"></pre>
+      <div class="check" id="check">Numbers above are computed live. Press "Run in real Python" to check them yourself.</div>
+    </div>
+    <div class="card">
+      <h3 style="display:flex;justify-content:space-between;align-items:center">Each word, in both sentences <button class="i-btn" data-note="n-tbl" aria-label="About the table">i</button></h3>
+      <div class="i-note" id="n-tbl" hidden>
+        <span class="t">Why a table?</span>
+        <p>For each word: where it sits in A and in B, and how far apart its two outputs are. Without positions every distance is 0.</p>
+      </div>
+      <div class="tblwrap"><table id="tbl"></table></div>
+    </div>
+  </div></div>
+</div>
+
+<h2>5 · See the math: a clock with many <em>hands</em></h2>
+<p>Here are the position vectors for 40 positions and d columns, one row per position, yellow for +1 and blue for −1. The first columns flip quickly, the last ones barely move, like the second, minute and hour hands of a clock read together. On the right is the dot product of position p's vector with every other position's. It peaks at p and falls off on both sides, with the same shape wherever p is: the dot product only depends on how far apart two positions are. Play moves p along.</p>
+<div class="card slope">
+  <p class="sentence" id="cSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="clock" viewBox="0 0 400 300" role="img" aria-label="A heat map of position vectors and the similarity of one position with all others"></svg>
+  <div class="sliders two" id="sliders2"></div>
+  <div class="vplay-row"><button class="primary vplay" id="cPlay">▶ Play: move p</button><button class="vstep" data-for="cPlay" data-dir="-1" aria-label="Step back">‹</button><button class="vstep" data-for="cPlay" data-dir="1" aria-label="Step forward">›</button><button class="ghost reset2" aria-label="Reset to the starting values">↺ Reset</button></div>
+  <div style="margin-top:12px"><button class="i-btn" data-note="n-clock" aria-label="Why the shape stays the same">i</button> <span class="muted" style="font-size:calc(14px * var(--ts))">Why is the curve the same shape everywhere?</span></div>
+  <div class="i-note" id="n-clock" hidden>
+    <span class="t">sin a sin b + cos a cos b = cos(a − b)</span>
+    <p>Each column pair contributes sin(ωp) sin(ωq) + cos(ωp) cos(ωq) to the dot product, and that equals cos(ω(p − q)). So PE(p) · PE(q) is a sum of cosines of ω(p − q): it only depends on the gap p − q. Moving both positions along by the same amount changes nothing, which makes "two words apart" look the same everywhere in the sentence.</p>
+  </div>
+</div>
+
+<h2>6 · Theory, in <em>depth</em></h2>
+<p class="muted">Open any card for the full story. Every number in them is computed from your sliders.</p>
+<div class="th-bar"><button class="ghost xall" data-scope="th82">Expand all</button></div>
+<div class="theory" id="th82">
+<details class="th"><summary><b>Attention is order-blind</b><span>Why the distance is 0</span></summary>
+<div class="thb">
+<p>Without positions, "dog" meets the same three vectors in both sentences, so its scores are the same three numbers in another order, softmax gives the same weights in another order, and the weighted sum is the same. The lab prints a distance of <span class="mono" id="th-zero"></span> at α = 0 (any difference would only be rounding in the last digits). A model built only from attention would read a sentence as a bag of words.</p>
+</div></details>
+<details class="th"><summary><b>Why add, not append?</b><span>Same width, shared space</span></summary>
+<div class="thb">
+<p>Appending the position as extra columns would make every vector longer. Adding keeps the width d, and in a high-dimensional space the model can learn to keep word meaning and position in nearly separate directions. With your α the position part has length <span class="mono" id="th-len"></span> against an embedding of length <span class="mono" id="th-elen"></span> for "dog": big enough to matter, small enough not to drown the word.</p>
+</div></details>
+<details class="th"><summary><b>Why sines and cosines?</b><span>Bounded and unique</span></summary>
+<div class="thb">
+<p>The position number itself (0, 1, 2, …) grows without limit: at position 1,000 it would swamp every embedding, which "Raw index" shows on a small scale. Sines and cosines stay between −1 and 1 forever. With several speeds, no two positions in a long sequence get the same vector, the same way the hands of a clock together give a unique time.</p>
+</div></details>
+<details class="th"><summary><b>Many speeds</b><span>Fast columns, slow columns</span></summary>
+<div class="thb">
+<p>In this lab d = 4, so there are two pairs: one turns 1 radian per position and repeats every 2π ≈ 6.3 positions, the other turns 100 times slower and repeats every <span class="mono" id="th-slow"></span> positions. The fast pair tells neighbours apart, the slow pair tells the start of a long document from the end. With d = 512, the slowest pair repeats only after about 60,000 positions.</p>
+</div></details>
+<details class="th"><summary><b>Relative position comes free</b><span>A rotation per step</span></summary>
+<div class="thb">
+<p>Moving k positions on turns each column pair by a fixed angle ωk, whatever p is. So PE(p) · PE(q) depends only on p − q: with d = 4, PE(3) · PE(5) = <span class="mono" id="th-r1"></span> and PE(10) · PE(12) = <span class="mono" id="th-r2"></span>. Attention can learn "look two words back" once and use it everywhere.</p>
+</div></details>
+<details class="th"><summary><b>What real models use</b><span>Learned tables and rotations</span></summary>
+<div class="thb">
+<p>The 2017 transformer used exactly these sinusoids. GPT-2 instead learned a table of 1,024 position vectors, trained like the embeddings, which is why it cannot read past 1,024 tokens. Most recent language models, Llama for example, use rotary position embeddings (RoPE): instead of adding a vector, they rotate the query and key of each token by an angle that grows with its position, using the same many-speed idea.</p>
+</div></details>
+</div>
+
+<h2>7 · Step by step, in <em>words</em></h2>
+<ol id="walk" class="walk"></ol>
+
+<h2>8 · The Power BI / SQL <em>bridge</em></h2>
+<p>A SUM or an AVERAGE ignores row order, and plain attention is the same: a weighted average over a set. To make order count in SQL you bring in ROW_NUMBER(). A positional encoding does that, but as a vector added to each row's values, so that every later calculation sees it.</p>
+<div class="bridge">
+  <pre><span class="c">-- SQL: give each token its position, then its position vector</span>
+SELECT t.word,
+       ROW_NUMBER() OVER (PARTITION BY t.sentence_id ORDER BY t.seq) - 1 AS pos,
+       e.e0 + SIN(pos) AS x0, e.e1 + COS(pos) AS x1,
+       e.e2 + SIN(pos / 100.0) AS x2, e.e3 + COS(pos / 100.0) AS x3
+FROM tokens t JOIN embeddings e ON e.word = t.word;</pre>
+  <pre><span class="c">-- DAX: a position column for a sentence table</span>
+Pos = RANKX ( FILTER ( Tokens, Tokens[Sentence] = EARLIER ( Tokens[Sentence] ) ), Tokens[Seq], , ASC ) - 1</pre>
+</div>
+<p class="muted" style="margin-top:10px">The chosen word's distance between A and B is <b class="mono" id="bridgez"></b>, the same as the terminal.</p>
+
+<h2>9 · Common <em>mistakes</em></h2>
+<ul class="tight">
+  <li><b>Thinking attention knows the order already.</b> The rows of the attention matrix are in order on screen, but the math does not use that order.</li>
+  <li><b>Adding the raw index.</b> Values grow with the length of the text and swamp the embeddings.</li>
+  <li><b>Going past the trained length</b> with learned position tables: there is no row for position 1,025 in GPT-2.</li>
+</ul>
+
+<h2>10 · Where this shows up in <em>ML</em></h2>
+<ul class="tight">
+  <li><b>Every transformer</b> needs some position signal: sinusoids, learned tables, rotary embeddings (RoPE) or attention biases such as ALiBi.</li>
+  <li><b>Long-context models</b> stretch RoPE angles so a model trained on 4,000 tokens can read 32,000 or more.</li>
+  <li><b>Vision transformers</b> add a position vector to each image patch, in two dimensions.</li>
+</ul>
+
+<h2>11 · Practice <em>problems</em></h2>
+<div id="probs"></div>
+
+<h2>12 · Interview <em>questions</em></h2>
+<details><summary>Why does a transformer need positional encodings?</summary><div class="ans">Self-attention is permutation-equivariant: each output is a weighted average over the set of input vectors, with weights from dot products between them, so shuffling the input tokens just shuffles the outputs the same way. Nothing in the computation depends on order. Without a position signal, "dog bites man" and "man bites dog" would give every word the same representation, and the model could only treat text as a bag of words. Adding a position-dependent vector to each token's embedding, or rotating queries and keys by position as in RoPE, makes the same word at different positions a different input, so order can affect the attention scores.</div></details>
+<details><summary>Sinusoidal, learned or rotary: what are the trade-offs?</summary><div class="ans">Sinusoidal encodings have no parameters, are defined for any position and make the dot product between two positions depend only on their distance, but the model must learn to read them. Learned position tables are flexible and simple, but have a fixed maximum length and nothing for positions never seen in training. Rotary embeddings rotate each query and key by an angle proportional to the position, so the attention score depends directly on the relative distance; they work well and can be stretched to longer contexts, which is why most current LLMs use them.</div></details>
+
+<h2>13 · <em>Recap</em></h2>
+<ul class="tight">
+  <li>Attention alone treats a sentence as a set. Adding PE(p) to each token makes order matter.</li>
+  <li>Sinusoidal PE: a sine and a cosine per column pair, at speeds from fast to very slow. Bounded, unique, and the dot product depends only on the gap.</li>
+  <li>Next: using order to train. Every position predicts the next token, and a mask stops it peeking.</li>
+</ul>
+
+<nav class="lnav" id="lnav" aria-label="Lesson navigation"></nav>
+</div>
+
+<script src="../roadmap.js"></script>
+<script src="../assets/lab.js"></script>
+<script>
+const { py, show, tok: T } = GA;
+const WORDS = ['dog', 'bites', 'man'], E = [[0.8, 0.1, 0.6, 0.2], [0.1, 0.9, 0.3, 0.7], [0.7, 0.3, 0.1, 0.9]];
+const SA = [0, 1, 2], SB = [2, 1, 0];
+const START = { a: 1.0, w: 0, emb: true, raw: false };
+const S = { ...START };
+const KEYS = Object.keys(START);
+const CA = '#ffc53d', CB = '#70b8ff', CC = '#d19dff', CW = '#edeef0', CG = '#71d083';
+const d2 = v => show(v, 2), d3 = v => show(v, 3), d4 = v => show(v, 4);
+const seqsum = a => { let r = a[0]; for (let i = 1; i < a.length; i++) r += a[i]; return r; };   // numpy, under 8 items
+const mm = (A, B) => A.map(r => B[0].map((_, j) => { let s = 0; for (let q = 0; q < r.length; q++) s += r[q] * B[q][j]; return s; }));
+const tr = A => A[0].map((_, j) => A.map(r => r[j]));
+function pe(n, d = 4, raw = S.raw) {
+  return Array.from({ length: n }, (_, p) => {
+    if (raw) return Array(d).fill(p * 1);
+    const r = Array(d).fill(0);
+    for (let i = 0; i < d; i += 2) { const f = p / Math.pow(10000, i / d); r[i] = Math.sin(f); r[i + 1] = Math.cos(f); }
+    return r;
+  });
+}
+function attend(ids, a = S.a) {
+  const P = pe(ids.length), X = ids.map((id, p) => E[id].map((v, k) => (S.emb ? 1 : 0) * v + a * P[p][k]));
+  const s = mm(X, tr(X)).map(r => r.map(v => v / 2));
+  const w = s.map(row => { let mx = row[0]; for (const v of row) if (v > mx) mx = v; const e = row.map(v => GA.npexp(v - mx)), t = seqsum(e); return e.map(v => v / t); });
+  return { X, P, s, w, out: mm(w, X) };
+}
+function dist(u, v) { const d = u.map((x, k) => (x - v[k]) * (x - v[k])); return Math.sqrt(seqsum(d)); }
+function compute(a = S.a) {
+  const A = attend(SA, a), B = attend(SB, a), iA = SA.indexOf(S.w), iB = SB.indexOf(S.w);
+  const all = WORDS.map((_, w) => dist(A.out[SA.indexOf(w)], B.out[SB.indexOf(w)]));
+  return { A, B, iA, iB, P: pe(3), d: dist(A.out[iA], B.out[iB]), all };
+}
+const LAST = 7;
+const kNow = () => (K.live() ? S.step : LAST);
+
+// ---------- the picture ----------
+const svg = document.getElementById('viz');
+const f1 = v => v.toFixed(1);
+const pop = (st, i = 0) => (S.fresh === st ? ` class="pop" style="animation-delay:${i * 60}ms"` : '');
+const TX = j => 70 + j * 120;
+function bars(e, p, x, y, sc, showP, fade = 1) {
+  let h = `<line x1="${x - 4}" x2="${x + 62}" y1="${y}" y2="${y}" stroke="#3a3f47"/>`;
+  e.forEach((v, k) => {
+    const bx = x + k * 15, y1 = y - v * sc, y2 = y - (v + p[k]) * sc;
+    h += `<rect x="${bx}" y="${f1(Math.min(y, y1))}" width="11" height="${f1(Math.abs(y1 - y))}" fill="${CB}" opacity="${fade}"/>`;
+    if (showP && p[k]) h += `<rect x="${bx}" y="${f1(Math.min(y1, y2))}" width="11" height="${f1(Math.max(0.5, Math.abs(y2 - y1)))}" fill="${CA}" opacity="${0.85 * fade}"/>`;
+  });
+  return h;
+}
+function heat(M, ids, x, y, title, show2, fw) {
+  const cs = 34;
+  let h = `<text class="lab-t" x="${x}" y="${y - 30}">${title}</text>`;
+  ids.forEach((id, j) => { h += `<text class="tk" x="${x + j * cs + cs / 2}" y="${y - 6}" text-anchor="middle" style="font-size:10px;fill:${fw === id ? CW : '#8b8d98'}">${WORDS[id].slice(0, 5)}</text>`; });
+  for (let a = 0; a < 3; a++) for (let b = 0; b < 3; b++) {
+    const w = M[a][b], hot = ids[a] === S.w;
+    h += `<rect x="${x + b * cs + 1}" y="${y + a * cs + 1}" width="${cs - 2}" height="${cs - 2}" rx="3" fill="${show2 ? CA : '#161b22'}" opacity="${show2 ? f1(0.1 + 0.9 * w) : 1}" stroke="${hot ? CW : 'none'}" stroke-width="1.5"/>`;
+    if (show2) h += `<text x="${x + b * cs + cs / 2}" y="${y + a * cs + cs / 2 + 4}" text-anchor="middle" style="font:600 10px var(--mono);fill:${w > 0.55 ? '#0d1520' : CW}">${show(w, 2)}</text>`;
+  }
+  return h;
+}
+function draw(R) {
+  const H = S.predicting, s = kNow(), F = S.focus, fw = F === null ? null : +F;
+  const g = S.ghost && !H && !K.live() && S.ghost.d !== R.d ? S.ghost : null;
+  let h = '';
+  [[R.A, SA, 'A'], [R.B, SB, 'B']].forEach(([M, ids, nm], r) => {
+    const y = 34 + r * 116;
+    h += `<text class="lab-t" x="14" y="${y + 20}">${nm}</text>`;
+    ids.forEach((id, j) => {
+      const me = id === S.w, lit = fw === id;
+      h += `<rect x="${TX(j) - 34}" y="${y}" width="68" height="28" rx="7" fill="${me ? '#2a2414' : '#161b22'}" stroke="${me ? CA : lit ? CW : '#26292e'}" stroke-width="${me || lit ? 2 : 1}"/><text x="${TX(j)}" y="${y + 19}" text-anchor="middle" style="font:600 13px var(--mono);fill:${me ? CA : CW}">${WORDS[id]}</text>`;
+      if (s >= 1) h += `<text${pop(1, j)} class="tk" x="${TX(j)}" y="${y - 6}" text-anchor="middle">pos ${j}</text>`;
+      const emb = S.emb ? E[id] : [0, 0, 0, 0], pp = R.P[j].map(v => v * S.a);
+      h += `<g${pop(s >= 2 && s <= 3 ? s : -9, j)}>${bars(emb, pp, TX(j) - 28, y + 68, 22, s >= 2)}</g>`;
+    });
+    if (s >= 4 + r) h += `<g${pop(4 + r)}>${heat(M.w, ids, 430 + r * 170, 64, `attention in ${nm}`, !H, S.w)}</g>`;
+  });
+  if (s >= 3) h += `<text${pop(3)} class="tk" x="14" y="268" style="fill:${CW}">x = e + ${show(S.a, 1)} · PE(p)${S.raw ? ', PE(p) = p' : ''}${S.emb ? '' : ', words switched off'}</text>`;
+  // the chosen word's two outputs
+  h += `<line class="ax" x1="14" x2="806" y1="282" y2="282"/>`;
+  h += `<text class="lab-t" x="14" y="308">"${WORDS[S.w]}" after attention</text>`;
+  if (s >= 6 && !H) {
+    [[R.A.out[R.iA], 'in A', CB], [R.B.out[R.iB], 'in B', CC]].forEach(([o, nm, col], r) => {
+      const x = 260 + r * 190, y = 350, sc = 26;
+      h += `<text class="tk" x="${x}" y="${y + 38}">${nm}</text><line x1="${x - 6}" x2="${x + 120}" y1="${y}" y2="${y}" stroke="#3a3f47"/>`;
+      o.forEach((v, k) => { h += `<rect${pop(6, k)} x="${x + k * 30}" y="${f1(Math.min(y, y - v * sc))}" width="22" height="${f1(Math.abs(v * sc))}" fill="${col}"/><text x="${x + k * 30 + 11}" y="${f1(y - Math.max(v, 0) * sc - 4)}" text-anchor="middle" style="font:600 9px var(--mono);fill:#8b8d98">${show(v, 2)}</text>`; });
+      if (g) g.o[r].forEach((v, k) => { h += `<rect x="${x + k * 30}" y="${f1(Math.min(y, y - v * sc))}" width="22" height="${f1(Math.abs(v * sc))}" fill="none" stroke="${CW}" stroke-dasharray="3 2" opacity=".5"/>`; });
+    });
+    if (s >= 7) h += `<text${pop(7)} x="630" y="350" style="font:600 15px var(--mono);fill:${R.d < 5e-5 ? CG : CA}">distance ${d4(R.d)}</text><text class="tk" x="630" y="370">${R.d < 5e-5 ? 'identical: order lost' : 'different: order seen'}</text>`;
+  } else if (H) h += `<text class="tk" x="260" y="350" style="fill:${CA}">how far apart are its outputs in A and B?</text>`;
+  svg.innerHTML = h;
+  const row = (M, i) => M.w[i].map(v => show(v, 2)).join(' ');
+  document.getElementById('ro1').textContent = K.hide(4) ? '?' : row(R.A, R.iA);
+  document.getElementById('ro2').textContent = K.hide(5) ? '?' : row(R.B, R.iB);
+  document.getElementById('ro3').textContent = K.hide(7) ? '?' : d4(R.d);
+  const gEl = document.getElementById('ro3G'), gt = g ? 'was ' + d4(g.d) : '';
+  gEl.textContent = gt; gEl.classList.remove('ghost-t'); void gEl.offsetWidth; if (gt) gEl.classList.add('ghost-t');
+  renderMath(R); renderTable(R); renderWalk(R); renderClock(); renderProblems(); renderTheory(R);
+  for (const sl of sliders) sl.sync();
+}
+
+function renderMath(R) {
+  const q = (st, v) => (K.hide(st) ? '?' : v), tap = w => `<span class="tm tap" data-f="${w}" role="button" tabindex="0">${WORDS[w]}</span>`, v4 = v => v.map(x => show(x, 2)).join(', ');
+  document.getElementById('math').innerHTML = `<div class="cap"><span>The math · step ${kNow() + 1} of 8</span><span>x = e + α · PE(p)</span></div>` +
+    `<div class="row">A: ${SA.map(tap).join(' ')} · B: ${SB.map(tap).join(' ')}</div>` +
+    `<div class="row">PE(1) = (${q(2, v4(R.P[1]))})</div>` +
+    `<div class="row">"${WORDS[S.w]}" weights A (${q(4, R.A.w[R.iA].map(d3).join(', '))}) · B (${q(5, R.B.w[R.iB].map(d3).join(', '))})</div>` +
+    `<div class="row res">distance = <span class="tm hl" id="mathz">${q(7, d4(R.d))}</span></div>`;
+}
+function sentence(R) {
+  const n = v => `<span class="n">${v}</span>`, F = S.focus, w = WORDS[S.w];
+  if (S.predicting) return `Your turn: with α = ${n(show(S.a, 1))}, how far apart are <mark>"${w}"</mark>'s outputs in A and B?`;
+  if (F !== null) { const f = +F; return `<mark>"${WORDS[f]}"</mark> is at position ${n(SA.indexOf(f))} in A and ${n(SB.indexOf(f))} in B, and its outputs are ${n(d4(R.all[f]))} apart.`; }
+  if (K.live()) {
+    const st = S.step;
+    const m = [`The same three words in both sentences, so the same three <mark>embeddings</mark>, in a different order.`, `Number the tokens: "${w}" is at <mark>position</mark> ${n(R.iA)} in A and ${n(R.iB)} in B.`, `Each position has its own <mark>position vector</mark>${S.raw ? ': here just the number p' : ', made of sines and cosines'}.`, `<mark>Add</mark> it: x = e + ${n(show(S.a, 1))} · PE(p). The same word now has two different vectors.`, `Attention in A: "${w}" spreads its weight as (${n(R.A.w[R.iA].map(d2).join(', '))}).`, `Attention in B: (${n(R.B.w[R.iB].map(d2).join(', '))}), in B's word order.`, `Mix the vectors with those weights: "${w}"'s <mark>output</mark> in each sentence.`];
+    if (st <= 6) return m[st];
+  }
+  return R.d < 5e-5 ? `Distance ${n(d4(R.d))}: "${w}" comes out <mark>identical</mark> in both sentences. Without positions, attention cannot see the order.` : `Distance ${n(d4(R.d))}: "${w}" now comes out <mark>different</mark> in "dog bites man" and "man bites dog".`;
+}
+const STEPS = [
+  ['Embeddings', 'One vector per word, the same in both sentences.', R => [[`e("${WORDS[S.w]}") (${E[S.w].map(v => show(v, 1)).join(', ')})`, '']]],
+  ['Positions', 'Number the tokens 0, 1, 2 in each sentence.', R => [[`A: ${R.iA}, B: ${R.iB}`, '']]],
+  ['Position vectors', 'PE(p): a sine and a cosine for each pair of columns.', R => [[`PE(1) (${R.P[1].map(v => show(v, 2)).join(', ')})`, 'pos']]],
+  ['Add', 'x = e + α · PE(p) for every token.', R => [[`α ${show(S.a, 1)}`, '']]],
+  ['Attention in A', 'softmax(X Xᵀ / √4) for "dog bites man".', R => [[`top ${d3(Math.max(...R.A.w[R.iA]))}`, 'pos']]],
+  ['Attention in B', 'The same for "man bites dog".', R => [[`top ${d3(Math.max(...R.B.w[R.iB]))}`, 'pos']]],
+  ['Outputs', 'Each output is the weighted mix of the vectors.', R => [[`A (${R.A.out[R.iA].map(d2).join(', ')})`, 'blue']]],
+  ['Compare', 'How far apart is the word\'s output in A from its output in B?', R => [[`distance ${d4(R.d)}`, 'big']]],
+];
+
+// ---------- code + terminal ----------
+const num = (v, dg = 1) => T(v < 0 ? 'nu neg' : 'nu', v.toFixed(dg));
+const L = s => [T('', s)];
+const arr = A => `[${A.map(r => `[${r.map(v => v.toFixed(1)).join(', ')}]`).join(', ')}]`;
+const pyb = b => T('k', b ? 'True' : 'False');
+function codeLines() {
+  return [
+    [T('k', 'import'), T('', ' numpy '), T('k', 'as'), T('', ' np')],
+    [],
+    [T('', 'words = ['), T('s', '"dog", "bites", "man"'), T('', ']')],
+    [T('', `E = np.array(${arr(E)})`), T('c', '  # one row per word')],
+    [T('', 'A, B = [0, 1, 2], [2, 1, 0]'), T('c', '  # "dog bites man" and "man bites dog"')],
+    [T('', 'alpha, w, use_words, raw_index = '), num(S.a), T('', `, ${S.w}, `), pyb(S.emb), T('', ', '), pyb(S.raw)],
+    [],
+    [T('k', 'def'), T('', ' pe(n, d='), T('nu', '4'), T('', '):')],
+    [T('k', '    if'), T('', ' raw_index: '), T('k', 'return'), T('', ' np.arange(n)[:, None] * np.ones((n, d))'), T('c', '  # just the position number')],
+    L('    P = np.zeros((n, d))'),
+    [T('k', '    for'), T('', ' p '), T('k', 'in'), T('', ' range(n):')],
+    [T('k', '        for'), T('', ' i '), T('k', 'in'), T('', ' range(0, d, 2):')],
+    [T('', '            P[p, i], P[p, i + 1] = np.sin(p / '), T('nu', '10000'), T('', ' ** (i / d)), np.cos(p / '), T('nu', '10000'), T('', ' ** (i / d))')],
+    [T('k', '    return'), T('', ' P')],
+    [],
+    [T('k', 'def'), T('', ' attend(ids):')],
+    L('    X = use_words * E[ids] + alpha * pe(len(ids))'),
+    [T('', '    s = X @ X.T / np.sqrt(4)'), T('c', '  # W_q = W_k = W_v = I, to keep it small')],
+    L('    a = np.exp(s - s.max(axis=1, keepdims=True)); a = a / a.sum(axis=1, keepdims=True)'),
+    [T('k', '    return'), T('', ' a, a @ X')],
+    [],
+    [T('', 'P = pe(3); print('), T('s', '"position vectors:"'), T('', ')')],
+    [T('k', 'for'), T('', ' p '), T('k', 'in'), T('', ' range(3): print(f'), T('s', '"  pos {p}: "'), T('', ' + '), T('s', '" "'), T('', '.join(f'), T('s', '"{v:.3f}"'), T('', ' '), T('k', 'for'), T('', ' v '), T('k', 'in'), T('', ' P[p]))')],
+    L('aA, oA = attend(A); aB, oB = attend(B)'),
+    L('iA, iB = A.index(w), B.index(w)'),
+    [T('', 'print(f'), T('s', '"{words[w]} is at position {iA} in A and {iB} in B"'), T('', ')')],
+    [T('', 'print('), T('s', '"weights in A:"'), T('', ', '), T('s', '" "'), T('', '.join(f'), T('s', '"{v:.3f}"'), T('', ' '), T('k', 'for'), T('', ' v '), T('k', 'in'), T('', ' aA[iA]))')],
+    [T('', 'print('), T('s', '"weights in B:"'), T('', ', '), T('s', '" "'), T('', '.join(f'), T('s', '"{v:.3f}"'), T('', ' '), T('k', 'for'), T('', ' v '), T('k', 'in'), T('', ' aB[iB]))')],
+    [T('', 'print('), T('s', '"output in A: "'), T('', ', '), T('s', '" "'), T('', '.join(f'), T('s', '"{v:.3f}"'), T('', ' '), T('k', 'for'), T('', ' v '), T('k', 'in'), T('', ' oA[iA]))')],
+    [T('', 'print('), T('s', '"output in B: "'), T('', ', '), T('s', '" "'), T('', '.join(f'), T('s', '"{v:.3f}"'), T('', ' '), T('k', 'for'), T('', ' v '), T('k', 'in'), T('', ' oB[iB]))')],
+    [T('', 'print(f'), T('s', '"distance: {np.sqrt(np.sum((oA[iA] - oB[iB]) ** 2)):.4f}"'), T('', ')')],
+  ];
+}
+function output(R) {
+  const j = v => v.map(x => py(x, 3)).join(' ');
+  return ['position vectors:', ...R.P.map((r, p) => `  pos ${p}: ${j(r)}`), `${WORDS[S.w]} is at position ${R.iA} in A and ${R.iB} in B`,
+    `weights in A: ${j(R.A.w[R.iA])}`, `weights in B: ${j(R.B.w[R.iB])}`, `output in A:  ${j(R.A.out[R.iA])}`, `output in B:  ${j(R.B.out[R.iB])}`, `distance: ${py(R.d, 4)}`];
+}
+
+function renderTable(R) {
+  const F = S.focus, q = (st, v) => (K.hide(st) ? '?' : v);
+  document.getElementById('tbl').innerHTML = `<tr><th>word</th><th>pos in A</th><th>pos in B</th><th>distance</th></tr>` +
+    WORDS.map((w, i) => `<tr data-f="${i}"${F === String(i) ? ' class="focus"' : ''} style="cursor:pointer"><td>${w}</td><td>${SA.indexOf(i)}</td><td>${SB.indexOf(i)}</td><td${i === S.w ? ' id="tblz"' : ''}>${q(7, d4(R.all[i]))}</td></tr>`).join('');
+  document.getElementById('bridgez').textContent = K.hide(7) ? '?' : d4(R.d);
+}
+function renderWalk(R) {
+  const el = document.getElementById('walk'), w = WORDS[S.w];
+  if (S.predicting) { el.innerHTML = '<li class="muted">Hidden while you predict. Press Reveal in the lab.</li>'; return; }
+  el.innerHTML = `<li>"${w}" sits at position ${R.iA} in "dog bites man" and ${R.iB} in "man bites dog".</li>` +
+    `<li>Its input is <span class="mono">(${R.A.X[R.iA].map(d3).join(', ')})</span> in A and <span class="mono">(${R.B.X[R.iB].map(d3).join(', ')})</span> in B.</li>` +
+    `<li>Its attention weights are <span class="mono">${R.A.w[R.iA].map(d3).join(', ')}</span> over A's words and <span class="mono">${R.B.w[R.iB].map(d3).join(', ')}</span> over B's.</li>` +
+    `<li>Its outputs are <span class="mono">(${R.A.out[R.iA].map(d3).join(', ')})</span> and <span class="mono">(${R.B.out[R.iB].map(d3).join(', ')})</span>, a distance of <span class="mono">${d4(R.d)}</span> apart.</li>`;
+}
+
+// ---------- section 5: the clock ----------
+const cv = document.getElementById('clock');
+const S2 = { p: 10, d: 16 };
+const dot = (u, v) => { let s = 0; for (let k = 0; k < u.length; k++) s += u[k] * v[k]; return s; };
+function renderClock() {
+  const N = 40, d = S2.d, P = pe(N, d, false), cw = 120 / d, ch = 6.2, x0 = 30, y0 = 24;
+  let h = `<text class="tk" x="${x0}" y="16">columns 0 to ${d - 1} →</text>`;
+  for (let p = 0; p < N; p++) for (let k = 0; k < d; k++) {
+    const v = P[p][k];
+    h += `<rect x="${f1(x0 + k * cw)}" y="${f1(y0 + p * ch)}" width="${f1(cw + 0.3)}" height="${f1(ch + 0.3)}" fill="${v >= 0 ? CA : CB}" opacity="${f1(Math.abs(v) * 0.95 + 0.05)}"/>`;
+  }
+  h += `<rect x="${x0 - 2}" y="${f1(y0 + S2.p * ch - 1)}" width="124" height="${f1(ch + 2)}" fill="none" stroke="${CW}" stroke-width="1.5"/><text class="tk" x="${x0 - 4}" y="${f1(y0 + S2.p * ch + 6)}" text-anchor="end">p</text>`;
+  for (const p of [0, 10, 20, 30]) h += `<text class="tk" x="${x0 + 128}" y="${f1(y0 + p * ch + 6)}" style="font-size:9px">${p}</text>`;
+  const L0 = 200, R0 = 390, T0 = 30, B0 = 250, sims = P.map(r => dot(P[S2.p], r)), X = q => L0 + q / (N - 1) * (R0 - L0), Y = v => B0 - (v + d / 2) / (1.5 * d) * (B0 - T0);
+  h += `<line class="ax" x1="${L0}" x2="${R0}" y1="${f1(Y(0))}" y2="${f1(Y(0))}"/><line class="ax" x1="${L0}" x2="${L0}" y1="${T0}" y2="${B0}"/><text class="tk" x="${L0}" y="${T0 - 10}">PE(p) · PE(q)</text><text class="tk" x="${R0}" y="${B0 + 16}" text-anchor="end">position q → 39</text><text class="tk" x="${L0 - 4}" y="${f1(Y(d / 2) + 4)}" text-anchor="end">${d / 2}</text><text class="tk" x="${L0 - 4}" y="${f1(Y(0) + 4)}" text-anchor="end">0</text>`;
+  h += `<path d="${sims.map((v, q) => `${q ? 'L' : 'M'}${f1(X(q))} ${f1(Y(v))}`).join('')}" fill="none" stroke="${CC}" stroke-width="2.2"/><circle cx="${f1(X(S2.p))}" cy="${f1(Y(sims[S2.p]))}" r="5" fill="${CA}"/>`;
+  cv.innerHTML = h;
+  const n = v => `<span class="n">${v}</span>`, nb = S2.p < N - 2 ? sims[S2.p + 2] : sims[S2.p - 2];
+  document.getElementById('cSentence').innerHTML = `p = ${n(S2.p)}: it matches itself best (${n(show(sims[S2.p], 2))} = d / 2), and a position 2 away scores ${n(show(nb, 2))} <mark>wherever</mark> p is.`;
+}
+GA.stepper('cPlay', { ms: 7000, steps: 39, frame: t => { S2.p = Math.round(t * 39); renderClock(); }, end: () => {}, note: () => {
+  const P = pe(40, S2.d, false), q = S2.p < 38 ? S2.p + 2 : S2.p - 2;
+  return { title: `p = ${S2.p}`, rows: [['p', S2.p, 0], ['PE(p) · PE(p)', dot(P[S2.p], P[S2.p]), 2], ['PE(p) · PE(p ± 2)', dot(P[S2.p], P[q]), 3, 'mse']],
+    text: 'Each step moves p one position on. The ±2 score stays put: it only depends on the gap.' };
+} });
+
+// ---------- practice ----------
+function renderProblems() {
+  const probs = document.getElementById('probs');
+  if (probs.dataset.built) return;
+  probs.dataset.built = '1';
+  probs.innerHTML = `
+  <div class="prob"><div class="tag">By hand</div>
+    <p>With d = 4, write PE(0) and PE(2). Use sin 2 ≈ 0.909, cos 2 ≈ −0.416, and sin 0.02 ≈ 0.020, cos 0.02 ≈ 1.000.</p>
+    <details><summary>Answer</summary><div class="ans">PE(0) = (sin 0, cos 0, sin 0, cos 0) = (0, 1, 0, 1). PE(2) = (0.909, −0.416, 0.020, 1.000): the fast pair has turned 2 radians, the slow pair only 0.02.</div></details></div>
+  <div class="prob"><div class="tag">Slider challenge</div>
+    <p>Pick "bites". It is at position 1 in both sentences, so its own position vector is the same. Predict its distance with α = 1, then check.</p>
+    <details><summary>Answer</summary><div class="ans">Not 0. Its own input is identical, but the words around it have swapped positions: "dog" now carries PE(2) and "man" PE(0). Its scores against them change, and so does the mix.</div></details></div>
+  <div class="prob"><div class="tag">Read the picture</div>
+    <p>In section 5, the right half of the heat map, the slow columns, looks almost flat from position 0 to 39. Is it useless?</p>
+    <details><summary>Answer</summary><div class="ans">Not for long texts. Those columns turn so slowly that they only change noticeably over hundreds or thousands of positions. In a 40-token window the fast columns do the work, in a 10,000-token document the slow ones tell the start from the end.</div></details></div>
+  <div class="prob"><div class="tag">Code reading</div>
+    <p>What does this print?</p>
+    <pre>X = np.array([[1.0, 0.0], [0.0, 1.0]])
+P = X[[1, 0]]
+print((P @ P.T)[0, 1] == (X @ X.T)[1, 0])</pre>
+    <details><summary>Answer</summary><div class="ans"><code>True</code>. Reordering the rows reorders the score matrix, but each pair of vectors keeps the same score. This is order-blindness in two lines.</div></details></div>
+  <div class="prob"><div class="tag">ML</div>
+    <p>A model learned its position table with 2,048 rows. A user sends 3,000 tokens. What can go wrong, and what do serving systems do?</p>
+    <details><summary>Answer</summary><div class="ans">There is no vector for positions 2,048 to 2,999, so the model either errors or the text must be cut. Systems truncate the input or use a sliding window. Models with rotary embeddings can be stretched further, but quality drops past the lengths seen in training unless they are fine-tuned on longer text.</div></details></div>
+  <div class="prob"><div class="tag">GenAI</div>
+    <p>In a RAG prompt, the most relevant document is put either first or in the middle of 20 documents. Why can the position change the answer?</p>
+    <details><summary>Answer</summary><div class="ans">Position is part of every token's input, and models learn habits about it from training text, where beginnings and ends often matter most. Studies of long prompts found models use information at the start and end better than in the middle, so where you put a document in the prompt is a real design choice.</div></details></div>`;
+}
+
+function renderTheory(R) {
+  const set = (id, v) => { document.getElementById(id).textContent = v; }, z = compute(0), P = pe(13, 4, false), pl = Math.sqrt(seqsum(R.P[2].map(v => v * S.a * v * S.a)));
+  set('th-zero', d4(z.d)); set('th-len', show(pl, 2) + ' at position 2'); set('th-elen', show(Math.sqrt(seqsum(E[0].map(v => v * v))), 2));
+  set('th-slow', show(2 * Math.PI * 100, 0)); set('th-r1', show(dot(P[3], P[5]), 4)); set('th-r2', show(dot(P[10], P[12]), 4));
+}
+
+// ---------- sliders + kit ----------
+const sliders = [];
+const box1 = document.getElementById('sliders'), box2 = document.getElementById('sliders2');
+const mk = (box, id, label, lo, hi, step, k, obj = S, after = () => K.changed()) => sliders.push(GA.slider({ box, id, label, min: lo, max: hi, step, get: () => obj[k], set: v => { obj[k] = v; after(); }, before: () => (obj === S ? K.markGhost() : null) }));
+const K = GA.labKit({
+  S, id: '8.2', file: 'positions.py', nsteps: 8, compute, draw, sentence, steps: STEPS, stepMs: 1500,
+  summary: R => [[`"${WORDS[S.w]}" distance ${d4(R.d)}`, 'big']],
+  codeLines, codeHL: { 0: [2, 3, 4], 1: [4, 24], 2: [7, 8, 9, 10, 11, 12, 13, 21, 22], 3: [5, 16], 4: [17, 18, 19, 23, 26], 5: [23, 27], 6: [19, 28, 29], 7: [30] },
+  focusHL: () => [4, 24],
+  output, shown: [0, 0, 4, 4, 6, 7, 9, 99],
+  reset: () => { Object.assign(S, START); S2.p = 10; S2.d = 16; },
+  atStart: () => KEYS.every(k => S[k] === START[k]) && S2.p === 10 && S2.d === 16,
+  ghost: () => { const R = compute(); return { d: R.d, o: [R.A.out[R.iA], R.B.out[R.iB]] }; },
+  snap: () => Object.fromEntries(KEYS.map(k => [k, S[k]])), restore: s => { for (const k of KEYS) S[k] = s[k]; },
+  score: () => [compute().d, 3, 'distance', 'At α = 0 it is exactly 0. Raising α makes the two inputs of the word differ more.'],
+  tol: [0.005, 0.03, 0.1], focusKey: f => f,
+  compare(out) {
+    const m = out.match(/distance: (\S+)/), v = m ? m[1] : '', bad = [];
+    for (const [k, id] of Object.entries({ formula: 'mathz', table: 'tblz', bridge: 'bridgez', 'read-out': 'ro3' })) { const t = document.getElementById(id).textContent.replace('−', '-'); if (t !== '?' && t !== v) bad.push(`${k} shows ${t}, Python says ${v}`); }
+    return bad;
+  },
+});
+mk(box1, 's-a', 'position strength α', 0, 2, 0.1, 'a');
+mk(box1, 's-w', 'word to compare', 0, 2, 1, 'w');
+mk(box2, 's-p', 'position p', 0, 39, 1, 'p', S2, () => { renderClock(); K.render(); });
+mk(box2, 's-d', 'columns d', 4, 16, 2, 'd', S2, () => { renderClock(); K.render(); });
+K.nudge(() => {
+  const R = compute(), R2 = compute(S.a + 0.1), ratio = (R2.d - R.d) / 0.1;
+  return `<div class="nrow"><span>distance now</span><b>${d4(R.d)}</b></div>
+    <div class="nrow"><span>with α + 0.1</span><b>${d4(R2.d)}</b></div>
+    <div class="nrow hl"><span>change ÷ 0.1</span><b>${show(ratio, 4)}</b></div>
+    <p>The <b>derivative</b> of the distance with respect to α. ${S.a === 0 ? 'At α = 0 the distance is 0 but it grows straight away: any position signal at all lets the model see the order.' : 'It is positive: a stronger position signal pulls the two copies of the word further apart.'} In a trained model there is no α: the embeddings and the attention weights learn how much to rely on position.</p>`;
+});
+K.breakIt('brkNone', () => { S.a = 0; S.raw = false; S.emb = true; }, (A, B) =>
+  `<b>No positions.</b> The distance drops to ${d4(B.d)} for every word: the two sentences give identical outputs, just listed in another order. Plain attention reads a bag of words.`);
+K.breakIt('brkOnly', () => { S.emb = false; if (!S.a) S.a = 1; }, (A, B) =>
+  `<b>Positions only.</b> With the embeddings switched off, both sentences are the same three position vectors, so the attention matrices are identical and "dog" at position 0 is indistinguishable from "man" at position 0. The model knows where, but not what.`);
+K.breakIt('brkRaw', () => { S.raw = true; S.emb = true; if (!S.a) S.a = 1; }, (A, B) =>
+  `<b>Raw index.</b> PE(p) = p in every column. At position 2 that adds 2 to each number, more than any embedding value, so the scores are dominated by position: "${WORDS[S.w]}" puts ${d3(Math.max(...B.A.w[B.iA]))} of its weight on one token in A. At position 1,000 it would be hopeless.`);
+K.start();
+</script>
+</body>
+</html>

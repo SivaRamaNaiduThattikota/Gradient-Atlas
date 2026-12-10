@@ -102,7 +102,7 @@ window.ROADMAP = [
   { part: 8, title: 'A tiny GPT from', accent: 'scratch', blurb: 'Text in, text out: the pieces that turn a transformer block into a language model.', lessons: [
     ['8.1', 'Tokenization', 'How text becomes numbers the model can read.', 'lessons/8-1-tokenization.html',
       'Words split into pieces while byte-pair merges glue the most frequent pairs together, one merge at a time.'],
-    ['8.2', 'Positional encoding', 'Why attention needs word order added in.', null, 'Two sentences with the same words in a different order, the same attention without positions and different with them.'],
+    ['8.2', 'Positional encoding', 'Why attention needs word order added in.', 'lessons/8-2-positional-encoding.html', 'Two sentences with the same words in a different order, the same attention without positions and different with them.'],
     ['8.3', 'Next-token prediction and the mask', 'One sentence, many training examples, no peeking.', null, 'Every position predicting the next token, with the mask switched on and off.'],
     ['8.4', 'LayerNorm and residuals', 'What keeps a deep stack of blocks trainable.', null, 'A vector rescaled by LayerNorm, and its size through 12 layers with and without residuals.'],
     ['8.5', 'Training a tiny GPT', 'A character-level GPT trained in NumPy.', null, 'The loss falling while the model\'s own sample text turns from noise into words.'],
