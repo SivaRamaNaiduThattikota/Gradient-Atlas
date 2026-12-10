@@ -66,7 +66,7 @@ window.ROADMAP = [
       'Two tangled spirals get untangled step by step as they pass through each layer.'],
   ]},
   { part: 5, title: 'Probability for', accent: 'classification', blurb: 'From scores to probabilities to the loss that trains them.', lessons: [
-    ['5.1', 'Just-enough probability', 'Distributions that add up to 1.', null, 'Probability bars you drag; the others rebalance to keep the total at 1.'],
+    ['5.1', 'Just-enough probability', 'Distributions that add up to 1.', 'lessons/5-1-probability.html', 'Probability bars you drag; the others rebalance to keep the total at 1.'],
     ['5.2', 'Softmax', 'Scores in, probabilities out.', null,
       'Softmax bars with a temperature slider, linked to how an LLM picks its next word.'],
     ['5.3', 'Logs and likelihood', 'Why multiplying many probabilities breaks, and how logs fix it.', null,

@@ -1,0 +1,546 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>5.1 Just-enough probability · Gradient Atlas</title>
+<meta name="description" content="A probability distribution is a set of non-negative numbers that add up to 1. Drag the bars of a star-rating distribution and the others rebalance.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <a class="brand" href="../index.html">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 5 Q13 34 24 5" fill="none" stroke="#ffc53d" stroke-width="2.2" stroke-linecap="round"/><circle cx="13" cy="15.6" r="3.4" fill="#edeef0"/></svg>
+    Gradient <em>Atlas</em>
+  </a>
+  <a class="crumb" href="../index.html#map">All lessons ›</a>
+</header>
+
+<section class="hero">
+  <div class="kicker">Part 5 · Probability for classification</div>
+  <h1>Just-enough <em>probability</em></h1>
+  <p class="lede">So far the networks gave one score per example. A classifier should say how sure it is: 70% cat, 20% dog, 10% fox. That is a probability distribution, and this lesson covers the few ideas about it you need for the rest of Part 5. The example is one you know from reports: a product's star ratings, turned from review counts into probabilities.</p>
+  <div class="meta">
+    <div><b>Time</b><span>20 min</span></div>
+    <div><b>Level</b><span>After Part 4</span></div>
+    <div class="wide"><b>You will be able to</b><span>turn counts into a distribution, add probabilities of outcomes into events, compute a mean and standard deviation, and explain why samples drift toward the probabilities</span></div>
+  </div>
+</section>
+
+<h2>1 · <em>Definition</em></h2>
+<div class="card defn">
+  <p>A <b>probability distribution</b> over a fixed set of outcomes gives each outcome a number p between 0 and 1, and all the numbers <b>add up to 1</b>. Here the outcomes are 1 to 5 stars, and p₅ is the chance that a random review gives 5 stars.</p>
+  <p>Counts become a distribution by <b>normalising</b>: divide each count by the total. An <b>event</b> such as "4 stars or more" has the sum of its outcomes' probabilities. The <b>mean</b> (expected value) is the probability-weighted average of the outcomes.</p>
+  <p class="muted"><code>pᵢ = cᵢ / Σ c      Σ pᵢ = 1      mean = Σ xᵢ pᵢ      std = √(Σ (xᵢ − mean)² pᵢ)</code></p>
+</div>
+
+<h2>2 · Prerequisite <em>check</em></h2>
+<details><summary>In a Power BI matrix, what does "Show value as: percent of grand total" do?</summary><div class="ans">It divides each row's value by the grand total, so the column adds up to 100%. That is exactly normalising counts into a probability distribution.</div></details>
+<details><summary>What is the weighted average of 1 and 5 with weights 0.25 and 0.75?</summary><div class="ans">1 × 0.25 + 5 × 0.75 = 4. The mean of a distribution is this, over all outcomes.</div></details>
+
+<h2>3 · Every <em>symbol</em>, from scratch</h2>
+<div class="symbols">
+  <div class="sym"><div class="glyph">pᵢ</div><div><h3>Probability</h3><div class="say">say "p i"</div><p class="muted" style="margin:4px 0 0">The chance of outcome i. Between 0 and 1.</p><div class="bi">% of grand total</div></div></div>
+  <div class="sym"><div class="glyph">Σ p = 1</div><div><h3>Adds up to 1</h3><div class="say">say "they sum to one"</div><p class="muted" style="margin:4px 0 0">Something must happen, so the chances of all outcomes total 100%.</p><div class="bi">the total row shows 100%</div></div></div>
+  <div class="sym"><div class="glyph">P(A)</div><div><h3>Event</h3><div class="say">say "P of A"</div><p class="muted" style="margin:4px 0 0">A set of outcomes, like "4 or 5 stars". Add their probabilities.</p><div class="bi">a filter, then the total</div></div></div>
+  <div class="sym"><div class="glyph">E[X]</div><div><h3>Mean</h3><div class="say">say "expected value of X"</div><p class="muted" style="margin:4px 0 0">Σ x·p: where the bars would balance on a ruler.</p><div class="bi">SUMX of value × weight</div></div></div>
+  <div class="sym"><div class="glyph">σ</div><div><h3>Standard deviation</h3><div class="say">say "sigma"</div><p class="muted" style="margin:4px 0 0">The typical distance from the mean. 0 when one outcome is certain.</p><div class="bi">STDEV.P with weights</div></div></div>
+  <div class="sym"><div class="glyph">n</div><div><h3>Sample size</h3><div class="say">say "n draws"</div><p class="muted" style="margin:4px 0 0">How many random outcomes are drawn. More draws, frequencies closer to p.</p><div class="bi">rows in a sample table</div></div></div>
+</div>
+
+<h2>4 · The <em>lab</em></h2>
+<p class="muted">Review counts in thousands for each star rating become the bars' probabilities. Drag a bar up or down: its probability changes and the other four rebalance, because the total must stay 1. Right: <b>n</b> reviews drawn at random from the distribution, against the probabilities. Press › to build it one step at a time.</p>
+
+<div class="lab lab2">
+  <div class="left card">
+    <p class="sentence" id="sentence" aria-live="polite"></p>
+    <div class="stage"><svg class="plot plane viz big" id="viz" style="--voff:470px;--vasp:2.05" viewBox="0 0 820 400" role="img" aria-label="Five probability bars for 1 to 5 stars with the mean marked and a strip showing they add up to 1, next to the frequencies of random draws"></svg></div>
+    <div class="lossro mini">
+      <div class="mae"><span>P(4★ or more)</span><b id="ro1"></b></div>
+      <div class="mae"><span>std</span><b id="ro2"></b></div>
+      <div class="mse"><span>mean</span><b id="ro3"></b><i id="ro3G"></i></div>
+    </div>
+    <div class="ctrl" style="margin-top:12px">
+      <button class="primary" id="play">Play</button>
+      <button id="prev" aria-label="Previous step">‹</button>
+      <button id="next" aria-label="Next step">›</button>
+      <button id="reset" class="ghost" aria-label="Reset to the starting values">↺ Reset</button>
+      <div class="dots" id="dots"></div>
+    </div>
+    <div class="sliders three" id="sliders" style="margin-top:12px"></div>
+  </div>
+
+  <div class="right"><div class="rin">
+    <div class="math" id="math" aria-label="Normalising, the event, the mean and the spread with the current numbers"></div>
+    <div class="stepcard" id="stepCard" aria-live="polite"><div class="sc-h" id="stepHead"></div><div class="sc-b" id="stepBody"></div></div>
+    <details class="allsteps" id="allSteps"><summary>All 7 steps</summary><ol class="steps" id="steps" aria-label="Every step and what it gives"></ol></details>
+    <div class="tools">
+      <div class="tabs" role="tablist">
+        <button role="tab" class="tab-b" data-tab="t-pred" aria-selected="true">Predict</button>
+        <button role="tab" class="tab-b" data-tab="t-nudge" aria-selected="false">Nudge</button>
+        <button role="tab" class="tab-b" data-tab="t-break" aria-selected="false">Break it</button>
+        <button class="i-btn" data-note="n-tools" aria-label="What these tools are for">i</button>
+      </div>
+      <div class="i-note" id="n-tools" hidden>
+        <span class="t">How to use the lab</span>
+        <ul>
+          <li><b>Predict, then reveal:</b> press "Hide the mean and guess", estimate the average rating from the bars, then press Reveal.</li>
+          <li><b>Tap to follow:</b> tap a star rating in the math or the table to light up its bar, its draws and its code.</li>
+          <li><b>Nudge:</b> add 100 one-star reviews (0.1 thousand) and see how far the mean drops.</li>
+          <li><b>Break it:</b> "No reviews", "All five-star" and "Even split" show the edge cases. Undo restores your values.</li>
+          <li><b>Ghost trail:</b> while you drag or slide, the old bars stay as dashed outlines, and "was …" shows the old mean.</li>
+        </ul>
+      </div>
+      <div class="tab-p" id="t-pred" role="tabpanel">
+        <p class="muted">Set the counts, then hide the mean and estimate it.</p>
+        <div class="tool-row" id="predIdle"><button class="ghost" id="predStart">Hide the mean and guess</button></div>
+        <div class="tool-row" id="predAsk" hidden>
+          <label for="guess" class="muted">mean rating</label>
+          <input class="numin wide" id="guess" type="number" step="0.01" placeholder="0.00">
+          <button class="primary" id="predReveal">Reveal</button>
+        </div>
+        <p class="live" id="predOut" aria-live="polite"></p>
+      </div>
+      <div class="tab-p" id="t-nudge" role="tabpanel" hidden>
+        <p class="muted">Add 0.1 thousand one-star reviews and measure the change in the mean.</p>
+        <div class="tool-row"><button class="primary" id="nudgeGo">Nudge 1★ +0.1k</button><button class="ghost" id="nudgeUndo" hidden>↺ Undo nudge</button></div>
+        <div class="nudge-out" id="nudgeOut" aria-live="polite"></div>
+      </div>
+      <div class="tab-p" id="t-break" role="tabpanel" hidden>
+        <p class="muted">Push the counts to an extreme.</p>
+        <div class="tool-row">
+          <button class="ghost brk" id="brkNone">No reviews</button>
+          <button class="ghost brk" id="brkFive">All five-star</button>
+          <button class="ghost brk" id="brkEven">Even split</button>
+          <button class="ghost" id="brkUndo" hidden>Undo</button>
+        </div>
+        <p class="live" id="brkOut" aria-live="polite"></p>
+      </div>
+    </div>
+    <div class="editor" id="editor">
+      <div class="bar"><span class="tab">ratings.py</span><span class="sp"></span><button id="edit">Edit</button><button class="i-btn" data-note="n-code" aria-label="About this code">i</button></div>
+      <div class="i-note" id="n-code" hidden>
+        <span class="t">Reading this code</span>
+        <ul>
+          <li><b>c / total</b> normalises all five counts at once. With no reviews at all there is nothing to divide by, so the code falls back to an even 0.2 each.</li>
+          <li><b>p[3:]</b> takes the last two entries: 4 and 5 stars.</li>
+          <li><b>np.cumsum(p)</b> is the running total, 0 to 1. A random number u lands in one star's slice of it, and <b>searchsorted</b> finds which.</li>
+          <li><b>np.bincount</b> counts how many draws landed on each star.</li>
+        </ul>
+      </div>
+      <pre id="code"></pre>
+      <textarea id="area" hidden spellcheck="false" autocapitalize="off" aria-label="Edit the Python code"></textarea>
+    </div>
+    <div class="term">
+      <div class="bar"><span>Terminal</span><span class="sp"></span><button id="runpy">Run in real Python</button><button class="i-btn" data-note="n-py" aria-label="How the real Python works">i</button></div>
+      <div class="i-note" id="n-py" hidden>
+        <span class="t">How "Run in real Python" works</span>
+        <ul>
+          <li><b>Pyodide is Python compiled to WebAssembly</b>, running inside the page with NumPy.</li>
+          <li><b>It runs the exact code in the editor</b> and compares the output with the terminal line by line, random draws included.</li>
+        </ul>
+        <p><b>Checked before publishing too:</b> the build runs this code for the starting values and 30 random slider states.</p>
+      </div>
+      <pre id="term"></pre>
+      <div class="check" id="check">Numbers above are computed live. Press "Run in real Python" to check them yourself.</div>
+    </div>
+    <div class="card">
+      <h3 style="display:flex;justify-content:space-between;align-items:center">The distribution as a table <button class="i-btn" data-note="n-tbl" aria-label="About the table">i</button></h3>
+      <div class="i-note" id="n-tbl" hidden>
+        <span class="t">Why a table?</span>
+        <p>This is the "percent of grand total" table you would build in a report, plus the draws. The last row is the mean, the weighted average of the stars.</p>
+      </div>
+      <div class="tblwrap"><table id="tbl"></table></div>
+    </div>
+  </div></div>
+</div>
+
+<h2>5 · See the math: more draws, closer to <em>p</em></h2>
+<p>Draw reviews at random from the distribution and count them. With 10 draws the frequencies are rough. With thousands they settle onto the probabilities: the <b>law of large numbers</b>. The right-hand plot tracks the biggest gap between a frequency and its probability, which shrinks roughly like 1/√n. Play draws from 10 up to 5,000.</p>
+<div class="card slope">
+  <p class="sentence" id="lSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="lln" viewBox="0 0 400 300" role="img" aria-label="Frequencies of random draws against the probabilities, and the biggest gap as the number of draws grows"></svg>
+  <div class="sliders two" id="sliders2"></div>
+  <div class="vplay-row"><button class="primary vplay" id="lPlay">▶ Play: draw more</button><button class="vstep" data-for="lPlay" data-dir="-1" aria-label="Step back">‹</button><button class="vstep" data-for="lPlay" data-dir="1" aria-label="Step forward">›</button><button class="ghost reset2" aria-label="Reset to the starting values">↺ Reset</button></div>
+  <div style="margin-top:12px"><button class="i-btn" data-note="n-lln" aria-label="Why it matters for ML">i</button> <span class="muted" style="font-size:calc(14px * var(--ts))">Why does this matter for ML?</span></div>
+  <div class="i-note" id="n-lln" hidden>
+    <span class="t">Test sets and mini-batches are samples</span>
+    <p>An accuracy measured on 100 test examples is a frequency from 100 draws, so it can be off by several points by luck alone. With 10,000 examples the wobble is ten times smaller. The same 1/√n explains why a mini-batch gradient (3.3) is noisy and gets steadier as the batch grows.</p>
+  </div>
+</div>
+
+<h2>6 · Theory, in <em>depth</em></h2>
+<p class="muted">Open any card for the full story. Every number in them is computed from your sliders.</p>
+<div class="th-bar"><button class="ghost xall" data-scope="th51">Expand all</button></div>
+<div class="theory" id="th51">
+<details class="th"><summary><b>The two rules</b><span>Non-negative, and add up to 1</span></summary>
+<div class="thb">
+<p>Any list of numbers that are 0 or more and add up to 1 is a valid distribution over that many outcomes. Here they are <span class="mono" id="th-p"></span>, adding up to <span class="mono" id="th-sum"></span>. Dividing counts by their total always gives one, which is why the bars rebalance when you drag one of them.</p>
+</div></details>
+<details class="th"><summary><b>Events add</b><span>"Or" means add, for separate outcomes</span></summary>
+<div class="thb">
+<p>A review cannot be both 4 and 5 stars, so P(4 or 5) = p₄ + p₅ = <span class="mono" id="th-ev"></span>. Its opposite, "3 stars or fewer", has 1 minus that. Adding only works for outcomes that cannot happen together.</p>
+</div></details>
+<details class="th"><summary><b>The mean is a balance point</b><span>E[X] = Σ x p</span></summary>
+<div class="thb">
+<p>Put the bars on a ruler at 1 to 5, each as heavy as its probability. The ruler balances at the mean, <span class="mono" id="th-mean"></span> stars here (the white triangle). A long tail of 1-star reviews pulls it down a lot, because those reviews sit far from the rest.</p>
+</div></details>
+<details class="th"><summary><b>Spread</b><span>Variance and standard deviation</span></summary>
+<div class="thb">
+<p>The variance is the probability-weighted average squared distance from the mean, and the standard deviation is its square root, back in stars: <span class="mono" id="th-std"></span>. Two products can share a mean of 4 with very different spreads: all 4-star reviews (σ = 0) or a mix of 1s and 5s (σ ≈ 1.7).</p>
+</div></details>
+<details class="th"><summary><b>Sampling from a distribution</b><span>The running total trick</span></summary>
+<div class="thb">
+<p>Lay the five probabilities end to end on a line from 0 to 1 (the strip under the bars). Pick a random point u on the line. Whichever slice it lands in is the drawn outcome, so each star is drawn with exactly its probability. Language models pick each next word this way, from the distribution softmax gives them (5.2).</p>
+</div></details>
+<details class="th"><summary><b>A classifier's output is a distribution</b><span>Where Part 5 is going</span></summary>
+<div class="thb">
+<p>For 10 digit classes, a good network outputs 10 probabilities that add up to 1, one per class. 5.2 turns raw scores into such a distribution, 5.3 and 5.4 build the loss that rewards putting high probability on the right class.</p>
+</div></details>
+</div>
+
+<h2>7 · Step by step, in <em>words</em></h2>
+<ol id="walk" class="walk"></ol>
+
+<h2>8 · The Power BI / SQL <em>bridge</em></h2>
+<p>Normalising is "percent of grand total". The mean rating is a weighted SUMX. This is the most familiar probability calculation in BI.</p>
+<div class="bridge">
+  <pre><span class="c">-- DAX: the distribution and its mean</span>
+P = DIVIDE ( SUM ( Reviews[count] ), CALCULATE ( SUM ( Reviews[count] ), ALL ( Reviews[stars] ) ) )
+Mean Rating = SUMX ( VALUES ( Reviews[stars] ), Reviews[stars] * [P] )</pre>
+  <pre><span class="c">-- SQL: percent of total with a window function</span>
+SELECT stars,
+       count_k / SUM(count_k) OVER () AS p
+FROM ratings;    <span class="c">-- here the 5-star p is <span id="sql5"></span></span></pre>
+</div>
+<p class="muted" style="margin-top:10px">The mean rating is <b class="mono" id="bridgez"></b>, the same as the terminal.</p>
+
+<h2>9 · Common <em>mistakes</em></h2>
+<ul class="tight">
+  <li><b>Averaging percentages from groups of different size.</b> Normalise the combined counts instead.</li>
+  <li><b>Adding probabilities of outcomes that can happen together.</b> "Rainy or weekend" is not P(rain) + P(weekend).</li>
+  <li><b>Trusting a frequency from a tiny sample.</b> 3 out of 4 is 75%, but with 4 draws it says very little.</li>
+</ul>
+
+<h2>10 · Where this shows up in <em>ML</em></h2>
+<ul class="tight">
+  <li><b>Classifier outputs</b> are distributions over the classes.</li>
+  <li><b>Class imbalance</b> is a skewed label distribution, like these J-shaped ratings, and it changes what "good accuracy" means.</li>
+  <li><b>LLM text generation</b> draws each token from a distribution over the whole vocabulary.</li>
+</ul>
+
+<h2>11 · Practice <em>problems</em></h2>
+<div id="probs"></div>
+
+<h2>12 · Interview <em>questions</em></h2>
+<details><summary>A model reports 95% accuracy on a test set of 200 examples. How confident are you in that number?</summary><div class="ans">Each test example is a draw, so the accuracy is a frequency with sampling noise. Its standard deviation is about √(p(1 − p)/n) = √(0.95 × 0.05 / 200) ≈ 0.015, so the true accuracy is plausibly anywhere from about 92% to 98%. Comparing two models that differ by 1 point on this set tells you little. More test data, or repeated splits, narrows it.</div></details>
+<details><summary>What is the difference between the mean and the most likely outcome, and when does it matter?</summary><div class="ans">The most likely outcome (the mode) is the tallest bar. The mean is the probability-weighted average, which need not be an outcome at all, like 4.2 stars. For skewed distributions they differ: with many 5-star and some 1-star reviews the mode is 5 but the mean is lower. For a classifier you predict the mode (the class with the highest probability), but for quantities like expected revenue you need the mean.</div></details>
+
+<h2>13 · <em>Recap</em></h2>
+<ul class="tight">
+  <li>A distribution is a list of non-negative numbers adding up to 1. Normalising counts gives one.</li>
+  <li>Events add their outcomes' probabilities. The mean is Σ x·p and the spread is the standard deviation.</li>
+  <li>Samples drift toward the probabilities as n grows, roughly like 1/√n. Next: softmax makes a distribution from any scores.</li>
+</ul>
+
+<nav class="lnav" id="lnav" aria-label="Lesson navigation"></nav>
+</div>
+
+<script src="../roadmap.js"></script>
+<script src="../assets/lab.js"></script>
+<script>
+const { py, show, r1, tok: T } = GA;
+const START = { c1: 0.8, c2: 0.4, c3: 0.9, c4: 2.6, c5: 5.3, n: 200 };
+const S = { ...START };
+const KEYS = Object.keys(START), CK = ['c1', 'c2', 'c3', 'c4', 'c5'];
+const COLS = ['#e5484d', '#f76b15', '#ffc53d', '#71d083', '#70b8ff'], CW = '#edeef0', CC = '#d19dff';
+const d2 = v => show(v, 2), d3 = v => show(v, 3);
+const seqsum = a => { let r = a[0]; for (let i = 1; i < a.length; i++) r += a[i]; return r; };   // numpy, under 8 items
+const UMAX = 5000, U = (() => { let s = 7; return Array.from({ length: UMAX }, () => { s = s * 48271 % 2147483647; return s / 2147483647; }); })();
+function drawCounts(p, n) {   // searchsorted(cumsum(p), u, side="right"), capped at 4, then bincount
+  const cdf = []; let run = 0; p.forEach((v, i) => { run = i ? run + v : v; cdf.push(run); });
+  const k = [0, 0, 0, 0, 0];
+  for (let j = 0; j < n; j++) { let i = 0; while (i < 5 && cdf[i] <= U[j]) i++; k[Math.min(i, 4)]++; }
+  return k;
+}
+function compute() {
+  const c = CK.map(k => S[k]), total = seqsum(c), p = total > 0 ? c.map(v => v / total) : [0.2, 0.2, 0.2, 0.2, 0.2];
+  const x = [1, 2, 3, 4, 5], mean = seqsum(x.map((v, i) => v * p[i])), vr = seqsum(x.map((v, i) => { const d = v - mean; return d * d * p[i]; }));
+  const k = drawCounts(p, S.n);
+  return { c, total, p, sum: seqsum(p), ev: p[3] + p[4], mean, std: Math.sqrt(vr), k, freq: k.map(v => v / S.n) };
+}
+const LAST = 6;
+const kNow = () => (K.live() ? S.step : LAST);
+
+// ---------- the picture ----------
+const svg = document.getElementById('viz');
+const PL = 50, PR = 420, PT = 30, PB = 290, f1 = v => v.toFixed(1), BW = (PR - PL) / 5;
+const BX = i => PL + i * BW + 8, XP = x => PL + (x - 0.5) * BW;
+let TOP = 1;
+const PY = v => PB - Math.min(v, TOP) / TOP * (PB - PT);
+const pop = (st, i = 0) => (S.fresh === st ? ` class="pop" style="animation-delay:${i * 80}ms"` : '');
+function draw(R) {
+  const H = S.predicting, s = kNow(), F = S.focus, fi = F === null ? null : +F;
+  const g = S.ghost && !H && !K.live() && S.ghost.mean !== R.mean ? S.ghost : null;
+  TOP = s <= 1 ? Math.max(...R.c, 1) : 1;
+  const val = i => (s <= 1 ? R.c[i] : R.p[i]);
+  let h = '';
+  for (let q = 0; q <= 4; q++) { const v = TOP * q / 4; h += `<line class="grid" x1="${PL}" x2="${PR}" y1="${PY(v)}" y2="${PY(v)}"/><text class="tk" x="${PL - 8}" y="${PY(v) + 5}" text-anchor="end">${s <= 1 ? show(v, 1) : show(v, 2)}</text>`; }
+  h += `<line class="ax" x1="${PL}" x2="${PR}" y1="${PB}" y2="${PB}"/><text class="lab-t" x="${PL + 4}" y="${PT - 10}">${s <= 1 ? 'reviews (thousands)' : 'probability'}</text>`;
+  if (g && s >= 2) g.p.forEach((v, i) => { h += `<rect x="${BX(i)}" y="${f1(PY(v))}" width="${BW - 16}" height="${f1(PB - PY(v))}" fill="none" stroke="${CW}" stroke-dasharray="5 5" opacity=".5"/>`; });
+  for (let i = 0; i < 5; i++) {
+    const v = val(i), on = fi === null || fi === i || (s === 4 && i >= 3), dim = s === 4 && i < 3 ? 0.3 : on ? 1 : 0.25;
+    h += `<rect${pop(2, i)} x="${BX(i)}" y="${f1(PY(v))}" width="${BW - 16}" height="${f1(Math.max(1, PB - PY(v)))}" rx="4" fill="${COLS[i]}" opacity="${dim}"/>`;
+    h += `<text class="tk" x="${BX(i) + (BW - 16) / 2}" y="${f1(PY(v) - 8)}" text-anchor="middle" style="fill:${CW}" opacity="${dim}">${s <= 1 ? show(v, 1) : show(v, 3)}</text>`;
+    h += `<text class="tk" x="${BX(i) + (BW - 16) / 2}" y="${PB + 18}" text-anchor="middle" style="fill:${COLS[i]}">${i + 1}★</text>`;
+  }
+  if (s === 1) h += `<text${pop(1)} class="elab" x="${PR}" y="${PT + 10}" text-anchor="end" style="fill:${CW}">total ${show(R.total, 1)}k</text>`;
+  if (s === 4) h += `<text${pop(4)} class="elab" x="${PR}" y="${PT + 10}" text-anchor="end" style="fill:${CW}">P(4★ or more) = ${d3(R.ev)}</text>`;
+  // the strip: all five probabilities end to end, 0 to 1
+  if (s >= 3) {
+    const SL = PL, SR = PR, SY = 356; let x = SL;
+    R.p.forEach((v, i) => { const w = v * (SR - SL); h += `<rect${pop(3, i)} x="${f1(x)}" y="${SY}" width="${f1(Math.max(0, w))}" height="18" fill="${COLS[i]}" opacity="${fi === null || fi === i ? 0.9 : 0.25}" stroke="#0d1520"/>`; x += w; });
+    h += `<text class="tk" x="${SL}" y="${SY + 36}">0</text><text class="tk" x="${SR}" y="${SY + 36}" text-anchor="end">1 = ${d3(R.sum)}</text><text class="tk" x="${(SL + SR) / 2}" y="${SY + 36}" text-anchor="middle">all five, end to end</text>`;
+  }
+  // the mean as a balance point, and one std each side
+  if (s >= 5 && !H) {
+    const mx = XP(R.mean), y0 = PB + 46;
+    h += `<g${pop(5)}><line x1="${f1(XP(R.mean - R.std))}" x2="${f1(XP(R.mean + R.std))}" y1="${y0 - 6}" y2="${y0 - 6}" stroke="${CW}" stroke-width="2" opacity=".6"/><polygon points="${f1(mx)},${PB + 26} ${f1(mx - 8)},${y0} ${f1(mx + 8)},${y0}" fill="${CW}"/><text class="tk" x="${f1(mx > 300 ? mx - 14 : mx + 14)}" y="${y0}" text-anchor="${mx > 300 ? 'end' : 'start'}" style="fill:${CW}">mean ${d2(R.mean)}</text></g>`;
+  }
+  h += drawRight(R, s, H, fi);
+  svg.innerHTML = h;
+  document.getElementById('ro1').textContent = K.hide(4) ? '?' : d3(R.ev);
+  document.getElementById('ro2').textContent = K.hide(5) ? '?' : d3(R.std);
+  document.getElementById('ro3').textContent = K.hide(5) ? '?' : d3(R.mean);
+  const gEl = document.getElementById('ro3G'), gt = g ? 'was ' + d3(g.mean) : '';
+  gEl.textContent = gt; gEl.classList.remove('ghost-t'); void gEl.offsetWidth; if (gt) gEl.classList.add('ghost-t');
+  renderMath(R); renderTable(R); renderWalk(R); renderLLN(); renderProblems(); renderTheory(R);
+  for (const sl of sliders) sl.sync();
+}
+// right half: n random reviews against the probabilities
+function drawRight(R, s, H, fi) {
+  const L0 = 480, L1 = 800, T0 = 50, B0 = 300, bw = (L1 - L0) / 5, top = Math.max(0.6, ...R.p, ...R.freq) * 1.05, Y0 = v => B0 - v / top * (B0 - T0);
+  let h = `<text class="lab-t" x="${L0 - 10}" y="26">${S.n} random reviews</text>`;
+  h += `<line class="ax" x1="${L0}" x2="${L1}" y1="${B0}" y2="${B0}"/>`;
+  for (let i = 0; i < 5; i++) {
+    const x = L0 + i * bw + 8, w = bw - 16, on = fi === null || fi === i;
+    if (s >= 6 && !H) h += `<rect${pop(6, i)} x="${f1(x)}" y="${f1(Y0(R.freq[i]))}" width="${f1(w)}" height="${f1(B0 - Y0(R.freq[i]))}" rx="3" fill="${COLS[i]}" opacity="${on ? 0.55 : 0.15}"/><text class="tk" x="${f1(x + w / 2)}" y="${f1(Y0(R.freq[i]) - 8)}" text-anchor="middle" style="fill:${CW}">${R.k[i]}</text>`;
+    if (s >= 2) h += `<line x1="${f1(x - 3)}" x2="${f1(x + w + 3)}" y1="${f1(Y0(R.p[i]))}" y2="${f1(Y0(R.p[i]))}" stroke="${CW}" stroke-width="2.5" opacity="${on ? 0.9 : 0.25}"/>`;
+    h += `<text class="tk" x="${f1(x + w / 2)}" y="${B0 + 20}" text-anchor="middle" style="fill:${COLS[i]}">${i + 1}★</text>`;
+  }
+  h += `<text class="tk" x="${L0}" y="${B0 + 50}">line: probability · bar: share drawn</text>`;
+  if (s >= 6 && !H) { const gap = Math.max(...R.p.map((v, i) => Math.abs(v - R.freq[i]))); h += `<text class="tk" x="${L0}" y="${B0 + 74}" style="fill:${CC}">biggest gap ${d3(gap)}, about 1/√n = ${d3(1 / Math.sqrt(S.n))}</text>`; }
+  return h;
+}
+(function drag() {   // drag a bar: set its probability, keep the others' counts
+  let on = null;
+  const toXY = e => { const pt = svg.createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY; return pt.matrixTransform(svg.getScreenCTM().inverse()); };
+  svg.addEventListener('pointerdown', e => { const q = toXY(e); if (q.x < PL || q.x > PR || kNow() <= 1) return; on = Math.min(4, Math.floor((q.x - PL) / BW)); svg.setPointerCapture(e.pointerId); move(e); });
+  function move(e) {
+    const q = toXY(e), want = Math.max(0, Math.min(0.95, (PB - q.y) / (PB - PT) * TOP)), rest = CK.reduce((a, k, i) => a + (i === on ? 0 : S[k]), 0);
+    const c = rest > 0 ? Math.max(0, Math.min(10, r1(want * rest / (1 - want)))) : r1(want * 10);
+    if (c !== S[CK[on]]) { K.markGhost(); S[CK[on]] = c; K.changed(); }
+  }
+  svg.addEventListener('pointermove', e => { if (on !== null) move(e); });
+  svg.addEventListener('pointerup', () => { on = null; });
+})();
+
+function renderMath(R) {
+  const q = (st, v) => (K.hide(st) ? '?' : v), tap = (i, txt) => `<span class="tm tap" data-f="${i}" role="button" tabindex="0" style="color:${COLS[i]}">${txt}</span>`;
+  document.getElementById('math').innerHTML = `<div class="cap"><span>The math · step ${kNow() + 1} of 7</span><span>pᵢ = cᵢ / Σ c</span></div>` +
+    `<div class="row">total = ${R.c.map(v => show(v, 1)).join(' + ')} = ${q(1, show(R.total, 1))}</div>` +
+    `<div class="row">p = ${R.p.map((v, i) => tap(i, q(2, d3(v)))).join(', ')}, sum ${q(3, d3(R.sum))}</div>` +
+    `<div class="row">P(4★ or more) = ${q(4, d3(R.p[3]))} + ${q(4, d3(R.p[4]))} = ${q(4, d3(R.ev))},  std ${q(5, d3(R.std))}</div>` +
+    `<div class="row res">mean = Σ x·p = <span class="tm hl" id="mathz">${q(5, d3(R.mean))}</span> stars</div>`;
+}
+function sentence(R) {
+  const n = v => `<span class="n">${v}</span>`, F = S.focus;
+  if (S.predicting) return `Your turn: the bars are ${n(R.p.map(v => show(v, 2)).join(', '))}. What is the <mark>mean</mark> rating?`;
+  if (R.total === 0 && !K.live()) return `No reviews at all: nothing to divide by, so the code falls back to an <mark>even</mark> 0.2 each.`;
+  if (F !== null) { const i = +F; return `<mark>${i + 1}★</mark>: ${n(show(R.c[i], 1))}k of ${n(show(R.total, 1))}k reviews, so p = ${n(d3(R.p[i]))}. Drawn ${n(R.k[i])} times out of ${n(S.n)}.`; }
+  if (K.live()) {
+    const st = S.step;
+    if (st === 0) return `Review counts in thousands: ${n(R.c.map(v => show(v, 1)).join(', '))}.`;
+    if (st === 1) return `Add them up: ${n(show(R.total, 1))} thousand reviews in <mark>total</mark>.`;
+    if (st === 2) return `Divide each count by the total: the <mark>probabilities</mark>.`;
+    if (st === 3) return `End to end they fill the strip from 0 to 1: they <mark>add up</mark> to ${n(d3(R.sum))}.`;
+    if (st === 4) return `The <mark>event</mark> "4 stars or more" adds two bars: ${n(d3(R.ev))}.`;
+    if (st === 5) return `The bars balance at the <mark>mean</mark>, ${n(d3(R.mean))} stars, give or take ${n(d3(R.std))}.`;
+  }
+  return `Mean ${n(d3(R.mean))} stars, std ${n(d3(R.std))}. ${S.n} random reviews give ${n(R.k.join(', '))}: close to the <mark>probabilities</mark>, never exact.`;
+}
+const STEPS = [
+  ['Counts', 'Review counts per star rating, in thousands. Not a distribution yet.', R => R.c.map((v, i) => [`${i + 1}★ ${show(v, 1)}k`, ''])],
+  ['Total', 'Add all five counts.', R => [[`total ${show(R.total, 1)}k`, 'pos']]],
+  ['Divide', 'Each count divided by the total: the bars become probabilities.', R => R.p.map((v, i) => [`p${'₁₂₃₄₅'[i]} ${d3(v)}`, ''])],
+  ['Adds up to 1', 'End to end, the five probabilities fill exactly the line from 0 to 1.', R => [[`sum ${d3(R.sum)}`, 'big']]],
+  ['An event', '"4 stars or more" is two separate outcomes, so add their probabilities.', R => [[`P(4★+) ${d3(R.ev)}`, 'big']]],
+  ['Mean and spread', 'Σ x·p is where the bars balance. The std is the typical distance from it.', R => [[`mean ${d3(R.mean)}`, 'big'], [`std ${d3(R.std)}`, '']]],
+  ['Draw reviews', () => `Pick ${S.n} random points on the 0 to 1 strip and see which bar each lands in.`, R => [[`draws ${R.k.join(' ')}`, 'blue']]],
+];
+
+// ---------- code + terminal ----------
+const num = (v, dg = 1) => T(v < 0 ? 'nu neg' : 'nu', v.toFixed(dg));
+function codeLines() {
+  const arr = () => { const t = [T('', 'c = np.'), T('f', 'array'), T('', '([')]; CK.forEach((k, i) => { if (i) t.push(T('', ', ')); t.push(num(S[k])); }); t.push(T('', '])'), T('c', '  # reviews, thousands')); return t; };
+  return [
+    [T('k', 'import'), T('', ' numpy '), T('k', 'as'), T('', ' np')],
+    [],
+    arr(),
+    [T('', 'x = np.arange('), T('nu', '1'), T('', ', '), T('nu', '6'), T('', ')'), T('c', '  # 1 to 5 stars')],
+    [T('', 'n = '), T('nu', String(S.n))],
+    [],
+    [T('', 'total = c.sum()')],
+    [T('', 'p = c / total '), T('k', 'if'), T('', ' total > '), T('nu', '0'), T('k', ' else'), T('', ' np.full('), T('nu', '5'), T('', ', '), T('nu', '0.2'), T('', ')')],
+    [T('', 'mean = (x * p).sum()')],
+    [T('', 'std = np.sqrt(((x - mean) ** '), T('nu', '2'), T('', ' * p).sum())')],
+    [T('f', 'print'), T('', '('), T('s', '"counts  "'), T('', ', '), T('s', '" ".join'), T('', '('), T('s', 'f"{v:5.1f}"'), T('k', ' for'), T('', ' v '), T('k', 'in'), T('', ' c))')],
+    [T('f', 'print'), T('', '('), T('s', 'f"total    {total:.1f}"'), T('', ')')],
+    [T('f', 'print'), T('', '('), T('s', '"p       "'), T('', ', '), T('s', '" ".join'), T('', '('), T('s', 'f"{v:5.3f}"'), T('k', ' for'), T('', ' v '), T('k', 'in'), T('', ' p))')],
+    [T('f', 'print'), T('', '('), T('s', 'f"sum p    {p.sum():.3f}"'), T('', ')')],
+    [T('f', 'print'), T('', '('), T('s', 'f"P(>=4)   {p[3:].sum():.3f}"'), T('', ')')],
+    [T('f', 'print'), T('', '('), T('s', 'f"mean     {mean:.3f}"'), T('', ')')],
+    [T('f', 'print'), T('', '('), T('s', 'f"std      {std:.3f}"'), T('', ')')],
+    [],
+    [T('', 'seed, u = '), T('nu', '7'), T('', ', []'), T('c', '  # the same random numbers as the page')],
+    [T('k', 'for'), T('', ' _ '), T('k', 'in'), T('f', ' range'), T('', '(n):')],
+    [T('', '    seed = seed * '), T('nu', '48271'), T('', ' % '), T('nu', '2147483647')],
+    [T('', '    u.append(seed / '), T('nu', '2147483647'), T('', ')')],
+    [T('', 'draws = np.minimum(np.searchsorted(np.cumsum(p), u, side='), T('s', '"right"'), T('', '), '), T('nu', '4'), T('', ')')],
+    [T('', 'k = np.bincount(draws, minlength='), T('nu', '5'), T('', ')')],
+    [T('f', 'print'), T('', '('), T('s', '"draws   "'), T('', ', '), T('s', '" ".join'), T('', '('), T('s', 'f"{v:5d}"'), T('k', ' for'), T('', ' v '), T('k', 'in'), T('', ' k))')],
+    [T('f', 'print'), T('', '('), T('s', '"freq    "'), T('', ', '), T('s', '" ".join'), T('', '('), T('s', 'f"{v:5.3f}"'), T('k', ' for'), T('', ' v '), T('k', 'in'), T('', ' k / n))')],
+  ];
+}
+const row = (lab, a, f) => `${lab} ${a.map(f).join(' ')}`;
+function output(R) {
+  return [row('counts  ', R.c, v => py(v, 1).padStart(5)), `total    ${py(R.total, 1)}`, row('p       ', R.p, v => py(v, 3).padStart(5)), `sum p    ${py(R.sum, 3)}`,
+    `P(>=4)   ${py(R.ev, 3)}`, `mean     ${py(R.mean, 3)}`, `std      ${py(R.std, 3)}`, row('draws   ', R.k, v => String(v).padStart(5)), row('freq    ', R.freq, v => py(v, 3).padStart(5))];
+}
+
+function renderTable(R) {
+  const F = S.focus, q = (st, v) => (K.hide(st) ? '?' : v);
+  document.getElementById('tbl').innerHTML = `<tr><th>stars</th><th>count (k)</th><th>p</th><th>draws</th></tr>` +
+    R.c.map((v, i) => `<tr data-f="${i}"${F === String(i) ? ' class="focus"' : ''} style="cursor:pointer"><td style="color:${COLS[i]}">${i + 1}★</td><td>${show(v, 1)}</td><td>${q(2, d3(R.p[i]))}</td><td>${q(6, R.k[i])}</td></tr>`).join('') +
+    `<tr><td>total</td><td>${show(R.total, 1)}</td><td>${q(3, d3(R.sum))}</td><td>${q(6, S.n)}</td></tr><tr><td>mean</td><td></td><td id="tblz">${q(5, d3(R.mean))}</td><td></td></tr>`;
+  document.getElementById('sql5').textContent = d3(R.p[4]);
+  document.getElementById('bridgez').textContent = K.hide(5) ? '?' : d3(R.mean);
+}
+function renderWalk(R) {
+  const el = document.getElementById('walk');
+  if (S.predicting) { el.innerHTML = '<li class="muted">Hidden while you predict. Press Reveal in the lab.</li>'; return; }
+  el.innerHTML = `<li>Total: <span class="mono">${R.c.map(v => show(v, 1)).join(' + ')} = ${show(R.total, 1)}</span> thousand reviews.</li>` +
+    `<li>Probabilities: <span class="mono">${R.p.map(v => d3(v)).join(', ')}</span>, adding up to <span class="mono">${d3(R.sum)}</span>.</li>` +
+    `<li>P(4 or 5 stars) = <span class="mono">${d3(R.p[3])} + ${d3(R.p[4])} = ${d3(R.ev)}</span>.</li>` +
+    `<li>Mean = <span class="mono">${R.p.map((v, i) => `${i + 1}×${d3(v)}`).join(' + ')} = ${d3(R.mean)}</span>, std <span class="mono">${d3(R.std)}</span>.</li>` +
+    `<li>${S.n} random draws: <span class="mono">${R.k.join(', ')}</span>.</li>`;
+}
+
+// ---------- section 5: the law of large numbers ----------
+const lv = document.getElementById('lln');
+const S2 = { i: 20 }, NS = Array.from({ length: 21 }, (_, i) => Math.round(10 * Math.pow(500, i / 20)));
+function renderLLN() {
+  const R = compute(), n = NS[S2.i], k = drawCounts(R.p, n), fr = k.map(v => v / n);
+  const L = 30, Rr = 190, T0 = 30, B0 = 220, bw = (Rr - L) / 5, top = Math.max(0.6, ...R.p, ...fr) * 1.05, Y0 = v => B0 - v / top * (B0 - T0);
+  let h = `<text class="tk" x="${L}" y="18">${n} draws</text><line class="ax" x1="${L}" x2="${Rr}" y1="${B0}" y2="${B0}"/>`;
+  for (let i = 0; i < 5; i++) { const x = L + i * bw + 4, w = bw - 8; h += `<rect x="${f1(x)}" y="${f1(Y0(fr[i]))}" width="${f1(w)}" height="${f1(B0 - Y0(fr[i]))}" rx="2" fill="${COLS[i]}" opacity=".6"/><line x1="${f1(x - 2)}" x2="${f1(x + w + 2)}" y1="${f1(Y0(R.p[i]))}" y2="${f1(Y0(R.p[i]))}" stroke="${CW}" stroke-width="2"/><text class="tk" x="${f1(x + w / 2)}" y="${B0 + 16}" text-anchor="middle" style="fill:${COLS[i]}">${i + 1}★</text>`; }
+  // biggest gap against n, log axis
+  const GL = 230, GR = 390, GX = j => GL + j / 20 * (GR - GL), gaps = NS.map(m => { const kk = drawCounts(R.p, m); return Math.max(...R.p.map((v, i) => Math.abs(v - kk[i] / m))); });
+  const gt = Math.max(0.05, ...gaps), GY = v => B0 - v / gt * (B0 - T0);
+  h += `<text class="tk" x="${GL}" y="18">biggest gap</text><line class="ax" x1="${GL}" x2="${GR}" y1="${B0}" y2="${B0}"/><line class="ax" x1="${GL}" x2="${GL}" y1="${T0}" y2="${B0}"/>`;
+  h += `<path d="${NS.map((m, j) => `${j ? 'L' : 'M'}${f1(GX(j))} ${f1(GY(Math.min(gt, 0.5 / Math.sqrt(m))))}`).join('')}" fill="none" stroke="${CW}" stroke-dasharray="4 4" opacity=".5"/>`;
+  h += `<path d="${gaps.slice(0, S2.i + 1).map((v, j) => `${j ? 'L' : 'M'}${f1(GX(j))} ${f1(GY(v))}`).join('')}" fill="none" stroke="${CC}" stroke-width="2.5"/><circle cx="${f1(GX(S2.i))}" cy="${f1(GY(gaps[S2.i]))}" r="5" fill="${CC}"/>`;
+  h += `<text class="tk" x="${GL}" y="${B0 + 16}">10</text><text class="tk" x="${GR}" y="${B0 + 16}" text-anchor="end">5,000</text><text class="tk" x="${GR}" y="${B0 + 34}" text-anchor="end">draws (log)</text><text class="tk" x="${GR}" y="${T0 + 12}" text-anchor="end">dashed: 0.5/√n</text>`;
+  lv.innerHTML = h;
+  const nn = v => `<span class="n">${v}</span>`;
+  document.getElementById('lSentence').innerHTML = `${nn(n)} draws: the biggest gap between a share and its probability is ${nn(d3(gaps[S2.i]))}. ${n < 100 ? 'Few draws: <mark class="neg">rough</mark>.' : n < 1000 ? 'Getting <mark>closer</mark>.' : 'Many draws: the bars sit almost on the <mark>lines</mark>.'}`;
+}
+GA.stepper('lPlay', { ms: 6000, steps: 20, frame: t => { S2.i = Math.round(t * 20); renderLLN(); }, end: () => {}, note: () => {
+  const R = compute(), n = NS[S2.i], k = drawCounts(R.p, n), gap = Math.max(...R.p.map((v, i) => Math.abs(v - k[i] / n)));
+  return { title: `${n} draws`, rows: [['draws', n, 0], ['biggest gap', gap, 3, 'mse'], ['1/√n', 1 / Math.sqrt(n), 3]],
+    text: 'Each step multiplies the number of draws by about 1.36. The gap shrinks, but slowly: 100 times the draws for 10 times less wobble.' };
+} });
+
+// ---------- practice ----------
+function renderProblems() {
+  const probs = document.getElementById('probs');
+  if (probs.dataset.built) return;
+  probs.dataset.built = '1';
+  probs.innerHTML = `
+  <div class="prob"><div class="tag">By hand</div>
+    <p>Counts for 1 to 5 stars are 1, 1, 2, 4, 12. Give the distribution, P(4 or 5 stars) and the mean.</p>
+    <details><summary>Answer</summary><div class="ans">Total 20, so p = 0.05, 0.05, 0.10, 0.20, 0.60. P(4 or 5) = 0.80. Mean = 0.05 + 0.10 + 0.30 + 0.80 + 3.00 = 4.25.</div></details></div>
+  <div class="prob"><div class="tag">Slider challenge</div>
+    <p>Make two distributions with a mean close to 3.0: one with std below 0.5 and one with std above 1.8. Predict the bar shapes first.</p>
+    <details><summary>Answer</summary><div class="ans">Small std: put nearly everything on 3 stars. Large std: split the reviews between 1 and 5 stars, with little in between. Same mean, very different spread.</div></details></div>
+  <div class="prob"><div class="tag">Read the picture</div>
+    <p>The white triangle sits to the left of the tallest bar. What does that tell you about the shape?</p>
+    <details><summary>Answer</summary><div class="ans">The distribution is skewed: a tail of low ratings pulls the mean below the most common rating. J-shaped ratings, with many 5s and some 1s, look like this.</div></details></div>
+  <div class="prob"><div class="tag">Code reading</div>
+    <p>What does this print?</p>
+    <pre>p = np.array([0.2, 0.5, 0.3])
+print(np.cumsum(p))
+print(np.searchsorted(np.cumsum(p), [0.1, 0.65, 0.95], side="right"))</pre>
+    <details><summary>Answer</summary><div class="ans"><code>[0.2 0.7 1. ]</code> and <code>[0 1 2]</code>: 0.1 lands in the first slice (0 to 0.2), 0.65 in the second (0.2 to 0.7), 0.95 in the third.</div></details></div>
+  <div class="prob"><div class="tag">ML</div>
+    <p>95% of your training labels are "not fraud". A model that always says "not fraud" gets what accuracy, and what does that tell you?</p>
+    <details><summary>Answer</summary><div class="ans">95%, while catching no fraud at all. With a skewed label distribution, accuracy is a poor score. Look at precision and recall for the rare class, or at a loss that rewards the right probabilities (5.4).</div></details></div>
+  <div class="prob"><div class="tag">GenAI</div>
+    <p>An LLM's next-token probabilities are 0.6 "the", 0.3 "a", 0.1 "this". It generates 1,000 continuations by sampling. About how many start with "a", and why not exactly 300?</p>
+    <details><summary>Answer</summary><div class="ans">About 300, give or take roughly √(1000 × 0.3 × 0.7) ≈ 14. Each sample is a random draw, so the count wobbles around 300, just like the draws in the lab.</div></details></div>`;
+}
+
+function renderTheory(R) {
+  const set = (id, v) => { document.getElementById(id).textContent = v; };
+  set('th-p', R.p.map(v => d3(v)).join(', ')); set('th-sum', d3(R.sum)); set('th-ev', `${d3(R.p[3])} + ${d3(R.p[4])} = ${d3(R.ev)}`); set('th-mean', d3(R.mean)); set('th-std', d3(R.std));
+}
+
+// ---------- sliders + kit ----------
+const sliders = [];
+const box1 = document.getElementById('sliders'), box2 = document.getElementById('sliders2');
+const mk = (box, id, label, lo, hi, step, k) => sliders.push(GA.slider({ box, id, label, min: lo, max: hi, step, get: () => S[k], set: v => { S[k] = v; K.changed(); }, before: () => K.markGhost() }));
+const K = GA.labKit({
+  S, id: '5.1', file: 'ratings.py', nsteps: 7, compute, draw, sentence, steps: STEPS, stepMs: 1500,
+  summary: R => [[`mean ${d3(R.mean)}`, 'big'], [`P(4★+) ${d3(R.ev)}`, ''], [`std ${d3(R.std)}`, '']],
+  codeLines, codeHL: { 0: [2], 1: [6, 11], 2: [7, 12], 3: [13], 4: [14], 5: [8, 9, 15, 16], 6: [18, 19, 20, 21, 22, 23, 24, 25] },
+  focusHL: () => [7, 12],
+  output, shown: [1, 2, 3, 4, 5, 7, 9],
+  reset: () => { Object.assign(S, START); S2.i = 20; },
+  atStart: () => KEYS.every(k => S[k] === START[k]),
+  ghost: () => { const R = compute(); return { mean: R.mean, p: R.p }; },
+  snap: () => Object.fromEntries(KEYS.map(k => [k, S[k]])), restore: s => { for (const k of KEYS) S[k] = s[k]; },
+  score: () => [compute().mean, 2, 'mean rating', 'Weight each star by its bar: 1×p₁ + 2×p₂ + … + 5×p₅.'],
+  tol: [0.005, 0.05, 0.15], focusKey: f => f,
+  compare(out) {
+    const v = out.trim().split('\n')[5].trim().split(/\s+/).pop(), bad = [];
+    for (const [k, id] of Object.entries({ formula: 'mathz', table: 'tblz', bridge: 'bridgez', 'read-out': 'ro3' })) { const t = document.getElementById(id).textContent.replace('−', '-'); if (t !== '?' && t !== v) bad.push(`${k} shows ${t}, Python says ${v}`); }
+    return bad;
+  },
+});
+['1★', '2★', '3★', '4★', '5★'].forEach((lab, i) => mk(box1, `s-c${i + 1}`, `${lab} reviews (k)`, 0, 10, 0.1, CK[i]));
+mk(box1, 's-n', 'draws n', 20, 1000, 20, 'n');
+mk(box2, 's-c1-2', '1★ reviews (k)', 0, 10, 0.1, 'c1');
+mk(box2, 's-c5-2', '5★ reviews (k)', 0, 10, 0.1, 'c5');
+K.nudge(() => {
+  const R = compute(), c = [...R.c]; c[0] = c[0] + 0.1;
+  const tot = seqsum(c), p = c.map(v => v / tot), m2 = seqsum(p.map((v, i) => (i + 1) * v)), ratio = (m2 - R.mean) / 0.1;
+  return `<div class="nrow"><span>mean now</span><b>${d3(R.mean)}</b></div>
+    <div class="nrow"><span>with 100 more 1★ reviews</span><b>${d3(m2)}</b></div>
+    <div class="nrow hl"><span>change ÷ 0.1</span><b>${show(ratio, 4)}</b></div>
+    <p>The <b>derivative</b> of the mean with respect to the 1★ count is about (1 − mean) / total = ${show((1 - R.mean) / R.total, 4)}. Each new review pulls the mean toward its own value, by its distance from the mean divided by how many reviews there are. Far-away ratings pull hardest.</p>`;
+});
+K.breakIt('brkNone', () => { CK.forEach(k => { S[k] = 0; }); }, (A, B) =>
+  `<b>No reviews.</b> The total is 0, and 0 / 0 has no answer (NumPy would print nan with a warning). The code falls back to an even 0.2 for every rating, so the mean is ${d3(B.mean)}. Real systems often use a prior like this for new products.`);
+K.breakIt('brkFive', () => { CK.forEach((k, i) => { S[k] = i === 4 ? 5 : 0; }); }, (A, B) =>
+  `<b>Only 5★ reviews.</b> p₅ = ${d3(B.p[4])} and the rest are 0: a certain outcome. The mean is ${d3(B.mean)} and the std is ${d3(B.std)}, and every one of the ${S.n} draws is a 5.`);
+K.breakIt('brkEven', () => { CK.forEach(k => { S[k] = 2; }); }, (A, B) =>
+  `<b>The same count for every rating.</b> Each p is ${d3(B.p[0])}, the uniform distribution. The mean is ${d3(B.mean)}, right in the middle, and the std ${d3(B.std)} is as large as it gets without piling up at the ends.`);
+K.start();
+</script>
+</body>
+</html>
