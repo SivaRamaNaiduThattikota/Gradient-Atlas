@@ -1,0 +1,579 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>3.1 The training loop · Gradient Atlas</title>
+<meta name="description" content="Forward, loss, backward, update, repeated. A live training dashboard: the loop turns while the fitted curve and the loss update.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <a class="brand" href="../index.html">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 5 Q13 34 24 5" fill="none" stroke="#ffc53d" stroke-width="2.2" stroke-linecap="round"/><circle cx="13" cy="15.6" r="3.4" fill="#edeef0"/></svg>
+    Gradient <em>Atlas</em>
+  </a>
+  <a class="crumb" href="../index.html#map">All lessons ›</a>
+</header>
+
+<section class="hero">
+  <div class="kicker">Part 3 · Training for real</div>
+  <h1>The training <em>loop</em></h1>
+  <p class="lede">Everything in Part 2 fits into four moves: run the network forwards, measure the loss, run backprop, nudge every weight. Repeat that a few hundred times and a network that started as a random squiggle bends itself into the shape of the data.</p>
+  <div class="meta">
+    <div><b>Time</b><span>30 min</span></div>
+    <div><b>Level</b><span>After Part 2</span></div>
+    <div class="wide"><b>You will be able to</b><span>write a training loop from scratch, read what each of its four steps does, and tell from the loss curve whether training is working</span></div>
+  </div>
+</section>
+
+<h2>1 · <em>Definition</em></h2>
+<div class="card defn">
+  <p>The <b>training loop</b> repeats four steps. <b>Forward</b>: compute the predictions from the current weights. <b>Loss</b>: compare them with the true answers. <b>Backward</b>: backprop gives the gradient of the loss for every weight. <b>Update</b>: move every weight a little against its gradient.</p>
+  <p>One full pass over the training data is an <b>epoch</b>. Here every step uses all the data, so each turn of the loop is one epoch. The loss should fall turn after turn.</p>
+  <p class="muted"><code>for epoch in range(N):  forward → loss → backward → update</code></p>
+</div>
+
+<h2>2 · Prerequisite <em>check</em></h2>
+<details><summary>In 2.6, what did one step of gradient descent do?</summary><div class="ans">w ← w − η · slope: read the slope at the current weight, step against it. The training loop is that step for every weight at once, with backprop supplying all the slopes.</div></details>
+<details><summary>What is tanh(0), and what values can tanh take?</summary><div class="ans" id="pre2"></div></details>
+
+<h2>3 · Every <em>symbol</em>, from scratch</h2>
+<div class="symbols">
+  <div class="sym"><div class="glyph">epoch</div><div><h3>One pass</h3><div class="say">say "ee-pock"</div><p class="muted" style="margin:4px 0 0">One turn of the loop over all the training data. Training runs are measured in epochs.</p><div class="bi">one full refresh of the dataset</div></div></div>
+  <div class="sym"><div class="glyph">θ</div><div><h3>All the weights</h3><div class="say">say "theta"</div><p class="muted" style="margin:4px 0 0">Every weight and bias of the network, 13 numbers here. The loop changes all of them every turn.</p><div class="bi">the full parameter table</div></div></div>
+  <div class="sym"><div class="glyph">tanh</div><div><h3>Hidden activation</h3><div class="say">say "tanch"</div><p class="muted" style="margin:4px 0 0">An S-curve from −1 to 1 (Lesson 1.2). Its slope is 1 − tanh², used by backprop.</p><div class="bi">a smooth cap on a measure</div></div></div>
+  <div class="sym"><div class="glyph">1-4-1</div><div><h3>Network shape</h3><div class="say">say "one four one"</div><p class="muted" style="margin:4px 0 0">1 input, 4 hidden tanh neurons, 1 output. Each hidden neuron adds one bend to the curve.</p><div class="bi">a small model with four building blocks</div></div></div>
+  <div class="sym"><div class="glyph">∇θ L</div><div><h3>The gradient</h3><div class="say">say "grad L"</div><p class="muted" style="margin:4px 0 0">All 13 partial derivatives from backprop, one per weight. Its length shows how steep the loss is right now.</p><div class="bi">a sensitivity per parameter</div></div></div>
+  <div class="sym"><div class="glyph">L(t)</div><div><h3>Loss over time</h3><div class="say">say "the loss curve"</div><p class="muted" style="margin:4px 0 0">The loss after each epoch. The learning curve of 2.2, now coming from real training.</p><div class="bi">a KPI plotted on a date axis</div></div></div>
+</div>
+
+<h2>4 · The <em>lab</em></h2>
+<p class="muted">Left: 11 data points and the network's current curve. Right: the loop with its four stations, and the loss after every epoch so far. Press › to run one turn of the loop, one station at a time. The "epochs so far" slider jumps ahead in training, so you can inspect any turn of the loop.</p>
+
+<div class="lab lab2">
+  <div class="left card">
+    <p class="sentence" id="sentence" aria-live="polite"></p>
+    <div class="stage"><svg class="plot plane viz big" id="viz" style="--voff:380px;--vasp:2.05" viewBox="0 0 820 400" role="img" aria-label="The data with the network's fitted curve, the four steps of the loop, and the loss curve"></svg></div>
+    <div class="lossro mini">
+      <div class="mae"><span>epoch</span><b id="roE"></b></div>
+      <div class="mse"><span>loss</span><b id="roL"></b><i id="roLG"></i></div>
+      <div class="mae"><span>‖∇θ L‖</span><b id="roG"></b></div>
+    </div>
+    <div class="ctrl" style="margin-top:12px">
+      <button class="primary" id="play">Play</button>
+      <button id="prev" aria-label="Previous step">‹</button>
+      <button id="next" aria-label="Next step">›</button>
+      <button id="reset" class="ghost" aria-label="Reset to the starting values">↺ Reset</button>
+      <div class="dots" id="dots"></div>
+    </div>
+    <div class="sliders" id="sliders" style="margin-top:12px"></div>
+  </div>
+
+  <div class="right"><div class="rin">
+    <div class="math" id="math" aria-label="The current step with its numbers"></div>
+    <div class="stepcard" id="stepCard" aria-live="polite"><div class="sc-h" id="stepHead"></div><div class="sc-b" id="stepBody"></div></div>
+    <details class="allsteps" id="allSteps"><summary>All 4 steps</summary><ol class="steps" id="steps" aria-label="Every step and what it gives"></ol></details>
+    <div class="tools">
+      <div class="tabs" role="tablist">
+        <button role="tab" class="tab-b" data-tab="t-pred" aria-selected="true">Predict</button>
+        <button role="tab" class="tab-b" data-tab="t-nudge" aria-selected="false">Nudge</button>
+        <button role="tab" class="tab-b" data-tab="t-break" aria-selected="false">Break it</button>
+        <button class="i-btn" data-note="n-tools" aria-label="What these tools are for">i</button>
+      </div>
+      <div class="i-note" id="n-tools" hidden>
+        <span class="t">How to use the lab</span>
+        <ul>
+          <li><b>Predict, then reveal:</b> press "Hide the loss and guess". Look at how far the curve misses the points and estimate the loss of this epoch, then press Reveal.</li>
+          <li><b>Tap to follow:</b> tap a data point to see its prediction, its error and how much it adds to the loss.</li>
+          <li><b>Nudge:</b> add 0.01 to the first output weight and compare the measured change in loss with backprop's gradient.</li>
+          <li><b>Break it:</b> "Forget the update" leaves the weights unchanged, so nothing ever learns. "Start from zero" sets every weight to 0, and the hidden neurons can never become different. "Step uphill" adds the gradient instead of subtracting it. Undo restores your values.</li>
+          <li><b>Ghost trail:</b> on the update step the curve before the update stays dashed, so you can see the step the loop took.</li>
+        </ul>
+      </div>
+      <div class="tab-p" id="t-pred" role="tabpanel">
+        <p class="muted">Pick an epoch, then hide the loss and estimate it from the picture.</p>
+        <div class="tool-row" id="predIdle"><button class="ghost" id="predStart">Hide the loss and guess</button></div>
+        <div class="tool-row" id="predAsk" hidden>
+          <label for="guess" class="muted">Your loss</label>
+          <input class="numin wide" id="guess" type="number" step="0.01" placeholder="0.00">
+          <button class="primary" id="predReveal">Reveal</button>
+        </div>
+        <p class="live" id="predOut" aria-live="polite"></p>
+      </div>
+      <div class="tab-p" id="t-nudge" role="tabpanel" hidden>
+        <p class="muted">Add 0.01 to the first output weight and check backprop.</p>
+        <div class="tool-row"><button class="primary" id="nudgeGo">Nudge w2₁ +0.01</button><button class="ghost" id="nudgeUndo" hidden>↺ Undo nudge</button></div>
+        <div class="nudge-out" id="nudgeOut" aria-live="polite"></div>
+      </div>
+      <div class="tab-p" id="t-break" role="tabpanel" hidden>
+        <p class="muted">Break one part of the loop and see what training does.</p>
+        <div class="tool-row">
+          <button class="ghost brk" id="brkUpd">Forget the update</button>
+          <button class="ghost brk" id="brkZero">Start from zero</button>
+          <button class="ghost brk" id="brkUp">Step uphill</button>
+          <button class="ghost" id="brkUndo" hidden>Undo</button>
+        </div>
+        <p class="live" id="brkOut" aria-live="polite"></p>
+      </div>
+    </div>
+    <div class="editor" id="editor">
+      <div class="bar"><span class="tab">train.py</span><span class="sp"></span><button id="edit">Edit</button><button class="i-btn" data-note="n-code" aria-label="About this code">i</button></div>
+      <div class="i-note" id="n-code" hidden>
+        <span class="t">Reading this code</span>
+        <ul>
+          <li><b>step()</b> is one turn of the loop: forward, loss, backward, update. It returns the loss and the gradient's length.</li>
+          <li><b>x[:, None] * w1 + b1</b> runs all 11 points through all 4 hidden neurons at once: an 11 × 4 table.</li>
+          <li><b>1 - H ** 2</b> is tanh's slope, used where 2.7 used h(1 − h) for the sigmoid.</li>
+          <li><b>The for loop</b> trains the epochs you chose with the slider, then one more turn is shown step by step.</li>
+        </ul>
+      </div>
+      <pre id="code"></pre>
+      <textarea id="area" hidden spellcheck="false" autocapitalize="off" aria-label="Edit the Python code"></textarea>
+    </div>
+    <div class="term">
+      <div class="bar"><span>Terminal</span><span class="sp"></span><button id="runpy">Run in real Python</button><button class="i-btn" data-note="n-py" aria-label="How the real Python works">i</button></div>
+      <div class="i-note" id="n-py" hidden>
+        <span class="t">How "Run in real Python" works</span>
+        <ul>
+          <li><b>Pyodide is Python compiled to WebAssembly</b>, running inside the page with NumPy.</li>
+          <li><b>It runs the exact code in the editor</b>, including all the training epochs, and compares the output line by line.</li>
+        </ul>
+        <p><b>Checked before publishing too:</b> the build runs this code for the starting values and 30 random slider states.</p>
+      </div>
+      <pre id="term"></pre>
+      <div class="check" id="check">Numbers above are computed live. Press "Run in real Python" to check them yourself.</div>
+    </div>
+    <div class="card">
+      <h3 style="display:flex;justify-content:space-between;align-items:center">The weights, before and after this turn <button class="i-btn" data-note="n-tbl" aria-label="About the table">i</button></h3>
+      <div class="i-note" id="n-tbl" hidden>
+        <span class="t">Why a table?</span>
+        <p>All 13 weights with their gradient and the update −η × gradient. It is the change log of one turn of the loop: what each parameter was, how sensitive the loss was to it, and what it became.</p>
+      </div>
+      <div class="tblwrap"><table id="tbl"></table></div>
+    </div>
+  </div></div>
+</div>
+
+<h2>5 · See the math: watch it <em>learn</em></h2>
+<p>Run the loop for hundreds of epochs. Each press of › trains 10 more. The curve starts as a gentle random bend and pulls itself through the points, while the loss falls quickly at first and then more and more slowly.</p>
+<div class="card slope">
+  <p class="sentence" id="wSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="learn" viewBox="0 0 400 260" role="img" aria-label="The fitted curve after more and more epochs"></svg>
+  <div class="sliders two" id="sliders2"></div>
+  <div class="vplay-row"><button class="primary vplay" id="wPlay">▶ Play: train 300 epochs</button><button class="vstep" data-for="wPlay" data-dir="-1" aria-label="Step back">‹</button><button class="vstep" data-for="wPlay" data-dir="1" aria-label="Step forward">›</button><button class="ghost reset2" aria-label="Reset to the starting values">↺ Reset</button></div>
+  <div style="margin-top:12px"><button class="i-btn" data-note="n-learn" aria-label="Why the loss slows down">i</button> <span class="muted" style="font-size:calc(14px * var(--ts))">Why does the loss fall fast, then slowly?</span></div>
+  <div class="i-note" id="n-learn" hidden>
+    <span class="t">Steep walls, flat floor</span>
+    <p>At the start the weights are far from good, the loss surface is steep there, and gradient steps are big. As training gets closer to a good fit the surface flattens, the gradient shrinks, and so does every step. That is why almost every learning curve looks like this: a fast drop, then a long slow tail.</p>
+  </div>
+</div>
+
+<h2>6 · Theory, in <em>depth</em></h2>
+<p class="muted">Open any card for the full story. Every number in them is computed from your sliders.</p>
+<div class="th-bar"><button class="ghost xall" data-scope="th31">Expand all</button></div>
+<div class="theory" id="th31">
+<details class="th"><summary><b>The same loop in PyTorch</b><span>Five lines that train everything</span></summary>
+<div class="thb">
+<div class="deriv">for epoch in range(n_epochs):
+    y_hat = model(x)              # forward
+    loss = loss_fn(y_hat, y)      # loss
+    optimizer.zero_grad()
+    loss.backward()               # backward
+    optimizer.step()              # update</div>
+<p>The four steps of this lab, in the same order. <code>zero_grad</code> clears the gradients from the last turn, because PyTorch adds new gradients to old ones by default. Training an LLM is this loop with a bigger model, a batch of text instead of 11 points, and a cleverer optimizer.</p>
+</div></details>
+<details class="th"><summary><b>Epochs, steps, iterations</b><span>The vocabulary</span></summary>
+<div class="thb">
+<p>A <b>step</b> (or iteration) is one update of the weights. An <b>epoch</b> is one pass over all the training data. Here every step uses all 11 points, so one step is one epoch. With mini-batches (Lesson 3.3) one epoch has many steps: a million rows in batches of 100 is 10,000 steps per epoch.</p>
+<p>LLM training is usually counted in steps or tokens, not epochs, because the data is so big the model often sees most of it only once.</p>
+</div></details>
+<details class="th"><summary><b>How fast the loss falls</b><span>Your run in numbers</span></summary>
+<div class="thb">
+<p>With your learning rate the loss starts at <span class="mono" id="th-L0"></span>, is <span class="mono" id="th-L50"></span> after 50 epochs and <span class="mono" id="th-L300"></span> after 300. The first 50 epochs remove <span class="mono" id="th-pct"></span>% of what the first 300 achieve.</p>
+<p>Near a good fit the loss surface is roughly a bowl, and 2.6 showed that gradient descent on a bowl shrinks the distance to the bottom by the same factor each step. A constant factor per step looks like a fast drop that flattens out.</p>
+</div></details>
+<details class="th"><summary><b>What to watch while training</b><span>The dashboard of a real run</span></summary>
+<div class="thb">
+<p>Training logs show at least the loss per epoch. Healthy: it falls and flattens. Stuck flat from the start: learning rate too small, a bug in the update, or dead activations. Jumping up and down or exploding: learning rate too big. Most logs also show the gradient length (here <span class="mono" id="th-g"></span>) and a validation loss on data the model does not train on (Lesson 3.5).</p>
+</div></details>
+<details class="th"><summary><b>Why the starting weights are not zero</b><span>Breaking the symmetry</span></summary>
+<div class="thb">
+<p>If every weight starts at the same value, every hidden neuron computes the same thing, gets the same gradient and is updated in the same way. They stay identical forever, and four neurons behave like one. Try "Start from zero".</p>
+<p>Random starting weights break this symmetry. How big they should be is not arbitrary: too small and signals fade, too big and neurons saturate. That is Lesson 3.4.</p>
+</div></details>
+<details class="th"><summary><b>When to stop</b><span>Budgets, plateaus and early stopping</span></summary>
+<div class="thb">
+<p>Common rules: a fixed number of epochs, stop when the loss improves by less than a tiny amount over several epochs, or stop when the validation loss starts rising (early stopping, Lesson 3.5). The training loss alone can keep falling long after the model has stopped getting better on new data.</p>
+</div></details>
+<details class="th"><summary><b>Each hidden neuron is one bend</b><span>Why 4 neurons fit this curve</span></summary>
+<div class="thb">
+<p>The output is w2₁·tanh(w1₁x + b1₁) + … + w2₄·tanh(w1₄x + b1₄) + b2: a sum of four S-curves, each stretched, shifted and scaled. Training slides and stretches them until their sum follows the data. With your weights the four S-curves are centred at x = <span class="mono" id="th-cent"></span> (where w1 x + b1 = 0).</p>
+<p>More neurons give more S-curves and more possible bends, which is the idea behind the universal approximation theorem.</p>
+</div></details>
+</div>
+
+<h2>7 · Step by step, in <em>words</em></h2>
+<ol id="walk" class="walk"></ol>
+
+<h2>8 · The Power BI / SQL <em>bridge</em></h2>
+<p>A training loop is an iterative refresh: each run reads the current parameter table, computes the error, and writes back corrected parameters, again and again. Power Query's List.Generate or a scheduled refresh that feeds its own output back in are the closest everyday analogues.</p>
+<div class="bridge">
+  <pre><span class="c">-- Power Query (M): the loop as an iteration</span>
+List.Generate(
+  () => [epoch = 0, theta = InitialWeights],
+  each [epoch] <= <span id="mk"></span>,
+  each [epoch = [epoch] + 1,
+        theta = Update([theta], Gradient([theta]))],
+  each Loss([theta]))</pre>
+  <pre><span class="c">-- SQL: one row per epoch in a training log</span>
+SELECT epoch, loss, grad_norm
+FROM training_log
+WHERE run_id = 'tanh-1-4-1'
+ORDER BY epoch;
+<span class="c">-- loss at your epoch:</span> <span id="sqlL"></span></pre>
+</div>
+<p class="muted" style="margin-top:10px">The loss at your epoch is <b class="mono" id="bridgez"></b>, the same as the terminal.</p>
+
+<h2>9 · Common <em>mistakes</em></h2>
+<ul class="tight">
+  <li><b>Computing the update from stale gradients.</b> In PyTorch, forgetting <code>zero_grad()</code> adds this turn's gradients to last turn's, so steps grow wrongly.</li>
+  <li><b>Judging training by one epoch.</b> The loss can go up for a turn and still be fine. Look at the trend over many epochs.</li>
+  <li><b>Starting every weight at the same value.</b> The hidden neurons stay copies of each other. Always start from small random weights.</li>
+</ul>
+
+<h2>10 · Where this shows up in <em>ML</em></h2>
+<ul class="tight">
+  <li><b>Every model trained by gradient descent</b>, from logistic regression to GPT, runs this loop.</li>
+  <li><b>Experiment trackers</b> (TensorBoard, Weights &amp; Biases, MLflow) exist to log and plot the numbers this lab shows: loss, gradient length and weights per step.</li>
+  <li><b>Fine-tuning an LLM</b> is the same loop started from pretrained weights instead of random ones.</li>
+</ul>
+
+<h2>11 · Practice <em>problems</em></h2>
+<div id="probs"></div>
+
+<h2>12 · Interview <em>questions</em></h2>
+<details><summary>Walk through what happens in one iteration of training a neural network.</summary><div class="ans">Take a batch of inputs and targets. Forward pass: compute every layer's output, keeping the intermediate values, to get predictions. Compute the loss between predictions and targets. Backward pass: starting from the loss, apply the chain rule layer by layer to get the gradient for every parameter. Update: each parameter moves by minus the learning rate times its gradient (or whatever the optimizer prescribes). In PyTorch you also clear old gradients first. Then repeat with the next batch.</div></details>
+<details><summary>Your training loss is flat from the first epoch. What do you check?</summary><div class="ans">First, that the update happens at all: the optimizer's step is called, it holds the right parameters, and the learning rate is not 0 or tiny. Then the gradients: print their size per layer. All zeros points to a bug in the backward pass, detached tensors, dead activations or all-equal initial weights. Also check the data and labels are what you think (shuffled labels, a constant target) and that the loss is computed on the model's outputs, not on something constant.</div></details>
+
+<h2>13 · <em>Recap</em></h2>
+<ul class="tight">
+  <li>Training is a loop of four steps: forward, loss, backward, update. One pass over the data is an epoch.</li>
+  <li>The loss usually falls fast and then slowly, because the gradient shrinks as the fit gets better.</li>
+  <li>Start from small random weights so hidden neurons can become different. Next: how big the update step should be.</li>
+</ul>
+
+<nav class="lnav" id="lnav" aria-label="Lesson navigation"></nav>
+</div>
+
+<script src="../roadmap.js"></script>
+<script src="../assets/lab.js"></script>
+<script>
+const { py, show, r1, sgn, col, tok: T } = GA;
+const X = [-2.0, -1.6, -1.2, -0.8, -0.4, 0.0, 0.4, 0.8, 1.2, 1.6, 2.0];
+const Y0 = [-0.47, -0.79, -0.92, -0.80, -0.46, 0.00, 0.46, 0.80, 0.92, 0.79, 0.47];
+const INIT = { w1: [1.0, -0.8, 0.5, -0.3], b1: [0.2, 0.1, -0.3, 0.4], w2: [-0.3, 0.2, -0.4, 0.1], b2: 0.0 };
+const START = { k: 40, lr: 0.1, y0: -0.47, bug: null };
+const S = { ...START };
+const NP = X.length, NH = 4, SUB = ['₁', '₂', '₃', '₄'];
+const d2 = v => show(v, 2), d4 = v => show(v, 4), s4 = v => py(v, 4, true).replace('-', '−');
+// numpy's .sum() / .mean() on a 1D array: left to right below 8 items, eight running sums for 8 to 128
+const seqsum = a => {
+  if (a.length < 8) { let r = a[0]; for (let i = 1; i < a.length; i++) r += a[i]; return r; }
+  const r = a.slice(0, 8), m = a.length - (a.length % 8); let i = 8;
+  for (; i < m; i += 8) for (let j = 0; j < 8; j++) r[j] += a[i + j];
+  let res = ((r[0] + r[1]) + (r[2] + r[3])) + ((r[4] + r[5]) + (r[6] + r[7]));
+  for (; i < a.length; i++) res += a[i];
+  return res;
+};
+const sum0 = a => { let r = 0; for (const v of a) r += v; return r; };
+const data = () => { const y = [...Y0]; y[0] = S.y0; return y; };
+const init = () => (S.bug === 'zero' ? { w1: [0, 0, 0, 0], b1: [0, 0, 0, 0], w2: [0, 0, 0, 0], b2: 0 } : { w1: [...INIT.w1], b1: [...INIT.b1], w2: [...INIT.w2], b2: INIT.b2 });
+// one turn of the loop; returns everything it computed and the new weights
+function step(P, y, lr, doUpdate = true) {
+  const Z = X.map(x => P.w1.map((w, j) => x * w + P.b1[j])), H = Z.map(r => r.map(Math.tanh));
+  const yh = H.map(h => sum0(h.map((v, j) => v * P.w2[j])) + P.b2), L = seqsum(yh.map((v, i) => (v - y[i]) * (v - y[i]))) / NP;
+  const d = yh.map((v, i) => 2 * (v - y[i]) / NP);
+  const gw2 = P.w2.map((_, j) => sum0(H.map((h, i) => h[j] * d[i]))), gb2 = seqsum(d);
+  const dZ = d.map((di, i) => P.w2.map((w, j) => di * w * (1 - H[i][j] * H[i][j])));
+  const gw1 = P.w1.map((_, j) => sum0(dZ.map((r, i) => r[j] * X[i]))), gb1 = P.w1.map((_, j) => sum0(dZ.map(r => r[j])));
+  const sq = a => seqsum(a.map(v => v * v)), g = Math.sqrt(sq(gw1) + sq(gb1) + sq(gw2) + gb2 * gb2);
+  const sl = S.bug === 'up' ? -lr : lr;
+  const N = doUpdate ? { w1: P.w1.map((w, j) => w - sl * gw1[j]), b1: P.b1.map((b, j) => b - sl * gb1[j]), w2: P.w2.map((w, j) => w - sl * gw2[j]), b2: P.b2 - sl * gb2 } : { w1: [...P.w1], b1: [...P.b1], w2: [...P.w2], b2: P.b2 };
+  return { yh, L, d, gw1, gb1, gw2, gb2, g, N };
+}
+function lossOf(P, y) { return step(P, y, 0, false).L; }
+function trainTo(k, lr = S.lr) {
+  const y = data(); let P = init(); const hist = [];
+  for (let e = 0; e < k; e++) { const r = step(P, y, lr, S.bug !== 'upd'); hist.push(r.L); P = r.N; }
+  return { P, hist, y };
+}
+function compute() {
+  const { P, hist, y } = trainTo(S.k), R = step(P, y, S.lr, S.bug !== 'upd'), L2 = lossOf(R.N, y);
+  return { P, hist, y, ...R, L2 };
+}
+const curve = (P, x) => sum0(P.w1.map((w, j) => Math.tanh(x * w + P.b1[j]) * P.w2[j])) + P.b2;
+
+// ---------- the dashboard ----------
+const svg = document.getElementById('viz');
+const PL = 50, PR = 430, PT = 20, PB = 340, XL = -2.3, XR = 2.3, YL = -1.6, YH = 1.6;
+const PX = x => PL + (x - XL) / (XR - XL) * (PR - PL), PY = y => PB - (y - YL) / (YH - YL) * (PB - PT);
+const CX = 625, CY = 120, CRAD = 82, STN = ['forward', 'loss', 'backward', 'update'];
+const pop = (k, i = 0, c = 'pop') => (S.fresh === k ? ` class="${c}" style="animation-delay:${i * 60}ms"` : '');
+function draw(R) {
+  const st = K.live() ? S.step : 3, H = S.predicting, F = S.focus, fi = F === null ? null : +F, live = K.live();
+  let h = `<defs><clipPath id="cf"><rect x="${PL}" y="${PT}" width="${PR - PL}" height="${PB - PT}"/></clipPath></defs>`;
+  for (let v = -1.5; v <= 1.5; v += 0.5) h += `<line class="grid" x1="${PL}" x2="${PR}" y1="${PY(v)}" y2="${PY(v)}"/><text class="tk" x="${PL - 6}" y="${PY(v) + 5}" text-anchor="end">${show(v, 1)}</text>`;
+  for (let v = -2; v <= 2; v++) h += `<line class="grid" x1="${PX(v)}" x2="${PX(v)}" y1="${PT}" y2="${PB}"/><text class="tk" x="${PX(v)}" y="${PB + 20}" text-anchor="middle">${v}</text>`;
+  h += `<line class="ax" x1="${PL}" x2="${PR}" y1="${PY(0)}" y2="${PY(0)}"/><line class="ax" x1="${PX(0)}" x2="${PX(0)}" y1="${PT}" y2="${PB}"/>`;
+  h += `<text class="lab-t" x="${PR}" y="${PB + 44}" text-anchor="end">x</text>`;
+  const path = P => { let p = ''; for (let k = 0; k <= 80; k++) { const x = XL + (XR - XL) * k / 80; p += `${k ? 'L' : 'M'}${PX(x).toFixed(1)} ${PY(curve(P, x)).toFixed(1)}`; } return p; };
+  h += `<g clip-path="url(#cf)">`;
+  if (live && st === 3 && !H) h += `<path${pop(3)} d="${path(R.N)}" fill="none" stroke="#71d083" stroke-width="3.5"/>`;
+  h += `<path d="${path(R.P)}" fill="none" stroke="#70b8ff" stroke-width="${live && st === 3 ? 2 : 3.5}" ${live && st === 3 ? 'stroke-dasharray="6 6" opacity=".7"' : ''}/>`;
+  if (!H && (!live || st >= 1)) X.forEach((x, i) => { if (fi === null || fi === i) h += `<line${pop(1, i)} x1="${PX(x)}" x2="${PX(x)}" y1="${PY(R.yh[i])}" y2="${PY(R.y[i])}" stroke="${col(R.y[i] - R.yh[i])}" stroke-width="2.5"/>`; });
+  if (!live || st >= 0) X.forEach((x, i) => { h += `<circle${pop(0, i)} cx="${PX(x)}" cy="${PY(R.yh[i])}" r="4.5" fill="#0d1520" stroke="#70b8ff" stroke-width="2"/>`; });
+  h += `</g>`;
+  X.forEach((x, i) => { h += `<g data-f="${i}" style="cursor:pointer"><circle cx="${PX(x)}" cy="${PY(R.y[i])}" r="14" fill="transparent"/><circle cx="${PX(x)}" cy="${PY(R.y[i])}" r="${fi === i ? 8 : 6.5}" fill="#edeef0" stroke="${fi === i ? '#ffc53d' : '#0d1520'}" stroke-width="2.5"/></g>`; });
+  // the loop
+  h += `<circle cx="${CX}" cy="${CY}" r="${CRAD}" fill="none" stroke="#363a3f" stroke-width="2" stroke-dasharray="4 6"/>`;
+  STN.forEach((name, i) => {
+    const a = -Math.PI / 2 + i * Math.PI / 2, x = CX + CRAD * Math.cos(a), y = CY + CRAD * Math.sin(a), on = !live || i === st, past = live && i < st;
+    h += `<g${live && i === st ? pop(i) : ''}><rect x="${x - 50}" y="${y - 16}" width="100" height="32" rx="16" fill="${on && live ? '#302008' : '#111927'}" stroke="${on && live ? '#ffc53d' : past ? '#70b8ff' : '#43484e'}" stroke-width="2"/><text class="elab" x="${x}" y="${y + 6}" text-anchor="middle" style="fill:${on && live ? '#ffc53d' : '#edeef0'};font-size:14px">${i + 1} ${name}</text></g>`;
+  });
+  const aa = -Math.PI / 2 + (live ? st : 3.5) * Math.PI / 2;
+  h += `<line x1="${CX}" y1="${CY}" x2="${CX + (CRAD - 26) * Math.cos(aa)}" y2="${CY + (CRAD - 26) * Math.sin(aa)}" stroke="#ffc53d" stroke-width="3" stroke-linecap="round" style="transition:all .4s"/><circle cx="${CX}" cy="${CY}" r="5" fill="#ffc53d"/>`;
+  h += `<text class="tk" x="${CX}" y="${CY + 4}" text-anchor="middle" dy="22" style="fill:#b0b4ba">epoch ${S.k + 1}</text>`;
+  // the loss curve so far
+  const QL = 480, QR = 790, QT = 250, QB = 360, hist = [...R.hist, R.L], top = Math.max(...hist, 0.05) * 1.1, n = Math.max(hist.length - 1, 1);
+  const QX = i => QL + i / Math.max(n, 10) * (QR - QL), QY = v => QB - Math.min(v, top) / top * (QB - QT);
+  h += `<line class="ax" x1="${QL}" x2="${QR}" y1="${QB}" y2="${QB}"/><line class="ax" x1="${QL}" x2="${QL}" y1="${QT}" y2="${QB}"/><text class="tk" x="${QL + 4}" y="${QT - 4}">loss per epoch</text><text class="tk" x="${QR}" y="${QB + 18}" text-anchor="end">epoch ${S.k}</text>`;
+  if (!H) h += `<path d="${hist.map((v, i) => `${i ? 'L' : 'M'}${QX(i).toFixed(1)} ${QY(v).toFixed(1)}`).join('')}" fill="none" stroke="#ffc53d" stroke-width="2.5"/><circle cx="${QX(hist.length - 1)}" cy="${QY(R.L)}" r="5" fill="#ffc53d"/>`;
+  svg.innerHTML = h;
+  const showL = !H && (!live || st >= 1);
+  document.getElementById('roE').textContent = String(S.k + 1);
+  document.getElementById('roL').textContent = showL ? d4(R.L) : '?';
+  document.getElementById('roG').textContent = !H && (!live || st >= 2) ? d4(R.g) : '?';
+  const gg = document.getElementById('roLG'), gt = S.ghost && !H && !live && S.ghost.L !== R.L ? 'was ' + d4(S.ghost.L) : '';
+  gg.textContent = gt; gg.classList.remove('ghost-t'); void gg.offsetWidth; if (gt) gg.classList.add('ghost-t');
+  renderMath(R); renderTable(R); renderWalk(R); renderLearn(); renderProblems(); renderTheory(R);
+  for (const s of sliders) s.sync();
+}
+
+function renderMath(R) {
+  const st = K.live() ? S.step : 3, H = S.predicting, q = v => (H && st >= 1 ? '?' : v);
+  const rows = [
+    ['ŷ = w2 · tanh(w1 x + b1) + b2', `for all 11 points: ŷ₁ = ${d4(R.yh[0])}, ŷ₂ = ${d4(R.yh[1])}, …`],
+    ['L = mean((ŷ − y)²)', `L = <span id="mathz">${q(d4(R.L))}</span>`],
+    ['∇θ L by backprop', `13 gradients, length ${q(d4(R.g))}; ∂L/∂w2₁ = ${q(s4(R.gw2[0]))}`],
+    ['θ ← θ − η ∇θ L', `η = ${show(S.lr, 2)}: w2₁ ${d4(R.P.w2[0])} → ${d4(R.N.w2[0])}; new loss ${q(d4(R.L2))}`],
+  ];
+  document.getElementById('math').innerHTML = `<div class="cap"><span>The math · epoch ${S.k + 1}, step ${st + 1} of 4</span><span>${STN[st]}</span></div>` +
+    rows.map(([f, v], i) => `<div class="row${i === st ? ' formula' : ''}" style="opacity:${i <= st || !K.live() ? 1 : 0.35}"><span class="tm tap${i === st ? ' hl' : ''}" data-f="${i === 0 ? 0 : ''}" role="button" tabindex="0">${i + 1}. ${f}</span></div><div class="row" style="opacity:${i <= st || !K.live() ? 1 : 0.35}">${i <= st || !K.live() ? v : 'not yet'}</div>`).join('');
+}
+function sentence(R) {
+  const n = v => `<span class="n">${v}</span>`, F = S.focus;
+  if (S.predicting) return `Your turn: the curve misses the points by this much. What is the <mark>loss</mark>?`;
+  if (F !== null && F !== '') { const i = +F, e = R.y[i] - R.yh[i]; return `Point ${i + 1} at x = ${n(show(X[i], 1))}: the network says ${n(d2(R.yh[i]))}, the truth is ${n(d2(R.y[i]))}, an <mark>error</mark> of ${n(show(e, 2))}.`; }
+  if (!K.live()) return S.bug === 'upd' ? `Without the update the curve never moves: the loss is still ${n(d4(R.L))} at epoch ${n(S.k + 1)}.` : `Epoch ${n(S.k + 1)}: loss ${n(d4(R.L))}. One more turn of the <mark>loop</mark> takes it to ${n(d4(R.L2))}.`;
+  return [
+    `1 <mark>Forward</mark>: the network predicts every point, the hollow dots on the blue curve.`,
+    `2 <mark>Loss</mark>: the misses, squared and averaged, give ${n(d4(R.L))}.`,
+    `3 <mark>Backward</mark>: backprop gives 13 gradients, total length ${n(d4(R.g))}.`,
+    `4 <mark>Update</mark>: every weight steps against its gradient. The green curve is the result, loss ${n(d4(R.L2))}.`,
+  ][S.step];
+}
+const STEPS = [
+  ['Forward', 'predict every point with the current weights', R => [[`ŷ₁ ${d2(R.yh[0])}`, 'blue'], [`ŷ₆ ${d2(R.yh[5])}`, 'blue'], [`ŷ₁₁ ${d2(R.yh[10])}`, 'blue']]],
+  ['Loss', 'mean of the squared misses', R => [[`L = ${d4(R.L)}`, 'big']]],
+  ['Backward', 'backprop: one gradient per weight', R => [[`‖∇θ L‖ = ${d4(R.g)}`, 'big blue'], [`∂L/∂w2₁ ${s4(R.gw2[0])}`, 'muted']]],
+  ['Update', 'θ ← θ − η ∇θ L', R => [[`new L = ${d4(R.L2)}`, 'big'], [`change ${s4(R.L2 - R.L)}`, R.L2 <= R.L ? 'pos' : 'neg']]],
+];
+
+// ---------- code + terminal ----------
+const num = (v, dg = 1) => T(v < 0 ? 'nu neg' : 'nu', v.toFixed(dg));
+const arr = (a, dg = 1) => { const t = [T('', 'np.'), T('f', 'array'), T('', '([')]; a.forEach((v, i) => { if (i) t.push(T('', ', ')); t.push(num(v, dg)); }); t.push(T('', '])')); return t; };
+function codeLines() {
+  const P = init(), y = data();
+  return [
+    [T('k', 'import'), T('', ' numpy '), T('k', 'as'), T('', ' np')],
+    [],
+    [T('', 'x = '), ...arr(X)],
+    [T('', 'y = '), ...arr(y, 2)],
+    [T('', 'w1 = '), ...arr(P.w1), T('', '; b1 = '), ...arr(P.b1)],
+    [T('', 'w2 = '), ...arr(P.w2), T('', '; b2 = '), num(P.b2)],
+    [T('', 'lr = '), num(S.lr, 2)],
+    [],
+    [T('k', 'def'), T('f', ' step'), T('', '(update=True):')],
+    [T('k', '    global'), T('', ' w1, b1, w2, b2')],
+    [T('', '    H = np.tanh(x[:, '), T('k', 'None'), T('', '] * w1 + b1)'), T('c', '  # 1 forward')],
+    [T('', '    y_hat = H @ w2 + b2')],
+    [T('', '    L = ((y_hat - y) ** '), T('nu', '2'), T('', ').mean()'), T('c', '  # 2 loss')],
+    [T('', '    d = '), T('nu', '2'), T('', ' * (y_hat - y) / '), T('f', 'len'), T('', '(y)'), T('c', '  # 3 backward')],
+    [T('', '    gw2 = H.T @ d; gb2 = d.sum()')],
+    [T('', '    dZ = np.outer(d, w2) * ('), T('nu', '1'), T('', ' - H ** '), T('nu', '2'), T('', ')')],
+    [T('', '    gw1 = dZ.T @ x; gb1 = dZ.sum(axis='), T('nu', '0'), T('', ')')],
+    [T('', '    g = np.sqrt((gw1 ** '), T('nu', '2'), T('', ').sum() + (gb1 ** '), T('nu', '2'), T('', ').sum() + (gw2 ** '), T('nu', '2'), T('', ').sum() + gb2 ** '), T('nu', '2'), T('', ')')],
+    S.bug === 'upd' ? [T('', '    '), T('k', 'pass'), T('c', '  # 4 update: bug, nothing is changed')] : [T('', '    '), T('k', 'if'), T('', ' update:'), T('c', '  # 4 update')],
+    ...(S.bug === 'upd' ? [] : S.bug === 'up' ? [[T('', '        w1, b1 = w1 + lr * gw1, b1 + lr * gb1'), T('c', '  # bug: + instead of -')], [T('', '        w2, b2 = w2 + lr * gw2, b2 + lr * gb2')]] : [[T('', '        w1, b1 = w1 - lr * gw1, b1 - lr * gb1')], [T('', '        w2, b2 = w2 - lr * gw2, b2 - lr * gb2')]]),
+    [T('k', '    return'), T('', ' L, g, y_hat')],
+    [],
+    [T('k', 'for'), T('', ' epoch '), T('k', 'in'), T('f', ' range'), T('', '('), T('nu', String(S.k)), T('', '):')],
+    [T('', '    step()')],
+    [T('', 'L, g, y_hat = step()'), T('c', '  # one more turn, shown in the lab')],
+    [T('f', 'print'), T('', '('), T('s', `f"epoch ${S.k + 1}"`), T('', ')')],
+    [T('f', 'print'), T('', '('), T('s', 'f"1 forward:  y_hat[0] = {y_hat[0]:+.4f}"'), T('', ')')],
+    [T('f', 'print'), T('', '('), T('s', 'f"2 loss:     L = {L:.4f}"'), T('', ')')],
+    [T('f', 'print'), T('', '('), T('s', 'f"3 backward: |grad| = {g:.4f}"'), T('', ')')],
+    [T('f', 'print'), T('', '('), T('s', 'f"4 update:   new L = {step(update=False)[0]:.4f}"'), T('', ')')],
+  ];
+}
+function output(R) {
+  return [`epoch ${S.k + 1}`, `1 forward:  y_hat[0] = ${py(R.yh[0], 4, true)}`, `2 loss:     L = ${py(R.L, 4)}`, `3 backward: |grad| = ${py(R.g, 4)}`, `4 update:   new L = ${py(R.L2, 4)}`];
+}
+
+// ---------- table, walk, bridge ----------
+function renderTable(R) {
+  const H = S.predicting, st = K.live() ? S.step : 3, q = v => (H ? '?' : v);
+  const rows = [];
+  for (let j = 0; j < NH; j++) rows.push([`w1${SUB[j]}`, R.P.w1[j], R.gw1[j], R.N.w1[j]]);
+  for (let j = 0; j < NH; j++) rows.push([`b1${SUB[j]}`, R.P.b1[j], R.gb1[j], R.N.b1[j]]);
+  for (let j = 0; j < NH; j++) rows.push([`w2${SUB[j]}`, R.P.w2[j], R.gw2[j], R.N.w2[j]]);
+  rows.push(['b2', R.P.b2, R.gb2, R.N.b2]);
+  const sg = st >= 2 || !K.live(), sn = st >= 3 || !K.live();
+  document.getElementById('tbl').innerHTML = `<tr><th>weight</th><th>now</th><th>gradient</th><th>after update</th></tr>` +
+    rows.map(([n, v, g, nv], i) => `<tr${i === 8 ? ' data-f="0"' : ''}><td>${n}</td><td>${d4(v)}</td><td class="${sg && !H ? sgn(g) : ''}">${sg ? q(s4(g)) : '…'}</td><td>${sn ? q(d4(nv)) : '…'}</td></tr>`).join('') +
+    (S.focus !== null && S.focus !== '' ? `<tr class="focus"><td>point ${+S.focus + 1}</td><td>y ${d2(R.y[+S.focus])}</td><td>ŷ ${q(d4(R.yh[+S.focus]))}</td><td>error² ${q(d4((R.yh[+S.focus] - R.y[+S.focus]) ** 2))}</td></tr>` : '') +
+    `<tr class="total"><td colspan="3">loss this epoch</td><td id="tblz">${q(d4(R.L))}</td></tr>`;
+  document.getElementById('mk').textContent = String(S.k);
+  document.getElementById('sqlL').textContent = H ? '?' : d4(R.L);
+  document.getElementById('bridgez').textContent = H ? '?' : d4(R.L);
+}
+function renderWalk(R) {
+  const el = document.getElementById('walk');
+  if (S.predicting) { el.innerHTML = '<li class="muted">Hidden while you predict. Press Reveal in the lab.</li>'; return; }
+  el.innerHTML = `<li>Train ${S.k} epochs from the starting weights with η = <span class="mono">${show(S.lr, 2)}</span>. The loss went from <span class="mono">${R.hist.length ? d4(R.hist[0]) : d4(R.L)}</span> to <span class="mono">${d4(R.L)}</span>.</li>` +
+    `<li>Forward: all 11 points through 4 tanh neurons, <span class="mono">ŷ₁ = ${d4(R.yh[0])}</span> for x = −2 (truth ${d2(R.y[0])}).</li>` +
+    `<li>Loss: <span class="mono">mean((ŷ − y)²) = ${d4(R.L)}</span>.</li>` +
+    `<li>Backward: 13 gradients, for example <span class="mono">∂L/∂w2₁ = ${s4(R.gw2[0])}</span>; together their length is <span class="mono">${d4(R.g)}</span>.</li>` +
+    `<li>Update: every weight moves by −η × gradient, e.g. <span class="mono">w2₁: ${d4(R.P.w2[0])} − ${show(S.lr, 2)} × (${s4(R.gw2[0])}) = ${d4(R.N.w2[0])}</span>. The loss becomes <span class="mono">${d4(R.L2)}</span>.</li>`;
+}
+
+// ---------- section 5: watch it learn ----------
+const lv = document.getElementById('learn');
+const S2 = { k: 0 };
+function renderLearn() {
+  const { P, hist } = trainTo(S2.k), L = 36, Rr = 390, Tp = 14, B = 220;
+  const X2 = x => L + (x - XL) / (XR - XL) * (Rr - L), Y2 = y => B - (y - YL) / (YH - YL) * (B - Tp), y = data();
+  let h = `<line class="ax" x1="${L}" x2="${Rr}" y1="${Y2(0)}" y2="${Y2(0)}"/><line class="ax" x1="${X2(0)}" x2="${X2(0)}" y1="${Tp}" y2="${B}"/>`;
+  for (const g of [0, 50, 100, 200]) if (g < S2.k) { const Pg = trainTo(g).P; let p = ''; for (let k = 0; k <= 60; k++) { const x = XL + (XR - XL) * k / 60; p += `${k ? 'L' : 'M'}${X2(x).toFixed(1)} ${Y2(curve(Pg, x)).toFixed(1)}`; } h += `<path d="${p}" fill="none" stroke="#b0b4ba" stroke-width="1.5" opacity=".35"/>`; }
+  let p = ''; for (let k = 0; k <= 60; k++) { const x = XL + (XR - XL) * k / 60; p += `${k ? 'L' : 'M'}${X2(x).toFixed(1)} ${Y2(curve(P, x)).toFixed(1)}`; }
+  h += `<path d="${p}" fill="none" stroke="#70b8ff" stroke-width="3"/>`;
+  X.forEach((x, i) => { h += `<circle cx="${X2(x)}" cy="${Y2(y[i])}" r="4.5" fill="#edeef0"/>`; });
+  h += `<text class="tk" x="${L + 4}" y="${B + 18}">faint lines: epochs 0, 50, 100, 200 (once passed)</text>`;
+  lv.innerHTML = h;
+  const n = v => `<span class="n">${v}</span>`, Lnow = lossOf(P, y);
+  document.getElementById('wSentence').innerHTML = S2.k === 0 ? `Epoch ${n(0)}: the random starting curve, loss ${n(d4(Lnow))}. Press › to <mark>train</mark> 10 epochs.` : `After ${n(S2.k)} epochs the loss is ${n(d4(Lnow))}, down from ${n(d4(hist[0]))}.`;
+}
+GA.stepper('wPlay', { ms: 7000, steps: 30, frame: t => { S2.k = Math.round(t * 30) * 10; renderLearn(); for (const s of sliders) s.sync(); }, end: () => {}, note: () => {
+  const { P, y } = trainTo(S2.k), L = lossOf(P, y), g = step(P, y, 0, false).g;
+  return { title: `epoch ${S2.k}`, rows: [['loss', L, 4, 'mse'], ['‖∇θ L‖', g, 4, 'mae']],
+    text: S2.k <= 60 ? 'Early on the gradient is large, so each 10 epochs take a big bite out of the loss.' : 'Later the gradient is small and progress per 10 epochs slows down.' };
+} });
+
+// ---------- practice ----------
+function renderProblems() {
+  const probs = document.getElementById('probs');
+  if (probs.dataset.built) return;
+  probs.dataset.built = '1';
+  probs.innerHTML = `
+  <div class="prob"><div class="tag">By hand</div>
+    <p>A one-weight model ŷ = w·x has x = 2, y = 3, w = 1 and loss (ŷ − y)². Run two turns of the loop with η = 0.1.</p>
+    <details><summary>Answer</summary><div class="ans">Turn 1: ŷ = 2, L = 1, gradient 2(ŷ − y)x = −4, w = 1 + 0.4 = 1.4. Turn 2: ŷ = 2.8, L = ${show(0.2 ** 2, 2)}, gradient 2(−0.2)(2) = −0.8, w = 1.48. The loss fell from 1 to 0.04 in one turn.</div></details></div>
+  <div class="prob"><div class="tag">Order</div>
+    <p>Put these in order and say which one needs values kept from an earlier step: update, loss, backward, forward.</p>
+    <details><summary>Answer</summary><div class="ans">Forward, loss, backward, update. Backward needs the values the forward pass computed (the hidden activations H) and the loss's starting gradient; update needs the gradients from backward.</div></details></div>
+  <div class="prob"><div class="tag">Slider challenge</div>
+    <p>Find the learning rate that reaches the lowest loss at epoch 300. Does a bigger rate always help?</p>
+    <details><summary>Answer</summary><div class="ans">Up to a point bigger is faster, because each turn moves further. Past that point the updates overshoot and the loss curve gets jumpy or stops improving, which is Lesson 3.2.</div></details></div>
+  <div class="prob"><div class="tag">Code reading</div>
+    <p>What does this print?</p>
+    <pre>w = 0.0
+for _ in range(3):
+    g = 2 * (w - 5)
+    w = w - 0.25 * g
+print(w)</pre>
+    <details><summary>Answer</summary><div class="ans"><code>4.375</code>. The loss (w − 5)² has its bottom at 5. Each turn halves the distance: 0 → 2.5 → 3.75 → 4.375.</div></details></div>
+  <div class="prob"><div class="tag">ML</div>
+    <p>You log the loss every epoch: 0.92, 0.91, 0.91, 0.91, 0.91. The gradient length is about 10⁻⁹. What is likely wrong?</p>
+    <details><summary>Answer</summary><div class="ans">The gradients are vanishing: no signal reaches the weights, so the updates are tiny. Common causes are saturated activations (too-big starting weights with tanh or sigmoid), all-equal starting weights, or a detached part of the graph. Check the gradient per layer and the initialisation (Lesson 3.4).</div></details></div>
+  <div class="prob"><div class="tag">GenAI</div>
+    <p>Fine-tuning an LLM for 3 epochs on 10,000 examples with batch size 16: how many turns of the loop (optimizer steps) is that?</p>
+    <details><summary>Answer</summary><div class="ans">10,000 / 16 = 625 steps per epoch (rounding up the last partial batch), so 3 × 625 = 1,875 steps. Each step is one forward, loss, backward and update on 16 examples.</div></details></div>`;
+}
+
+// ---------- theory numbers ----------
+function renderTheory(R) {
+  const set = (id, v) => { document.getElementById(id).textContent = v; };
+  const h300 = trainTo(300).hist, y = data(), L300 = lossOf(trainTo(300).P, y), L0 = h300[0], L50 = h300[50];
+  set('th-L0', d4(L0)); set('th-L50', d4(L50)); set('th-L300', d4(L300));
+  set('th-pct', L0 - L300 > 1e-12 ? String(Math.round((L0 - L50) / (L0 - L300) * 100)) : '0');
+  set('th-g', d4(R.g)); set('th-cent', R.P.w1.map((w, j) => (w ? show(-R.P.b1[j] / w, 2) : 'none')).join(', '));
+}
+
+// ---------- sliders + kit ----------
+const sliders = [];
+const box1 = document.getElementById('sliders'), box2 = document.getElementById('sliders2');
+const mk = (box, id, label, lo, hi, step, k, tint = false) => sliders.push(GA.slider({ box, id, label, min: lo, max: hi, step, tint, get: () => S[k], set: v => { S[k] = v; K.changed(); }, before: () => K.markGhost() }));
+const K = GA.labKit({
+  S, id: '3.1', file: 'train.py', nsteps: 4, compute, draw, sentence, steps: STEPS, stepMs: 1500,
+  summary: R => [[`epoch ${S.k + 1}`, 'blue'], [`loss ${d4(R.L)} → ${d4(R.L2)}`, 'big']],
+  codeLines, codeHL: { 0: [10, 11], 1: [12], 2: [13, 14, 15, 16, 17], 3: [18, 19, 20] },
+  focusHL: () => [10, 11, 12],
+  output, shown: [2, 3, 4, 5],
+  reset: () => { Object.assign(S, START); S2.k = 0; },
+  atStart: () => Object.keys(START).every(k => S[k] === START[k]),
+  ghost: () => ({ L: compute().L }),
+  snap: () => ({ k: S.k, lr: S.lr, y0: S.y0, bug: S.bug }), restore: s => { Object.assign(S, s); },
+  score: () => [compute().L, 4, 'loss', 'Square each miss you can see on the plot and average the eleven.'],
+  tol: [0.002, 0.02, 0.08],
+  focusKey: f => f,
+  compare(out) {
+    const L = out.trim().split('\n'), v = L[2].split('= ').pop(), bad = [];
+    for (const [k, id] of Object.entries({ formula: 'mathz', table: 'tblz', bridge: 'bridgez', 'read-out': 'roL' })) { const t = document.getElementById(id).textContent.replace('−', '-'); if (t !== '?' && t !== v) bad.push(`${k} shows ${t}, Python says ${v}`); }
+    return bad;
+  },
+});
+mk(box1, 's-y0', 'y of point 1', -1.5, 1.5, 0.1, 'y0', true);
+mk(box1, 's-k', 'epochs so far', 0, 300, 10, 'k');
+mk(box1, 's-lr', 'η (learning rate)', 0.05, 0.15, 0.05, 'lr');
+sliders.push(GA.slider({ box: box2, id: 's-k2-2', label: 'epochs trained', min: 0, max: 300, step: 10, get: () => S2.k, set: v => { S2.k = v; renderLearn(); } }));
+mk(box2, 's-lr-2', 'η (learning rate)', 0.05, 0.15, 0.05, 'lr');
+K.nudge(() => {
+  const R = compute(), P = { w1: [...R.P.w1], b1: [...R.P.b1], w2: [...R.P.w2], b2: R.P.b2 }; P.w2[0] += 0.01;
+  const L2 = lossOf(P, R.y), ratio = (L2 - R.L) / 0.01;
+  return `<div class="nrow"><span>loss now</span><b>${d4(R.L)}</b></div>
+    <div class="nrow"><span>loss after w2₁ + 0.01</span><b>${d4(L2)}</b></div>
+    <div class="nrow hl"><span>change ÷ 0.01</span><b>${show(ratio, 4)}</b></div>
+    <div class="nrow"><span>backprop's ∂L/∂w2₁</span><b>${show(R.gw2[0], 4)}</b></div>
+    <p>The measured ratio is the <b>derivative</b> that step 3 of the loop computed. Step 4 multiplies it by η = ${show(S.lr, 2)} and subtracts it from w2₁.</p>`;
+});
+K.breakIt('brkUpd', () => { S.bug = 'upd'; }, (A, B) =>
+  `<b>The update line is gone.</b> Forward, loss and backward still run every epoch and the gradient is still ${d4(B.g)}, but nothing uses it. After ${S.k} epochs the loss is still the starting ${d4(B.L)}. Training is only learning if step 4 happens.`);
+K.breakIt('brkZero', () => { S.bug = 'zero'; }, (A, B) => {
+  const P = B.P, same = P.w1.every(v => v === P.w1[0]);
+  return `<b>Every weight starts at 0.</b> Every hidden neuron outputs tanh(0) = 0, so the output weights get no gradient and the hidden weights get none either: after ${S.k} epochs w1 = [${P.w1.map(d2).join(', ')}]${same ? ', still all the same' : ''}. Only b2 learns, so the "curve" is a flat line at the average y. Random starting weights break this symmetry.`;
+});
+K.breakIt('brkUp', () => { S.bug = 'up'; S.k = 10; }, (A, B) =>
+  `<b>The update adds the gradient: θ ← θ + η ∇θ L.</b> Every turn now climbs the loss surface. After just 10 epochs the loss is ${d4(B.L)}, and every further epoch makes it grow faster. One flipped sign turns training into its opposite. One flipped sign turns training into its opposite.`);
+
+document.getElementById('pre2').textContent = `tanh(0) = ${show(Math.tanh(0), 0)}, and tanh always lies between −1 and 1 (tanh(2) is already ${show(Math.tanh(2), 3)}).`;
+K.start();
+</script>
+</body>
+</html>

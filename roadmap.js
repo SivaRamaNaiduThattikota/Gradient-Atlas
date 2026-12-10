@@ -39,7 +39,7 @@ window.ROADMAP = [
       'Side by side: backprop gradients against nudge-measured gradients, with the gap shown digit by digit.'],
   ]},
   { part: 3, title: 'Training for', accent: 'real', blurb: 'The loop, the knobs, and a full network from scratch.', lessons: [
-    ['3.1', 'The training loop', 'Forward, loss, backward, update, repeated.', null,
+    ['3.1', 'The training loop', 'Forward, loss, backward, update, repeated.', 'lessons/3-1-training-loop.html',
       'A live training dashboard: the loop animates as a cycle while the loss curve and weights update.'],
     ['3.2', 'Learning rate', 'Too small, just right, too big.', null,
       'Three balls race down the same curve with different learning rates; one crawls, one lands, one flies off.'],

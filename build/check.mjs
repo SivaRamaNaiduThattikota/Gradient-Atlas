@@ -34,11 +34,14 @@ const runPy = code => {
 
 const shots = path.join(SITE, 'build', 'shots');
 fs.mkdirSync(shots, { recursive: true });
-const browser = await chromium.launch({ executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe' });
+// Chrome on this machine sometimes dies on start or mid-run (exit 3221226505); relaunch and retry instead of failing the gate
+const launch = async () => { for (let t = 0; t < 5; t++) { try { return await chromium.launch({ executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe' }); } catch { await new Promise(r => setTimeout(r, 3000)); } } throw new Error('Chrome would not start'); };
+let browser = await launch();
+const newPage = async opts => { try { return await browser.newPage(opts); } catch { try { await browser.close(); } catch {} browser = await launch(); return browser.newPage(opts); } };
 const fails = [];
 
 async function phone(url, name) {
-  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+  const page = await newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
   if (process.env.GA_NOFONTS) await page.route(/fonts.(googleapis|gstatic).com/, r => r.abort());
   page.on('pageerror', e => fails.push(`${name}: page error ${e}`));
   page.on('console', m => m.type() === 'error' && !(process.env.GA_NOFONTS && /Failed to load resource/.test(m.text())) && fails.push(`${name}: console ${m.text()}`));
@@ -183,7 +186,7 @@ for (const [id, , , href] of lessons) {
   const w = await page.evaluate(() => document.documentElement.scrollWidth);
   if (w > 390) fails.push(`${id}: ${w}px wide after slider changes`);
   // laptop layout: every two-column card must really use both columns
-  const desk = await browser.newPage({ viewport: { width: 1366, height: 768 } });
+  const desk = await newPage({ viewport: { width: 1366, height: 768 } });
   if (process.env.GA_NOFONTS) await desk.route(/fonts\.(googleapis|gstatic)\.com/, r => r.abort());
   await desk.goto(pathToFileURL(path.join(SITE, href)).href, { waitUntil: 'domcontentloaded' });
   await desk.waitForTimeout(600);
