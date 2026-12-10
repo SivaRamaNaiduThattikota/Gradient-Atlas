@@ -1,0 +1,554 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>8.7 Fine-tuning and LoRA · Gradient Atlas</title>
+<meta name="description" content="Fine-tuning changes a trained model for a new task. LoRA freezes the weights and learns a small low-rank update instead. Watch a frozen layer bend to fit new data with a fraction of the numbers.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <a class="brand" href="../index.html">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 5 Q13 34 24 5" fill="none" stroke="#ffc53d" stroke-width="2.2" stroke-linecap="round"/><circle cx="13" cy="15.6" r="3.4" fill="#edeef0"/></svg>
+    Gradient <em>Atlas</em>
+  </a>
+  <a class="crumb" href="../index.html#map">All lessons ›</a>
+</header>
+
+<section class="hero">
+  <div class="kicker">Part 8 · A tiny GPT from scratch</div>
+  <h1>Fine-tuning and <em>LoRA</em></h1>
+  <p class="lede">A pre-trained model already knows a lot. Fine-tuning teaches it a new task by training it further on new examples. Updating all its weights works, but for a 7-billion-parameter model that means 7 billion gradients and twice as many optimizer numbers in memory, and a full copy of the model per task. LoRA (low-rank adaptation) freezes the weights and learns only a small update for each matrix, written as the product of two thin matrices, B times A. Here a frozen 2 × 2 layer, the kind of transform from 4.3, is bent to fit a new task by training only A and B.</p>
+  <div class="meta">
+    <div><b>Time</b><span>30 min</span></div>
+    <div><b>Level</b><span>After 8.6</span></div>
+    <div class="wide"><b>You will be able to</b><span>explain full fine-tuning against LoRA, train a low-rank update by gradient descent, and count how many parameters LoRA saves</span></div>
+  </div>
+</section>
+
+<h2>1 · <em>Definition</em></h2>
+<div class="card defn">
+  <p><b>Fine-tuning</b> continues training a pre-trained model on data for a new task. <b>Full fine-tuning</b> updates every weight.</p>
+  <p><b>LoRA</b> keeps each chosen weight matrix W (d × d) frozen and adds a learned update ΔW = B A, where B is d × r and A is r × d with a small <b>rank</b> r. Only A and B are trained: 2dr numbers instead of d². B starts at 0, so the model starts exactly as it was. After training, B A can be added into W once, so the model runs as fast as before.</p>
+  <p class="muted"><code>y = (W + B A) x,   W frozen,   B: d × r (starts at 0),   A: r × d,   trainable = 2 d r</code></p>
+</div>
+
+<h2>2 · Prerequisite <em>check</em></h2>
+<details><summary>From 4.3: what does a 2 × 2 matrix do to the points of a plane?</summary><div class="ans">It moves every point by the same linear rule: it can stretch, squash, rotate and shear the plane. The columns say where (1, 0) and (0, 1) go.</div></details>
+<details><summary>From 4.2: the column (1, 2) times the row (3, 1) gives which matrix?</summary><div class="ans">[[3, 1], [6, 2]]. Every row is a multiple of (3, 1): a matrix of rank 1, made of only 4 numbers' worth of information however big it is.</div></details>
+
+<h2>3 · Every <em>symbol</em>, from scratch</h2>
+<div class="symbols">
+  <div class="sym"><div class="glyph">W</div><div><h3>Frozen weights</h3><div class="say">say "W"</div><p class="muted" style="margin:4px 0 0">The pre-trained matrix. It never changes.</p><div class="bi">a locked base table</div></div></div>
+  <div class="sym"><div class="glyph">ΔW</div><div><h3>Update</h3><div class="say">say "delta W"</div><p class="muted" style="margin:4px 0 0">The change fine-tuning makes: here B A.</p><div class="bi">an adjustment layer</div></div></div>
+  <div class="sym"><div class="glyph">B</div><div><h3>Up matrix</h3><div class="say">say "B"</div><p class="muted" style="margin:4px 0 0">d × r, starts at 0.</p><div class="bi">a tall thin table</div></div></div>
+  <div class="sym"><div class="glyph">A</div><div><h3>Down matrix</h3><div class="say">say "A"</div><p class="muted" style="margin:4px 0 0">r × d, starts small and non-zero.</p><div class="bi">a short wide table</div></div></div>
+  <div class="sym"><div class="glyph">r</div><div><h3>Rank</h3><div class="say">say "rank r"</div><p class="muted" style="margin:4px 0 0">How many independent directions the update can use.</p><div class="bi">how many columns you allow</div></div></div>
+  <div class="sym"><div class="glyph">W′</div><div><h3>Merged weights</h3><div class="say">say "W prime"</div><p class="muted" style="margin:4px 0 0">W + B A, computed once after training.</p><div class="bi">a calculated column made static</div></div></div>
+</div>
+
+<h2>4 · The <em>lab</em></h2>
+<p class="muted">Eight inputs around a circle. Blue: where the frozen layer W sends them. Green rings: where the new task wants them. Yellow: where W + B A sends them now, with a line to the target. Right: the matrices, with the learned update next to the change the task really needs. Pick the task under the picture: a change of rank 1 or of rank 2. Press › to go through fine-tuning step by step.</p>
+
+<div class="lab lab2">
+  <div class="left card">
+    <p class="sentence" id="sentence" aria-live="polite"></p>
+    <div class="stage"><svg class="plot plane viz big" id="viz" style="--voff:480px;--vasp:2.05" viewBox="0 0 820 400" role="img" aria-label="Points sent by a frozen layer, the targets of a new task and the LoRA predictions, with the matrices and the loss"></svg></div>
+    <div class="fpick" id="fpick" role="group" aria-label="New task"></div>
+    <div class="lossro mini">
+      <div class="mae"><span>loss at the start</span><b id="ro1"></b></div>
+      <div class="mae"><span>trainable numbers</span><b id="ro2"></b></div>
+      <div class="mse"><span>loss after training</span><b id="ro3"></b><i id="ro3G"></i></div>
+    </div>
+    <div class="ctrl" style="margin-top:12px">
+      <button class="primary" id="play">Play</button>
+      <button id="prev" aria-label="Previous step">‹</button>
+      <button id="next" aria-label="Next step">›</button>
+      <button id="reset" class="ghost" aria-label="Reset to the starting values">↺ Reset</button>
+      <div class="dots" id="dots"></div>
+    </div>
+    <div class="sliders three" id="sliders" style="margin-top:12px"></div>
+  </div>
+
+  <div class="right"><div class="rin">
+    <div class="math" id="math" aria-label="The learned update, the true change and the losses with the current numbers"></div>
+    <div class="stepcard" id="stepCard" aria-live="polite"><div class="sc-h" id="stepHead"></div><div class="sc-b" id="stepBody"></div></div>
+    <details class="allsteps" id="allSteps"><summary>All 8 steps</summary><ol class="steps" id="steps" aria-label="Every step and what it gives"></ol></details>
+    <div class="tools">
+      <div class="tabs" role="tablist">
+        <button role="tab" class="tab-b" data-tab="t-pred" aria-selected="true">Predict</button>
+        <button role="tab" class="tab-b" data-tab="t-nudge" aria-selected="false">Nudge</button>
+        <button role="tab" class="tab-b" data-tab="t-break" aria-selected="false">Break it</button>
+        <button class="i-btn" data-note="n-tools" aria-label="What these tools are for">i</button>
+      </div>
+      <div class="i-note" id="n-tools" hidden>
+        <span class="t">How to use the lab</span>
+        <ul>
+          <li><b>Predict, then reveal:</b> press "Hide the results and guess", estimate the loss after training, then press Reveal. Try a rank-2 task with r = 1.</li>
+          <li><b>Tap to follow:</b> tap an entry of ΔW in the math or a row of the table to light it up in the matrices.</li>
+          <li><b>Nudge:</b> add 0.1 to the learning rate and see how the final loss moves.</li>
+          <li><b>Break it:</b> "Rank too small", "Rank = d" and "η = 3" show what LoRA cannot fit, when it stops saving, and an unstable step size. Undo restores your values.</li>
+          <li><b>Ghost trail:</b> while you slide, the old predictions stay as faint dots, and "was …" shows the old final loss.</li>
+        </ul>
+      </div>
+      <div class="tab-p" id="t-pred" role="tabpanel">
+        <p class="muted">Set η, the epochs, the rank and the task, then hide the results and estimate the final loss.</p>
+        <div class="tool-row" id="predIdle"><button class="ghost" id="predStart">Hide the results and guess</button></div>
+        <div class="tool-row" id="predAsk" hidden>
+          <label for="guess" class="muted">loss after training</label>
+          <input class="numin wide" id="guess" type="number" step="0.01" placeholder="0.00">
+          <button class="primary" id="predReveal">Reveal</button>
+        </div>
+        <p class="live" id="predOut" aria-live="polite"></p>
+      </div>
+      <div class="tab-p" id="t-nudge" role="tabpanel" hidden>
+        <p class="muted">Add 0.1 to η, train again, and measure the change in the final loss.</p>
+        <div class="tool-row"><button class="primary" id="nudgeGo">Nudge η +0.1</button><button class="ghost" id="nudgeUndo" hidden>↺ Undo nudge</button></div>
+        <div class="nudge-out" id="nudgeOut" aria-live="polite"></div>
+      </div>
+      <div class="tab-p" id="t-break" role="tabpanel" hidden>
+        <p class="muted">Ask LoRA for too much, or too little.</p>
+        <div class="tool-row">
+          <button class="ghost brk" id="brkSmall">Rank too small</button>
+          <button class="ghost brk" id="brkFull">Rank = d</button>
+          <button class="ghost brk" id="brkLr">η = 3</button>
+          <button class="ghost" id="brkUndo" hidden>Undo</button>
+        </div>
+        <p class="live" id="brkOut" aria-live="polite"></p>
+      </div>
+    </div>
+    <div class="editor" id="editor">
+      <div class="bar"><span class="tab">lora.py</span><span class="sp"></span><button id="edit">Edit</button><button class="i-btn" data-note="n-code" aria-label="About this code">i</button></div>
+      <div class="i-note" id="n-code" hidden>
+        <span class="t">Reading this code</span>
+        <ul>
+          <li><b>X</b> holds the 8 inputs as columns, so <b>W @ X</b> sends all of them at once.</li>
+          <li><b>dT</b> is the change the new task needs. In real fine-tuning nobody knows it: only the examples X and Y are given.</li>
+          <li><b>gD</b> is the gradient of the loss for the whole update D. The chain rule through D = B A gives <b>gD @ A.T</b> for B and <b>B.T @ gD</b> for A.</li>
+          <li><b>W</b> never appears on the left of an assignment: it stays frozen.</li>
+        </ul>
+      </div>
+      <pre id="code"></pre>
+      <textarea id="area" hidden spellcheck="false" autocapitalize="off" aria-label="Edit the Python code"></textarea>
+    </div>
+    <div class="term">
+      <div class="bar"><span>Terminal</span><span class="sp"></span><button id="runpy">Run in real Python</button><button class="i-btn" data-note="n-py" aria-label="How the real Python works">i</button></div>
+      <div class="i-note" id="n-py" hidden>
+        <span class="t">How "Run in real Python" works</span>
+        <ul>
+          <li><b>Pyodide is Python compiled to WebAssembly</b>, running inside the page with NumPy.</li>
+          <li><b>It runs the exact code in the editor</b> and compares the output with the terminal line by line.</li>
+        </ul>
+        <p><b>Checked before publishing too:</b> the build runs this code for the starting values and 30 random settings.</p>
+      </div>
+      <pre id="term"></pre>
+      <div class="check" id="check">Numbers above are computed live. Press "Run in real Python" to check them yourself.</div>
+    </div>
+    <div class="card">
+      <h3 style="display:flex;justify-content:space-between;align-items:center">The update, entry by entry <button class="i-btn" data-note="n-tbl" aria-label="About the table">i</button></h3>
+      <div class="i-note" id="n-tbl" hidden>
+        <span class="t">Why a table?</span>
+        <p>The four numbers of the learned update B A next to the change the task needs, and the gap between them. With rank 1, all four come from only the numbers in B and A.</p>
+      </div>
+      <div class="tblwrap"><table id="tbl"></table></div>
+    </div>
+  </div></div>
+</div>
+
+<h2>5 · See the math: what LoRA <em>saves</em></h2>
+<p>The lab's layer has d = 2, where LoRA saves nothing. Real models are different: a 7-billion-parameter model has matrices with d = 4,096, and LoRA is usually applied to a few of them in every layer. The chart counts trainable numbers for full fine-tuning (red) and for LoRA (yellow), for all the adapted matrices, as d grows. Both axes go up by a factor of 10 per grid line on the left and 2 per step along the bottom. Play grows d.</p>
+<div class="card slope">
+  <p class="sentence" id="cSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="save" viewBox="0 0 400 300" role="img" aria-label="Trainable numbers for full fine-tuning and for LoRA as the matrix size grows"></svg>
+  <div class="sliders two" id="sliders2"></div>
+  <div class="vplay-row"><button class="primary vplay" id="cPlay">▶ Play: grow d</button><button class="vstep" data-for="cPlay" data-dir="-1" aria-label="Step back">‹</button><button class="vstep" data-for="cPlay" data-dir="1" aria-label="Step forward">›</button><button class="ghost reset2" aria-label="Reset to the starting values">↺ Reset</button></div>
+  <div style="margin-top:12px"><button class="i-btn" data-note="n-save" aria-label="Why memory matters more than the count">i</button> <span class="muted" style="font-size:calc(14px * var(--ts))">Why does this matter for memory?</span></div>
+  <div class="i-note" id="n-save" hidden>
+    <span class="t">Gradients and optimizer state</span>
+    <p>Every trainable number needs a gradient, and the Adam optimizer (3.6) keeps two more numbers for each: a running mean and a running variance. Full fine-tuning of a 7-billion-parameter model therefore needs memory for the weights plus about three times as many numbers again. With LoRA, the frozen weights need no gradients and no optimizer state at all, so only the small A and B matrices carry that cost. That is the difference between needing a cluster of GPUs and fitting on one.</p>
+  </div>
+</div>
+
+<h2>6 · Theory, in <em>depth</em></h2>
+<p class="muted">Open any card for the full story. Every number in them is computed from your sliders.</p>
+<div class="th-bar"><button class="ghost xall" data-scope="th87">Expand all</button></div>
+<div class="theory" id="th87">
+<details class="th"><summary><b>Fine-tuning is more training</b><span>Same loop, new data</span></summary>
+<div class="thb">
+<p>Fine-tuning is the training loop of 3.1 and 8.5, started from pre-trained weights instead of a fresh start, on examples of the new task: question and answer pairs, a company's documents, a writing style. Here the frozen layer starts with a loss of <span class="mono" id="th-l0"></span> on the new task, and training gets it to <span class="mono" id="th-l1"></span>.</p>
+</div></details>
+<details class="th"><summary><b>The low-rank bet</b><span>Small changes need few directions</span></summary>
+<div class="thb">
+<p>LoRA bets that the change a new task needs is low rank: it moves the model along a few directions, not all d of them. The 2021 paper found that ranks as low as 1 to 8 were often enough for GPT-3, whose matrices have d = 12,288. In this lab the rank-1 task is a change whose rows are all multiples of one row, so r = 1 can fit it exactly; the rank-2 task cannot be fitted with r = 1, and the best it reaches is <span class="mono" id="th-best"></span>.</p>
+</div></details>
+<details class="th"><summary><b>Why B starts at 0</b><span>Start from the model you had</span></summary>
+<div class="thb">
+<p>With B = 0, B A = 0 and the model at step 0 is exactly the pre-trained one, so fine-tuning starts from what it knows. A starts small and non-zero; if both were 0, the gradients of both would be 0 forever (gA = Bᵀ gD and gB = gD Aᵀ). At the first step only B gets a gradient: its size is <span class="mono" id="th-gb"></span>, while A's is 0.</p>
+</div></details>
+<details class="th"><summary><b>Merge and swap</b><span>No cost when serving</span></summary>
+<div class="thb">
+<p>After training, W′ = W + B A is one ordinary matrix, here <span class="mono" id="th-w"></span>, so the fine-tuned model is exactly as fast as the original. Or keep B and A separate: one base model can serve many tasks, loading a few megabytes of LoRA weights for each instead of a full copy.</p>
+</div></details>
+<details class="th"><summary><b>The parameter count</b><span>2 d r against d²</span></summary>
+<div class="thb">
+<p>For d = 4,096 and r = 8, one matrix's update has 2 × 4,096 × 8 = 65,536 trainable numbers instead of 4,096² = 16,777,216: 0.39%. In this lab, d = 2 and r = <span class="mono" id="th-r"></span> give <span class="mono" id="th-n"></span> trainable numbers against W's 4, which is why LoRA only makes sense when r is much smaller than d.</p>
+</div></details>
+<details class="th"><summary><b>QLoRA and friends</b><span>Even less memory</span></summary>
+<div class="thb">
+<p>QLoRA (2023) stores the frozen weights in 4 bits instead of 16 and trains LoRA matrices on top, which let a 65-billion-parameter model be fine-tuned on a single 48 GB GPU. Other parameter-efficient methods add small adapter layers or learn a few prompt vectors, but LoRA is the most used because it adds no cost at inference.</p>
+</div></details>
+</div>
+
+<h2>7 · Step by step, in <em>words</em></h2>
+<ol id="walk" class="walk"></ol>
+
+<h2>8 · The Power BI / SQL <em>bridge</em></h2>
+<p>LoRA is how you change a report you are not allowed to edit: the base table stays locked, and a small adjustment table is applied on top. The adjustment is stored as two small tables whose product gives every cell, instead of one adjustment per cell.</p>
+<div class="bridge">
+  <pre><span class="c">-- SQL: a locked base plus a low-rank adjustment, B (d x r) times A (r x d)</span>
+SELECT w.i, w.j, w.val + SUM(b.val * a.val) AS merged
+FROM base_weights w
+JOIN lora_b b ON b.i = w.i
+JOIN lora_a a ON a.j = w.j AND a.k = b.k
+GROUP BY w.i, w.j, w.val;</pre>
+  <pre><span class="c">-- DAX: the adjusted value of one cell</span>
+Merged = [Base] + SUMX ( Rank, [B value] * [A value] )</pre>
+</div>
+<p class="muted" style="margin-top:10px">The loss after training is <b class="mono" id="bridgez"></b>, the same as the terminal.</p>
+
+<h2>9 · Common <em>mistakes</em></h2>
+<ul class="tight">
+  <li><b>Expecting LoRA to teach a model new knowledge cheaply.</b> It is good at style, format and narrow tasks; large amounts of new facts are better served by retrieval (RAG).</li>
+  <li><b>Picking r too high.</b> Past a point it only adds parameters and memory, with little gain.</li>
+  <li><b>Serving the adapter with a different base model.</b> B A was learned on top of one exact W.</li>
+</ul>
+
+<h2>10 · Where this shows up in <em>ML</em></h2>
+<ul class="tight">
+  <li><b>Open-weight LLMs</b> such as Llama and Mistral are routinely fine-tuned with LoRA or QLoRA, for example with the Hugging Face PEFT library.</li>
+  <li><b>Image models</b>: LoRA files that add a style or a character to Stable Diffusion are the same idea on its attention layers.</li>
+  <li><b>Fine-tuning APIs</b> let you train a hosted model on your examples; the provider manages the adapters.</li>
+</ul>
+
+<h2>11 · Practice <em>problems</em></h2>
+<div id="probs"></div>
+
+<h2>12 · Interview <em>questions</em></h2>
+<details><summary>What is LoRA and why does it work?</summary><div class="ans">LoRA freezes a pre-trained weight matrix W and learns an additive update ΔW = B A, where B is d × r and A is r × d with r much smaller than d, so only 2dr parameters are trained instead of d². B is initialised to 0 so training starts from the original model, and the update is often scaled by α / r. It works because the weight changes needed to adapt a large pre-trained model to a task tend to have low intrinsic rank: a few directions capture most of the change. Since the base weights get no gradients and no optimizer state, memory drops dramatically, adapters are small files that can be swapped per task, and B A can be merged into W after training so inference has no extra cost.</div></details>
+<details><summary>When would you fine-tune, and when would you use RAG instead?</summary><div class="ans">Fine-tuning changes how a model behaves: a format, a tone, a narrow skill such as classifying tickets or writing SQL in a house style, or making a smaller model as good as a bigger one on one task. RAG changes what a model can see at answer time: it is better for knowledge that is large, changes often, must be cited, or must respect access rights, because updating documents is cheaper and safer than retraining. They combine well: a model fine-tuned to use retrieved context carefully, with RAG supplying the facts.</div></details>
+
+<h2>13 · <em>Recap</em></h2>
+<ul class="tight">
+  <li>Fine-tuning is more training on new data. Full fine-tuning updates every weight and needs gradients and optimizer state for all of them.</li>
+  <li>LoRA freezes W and learns ΔW = B A with rank r: 2dr numbers, B starting at 0, mergeable after training.</li>
+  <li>It fits changes of rank up to r. That is the end of Gradient Atlas: from one neuron to a GPT you can train and adapt.</li>
+</ul>
+
+<nav class="lnav" id="lnav" aria-label="Lesson navigation"></nav>
+</div>
+
+<script src="../roadmap.js"></script>
+<script src="../assets/lab.js"></script>
+<script>
+const { py, show, tok: T } = GA;
+const X = [[1.0, 0.7, 0.0, -0.7, -1.0, -0.7, 0.0, 0.7], [0.0, 0.7, 1.0, 0.7, 0.0, -0.7, -1.0, -0.7]], NP = 8;
+const W = [[1.0, 0.3], [-0.2, 0.8]], DT = { rank1: [[0.48, -0.24], [0.72, -0.36]], rank2: [[0.5, -0.2], [0.3, 0.6]] }, A0 = [[0.5, -0.3], [0.2, 0.4]];
+const START = { lr: 0.2, ep: 20, r: 1, task: 'rank1' };
+const S = { ...START };
+const KEYS = Object.keys(START);
+const CA = '#ffc53d', CB = '#70b8ff', CC = '#d19dff', CW = '#edeef0', CR = '#e5484d', CG = '#71d083';
+const pf = (v, dg) => (Number.isNaN(v) ? 'nan' : v === Infinity ? 'inf' : v === -Infinity ? '-inf' : py(v, dg));
+const sf = (v, dg) => pf(v, dg).replace('-', '−');
+const d3 = v => sf(v, 3), d5 = v => sf(v, 5);
+function npsum(a) {   // numpy's pairwise sum of a contiguous float64 array
+  const n = a.length;
+  if (n < 8) { let r = 0; for (const v of a) r += v; return r; }
+  if (n <= 128) { const r = a.slice(0, 8); let i = 8; for (; i < n - (n % 8); i += 8) for (let j = 0; j < 8; j++) r[j] += a[i + j]; let res = ((r[0] + r[1]) + (r[2] + r[3])) + ((r[4] + r[5]) + (r[6] + r[7])); for (; i < n; i++) res += a[i]; return res; }
+  let n2 = Math.floor(n / 2); n2 -= n2 % 8; return npsum(a.slice(0, n2)) + npsum(a.slice(n2));
+}
+const mm = (P, Q) => P.map(r => Q[0].map((_, j) => { let s = 0; for (let q = 0; q < r.length; q++) s += r[q] * Q[q][j]; return s; }));
+const tr = M => M[0].map((_, j) => M.map(r => r[j]));
+const add = (P, Q) => P.map((r, i) => r.map((v, j) => v + Q[i][j]));
+// the training loop in the editor, line for line
+function train(lr = S.lr, ep = S.ep, r = S.r, task = S.task) {
+  const dT = DT[task], Y = mm(add(W, dT), X);
+  let A = A0.slice(0, r).map(row => [...row]), B = [[0, 0], [0, 0]].map(row => row.slice(0, r));
+  const losses = [], hist = [];
+  let D, E, g0 = null;
+  for (let e = 0; e <= ep; e++) {
+    D = mm(B, A);
+    const P = mm(add(W, D), X); E = P.map((row, i) => row.map((v, j) => v - Y[i][j]));
+    losses.push(npsum(E.flat().map(v => v * v)) / 16);
+    hist.push(P);
+    if (e === ep) break;
+    const G = E.map(row => row.map(v => 2 * v / 16)), gD = mm(G, tr(X)), gB = mm(gD, tr(A)), gA = mm(tr(B), gD);
+    if (g0 === null) g0 = { gB: Math.max(...gB.flat().map(Math.abs)), gA: Math.max(...gA.flat().map(Math.abs)) };
+    B = B.map((row, i) => row.map((v, j) => v - lr * gB[i][j])); A = A.map((row, i) => row.map((v, j) => v - lr * gA[i][j]));
+  }
+  return { dT, Y, A, B, D, losses, hist, g0, frozen: mm(W, X) };
+}
+function compute() {
+  const R = train();
+  return { ...R, l0: R.losses[0], lend: R.losses[R.losses.length - 1], ntrain: 4 * S.r, P: R.hist[R.hist.length - 1] };
+}
+const LAST = 7;
+const kNow = () => (K.live() ? S.step : LAST);
+
+// ---------- the picture ----------
+const svg = document.getElementById('viz');
+const f1 = v => v.toFixed(1), CX = 200, CY = 200, SC = 84;
+const PT = (x, y) => [CX + x * SC, CY - y * SC];
+const okp = v => Number.isFinite(v) && Math.abs(v) < 50;
+const pop = (st, i = 0) => (S.fresh === st ? ` class="pop" style="animation-delay:${i * 40}ms"` : '');
+function mat(M, x, y, title, col, { fi = null, lock = false, hide = false, sub = '' } = {}) {
+  const cw = 54, ch = 26;
+  let h = `<text class="lab-t" x="${x}" y="${y - 8}">${title}</text>${sub ? `<text class="tk" x="${x}" y="${y + M.length * ch + 14}">${sub}</text>` : ''}`;
+  M.forEach((row, i) => row.forEach((v, j) => {
+    const lit = fi !== null && fi === i * 2 + j;
+    h += `<rect x="${x + j * cw}" y="${y + i * ch}" width="${cw - 3}" height="${ch - 3}" rx="4" fill="${lock ? '#121820' : '#161b22'}" stroke="${lit ? CA : lock ? '#3a3f47' : col}" stroke-width="${lit ? 2 : 1}"/><text x="${x + j * cw + (cw - 3) / 2}" y="${y + i * ch + 16}" text-anchor="middle" style="font:600 11px var(--mono);fill:${lit ? CA : col}">${hide ? '?' : sf(v, 2)}</text>`;
+  }));
+  return h;
+}
+function draw(R) {
+  const H = S.predicting, s = kNow(), F = S.focus, fi = F === null ? null : +F;
+  const g = S.ghost && !H && !K.live() && S.ghost.lend !== R.lend ? S.ghost : null;
+  let h = `<line class="ax" x1="${CX - 190}" x2="${CX + 190}" y1="${CY}" y2="${CY}"/><line class="ax" x1="${CX}" x2="${CX}" y1="14" y2="386"/>`;
+  for (const v of [-2, -1, 1, 2]) { const [x] = PT(v, 0), [, y] = PT(0, v); h += `<text class="tk" x="${x}" y="${CY + 14}" text-anchor="middle" style="font-size:9px">${v}</text><text class="tk" x="${CX - 6}" y="${y + 3}" text-anchor="end" style="font-size:9px">${v}</text>`; }
+  for (let i = 0; i < NP; i++) {
+    const [ix, iy] = PT(X[0][i], X[1][i]), [fx, fy] = PT(R.frozen[0][i], R.frozen[1][i]), [tx, ty] = PT(R.Y[0][i], R.Y[1][i]);
+    h += `<circle cx="${f1(ix)}" cy="${f1(iy)}" r="3" fill="#5a6169"/>`;
+    h += `<circle${pop(0, i)} cx="${f1(fx)}" cy="${f1(fy)}" r="5" fill="${CB}" opacity="${s >= 6 ? 0.35 : 0.9}"/>`;
+    if (s >= 1) h += `<circle${pop(1, i)} cx="${f1(tx)}" cy="${f1(ty)}" r="8" fill="none" stroke="${CG}" stroke-width="2"/>`;
+    if (s >= 3 && !H) {
+      const P = s >= 6 ? R.P : R.hist[0], px = P[0][i], py2 = P[1][i];
+      if (okp(px) && okp(py2)) { const [qx, qy] = PT(px, py2); if (s >= 4) h += `<line x1="${f1(qx)}" y1="${f1(qy)}" x2="${f1(tx)}" y2="${f1(ty)}" stroke="${CR}" stroke-dasharray="3 2" opacity=".8"/>`; h += `<circle${pop(s >= 6 ? 6 : 3, i)} cx="${f1(qx)}" cy="${f1(qy)}" r="4.5" fill="${CA}"/>`; }
+      if (g && s >= 6 && okp(g.P[0][i]) && okp(g.P[1][i])) { const [gx, gy] = PT(g.P[0][i], g.P[1][i]); h += `<circle cx="${f1(gx)}" cy="${f1(gy)}" r="4" fill="${CW}" opacity=".3"/>`; }
+    }
+  }
+  h += `<text class="tk" x="14" y="24" style="fill:${CB}">● W x, frozen</text>${s >= 1 ? `<text class="tk" x="14" y="40" style="fill:${CG}">○ target</text>` : ''}${s >= 3 && !H ? `<text class="tk" x="14" y="56" style="fill:${CA}">● (W + B A) x</text>` : ''}`;
+  // matrices
+  const MX = 430;
+  h += mat(W, MX, 34, 'W, frozen', '#8b8d98', { lock: true });
+  if (s >= 2) {
+    const showB = s >= 6 ? R.B : R.B.map(r => r.map(() => 0)), showA = s >= 6 ? R.A : A0.slice(0, S.r);
+    h += `<g${pop(2)}>${mat(showB, MX + 130, 34, `B, 2 × ${S.r}`, CA, { hide: H && s >= 6 })}${mat(showA, MX + 130 + Math.max(S.r * 54, 84) + 12, 34, `A, ${S.r} × 2`, CA, { hide: H && s >= 6 })}</g>`;
+  }
+  if (s >= 2) h += `<g${pop(s >= 6 ? 6 : 2)}>${mat(s >= 6 ? R.D : [[0, 0], [0, 0]], MX, 134, 'B A, learned', CA, { fi, hide: H })}</g>`;
+  if (s >= 1) h += `<g${pop(1)}>${mat(R.dT, MX + 130, 134, 'needed', CG, { fi })}</g>`;
+  if (s >= 7 && !H) h += `<g${pop(7)}>${mat(add(W, R.D), MX + 260, 134, 'W′ merged', CW)}</g>`;
+  // loss
+  const L0 = MX, R0 = 806, T0 = 250, B0 = 340, top = Math.max(0.3, R.l0), nl = R.losses.length, X0 = e => L0 + (nl > 1 ? e / (nl - 1) : 0) * (R0 - L0), Y0 = l => B0 - Math.min(top, okp(l) ? l : top) / top * (B0 - T0);
+  h += `<text class="lab-t" x="${L0}" y="${T0 - 8}">loss</text><line class="ax" x1="${L0}" x2="${R0}" y1="${B0}" y2="${B0}"/><text class="tk" x="${R0}" y="${B0 + 14}" text-anchor="end">epoch ${S.ep}</text>`;
+  if (s >= 4 && !H) h += `<circle${pop(4)} cx="${L0}" cy="${f1(Y0(R.l0))}" r="4" fill="${CC}"/><text class="tk" x="${L0 + 8}" y="${f1(Y0(R.l0) + 4)}">${d5(R.l0)}</text>`;
+  if (s >= 5 && s < 6 && !H) h += `<text${pop(5)} class="tk" x="${L0}" y="${B0 + 32}" style="fill:${CW}">first step: |grad B| ${show(R.g0 ? R.g0.gB : 0, 4)}, |grad A| ${show(R.g0 ? R.g0.gA : 0, 4)}</text>`;
+  if (s >= 6 && !H) h += `<path${pop(6)} d="${R.losses.map((l, e) => `${e ? 'L' : 'M'}${f1(X0(e))} ${f1(Y0(l))}`).join('')}" fill="none" stroke="${CC}" stroke-width="2.4"/><circle cx="${R0}" cy="${f1(Y0(R.lend))}" r="4.5" fill="${CA}"/><text class="tk" x="${R0 - 6}" y="${f1(Y0(R.lend) - 8)}" text-anchor="end" style="fill:${CW}">${d5(R.lend)}</text>`;
+  if (s >= 7 && !H) h += `<text${pop(7)} class="tk" x="${L0}" y="${B0 + 34}" style="fill:${CW}">${R.ntrain} trained numbers, W has 4</text>`;
+  svg.innerHTML = h;
+  document.getElementById('ro1').textContent = K.hide(4) ? '?' : d5(R.l0);
+  document.getElementById('ro2').textContent = `${R.ntrain} (W has 4)`;
+  document.getElementById('ro3').textContent = K.hide(6) ? '?' : d5(R.lend);
+  const gEl = document.getElementById('ro3G'), gt = g ? 'was ' + d5(g.lend) : '';
+  gEl.textContent = gt; gEl.classList.remove('ghost-t'); void gEl.offsetWidth; if (gt) gEl.classList.add('ghost-t');
+  for (const b of document.querySelectorAll('#fpick [data-pick]')) b.setAttribute('aria-pressed', String(b.dataset.pick === S.task));
+  renderMath(R); renderTable(R); renderWalk(R); renderSave(); renderProblems(); renderTheory(R);
+  for (const sl of sliders) sl.sync();
+}
+
+const ENT = ['ΔW₁₁', 'ΔW₁₂', 'ΔW₂₁', 'ΔW₂₂'];
+function renderMath(R) {
+  const q = (st, v) => (K.hide(st) ? '?' : v), tap = k => `<span class="tm tap" data-f="${k}" role="button" tabindex="0">${ENT[k]}</span>`, D = R.D.flat();
+  document.getElementById('math').innerHTML = `<div class="cap"><span>The math · step ${kNow() + 1} of 8</span><span>y = (W + B A) x</span></div>` +
+    `<div class="row">${[0, 1, 2, 3].map(k => `${tap(k)} ${q(6, sf(D[k], 3))}`).join(' ')}</div>` +
+    `<div class="row">rank ${S.r} · ${R.ntrain} trainable · task ${S.task === 'rank1' ? 'rank 1' : 'rank 2'} · η ${show(S.lr, 1)}</div>` +
+    `<div class="row">loss at the start = ${q(4, d5(R.l0))}</div>` +
+    `<div class="row res">loss after ${S.ep} epochs = <span class="tm hl" id="mathz">${q(6, d5(R.lend))}</span></div>`;
+}
+function sentence(R) {
+  const n = v => `<span class="n">${v}</span>`, F = S.focus;
+  if (S.predicting) return `Your turn: a ${S.task === 'rank1' ? 'rank-1' : 'rank-2'} task, LoRA rank ${n(S.r)}, ${n(S.ep)} epochs. What is the <mark>loss</mark> after training?`;
+  if (F !== null) { const k = +F; return `<mark>${ENT[k]}</mark>: learned ${n(d3(R.D.flat()[k]))}, needed ${n(d3(R.dT.flat()[k]))}.`; }
+  if (K.live()) {
+    const st = S.step;
+    const m = [`A <mark>frozen</mark> layer W sends 8 points from the circle to the blue dots.`, `The new <mark>task</mark> wants them at the green rings: W plus a change it does not know.`, `<mark>LoRA</mark>: keep W, learn ΔW = B A with rank ${n(S.r)}. B starts at 0, so ΔW starts at 0.`, `The <mark>forward pass</mark> (W + B A) x: at first exactly the frozen outputs.`, `The <mark>loss</mark>: mean squared distance to the targets, ${n(d5(R.l0))}.`, `The <mark>gradients</mark>: B gets one, A gets exactly 0 at the first step, because B is still 0.`, `${n(S.ep)} epochs of gradient descent on A and B only: the loss is ${n(d5(R.lend))}.`];
+    if (st <= 6) return m[st];
+  }
+  if (!okp(R.lend)) return `The loss is ${n(d5(R.lend))}: the steps were too big and A and B <mark>blew up</mark>.`;
+  return R.lend < 1e-4 ? `With ${n(R.ntrain)} trained numbers the update matches the change <mark>exactly</mark>: loss ${n(d5(R.lend))}, and W itself never moved.` : `Loss ${n(d5(R.lend))}: ${S.task === 'rank2' && S.r === 1 ? 'a rank-1 update <mark>cannot</mark> fit a rank-2 change, however long it trains.' : 'not there yet. <mark>Train longer</mark> or raise η.'}`;
+}
+const STEPS = [
+  ['Frozen layer', 'W sends the 8 inputs to the blue dots.', R => [['W fixed', '']]],
+  ['New task', 'The targets: (W + change) x.', R => [[S.task === 'rank1' ? 'rank-1 change' : 'rank-2 change', 'pos']]],
+  ['LoRA', () => `ΔW = B A, B is 2 × ${S.r} and starts at 0.`, R => [[`${R.ntrain} trainable`, '']]],
+  ['Forward', '(W + B A) x for every input.', R => [['= frozen at first', '']]],
+  ['Loss', 'Mean squared distance to the targets.', R => [[`${d5(R.l0)}`, 'big']]],
+  ['Gradients', 'gD = 2 E Xᵀ / 16, then gD Aᵀ for B and Bᵀ gD for A.', R => [[`|grad A| ${show(R.g0 ? R.g0.gA : 0, 3)}`, '']]],
+  ['Train', () => `${S.ep} epochs, only A and B change.`, R => [[`${d5(R.lend)}`, 'big']]],
+  ['Merge', 'W′ = W + B A: one matrix again.', R => [[`ΔW₁₁ ${d3(R.D[0][0])}`, '']]],
+];
+
+// ---------- code + terminal ----------
+const num = (v, dg = 1) => T(v < 0 ? 'nu neg' : 'nu', v.toFixed(dg));
+const L = s => [T('', s)];
+const K_ = w => T('k', w);
+function codeLines() {
+  return [
+    [K_('import'), T('', ' numpy '), K_('as'), T('', ' np')],
+    [T('', 'np.seterr(all='), T('s', '"ignore"'), T('', ')'), T('c', '  # a too-big learning rate gives nan, not an error')],
+    [],
+    [T('', 'X = np.array([[1.0, 0.7, 0.0, -0.7, -1.0, -0.7, 0.0, 0.7], [0.0, 0.7, 1.0, 0.7, 0.0, -0.7, -1.0, -0.7]])'), T('c', '  # 8 inputs as columns')],
+    [T('', 'W = np.array([[1.0, 0.3], [-0.2, 0.8]])'), T('c', '  # the pre-trained layer, frozen')],
+    [T('', 'lr, epochs, r, task = '), num(S.lr), T('', `, ${S.ep}, ${S.r}, `), T('s', `"${S.task}"`)],
+    [T('', 'dT = np.array([[0.48, -0.24], [0.72, -0.36]]) '), K_('if'), T('', ' task == '), T('s', '"rank1"'), T('', ' '), K_('else'), T('', ' np.array([[0.5, -0.2], [0.3, 0.6]])')],
+    [T('', 'Y = (W + dT) @ X'), T('c', '  # what the new task wants')],
+    [T('', 'A = np.array([[0.5, -0.3], [0.2, 0.4]])[:r]'), T('c', '  # r x 2, small and not zero')],
+    [T('', 'B = np.zeros((2, r))'), T('c', '  # 2 x r, zero: the model starts unchanged')],
+    [],
+    [K_('for'), T('', ' ep '), K_('in'), T('', ' range(epochs + 1):')],
+    [T('', '    D = B @ A'), T('c', '  # the low-rank update')],
+    L('    E = (W + D) @ X - Y'),
+    L('    loss = (E ** 2).mean()'),
+    [K_('    if'), T('', ' ep % 20 == 0 '), K_('or'), T('', ' ep == epochs: print(f'), T('s', '"epoch {ep:>3}  loss {loss:.5f}"'), T('', ')')],
+    [K_('    if'), T('', ' ep == epochs: '), K_('break')],
+    [T('', '    G = 2 * E / E.size'), T('c', '  # dloss / dprediction')],
+    [T('', '    gD = G @ X.T'), T('c', '  # dloss / dD')],
+    [T('', '    B, A = B - lr * (gD @ A.T), A - lr * (B.T @ gD)'), T('c', '  # only A and B learn')],
+    [],
+    [T('', 'print('), T('s', '"learned B @ A:"'), T('', ', '), T('s', '" "'), T('', '.join(f'), T('s', '"{v:.3f}"'), T('', ' '), K_('for'), T('', ' v '), K_('in'), T('', ' D.ravel()))')],
+    [T('', 'print('), T('s', '"change needed:"'), T('', ', '), T('s', '" "'), T('', '.join(f'), T('s', '"{v:.3f}"'), T('', ' '), K_('for'), T('', ' v '), K_('in'), T('', ' dT.ravel()))')],
+    [T('', 'print(f'), T('s', '"trainable: {A.size + B.size} numbers, full fine-tuning: {W.size}"'), T('', ')')],
+  ];
+}
+function output(R) {
+  const lines = [];
+  R.losses.forEach((l, e) => { if (e % 20 === 0 || e === S.ep) lines.push(`epoch ${String(e).padStart(3)}  loss ${pf(l, 5)}`); });
+  return [...lines, `learned B @ A: ${R.D.flat().map(v => pf(v, 3)).join(' ')}`, `change needed: ${R.dT.flat().map(v => pf(v, 3)).join(' ')}`, `trainable: ${R.ntrain} numbers, full fine-tuning: 4`];
+}
+
+function renderTable(R) {
+  const F = S.focus, q = (st, v) => (K.hide(st) ? '?' : v), D = R.D.flat(), dT = R.dT.flat();
+  document.getElementById('tbl').innerHTML = `<tr><th>entry</th><th>learned</th><th>needed</th><th>gap</th></tr>` +
+    ENT.map((e, k) => `<tr data-f="${k}"${F === String(k) ? ' class="focus"' : ''} style="cursor:pointer"><td>${e}</td><td>${q(6, d3(D[k]))}</td><td>${d3(dT[k])}</td><td>${q(6, d3(D[k] - dT[k]))}</td></tr>`).join('') +
+    `<tr><td>loss</td><td id="tblz">${q(6, d5(R.lend))}</td><td></td><td></td></tr>`;
+  document.getElementById('bridgez').textContent = K.hide(6) ? '?' : d5(R.lend);
+}
+function renderWalk(R) {
+  const el = document.getElementById('walk');
+  if (S.predicting) { el.innerHTML = '<li class="muted">Hidden while you predict. Press Reveal in the lab.</li>'; return; }
+  el.innerHTML = `<li>The frozen layer misses the new targets with a loss of <span class="mono">${d5(R.l0)}</span>.</li>` +
+    `<li>LoRA with rank ${S.r} trains <span class="mono">${R.ntrain}</span> numbers, B (2 × ${S.r}) and A (${S.r} × 2), and starts with B = 0.</li>` +
+    `<li>After ${S.ep} epochs at η = ${show(S.lr, 1)} the update B A is <span class="mono">${R.D.flat().map(d3).join(', ')}</span> against the needed <span class="mono">${R.dT.flat().map(d3).join(', ')}</span>.</li>` +
+    `<li>The loss is <span class="mono">${d5(R.lend)}</span>, and W′ = W + B A = <span class="mono">${add(W, R.D).flat().map(d3).join(', ')}</span> can replace W.</li>`;
+}
+
+// ---------- section 5: what LoRA saves ----------
+const sv = document.getElementById('save');
+const S2 = { k: 4, r: 8, n: 128 };
+const DS = [256, 512, 1024, 2048, 4096, 8192];
+const big = v => (v >= 1e9 ? `${show(v / 1e9, 1)} billion` : v >= 1e6 ? `${show(v / 1e6, 1)} million` : v >= 1e3 ? `${show(v / 1e3, 0)} thousand` : String(v));
+function renderSave() {
+  const L0 = 50, R0 = 330, T0 = 20, B0 = 240, lo = 3, hi = 10, X0 = i => L0 + i / 5 * (R0 - L0), Y0 = v => B0 - (Math.log10(v) - lo) / (hi - lo) * (B0 - T0);
+  let h = `<line class="ax" x1="${L0}" x2="${R0}" y1="${B0}" y2="${B0}"/><line class="ax" x1="${L0}" x2="${L0}" y1="${T0}" y2="${B0}"/>`;
+  for (let e = lo; e <= hi; e++) h += `<line x1="${L0}" x2="${R0}" y1="${f1(Y0(10 ** e))}" y2="${f1(Y0(10 ** e))}" stroke="#1a2130"/><text class="tk" x="${L0 - 6}" y="${f1(Y0(10 ** e) + 4)}" text-anchor="end">10${'⁰¹²³⁴⁵⁶⁷⁸⁹'[e] || '¹⁰'}</text>`;
+  DS.forEach((d, i) => { h += `<text class="tk" x="${f1(X0(i))}" y="${B0 + 16}" text-anchor="middle" style="font-size:9px">${d}</text>`; });
+  h += `<text class="tk" x="${(L0 + R0) / 2}" y="${B0 + 34}" text-anchor="middle" style="fill:#b0b4ba">matrix size d</text>`;
+  const full = DS.map(d => S2.n * d * d), lora = DS.map(d => S2.n * 2 * d * S2.r);
+  [[full, CR, 'full'], [lora, CA, `LoRA r = ${S2.r}`]].forEach(([a, col, nm]) => {
+    h += `<path d="${a.slice(0, S2.k + 1).map((v, i) => `${i ? 'L' : 'M'}${f1(X0(i))} ${f1(Y0(v))}`).join('')}" fill="none" stroke="${col}" stroke-width="2.5"/><circle cx="${f1(X0(S2.k))}" cy="${f1(Y0(a[S2.k]))}" r="5" fill="${col}"/><text class="tk" x="${f1(X0(S2.k) + 8)}" y="${f1(Y0(a[S2.k]) + 4)}" style="fill:${col}">${nm}</text>`;
+  });
+  sv.innerHTML = h;
+  const d = DS[S2.k], f = full[S2.k], l = lora[S2.k], n = v => `<span class="n">${v}</span>`;
+  document.getElementById('cSentence').innerHTML = `d = ${n(d)}, ${n(S2.n)} matrices: full fine-tuning trains ${n(big(f))} numbers, LoRA ${n(big(l))}, <mark>${show(100 * l / f, 2)}%</mark> of it.`;
+}
+GA.stepper('cPlay', { ms: 5000, steps: 5, frame: t => { S2.k = Math.round(t * 5); renderSave(); }, end: () => {}, note: () => {
+  const d = DS[S2.k];
+  return { title: `d = ${d}`, rows: [['d', d, 0], ['full, millions', S2.n * d * d / 1e6, 1], ['LoRA, millions', S2.n * 2 * d * S2.r / 1e6, 2, 'mse']],
+    text: 'Each step doubles d. Full fine-tuning grows 4 times, LoRA only 2 times.' };
+} });
+
+// ---------- practice ----------
+function renderProblems() {
+  const probs = document.getElementById('probs');
+  if (probs.dataset.built) return;
+  probs.dataset.built = '1';
+  probs.innerHTML = `
+  <div class="prob"><div class="tag">By hand</div>
+    <p>B = (1, 2) as a column and A = (3, −1) as a row. Write B A, and say how many numbers were trained.</p>
+    <details><summary>Answer</summary><div class="ans">B A = [[3, −1], [6, −2]]. 4 numbers trained, 2 in B and 2 in A, for a 2 × 2 update: no saving at d = 2. At d = 1,000 with r = 1 it would be 2,000 numbers instead of a million.</div></details></div>
+  <div class="prob"><div class="tag">Slider challenge</div>
+    <p>Pick the rank-2 task with r = 1 and train for 200 epochs. Predict whether the loss reaches 0, then raise r to 2.</p>
+    <details><summary>Answer</summary><div class="ans">It levels off above 0: a rank-1 update can only change the outputs along one direction, and the task needs two. With r = 2 the loss goes to 0, but now LoRA trains 8 numbers for a 4-number matrix.</div></details></div>
+  <div class="prob"><div class="tag">Read the picture</div>
+    <p>At step 6 of the walk-through, A's gradient is exactly 0. Why does A still end up changing?</p>
+    <details><summary>Answer</summary><div class="ans">A's gradient is Bᵀ gD, and B is 0 at the start. After the first step B is no longer 0, so from the second step on A gets a gradient too.</div></details></div>
+  <div class="prob"><div class="tag">Code reading</div>
+    <p>What does this print?</p>
+    <pre>B = np.zeros((4096, 8)); A = np.ones((8, 4096))
+print(B.size + A.size, (B @ A).shape)</pre>
+    <details><summary>Answer</summary><div class="ans"><code>65536 (4096, 4096)</code>: 65,536 trainable numbers make a full 4,096 × 4,096 update.</div></details></div>
+  <div class="prob"><div class="tag">ML</div>
+    <p>A 7-billion-parameter model in 16-bit takes 14 GB. Roughly how much memory does full fine-tuning with Adam need for the weights, gradients and optimizer state, and why does LoRA shrink it?</p>
+    <details><summary>Answer</summary><div class="ans">Weights 14 GB, gradients another 14 GB, and Adam's two states usually in 32-bit, about 56 GB: roughly 84 GB before counting activations. With LoRA the 14 GB of frozen weights get no gradients and no optimizer state, and the LoRA matrices are a fraction of a percent of the model, so the extra cost is tiny.</div></details></div>
+  <div class="prob"><div class="tag">GenAI</div>
+    <p>A team wants their assistant to answer questions about 50,000 internal documents that change weekly. They plan to LoRA fine-tune on the documents. What would you suggest?</p>
+    <details><summary>Answer</summary><div class="ans">RAG for the knowledge: index the documents and retrieve the relevant parts for each question, so weekly changes only need re-indexing and answers can cite sources. Use LoRA, if at all, for behaviour: answering in the house format, refusing when the context does not contain the answer, or a narrow task like ticket routing.</div></details></div>`;
+}
+
+function renderTheory(R) {
+  const set = (id, v) => { document.getElementById(id).textContent = v; }, best = train(0.5, 300, 1, 'rank2');
+  set('th-l0', d5(R.l0)); set('th-l1', d5(R.lend)); set('th-best', `a loss of ${d5(best.losses[best.losses.length - 1])}`);
+  set('th-gb', R.g0 ? show(R.g0.gB, 4) : '(no training steps)'); set('th-w', add(W, R.D).flat().map(v => sf(v, 2)).join(', ')); set('th-r', String(S.r)); set('th-n', String(4 * S.r));
+}
+
+// ---------- sliders + kit ----------
+const sliders = [];
+const box1 = document.getElementById('sliders'), box2 = document.getElementById('sliders2');
+const mk = (box, id, label, lo, hi, step, k, obj = S, after = () => K.changed()) => sliders.push(GA.slider({ box, id, label, min: lo, max: hi, step, get: () => obj[k], set: v => { obj[k] = v; after(); }, before: () => (obj === S ? K.markGhost() : null) }));
+const K = GA.labKit({
+  S, id: '8.7', file: 'lora.py', nsteps: 8, compute, draw, sentence, steps: STEPS, stepMs: 1500,
+  summary: R => [[`loss ${d5(R.l0)} → ${d5(R.lend)} with ${R.ntrain} numbers`, 'big']],
+  codeLines, codeHL: { 0: [3, 4], 1: [6, 7], 2: [8, 9, 12], 3: [13], 4: [14, 15], 5: [17, 18, 19], 6: [11, 19], 7: [21, 22, 23] },
+  focusHL: () => [12, 21],
+  output, get shown() { const n = Math.floor(S.ep / 20) + 1 + (S.ep % 20 ? 1 : 0); return [0, 0, 0, 0, 1, 1, n, 99]; },
+  reset: () => { Object.assign(S, START); S2.k = 4; S2.r = 8; S2.n = 128; },
+  atStart: () => KEYS.every(k => S[k] === START[k]) && S2.r === 8 && S2.n === 128,
+  ghost: () => { const R = compute(); return { lend: R.lend, P: R.P }; },
+  snap: () => Object.fromEntries(KEYS.map(k => [k, S[k]])), restore: s => { for (const k of KEYS) S[k] = s[k]; },
+  score: () => [compute().lend, 4, 'loss after training', 'A rank-1 task with r ≥ 1 can reach 0 with enough epochs; a rank-2 task with r = 1 cannot.'],
+  tol: [0.002, 0.01, 0.04], focusKey: f => f,
+  compare(out) {
+    const lines = out.trim().split('\n').filter(l => l.startsWith('epoch')), m = lines.length ? lines[lines.length - 1].match(/loss (\S+)/) : null, v = m ? m[1] : '', bad = [];
+    for (const [k, id] of Object.entries({ formula: 'mathz', table: 'tblz', bridge: 'bridgez', 'read-out': 'ro3' })) { const t = document.getElementById(id).textContent.replace('−', '-'); if (t !== '?' && t !== v) bad.push(`${k} shows ${t}, Python says ${v}`); }
+    return bad;
+  },
+});
+mk(box1, 's-lr', 'learning rate η', 0.1, 3, 0.1, 'lr');
+mk(box1, 's-ep', 'epochs', 0, 200, 10, 'ep');
+mk(box1, 's-r', 'LoRA rank r', 1, 2, 1, 'r');
+mk(box2, 's-rr', 'rank r', 1, 64, 1, 'r', S2, () => { renderSave(); K.render(); });
+mk(box2, 's-n', 'matrices adapted', 1, 400, 1, 'n', S2, () => { renderSave(); K.render(); });
+const fpick = document.getElementById('fpick');
+fpick.innerHTML = [['rank1', 'rank-1 task'], ['rank2', 'rank-2 task']].map(([k, t]) => `<button class="chip-b" data-pick="${k}" aria-pressed="false">${t}</button>`).join('');
+fpick.addEventListener('click', e => { const b = e.target.closest('[data-pick]'); if (!b || b.dataset.pick === S.task) return; K.markGhost(); S.task = b.dataset.pick; K.changed(); });
+K.nudge(() => {
+  const R = compute(), R2 = train(S.lr + 0.1), l2 = R2.losses[R2.losses.length - 1], ratio = (l2 - R.lend) / 0.1;
+  return `<div class="nrow"><span>final loss now</span><b>${d5(R.lend)}</b></div>
+    <div class="nrow"><span>with η + 0.1</span><b>${d5(l2)}</b></div>
+    <div class="nrow hl"><span>change ÷ 0.1</span><b>${sf(ratio, 5)}</b></div>
+    <p>A <b>derivative</b> of the whole fine-tuning run with respect to η. ${!Number.isFinite(ratio) ? 'It is not a number: one of the runs blew up.' : ratio < 0 ? 'It is negative: a bigger step gets closer in the same number of epochs.' : Math.abs(ratio) < 1e-6 ? 'It is about 0: training has already converged, so the step size no longer matters.' : 'It is positive: the steps already overshoot.'}</p>`;
+});
+K.breakIt('brkSmall', () => { S.task = 'rank2'; S.r = 1; if (S.ep < 100) S.ep = 200; }, (A, B) =>
+  `<b>Rank too small.</b> The task needs a rank-2 change and LoRA has rank 1. After ${S.ep} epochs the loss is stuck at ${d5(B.lend)}: the update can only move the outputs along one direction, and no amount of training adds a second.`);
+K.breakIt('brkFull', () => { S.r = 2; }, (A, B) =>
+  `<b>Rank = d.</b> With r = 2 the update can fit any change (loss ${d5(B.lend)}), but it trains ${B.ntrain} numbers for a matrix of 4. LoRA only saves anything when r is much smaller than d.`);
+K.breakIt('brkLr', () => { S.lr = 3; }, (A, B) =>
+  `<b>η = 3.</b> The loss after ${S.ep} epochs is ${d5(B.lend)} instead of ${d5(A.lend)}. The product B A makes the problem harder than plain regression: each step changes both factors, and too big a step overshoots both at once.`);
+K.start();
+</script>
+</body>
+</html>
