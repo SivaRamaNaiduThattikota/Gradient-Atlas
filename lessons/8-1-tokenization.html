@@ -1,0 +1,572 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>8.1 Tokenization · Gradient Atlas</title>
+<meta name="description" content="A language model never sees letters or words, only token ids. Watch byte-pair encoding build a vocabulary by gluing the most frequent pair together, one merge at a time.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <a class="brand" href="../index.html">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 5 Q13 34 24 5" fill="none" stroke="#ffc53d" stroke-width="2.2" stroke-linecap="round"/><circle cx="13" cy="15.6" r="3.4" fill="#edeef0"/></svg>
+    Gradient <em>Atlas</em>
+  </a>
+  <a class="crumb" href="../index.html#map">All lessons ›</a>
+</header>
+
+<section class="hero">
+  <div class="kicker">Part 8 · A tiny GPT from scratch</div>
+  <h1><em>Tokenization</em></h1>
+  <p class="lede">Part 7 started from word vectors, but a model cannot look up a vector for text it has never seen split up. Before anything else, text is cut into <b>tokens</b> and each token gets a number, its id. Whole words give a huge vocabulary and no way to handle a new word. Single letters give tiny vocabularies but very long sequences. Byte-pair encoding sits in between: start from letters and keep gluing together the pair that appears most often. Here you watch it learn "est" and "low" from four words.</p>
+  <div class="meta">
+    <div><b>Time</b><span>25 min</span></div>
+    <div><b>Level</b><span>After 7.7</span></div>
+    <div class="wide"><b>You will be able to</b><span>run byte-pair encoding by hand, encode a new word with learned merges, and explain the trade-off between vocabulary size and sequence length</span></div>
+  </div>
+</section>
+
+<h2>1 · <em>Definition</em></h2>
+<div class="card defn">
+  <p>A <b>token</b> is a piece of text the model treats as one unit, and the <b>vocabulary</b> is the list of all tokens it knows. Each token's position in that list is its <b>id</b>, and the id is what goes into the embedding table from 7.4.</p>
+  <p><b>Byte-pair encoding</b> (BPE) builds the vocabulary from a corpus. Start with single characters. Count every pair of neighbouring tokens, weighted by how often each word appears. Merge the most frequent pair into a new token, add it to the vocabulary, and repeat. To encode new text, apply the learned merges in the same order.</p>
+  <p class="muted"><code>count(a, b) = Σ over words: count(word) × (times a b appear side by side in word)</code></p>
+</div>
+
+<h2>2 · Prerequisite <em>check</em></h2>
+<details><summary>From 7.4: what does an embedding table do with a word's id?</summary><div class="ans">It picks out one row: the id is a row number, and that row is the word's vector. Tokenization is what produces those ids.</div></details>
+<details><summary>From 7.5: if a sentence gets twice as long, how many attention scores does one head compute?</summary><div class="ans">Four times as many: the scores form a length × length table. Splitting text into more, smaller tokens makes attention more expensive.</div></details>
+
+<h2>3 · Every <em>symbol</em>, from scratch</h2>
+<div class="symbols">
+  <div class="sym"><div class="glyph">tok</div><div><h3>Token</h3><div class="say">say "token"</div><p class="muted" style="margin:4px 0 0">One unit of text: a letter, a piece of a word or a whole word.</p><div class="bi">one value of a column</div></div></div>
+  <div class="sym"><div class="glyph">V</div><div><h3>Vocabulary</h3><div class="say">say "vocab"</div><p class="muted" style="margin:4px 0 0">Every token the model knows, in a fixed order.</p><div class="bi">a dimension table</div></div></div>
+  <div class="sym"><div class="glyph">id</div><div><h3>Token id</h3><div class="say">say "token id"</div><p class="muted" style="margin:4px 0 0">A token's position in the vocabulary.</p><div class="bi">a surrogate key</div></div></div>
+  <div class="sym"><div class="glyph">a b</div><div><h3>Pair</h3><div class="say">say "pair a b"</div><p class="muted" style="margin:4px 0 0">Two tokens side by side inside one word.</p><div class="bi">a GROUP BY key</div></div></div>
+  <div class="sym"><div class="glyph">→</div><div><h3>Merge</h3><div class="say">say "merge"</div><p class="muted" style="margin:4px 0 0">A rule "a then b becomes ab", learned in order.</p><div class="bi">a replace step in Power Query</div></div></div>
+  <div class="sym"><div class="glyph">_</div><div><h3>End of word</h3><div class="say">say "end marker"</div><p class="muted" style="margin:4px 0 0">Marks where a word stops, so "est" at the end differs from "est" inside.</p><div class="bi">a delimiter</div></div></div>
+</div>
+
+<h2>4 · The <em>lab</em></h2>
+<p class="muted">A corpus of four words with made-up counts: "low" 5 times, "newest" 6, "widest" 3, and "lower" as often as the slider says. Each row shows a word split into its current tokens. Right: how often each pair appears, and the merges learned so far. Bottom: a new word encoded with those merges. Press › to learn the merges one at a time.</p>
+
+<div class="lab lab2">
+  <div class="left card">
+    <p class="sentence" id="sentence" aria-live="polite"></p>
+    <div class="stage"><svg class="plot plane viz big" id="viz" style="--voff:470px;--vasp:2.05" viewBox="0 0 820 400" role="img" aria-label="Four words split into tokens, the pair counts, the learned merges and a new word encoded with them"></svg></div>
+    <div class="fpick" id="fpick" role="group" aria-label="New word to encode"></div>
+    <div class="lossro mini">
+      <div class="mae"><span>tokens in the new word</span><b id="ro1"></b></div>
+      <div class="mae"><span>vocabulary size</span><b id="ro2"></b></div>
+      <div class="mse"><span>corpus length in tokens</span><b id="ro3"></b><i id="ro3G"></i></div>
+    </div>
+    <div class="ctrl" style="margin-top:12px">
+      <button class="primary" id="play">Play</button>
+      <button id="prev" aria-label="Previous step">‹</button>
+      <button id="next" aria-label="Next step">›</button>
+      <button id="reset" class="ghost" aria-label="Reset to the starting values">↺ Reset</button>
+      <div class="dots" id="dots"></div>
+    </div>
+    <div class="sliders two" id="sliders" style="margin-top:12px"></div>
+  </div>
+
+  <div class="right"><div class="rin">
+    <div class="math" id="math" aria-label="The pair counts and the new word's tokens with the current numbers"></div>
+    <div class="stepcard" id="stepCard" aria-live="polite"><div class="sc-h" id="stepHead"></div><div class="sc-b" id="stepBody"></div></div>
+    <details class="allsteps" id="allSteps"><summary>All 8 steps</summary><ol class="steps" id="steps" aria-label="Every step and what it gives"></ol></details>
+    <div class="tools">
+      <div class="tabs" role="tablist">
+        <button role="tab" class="tab-b" data-tab="t-pred" aria-selected="true">Predict</button>
+        <button role="tab" class="tab-b" data-tab="t-nudge" aria-selected="false">Nudge</button>
+        <button role="tab" class="tab-b" data-tab="t-break" aria-selected="false">Break it</button>
+        <button class="i-btn" data-note="n-tools" aria-label="What these tools are for">i</button>
+      </div>
+      <div class="i-note" id="n-tools" hidden>
+        <span class="t">How to use the lab</span>
+        <ul>
+          <li><b>Predict, then reveal:</b> press "Hide the tokens and guess", say how many tokens the new word will be split into, then press Reveal.</li>
+          <li><b>Tap to follow:</b> tap a word in the math or the table to light up its row and its pairs.</li>
+          <li><b>Nudge:</b> add 0.1 to the count of "lower" and see how much the average tokens per word moves.</li>
+          <li><b>Break it:</b> "No merges", "Every merge" and "New letters" show the two extremes and what happens to letters BPE never saw. Undo restores your values.</li>
+          <li><b>Ghost trail:</b> while you slide, the new word's old split stays as a faint row, and "was …" shows the old corpus length.</li>
+        </ul>
+      </div>
+      <div class="tab-p" id="t-pred" role="tabpanel">
+        <p class="muted">Pick a word and a number of merges, then guess how many tokens the word becomes.</p>
+        <div class="tool-row" id="predIdle"><button class="ghost" id="predStart">Hide the tokens and guess</button></div>
+        <div class="tool-row" id="predAsk" hidden>
+          <label for="guess" class="muted">number of tokens</label>
+          <input class="numin wide" id="guess" type="number" step="1" placeholder="0">
+          <button class="primary" id="predReveal">Reveal</button>
+        </div>
+        <p class="live" id="predOut" aria-live="polite"></p>
+      </div>
+      <div class="tab-p" id="t-nudge" role="tabpanel" hidden>
+        <p class="muted">Add 0.1 to the count of "lower" and measure the change in average tokens per word.</p>
+        <div class="tool-row"><button class="primary" id="nudgeGo">Nudge "lower" +0.1</button><button class="ghost" id="nudgeUndo" hidden>↺ Undo nudge</button></div>
+        <div class="nudge-out" id="nudgeOut" aria-live="polite"></div>
+      </div>
+      <div class="tab-p" id="t-break" role="tabpanel" hidden>
+        <p class="muted">Push the tokenizer to an extreme.</p>
+        <div class="tool-row">
+          <button class="ghost brk" id="brkNone">No merges</button>
+          <button class="ghost brk" id="brkAll">Every merge</button>
+          <button class="ghost brk" id="brkNew">New letters</button>
+          <button class="ghost" id="brkUndo" hidden>Undo</button>
+        </div>
+        <p class="live" id="brkOut" aria-live="polite"></p>
+      </div>
+    </div>
+    <div class="editor" id="editor">
+      <div class="bar"><span class="tab">bpe.py</span><span class="sp"></span><button id="edit">Edit</button><button class="i-btn" data-note="n-code" aria-label="About this code">i</button></div>
+      <div class="i-note" id="n-code" hidden>
+        <span class="t">Reading this code</span>
+        <ul>
+          <li><b>corpus</b> maps each word to how often it appears. Counts can be fractions here because a slider sets one of them.</li>
+          <li><b>merge</b> walks left to right and joins every "a then b" it finds into one token.</li>
+          <li><b>pairs</b> adds up each word's count for every neighbouring pair. <b>max(pairs, key=pairs.get)</b> picks the biggest; on a tie, Python keeps the pair it saw first.</li>
+          <li>A new word is encoded by applying <b>the same merges in the same order</b>. A character the corpus never had is not in the vocabulary, so it has no id.</li>
+        </ul>
+      </div>
+      <pre id="code"></pre>
+      <textarea id="area" hidden spellcheck="false" autocapitalize="off" aria-label="Edit the Python code"></textarea>
+    </div>
+    <div class="term">
+      <div class="bar"><span>Terminal</span><span class="sp"></span><button id="runpy">Run in real Python</button><button class="i-btn" data-note="n-py" aria-label="How the real Python works">i</button></div>
+      <div class="i-note" id="n-py" hidden>
+        <span class="t">How "Run in real Python" works</span>
+        <ul>
+          <li><b>Pyodide is Python compiled to WebAssembly</b>, running inside the page.</li>
+          <li><b>It runs the exact code in the editor</b> and compares the output with the terminal line by line.</li>
+        </ul>
+        <p><b>Checked before publishing too:</b> the build runs this code for the starting values and 30 random settings.</p>
+      </div>
+      <pre id="term"></pre>
+      <div class="check" id="check">Numbers above are computed live. Press "Run in real Python" to check them yourself.</div>
+    </div>
+    <div class="card">
+      <h3 style="display:flex;justify-content:space-between;align-items:center">The corpus, tokenized <button class="i-btn" data-note="n-tbl" aria-label="About the table">i</button></h3>
+      <div class="i-note" id="n-tbl" hidden>
+        <span class="t">Why a table?</span>
+        <p>Every corpus word with its count and its tokens after all the merges, and on the last row the new word. Fewer tokens per word means shorter sequences for the model.</p>
+      </div>
+      <div class="tblwrap"><table id="tbl"></table></div>
+    </div>
+  </div></div>
+</div>
+
+<h2>5 · See the math: vocabulary against <em>length</em></h2>
+<p>Every merge adds one token to the vocabulary and makes the corpus shorter, because some pair now takes one token where it took two. Early merges hit pairs that appear everywhere, so they shorten a lot. Later merges join rare pairs and save almost nothing. Real tokenizers stop at a chosen vocabulary size, about 50,000 tokens for GPT-2, where one more merge is no longer worth a row in the embedding table. Play adds the merges one by one.</p>
+<div class="card slope">
+  <p class="sentence" id="cSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="curve" viewBox="0 0 400 300" role="img" aria-label="Average tokens per word against vocabulary size, one point per merge"></svg>
+  <div class="sliders two" id="sliders2"></div>
+  <div class="vplay-row"><button class="primary vplay" id="cPlay">▶ Play: add merges</button><button class="vstep" data-for="cPlay" data-dir="-1" aria-label="Step back">‹</button><button class="vstep" data-for="cPlay" data-dir="1" aria-label="Step forward">›</button><button class="ghost reset2" aria-label="Reset to the starting values">↺ Reset</button></div>
+  <div style="margin-top:12px"><button class="i-btn" data-note="n-curve" aria-label="Why the curve flattens">i</button> <span class="muted" style="font-size:calc(14px * var(--ts))">Why does the curve flatten?</span></div>
+  <div class="i-note" id="n-curve" hidden>
+    <span class="t">Each merge saves its own count</span>
+    <p>A merge of a pair with count c removes exactly c tokens from the corpus: every place the pair appeared, two tokens become one. BPE always picks the biggest count left, so the savings can only shrink as it goes. That is the same greedy idea as building a Huffman code: frequent things get short codes first.</p>
+  </div>
+</div>
+
+<h2>6 · Theory, in <em>depth</em></h2>
+<p class="muted">Open any card for the full story. Every number in them is computed from your sliders.</p>
+<div class="th-bar"><button class="ghost xall" data-scope="th81">Expand all</button></div>
+<div class="theory" id="th81">
+<details class="th"><summary><b>Why not whole words?</b><span>The vocabulary explodes</span></summary>
+<div class="thb">
+<p>English has hundreds of thousands of word forms, plus names, typos and code. A word-level vocabulary needs a row in the embedding table and a column in the output layer for each one, and any word not in the list becomes a single "unknown" token, losing everything about it. "lowest" was never in this corpus, yet BPE splits it into <span class="mono" id="th-low"></span>, pieces the model has seen.</p>
+</div></details>
+<details class="th"><summary><b>Why not single letters?</b><span>Sequences get long</span></summary>
+<div class="thb">
+<p>Letters need a tiny vocabulary, here <span class="mono" id="th-chars"></span>, and nothing is ever unknown. But the corpus becomes <span class="mono" id="th-clen"></span> tokens long instead of <span class="mono" id="th-blen"></span> after your merges. Attention cost grows with the square of the length (7.5), and the model has to learn spelling before it can learn meaning.</p>
+</div></details>
+<details class="th"><summary><b>Merges are greedy compression</b><span>Most frequent pair first</span></summary>
+<div class="thb">
+<p>The first merges with your settings are <span class="mono" id="th-first"></span>. Each one picks the pair that shortens the corpus the most right now, and never looks ahead. The result is not the best possible vocabulary, but it is fast to learn, and the frequent pieces of a language ("ing", "the", "est") come out on top.</p>
+</div></details>
+<details class="th"><summary><b>Encoding uses the merge order</b><span>Not the longest match</span></summary>
+<div class="thb">
+<p>To encode a new word, BPE replays the merges in the order they were learned, exactly as the code does. Two tokenizers with the same vocabulary but different merge orders can split the same word differently. That is why a model must always be used with the exact tokenizer it was trained with: the ids would mean different things otherwise.</p>
+</div></details>
+<details class="th"><summary><b>Bytes instead of letters</b><span>How GPT tokenizers avoid "unknown"</span></summary>
+<div class="thb">
+<p>This lab starts from the letters in its corpus, so a new letter such as "z" has no id. GPT-2 and later tokenizers start from the 256 possible bytes instead. Any text in any language, emoji included, is some sequence of bytes, so nothing is ever unknown: a rare word just falls back to more, smaller pieces. GPT-2 learned 50,000 merges on top of those 256 bytes.</p>
+</div></details>
+<details class="th"><summary><b>Tokens shape what a model finds hard</b><span>Spelling, digits, cost</span></summary>
+<div class="thb">
+<p>A model sees "low" as one id, not three letters, so counting the letters in a word is surprisingly hard for it. Numbers split into odd chunks, which hurts arithmetic. And APIs charge per token: text in a language the tokenizer saw little of splits into more tokens, so it costs more and fills the context window faster.</p>
+</div></details>
+</div>
+
+<h2>7 · Step by step, in <em>words</em></h2>
+<ol id="walk" class="walk"></ol>
+
+<h2>8 · The Power BI / SQL <em>bridge</em></h2>
+<p>One round of BPE is a GROUP BY: list every neighbouring pair in every word, add up the word counts per pair, and take the top row. The merge itself is a find-and-replace on the token column, run before the next round.</p>
+<div class="bridge">
+  <pre><span class="c">-- SQL: one round of pair counting</span>
+SELECT a, b, SUM(word_count) AS n
+FROM word_pairs        <span class="c">-- one row per neighbouring pair in each word</span>
+GROUP BY a, b
+ORDER BY n DESC
+FETCH FIRST 1 ROW ONLY;  <span class="c">-- the next merge</span></pre>
+  <pre><span class="c">-- DAX: the count of one pair</span>
+Pair Count = SUMX ( WordPairs, WordPairs[Times] * RELATED ( Words[Count] ) )</pre>
+</div>
+<p class="muted" style="margin-top:10px">After your merges the new word is <b class="mono" id="bridgez"></b> tokens, the same as the terminal.</p>
+
+<h2>9 · Common <em>mistakes</em></h2>
+<ul class="tight">
+  <li><b>Thinking a token is a word.</b> On average an English token is about three quarters of a word, and many words are several tokens.</li>
+  <li><b>Using a model with a different tokenizer.</b> The ids index the embedding table, so a different tokenizer feeds the model the wrong rows.</li>
+  <li><b>Forgetting the spaces.</b> Real tokenizers keep the space as part of the token (" low" and "low" are different ids), the job "_" does here.</li>
+</ul>
+
+<h2>10 · Where this shows up in <em>ML</em></h2>
+<ul class="tight">
+  <li><b>Every language model</b>: GPT uses byte-level BPE, BERT uses WordPiece, many others use SentencePiece. All learn subword pieces from a corpus.</li>
+  <li><b>Context windows and pricing</b> are counted in tokens, not words or characters.</li>
+  <li><b>RAG chunking</b> splits documents by token count so each chunk fits the embedding model's limit.</li>
+</ul>
+
+<h2>11 · Practice <em>problems</em></h2>
+<div id="probs"></div>
+
+<h2>12 · Interview <em>questions</em></h2>
+<details><summary>How does byte-pair encoding work, and why is it used for language models?</summary><div class="ans">BPE starts with a base vocabulary of single characters, or of the 256 bytes in byte-level BPE. It counts every pair of neighbouring tokens in the training corpus, merges the most frequent pair into a new token, and repeats until the vocabulary reaches a chosen size. New text is encoded by applying the learned merges in order. It is used because it balances two problems: word-level vocabularies are huge and cannot handle unseen words, while character-level sequences are very long and make attention, whose cost grows with the square of the length, expensive. With BPE, frequent words become single tokens, rare words split into known pieces, and byte-level BPE never has an unknown token.</div></details>
+<details><summary>What trade-off does the vocabulary size control?</summary><div class="ans">A bigger vocabulary makes sequences shorter, so more text fits in the context and attention is cheaper per word, but it adds rows to the embedding table and columns to the output softmax, and rare tokens get few training examples, so their embeddings are poorly learned. A smaller vocabulary has well-trained tokens but longer sequences and more work per word. Each extra merge saves less than the one before, which is why tokenizers stop somewhere around 30,000 to 200,000 tokens.</div></details>
+
+<h2>13 · <em>Recap</em></h2>
+<ul class="tight">
+  <li>A model reads token ids. BPE learns tokens by merging the most frequent neighbouring pair, again and again.</li>
+  <li>New text is encoded with the same merges in the same order. Byte-level BPE never meets an unknown character.</li>
+  <li>More merges: a bigger vocabulary, shorter sequences, smaller savings each time. Next: telling the model where each token sits.</li>
+</ul>
+
+<nav class="lnav" id="lnav" aria-label="Lesson navigation"></nav>
+</div>
+
+<script src="../roadmap.js"></script>
+<script src="../assets/lab.js"></script>
+<script>
+const { py, show, tok: T } = GA;
+const WORDS = ['low', 'lower', 'newest', 'widest'], NEWW = ['lowest', 'newer', 'wider', 'wizard'];
+const START = { f: 2.0, m: 8, wd: 'lowest' };
+const S = { ...START };
+const KEYS = Object.keys(START);
+const CA = '#ffc53d', CB = '#70b8ff', CC = '#d19dff', CW = '#edeef0', CG = '#71d083';
+const d1 = v => show(v, 1), d3 = v => show(v, 3), d4 = v => show(v, 4);
+function merge(toks, a, b) {
+  const out = []; let i = 0;
+  while (i < toks.length) { if (i + 1 < toks.length && toks[i] === a && toks[i + 1] === b) { out.push(a + b); i += 2; } else { out.push(toks[i]); i += 1; } }
+  return out;
+}
+// byte-pair encoding, line for line the Python in the editor
+function bpe(f = S.f, m = S.m) {
+  const cnt = [5, f, 6, 3];
+  let words = WORDS.map(w => [...w, '_']);
+  const hist = [words], rounds = [], merges = [], counts = [];
+  for (let k = 0; k < m; k++) {
+    const pairs = new Map();
+    words.forEach((t, wi) => { for (let i = 0; i + 1 < t.length; i++) { const key = t[i] + ' ' + t[i + 1]; pairs.set(key, (pairs.has(key) ? pairs.get(key) : 0) + cnt[wi]); } });
+    if (!pairs.size) break;
+    let best = null, bv = -Infinity;
+    for (const [key, v] of pairs) if (v > bv) { best = key; bv = v; }
+    rounds.push([...pairs].sort((x, y) => y[1] - x[1]));
+    const [a, b] = best.split(' ');
+    merges.push([a, b]); counts.push(bv);
+    words = words.map(t => merge(t, a, b));
+    hist.push(words);
+  }
+  const chars = [...new Set([...WORDS.join(''), '_'])].sort(), vocab = [...chars, ...merges.map(([a, b]) => a + b)];
+  let nw = 0, nt = 0;
+  WORDS.forEach((w, wi) => { nw += cnt[wi]; nt += cnt[wi] * words[wi].length; });
+  return { cnt, hist, rounds, merges, counts, words, chars, vocab, nw, nt };
+}
+function encode(R, word, upto = R.merges.length) {
+  let t = [...word, '_'];
+  for (const [a, b] of R.merges.slice(0, upto)) t = merge(t, a, b);
+  return t;
+}
+function compute() {
+  const R = bpe(), enc = encode(R, S.wd), ids = enc.map(t => R.vocab.indexOf(t));
+  return { ...R, enc, ids, M: R.merges.length };
+}
+const LAST = 7;
+const kNow = () => (K.live() ? S.step : LAST);
+const appliedAt = (s, M) => (s <= 1 ? 0 : s <= 4 ? Math.min(s - 1, M) : M);
+
+// ---------- the picture ----------
+const svg = document.getElementById('viz');
+const f1 = v => v.toFixed(1);
+const pop = (st, i = 0) => (S.fresh === st ? ` class="pop" style="animation-delay:${i * 40}ms"` : '');
+const tw = t => t.length * 8.4 + 12;
+function tokRow(toks, x, y, { hot = null, fade = 1, ids = null, unknown = false } = {}) {
+  let h = '';
+  toks.forEach((t, j) => {
+    const w = tw(t), on = hot !== null && t === hot, bad = ids && ids[j] < 0;
+    h += `<g opacity="${fade}"><rect x="${f1(x)}" y="${y}" width="${f1(w)}" height="28" rx="6" fill="${on ? '#2a2414' : bad ? '#2a1418' : '#161b22'}" stroke="${on ? CA : bad ? '#e5484d' : '#3a3f47'}" stroke-width="${on ? 2 : 1}"/><text x="${f1(x + w / 2)}" y="${y + 19}" text-anchor="middle" style="font:600 13px var(--mono);fill:${on ? CA : t.endsWith('_') ? CB : CW}">${t}</text>`;
+    if (ids) h += `<text x="${f1(x + w / 2)}" y="${y + 46}" text-anchor="middle" style="font:600 11px var(--mono);fill:${bad ? '#e5484d' : '#8b8d98'}">${bad ? 'unk' : ids[j]}</text>`;
+    h += '</g>';
+    x += w + 5;
+  });
+  return h;
+}
+function draw(R) {
+  const H = S.predicting, s = kNow(), F = S.focus, fi = F === null ? null : +F;
+  const g = S.ghost && !H && !K.live() && S.ghost.enc.join(' ') !== R.enc.join(' ') ? S.ghost : null;
+  const a = appliedAt(s, R.M), words = R.hist[a], hot = a >= 1 && s >= 2 ? R.merges[a - 1].join('') : null;
+  let h = `<text class="lab-t" x="20" y="22">${a === 0 ? 'the corpus, split into characters' : `the corpus after ${a} merge${a > 1 ? 's' : ''}`}</text>`;
+  WORDS.forEach((w, r) => {
+    const y = 38 + r * 46;
+    h += `<text x="20" y="${y + 19}" style="font:600 12px var(--mono);fill:${fi === r ? CA : '#8b8d98'}">×${d1(R.cnt[r])}</text>`;
+    if (fi === r) h += `<rect x="14" y="${y - 4}" width="510" height="36" rx="8" fill="none" stroke="${CW}" stroke-opacity=".5"/>`;
+    h += `<g${pop(s, r)}>${tokRow(words[r], 72, y, { hot, fade: fi === null || fi === r ? 1 : 0.35 })}</g>`;
+  });
+  // pair counts for the round that made the latest merge
+  const PX = 610;
+  if (s >= 1 && R.rounds.length) {
+    const rd = Math.max(0, a - 1), rows = R.rounds[rd].slice(0, 6), mx = rows[0][1] || 1;
+    h += `<text class="lab-t" x="${PX - 60}" y="22">pair counts, round ${rd + 1}</text>`;
+    rows.forEach(([key, v], j) => {
+      const y = 38 + j * 24, top = j === 0, [p, q] = key.split(' '), lit = fi !== null && WORDS[fi] && R.hist[rd][fi].some((t, i) => t === p && R.hist[rd][fi][i + 1] === q);
+      h += `<text x="${PX - 6}" y="${y + 13}" text-anchor="end" style="font:600 12px var(--mono);fill:${top ? CA : lit ? CW : '#8b8d98'}">${p} ${q}</text><rect${pop(1, j)} x="${PX}" y="${y}" width="${f1(Math.max(2, v / mx * 140))}" height="17" rx="3" fill="${top ? CA : lit ? CB : '#3a3f47'}"/><text x="${f1(PX + 6 + Math.max(2, v / mx * 140))}" y="${y + 13}" style="font:600 11px var(--mono);fill:#8b8d98">${d1(v)}</text>`;
+    });
+  } else if (s >= 1) h += `<text class="tk" x="${PX - 60}" y="40">no merges asked for</text>`;
+  // merges learned so far
+  if (s >= 2) {
+    h += `<text class="lab-t" x="${PX - 60}" y="200">merges learned</text>`;
+    R.merges.slice(0, a).slice(0, 7).forEach(([p, q], j) => { h += `<text x="${PX - 60}" y="${222 + j * 18}" style="font:600 12px var(--mono);fill:${j === a - 1 ? CA : '#b0b4ba'}">${j + 1}. ${p} + ${q} → ${p + q}</text>`; });
+    if (a > 7) h += `<text class="tk" x="${PX - 60}" y="${222 + 7 * 18}">… and ${a - 7} more</text>`;
+    if (!a) h += `<text class="tk" x="${PX - 60}" y="222">none yet</text>`;
+  }
+  // the vocabulary and the new word
+  h += `<line class="ax" x1="20" x2="524" y1="236" y2="236"/>`;
+  if (s >= 6) h += `<text${pop(6)} class="tk" x="20" y="258" style="fill:${CW}">vocabulary: ${R.chars.length} characters + ${R.M} merges = ${H ? '?' : R.vocab.length} tokens</text>`;
+  h += `<text class="lab-t" x="20" y="${s >= 6 ? 286 : 262}">new word "${S.wd}"</text>`;
+  if (s >= 7 && !H) h += `<g${pop(7)}>${tokRow(R.enc, 20, 300, { ids: R.ids })}</g>`;
+  else h += tokRow([...S.wd, '_'], 20, 300, { fade: 0.45 }) + (H ? `<text class="tk" x="20" y="352" style="fill:${CA}">how many tokens after ${R.M} merges?</text>` : '');
+  if (g && s >= 7) h += `<text class="tk" x="20" y="374">was:</text><g>${tokRow(g.enc, 56, 360, { fade: 0.3 })}</g>`;
+  svg.innerHTML = h;
+  document.getElementById('ro1').textContent = K.hide(7) ? '?' : R.enc.length;
+  document.getElementById('ro2').textContent = K.hide(6) ? '?' : R.vocab.length;
+  document.getElementById('ro3').textContent = K.hide(5) ? '?' : d1(R.nt);
+  const gEl = document.getElementById('ro3G'), gt = g || (S.ghost && !H && !K.live() && S.ghost.nt !== R.nt) ? 'was ' + d1(S.ghost.nt) : '';
+  gEl.textContent = gt; gEl.classList.remove('ghost-t'); void gEl.offsetWidth; if (gt) gEl.classList.add('ghost-t');
+  for (const b of document.querySelectorAll('#fpick [data-pick]')) b.setAttribute('aria-pressed', String(b.dataset.pick === S.wd));
+  renderMath(R); renderTable(R); renderWalk(R); renderCurve(); renderProblems(); renderTheory(R);
+  for (const sl of sliders) sl.sync();
+}
+
+function renderMath(R) {
+  const q = (st, v) => (K.hide(st) ? '?' : v), tap = r => `<span class="tm tap" data-f="${r}" role="button" tabindex="0">${WORDS[r]}</span>`;
+  const top = R.rounds.length ? R.merges[0] : null;
+  document.getElementById('math').innerHTML = `<div class="cap"><span>The math · step ${kNow() + 1} of 8</span><span>count(a b) = Σ count(w) · [a b in w]</span></div>` +
+    `<div class="row">corpus: ${WORDS.map((w, r) => `${tap(r)} ×${d1(R.cnt[r])}`).join(', ')}</div>` +
+    `<div class="row">first merge: ${top ? `${top[0]} + ${top[1]}, count ${q(1, d1(R.counts[0]))}` : 'none'} · merges learned ${q(5, R.M)}</div>` +
+    `<div class="row">vocabulary = ${R.chars.length} + ${R.M} = ${q(6, R.vocab.length)}</div>` +
+    `<div class="row res">tokens("${S.wd}") = <span class="tm hl" id="mathz">${q(7, R.enc.length)}</span></div>`;
+}
+function sentence(R) {
+  const n = v => `<span class="n">${v}</span>`, F = S.focus;
+  if (S.predicting) return `Your turn: after ${n(R.M)} merges, how many tokens is <mark>"${S.wd}"</mark>?`;
+  if (F !== null) { const r = +F; return `<mark>"${WORDS[r]}"</mark> appears ${n(d1(R.cnt[r]))} times and ends up as ${n(R.words[r].join(' '))}: ${n(R.words[r].length)} token${R.words[r].length > 1 ? 's' : ''}.`; }
+  if (K.live()) {
+    const st = S.step, a = appliedAt(st, R.M), mg = R.merges[a - 1];
+    if (st === 0) return `Start from <mark>characters</mark>: "newest" is ${n(7)} tokens, counting the end marker "_".`;
+    if (st === 1) return R.rounds.length ? `Count every neighbouring <mark>pair</mark>, weighted by the word counts: "${R.merges[0].join(' ')}" appears ${n(d1(R.counts[0]))} times.` : `With 0 merges there is nothing to count.`;
+    if (st <= 4) return mg ? `<mark>Merge ${a}</mark>: "${mg[0]}" + "${mg[1]}" becomes "${mg.join('')}", ${n(d1(R.counts[a - 1]))} places at once.` : `No merge ${st - 1}: you asked for ${n(R.M)}.`;
+    if (st === 5) return `After all ${n(R.M)} merges the corpus is ${n(d1(R.nt))} tokens long instead of ${n(d1(bpe(S.f, 0).nt))}.`;
+    if (st === 6) return `The <mark>vocabulary</mark> is the ${n(R.chars.length)} characters plus one token per merge: ${n(R.vocab.length)}.`;
+  }
+  const unk = R.ids.includes(-1);
+  return `"${S.wd}" becomes ${n(R.enc.join(' '))}: ${n(R.enc.length)} tokens. ${unk ? 'Some letters were never in the corpus, so they have <mark>no id</mark>.' : 'It was never in the corpus, but every <mark>piece</mark> was.'}`;
+}
+const STEPS = [
+  ['Characters', 'Split every word into characters and add "_" at the end.', R => [[`${d1(bpe(S.f, 0).nt)} tokens`, '']]],
+  ['Count pairs', 'Add up each word\'s count for every neighbouring pair.', R => [[R.rounds.length ? `${R.merges[0].join(' ')} ${d1(R.counts[0])}` : 'no pairs counted', 'pos']]],
+  ['Merge 1', 'The top pair becomes one token everywhere.', R => [[R.M >= 1 ? `→ ${R.merges[0].join('')}` : 'no merge', 'big']]],
+  ['Merge 2', 'Count again on the new tokens and merge the top pair.', R => [[R.M >= 2 ? `→ ${R.merges[1].join('')}` : 'no merge', 'big']]],
+  ['Merge 3', 'And again.', R => [[R.M >= 3 ? `→ ${R.merges[2].join('')}` : 'no merge', 'big']]],
+  ['All merges', () => `Keep going until ${S.m} merges, or until no pairs are left.`, R => [[`${d1(R.nt)} tokens`, 'pos']]],
+  ['Vocabulary', 'Characters plus one new token per merge.', R => [[`${R.vocab.length} tokens`, '']]],
+  ['Encode a new word', 'Apply the same merges, in order, to a word the corpus never had.', R => [[`${R.enc.length} tokens`, 'big']]],
+];
+
+// ---------- code + terminal ----------
+const num = (v, dg = 1) => T(v < 0 ? 'nu neg' : 'nu', v.toFixed(dg));
+const L = s => [T('', s)];
+function codeLines() {
+  return [
+    [T('', 'corpus = {'), T('s', '"low"'), T('', ': '), num(5), T('', ', '), T('s', '"lower"'), T('', ': '), num(S.f), T('', ', '), T('s', '"newest"'), T('', ': '), num(6), T('', ', '), T('s', '"widest"'), T('', ': '), num(3), T('', '}')],
+    [T('', 'n_merges, word = '), T('nu', String(S.m)), T('', ', '), T('s', `"${S.wd}"`)],
+    [],
+    [T('k', 'def'), T('', ' merge(toks, a, b):')],
+    L('    out, i = [], 0'),
+    [T('k', '    while'), T('', ' i < len(toks):')],
+    [T('k', '        if'), T('', ' i + 1 < len(toks) '), T('k', 'and'), T('', ' toks[i] == a '), T('k', 'and'), T('', ' toks[i + 1] == b:')],
+    L('            out.append(a + b); i += 2'),
+    [T('k', '        else'), T('', ':')],
+    L('            out.append(toks[i]); i += 1'),
+    [T('k', '    return'), T('', ' out')],
+    [],
+    [T('', 'words = {w: list(w) + ['), T('s', '"_"'), T('', '] '), T('k', 'for'), T('', ' w '), T('k', 'in'), T('', ' corpus}'), T('c', '  # "_" marks the end of a word')],
+    L('merges = []'),
+    [T('k', 'for'), T('', ' k '), T('k', 'in'), T('', ' range(n_merges):')],
+    L('    pairs = {}'),
+    [T('k', '    for'), T('', ' w, toks '), T('k', 'in'), T('', ' words.items():')],
+    [T('k', '        for'), T('', ' a, b '), T('k', 'in'), T('', ' zip(toks, toks[1:]):')],
+    L('            pairs[(a, b)] = pairs.get((a, b), 0.0) + corpus[w]'),
+    [T('k', '    if not'), T('', ' pairs: '), T('k', 'break')],
+    [T('', '    best = max(pairs, key=pairs.get)'), T('c', '  # first one wins a tie')],
+    L('    merges.append(best)'),
+    [T('', '    print(f'), T('s', '"merge {k + 1}: {best[0]} + {best[1]} -> {best[0] + best[1]}  ({pairs[best]:.1f})"'), T('', ')')],
+    [T('', '    words = {w: merge(t, *best) '), T('k', 'for'), T('', ' w, t '), T('k', 'in'), T('', ' words.items()}')],
+    [],
+    [T('', 'vocab = sorted(set('), T('s', '""'), T('', '.join(corpus)) | {'), T('s', '"_"'), T('', '}) + [a + b '), T('k', 'for'), T('', ' a, b '), T('k', 'in'), T('', ' merges]')],
+    [T('', 'print(f'), T('s', '"vocabulary: {len(vocab) - len(merges)} characters + {len(merges)} merges = {len(vocab)} tokens"'), T('', ')')],
+    L('n_words = n_toks = 0.0'),
+    [T('k', 'for'), T('', ' w '), T('k', 'in'), T('', ' corpus: n_words += corpus[w]; n_toks += corpus[w] * len(words[w])')],
+    [T('', 'print(f'), T('s', '"corpus: {n_words:.1f} words -> {n_toks:.1f} tokens"'), T('', ')')],
+    [T('', 'toks = list(word) + ['), T('s', '"_"'), T('', ']')],
+    [T('k', 'for'), T('', ' a, b '), T('k', 'in'), T('', ' merges: toks = merge(toks, a, b)'), T('c', '  # same merges, same order')],
+    [T('', 'print(f'), T('s', '\'"{word}" -> {len(toks)} tokens: \''), T('', ' + '), T('s', '" "'), T('', '.join(toks))')],
+    [T('', 'print('), T('s', '"ids:"'), T('', ', [vocab.index(t) '), T('k', 'if'), T('', ' t '), T('k', 'in'), T('', ' vocab '), T('k', 'else'), T('', ' '), T('s', '"unk"'), T('', ' '), T('k', 'for'), T('', ' t '), T('k', 'in'), T('', ' toks])')],
+  ];
+}
+function output(R) {
+  return [...R.merges.map(([a, b], k) => `merge ${k + 1}: ${a} + ${b} -> ${a + b}  (${py(R.counts[k], 1)})`),
+    `vocabulary: ${R.chars.length} characters + ${R.M} merges = ${R.vocab.length} tokens`,
+    `corpus: ${py(R.nw, 1)} words -> ${py(R.nt, 1)} tokens`,
+    `"${S.wd}" -> ${R.enc.length} tokens: ${R.enc.join(' ')}`,
+    `ids: [${R.ids.map(v => (v < 0 ? "'unk'" : v)).join(', ')}]`];
+}
+
+function renderTable(R) {
+  const F = S.focus, q = (st, v) => (K.hide(st) ? '?' : v);
+  document.getElementById('tbl').innerHTML = `<tr><th>word</th><th>count</th><th>tokens</th><th>n</th></tr>` +
+    WORDS.map((w, r) => `<tr data-f="${r}"${F === String(r) ? ' class="focus"' : ''} style="cursor:pointer"><td>${w}</td><td>${d1(R.cnt[r])}</td><td>${q(5, R.words[r].join(' '))}</td><td>${q(5, R.words[r].length)}</td></tr>`).join('') +
+    `<tr><td>${S.wd} (new)</td><td></td><td>${q(7, R.enc.join(' '))}</td><td id="tblz">${q(7, R.enc.length)}</td></tr>`;
+  document.getElementById('bridgez').textContent = K.hide(7) ? '?' : R.enc.length;
+}
+function renderWalk(R) {
+  const el = document.getElementById('walk');
+  if (S.predicting) { el.innerHTML = '<li class="muted">Hidden while you predict. Press Reveal in the lab.</li>'; return; }
+  el.innerHTML = `<li>Split the four words into characters plus "_": the corpus is <span class="mono">${d1(bpe(S.f, 0).nt)}</span> tokens, weighted by the counts.</li>` +
+    (R.M ? `<li>The most frequent pair is <span class="mono">${R.merges[0].join(' ')}</span> with count <span class="mono">${d1(R.counts[0])}</span>, so it becomes the token <span class="mono">${R.merges[0].join('')}</span>.</li>` : '<li>With 0 merges, nothing is joined.</li>') +
+    `<li>After ${R.M} merges: <span class="mono">${R.words.map(t => t.join(' ')).join(' | ')}</span>, <span class="mono">${d1(R.nt)}</span> tokens.</li>` +
+    `<li>The vocabulary has <span class="mono">${R.vocab.length}</span> tokens, and "${S.wd}" becomes <span class="mono">${R.enc.join(' ')}</span>, ids <span class="mono">${R.ids.map(v => (v < 0 ? 'unk' : v)).join(', ')}</span>.</li>`;
+}
+
+// ---------- section 5: vocabulary against length ----------
+const cv = document.getElementById('curve');
+const S2 = { k: 15 };
+function renderCurve() {
+  const all = bpe(S.f, 15), pts = [bpe(S.f, 0)].concat(all.merges.map((_, k) => bpe(S.f, k + 1))).map(r => [r.vocab.length, r.nt / r.nw]);
+  const L0 = 56, R0 = 380, T0 = 20, B0 = 240, X = v => L0 + (v - 11) / 15 * (R0 - L0), Y = a => B0 - (a - 1) / 6 * (B0 - T0);
+  let h = `<line class="ax" x1="${L0}" x2="${R0}" y1="${B0}" y2="${B0}"/><line class="ax" x1="${L0}" x2="${L0}" y1="${T0}" y2="${B0}"/>`;
+  for (let a = 1; a <= 7; a++) h += `<text class="tk" x="${L0 - 6}" y="${f1(Y(a) + 4)}" text-anchor="end">${a}</text>`;
+  for (let v = 11; v <= 26; v += 5) h += `<text class="tk" x="${f1(X(v))}" y="${B0 + 16}" text-anchor="middle">${v}</text>`;
+  h += `<text class="tk" x="${(L0 + R0) / 2}" y="${B0 + 34}" text-anchor="middle" style="fill:#b0b4ba">vocabulary size</text><text class="tk" x="14" y="${(T0 + B0) / 2}" text-anchor="middle" style="fill:#b0b4ba" transform="rotate(-90 14 ${(T0 + B0) / 2})">tokens per word</text>`;
+  const k = Math.min(S2.k, pts.length - 1), seen = pts.slice(0, k + 1);
+  h += `<path d="${seen.map((p, i) => `${i ? 'L' : 'M'}${f1(X(p[0]))} ${f1(Y(p[1]))}`).join('')}" fill="none" stroke="${CC}" stroke-width="2.5"/>`;
+  seen.forEach((p, i) => { h += `<circle cx="${f1(X(p[0]))}" cy="${f1(Y(p[1]))}" r="${i === k ? 5 : 3}" fill="${i === Math.min(S.m, pts.length - 1) ? CA : CC}"/>`; });
+  const mi = Math.min(S.m, pts.length - 1);
+  if (mi <= k) h += `<text class="tk" x="${f1(X(pts[mi][0]) + 8)}" y="${f1(Y(pts[mi][1]) - 8)}" style="fill:${CA}">your ${mi} merges</text>`;
+  cv.innerHTML = h;
+  const n = v => `<span class="n">${v}</span>`, p = pts[k], save = k ? (pts[k - 1][1] - p[1]) : 0, first = pts.length > 1 ? pts[0][1] - pts[1][1] : 0;
+  document.getElementById('cSentence').innerHTML = `${n(k)} merges: vocabulary ${n(p[0])}, ${n(show(p[1], 2))} tokens per word. ${k === 0 ? 'Every letter is its own <mark>token</mark>.' : save >= first - 1e-9 ? `This merge saved ${n(show(save, 2))} per word, as much as the first: still a <mark>big</mark> one.` : `This merge saved ${n(show(save, 2))} per word, less than the first merge's ${n(show(first, 2))}: <mark>diminishing</mark> returns.`}`;
+}
+GA.stepper('cPlay', { ms: 6000, steps: 15, frame: t => { S2.k = Math.round(t * 15); renderCurve(); }, end: () => {}, note: () => {
+  const all = bpe(S.f, S2.k), prev = bpe(S.f, Math.max(0, S2.k - 1));
+  return { title: `${S2.k} merges`, rows: [['vocabulary', all.vocab.length, 0], ['tokens per word', all.nt / all.nw, 2, 'mse'], ['corpus tokens', all.nt, 1]],
+    text: S2.k && all.merges.length === S2.k ? `Merge ${S2.k} joined "${all.merges[S2.k - 1].join(' ')}" and removed ${d1(prev.nt - all.nt)} tokens, its own count.` : 'Each step adds one merge.' };
+} });
+
+// ---------- practice ----------
+function renderProblems() {
+  const probs = document.getElementById('probs');
+  if (probs.dataset.built) return;
+  probs.dataset.built = '1';
+  probs.innerHTML = `
+  <div class="prob"><div class="tag">By hand</div>
+    <p>A corpus has "aab" 4 times and "ab" 3 times, no end marker. Count the pairs and give the first two merges.</p>
+    <details><summary>Answer</summary><div class="ans">Pairs: "a a" 4, "a b" 4 + 3 = 7. Merge 1 is a + b → ab. Now "aab" is a ab and "ab" is ab, so the only pair is "a ab" with count 4: merge 2 is a + ab → aab.</div></details></div>
+  <div class="prob"><div class="tag">Slider challenge</div>
+    <p>Find a count for "lower" that makes "l o" the very first merge, ahead of "e s". Predict the value first.</p>
+    <details><summary>Answer</summary><div class="ans">"e s" appears in newest and widest: 6 + 3 = 9. "l o" appears in low and lower: 5 + the slider. At 4.0 they tie at 9, and the tie goes to the pair counted first, "l o", because "low" is the first word. Above 4.0 "l o" wins outright.</div></details></div>
+  <div class="prob"><div class="tag">Read the picture</div>
+    <p>With 8 merges, "newer" encodes as new e r _ even though "newest" is one token. Why is "newer" not new er_?</p>
+    <details><summary>Answer</summary><div class="ans">No merge makes "er" or "r_" in the first 8: those pairs only come from "lower", which appears just 2 times. The merges "low e", "lowe r" and "lower _" come later, at 13 to 15, and they need "low" before the e, so they never help "newer".</div></details></div>
+  <div class="prob"><div class="tag">Code reading</div>
+    <p>What does this print?</p>
+    <pre>toks = ["a", "a", "a"]
+print(merge(toks, "a", "a"))</pre>
+    <details><summary>Answer</summary><div class="ans"><code>['aa', 'a']</code>: merge walks left to right and skips past a pair once it joins it, so the second and third "a" are not joined again.</div></details></div>
+  <div class="prob"><div class="tag">ML</div>
+    <p>A model has a vocabulary of 50,000 tokens and an embedding size of 768. How many parameters are in the embedding table, and what happens if you double the vocabulary?</p>
+    <details><summary>Answer</summary><div class="ans">50,000 × 768 = 38.4 million. Doubling the vocabulary doubles it to 76.8 million, and the output layer, which has one row of 768 numbers per token, grows the same way unless it shares the embedding table.</div></details></div>
+  <div class="prob"><div class="tag">GenAI</div>
+    <p>A prompt in English is 1,000 tokens. The same text in a language the tokenizer saw little of becomes 2,600 tokens. Name two practical effects.</p>
+    <details><summary>Answer</summary><div class="ans">It costs 2.6 times as much, since APIs charge per token, and it uses 2.6 times as much of the context window, so less retrieved text fits in a RAG prompt. Attention work grows even faster, with the square of the length.</div></details></div>`;
+}
+
+function renderTheory(R) {
+  const set = (id, v) => { document.getElementById(id).textContent = v; }, R0 = bpe(S.f, 0);
+  set('th-low', encode(R, 'lowest').join(' ')); set('th-chars', `${R.chars.length} tokens`); set('th-clen', d1(R0.nt)); set('th-blen', d1(R.nt));
+  set('th-first', R.M ? R.merges.slice(0, 3).map(([a, b]) => `${a} + ${b}`).join(', ') : 'none (0 merges)');
+}
+
+// ---------- sliders + kit ----------
+const sliders = [];
+const box1 = document.getElementById('sliders'), box2 = document.getElementById('sliders2');
+const mk = (box, id, label, lo, hi, step, k) => sliders.push(GA.slider({ box, id, label, min: lo, max: hi, step, get: () => S[k], set: v => { S[k] = v; K.changed(); }, before: () => K.markGhost() }));
+const K = GA.labKit({
+  S, id: '8.1', file: 'bpe.py', nsteps: 8, compute, draw, sentence, steps: STEPS, stepMs: 1500,
+  summary: R => [[`"${S.wd}" → ${R.enc.join(' ')}`, 'big']],
+  codeLines, codeHL: { 0: [0, 12], 1: [15, 16, 17, 18], 2: [20, 21, 22, 23], 3: [14, 20, 22, 23], 4: [14, 20, 22, 23], 5: [14, 19], 6: [25, 26, 27, 28, 29], 7: [30, 31, 32, 33] },
+  focusHL: () => [0, 18],
+  output, shown: { 0: 0, 1: 0, get 2() { return Math.min(1, compute().M); }, get 3() { return Math.min(2, compute().M); }, get 4() { return Math.min(3, compute().M); }, get 5() { return compute().M; }, get 6() { return compute().M + 2; }, 7: 99 },
+  reset: () => { Object.assign(S, START); S2.k = 15; },
+  atStart: () => KEYS.every(k => S[k] === START[k]),
+  ghost: () => { const R = compute(); return { nt: R.nt, enc: R.enc }; },
+  snap: () => Object.fromEntries(KEYS.map(k => [k, S[k]])), restore: s => { for (const k of KEYS) S[k] = s[k]; },
+  score: () => [compute().enc.length, 0, 'number of tokens', 'Replay the merges in order on the new word, starting from its letters plus "_".'],
+  tol: [0.5, 0.5, 1.5], focusKey: f => f,
+  compare(out) {
+    const m = out.match(/-> (\d+) tokens:/), v = m ? m[1] : '', bad = [];
+    for (const [k, id] of Object.entries({ formula: 'mathz', table: 'tblz', bridge: 'bridgez', 'read-out': 'ro1' })) { const t = document.getElementById(id).textContent; if (t !== '?' && t !== v) bad.push(`${k} shows ${t}, Python says ${v}`); }
+    return bad;
+  },
+});
+mk(box1, 's-f', 'count of "lower"', 0, 8, 0.1, 'f');
+mk(box1, 's-m', 'merges', 0, 15, 1, 'm');
+mk(box2, 's-f-2', 'count of "lower"', 0, 8, 0.1, 'f');
+mk(box2, 's-m-2', 'your merges', 0, 15, 1, 'm');
+const fpick = document.getElementById('fpick');
+fpick.innerHTML = NEWW.map(w => `<button class="chip-b" data-pick="${w}" aria-pressed="false">${w}</button>`).join('');
+fpick.addEventListener('click', e => { const b = e.target.closest('[data-pick]'); if (!b || b.dataset.pick === S.wd) return; K.markGhost(); S.wd = b.dataset.pick; K.changed(); });
+K.nudge(() => {
+  const R = compute(), R2 = bpe(S.f + 0.1, S.m), a = R.nt / R.nw, b = R2.nt / R2.nw, ratio = (b - a) / 0.1, same = R2.merges.map(x => x.join(' ')).join() === R.merges.map(x => x.join(' ')).join();
+  return `<div class="nrow"><span>tokens per word now</span><b>${d4(a)}</b></div>
+    <div class="nrow"><span>with "lower" + 0.1</span><b>${d4(b)}</b></div>
+    <div class="nrow hl"><span>change ÷ 0.1</span><b>${show(ratio, 4)}</b></div>
+    <p>A <b>derivative</b>, but of the corpus statistics, not of the tokenizer. ${same ? 'The merges did not change: the new copies of "lower" only shift the average, smoothly.' : 'The merges changed: a tiny change in a count flipped which pair won, and the tokens jumped.'} The tokenizer itself has no gradient: a token is in the vocabulary or it is not. That is why it is built once, before training, and never learned with the model.</p>`;
+});
+K.breakIt('brkNone', () => { S.m = 0; }, (A, B) =>
+  `<b>No merges.</b> Every character is a token: the vocabulary is only ${B.vocab.length}, but the corpus grows from ${d1(A.nt)} to ${d1(B.nt)} tokens and "${S.wd}" is ${B.enc.length}. This is a character-level model: nothing unknown, very long sequences.`);
+K.breakIt('brkAll', () => { S.m = 15; }, (A, B) =>
+  `<b>Every merge.</b> After ${B.M} merges each corpus word is one token, ${d1(B.nt)} tokens for ${d1(B.nw)} words. That is a word-level vocabulary: perfect on its own corpus, and "${S.wd}" still splits into ${B.enc.length} pieces because it never appeared whole.`);
+K.breakIt('brkNew', () => { S.wd = 'wizard'; }, (A, B) =>
+  `<b>New letters.</b> "wizard" has a "z" and an "a", which the corpus never had, so they have no id: ${B.enc.join(' ')}. Byte-level BPE avoids this by starting from all 256 bytes.`);
+K.start();
+</script>
+</body>
+</html>

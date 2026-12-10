@@ -99,4 +99,14 @@ window.ROADMAP = [
     ['7.7', 'The transformer block', 'How GPT is these pieces stacked.', 'lessons/7-7-transformer-block.html',
       'One token traced through attention, the MLP and residual connections, with every shape shown.'],
   ]},
+  { part: 8, title: 'A tiny GPT from', accent: 'scratch', blurb: 'Text in, text out: the pieces that turn a transformer block into a language model.', lessons: [
+    ['8.1', 'Tokenization', 'How text becomes numbers the model can read.', 'lessons/8-1-tokenization.html',
+      'Words split into pieces while byte-pair merges glue the most frequent pairs together, one merge at a time.'],
+    ['8.2', 'Positional encoding', 'Why attention needs word order added in.', null, 'Two sentences with the same words in a different order, the same attention without positions and different with them.'],
+    ['8.3', 'Next-token prediction and the mask', 'One sentence, many training examples, no peeking.', null, 'Every position predicting the next token, with the mask switched on and off.'],
+    ['8.4', 'LayerNorm and residuals', 'What keeps a deep stack of blocks trainable.', null, 'A vector rescaled by LayerNorm, and its size through 12 layers with and without residuals.'],
+    ['8.5', 'Training a tiny GPT', 'A character-level GPT trained in NumPy.', null, 'The loss falling while the model\'s own sample text turns from noise into words.'],
+    ['8.6', 'Sampling', 'Temperature, top-k and top-p.', null, 'The next-token distribution reshaped by temperature and cut by top-k and top-p.'],
+    ['8.7', 'Fine-tuning and LoRA', 'A low-rank update you can see.', null, 'A frozen layer bent by a rank-1 update, with the parameter count next to a full update.'],
+  ]},
 ];
