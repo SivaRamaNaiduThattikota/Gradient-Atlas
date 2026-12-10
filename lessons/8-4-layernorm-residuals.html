@@ -1,0 +1,524 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>8.4 LayerNorm and residuals · Gradient Atlas</title>
+<meta name="description" content="Stack 12 layers and the numbers explode or fade away. LayerNorm rescales every token's vector, residual connections keep a straight path through. Watch both at work.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <a class="brand" href="../index.html">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 5 Q13 34 24 5" fill="none" stroke="#ffc53d" stroke-width="2.2" stroke-linecap="round"/><circle cx="13" cy="15.6" r="3.4" fill="#edeef0"/></svg>
+    Gradient <em>Atlas</em>
+  </a>
+  <a class="crumb" href="../index.html#map">All lessons ›</a>
+</header>
+
+<section class="hero">
+  <div class="kicker">Part 8 · A tiny GPT from scratch</div>
+  <h1>LayerNorm and <em>residuals</em></h1>
+  <p class="lede">GPT-2 small stacks 12 transformer blocks, GPT-3 stacks 96. In 3.4 you saw what depth does to plain layers: each one multiplies the signal, so after many layers it explodes or fades to nothing, and so do the gradients. Two small pieces in every block stop that. LayerNorm rescales each token's vector to mean 0 and spread 1 before a layer uses it. The residual connection adds the layer's result to its input instead of replacing it. Here you take one vector through a block step by step, then stack 12.</p>
+  <div class="meta">
+    <div><b>Time</b><span>30 min</span></div>
+    <div><b>Level</b><span>After 8.3</span></div>
+    <div class="wide"><b>You will be able to</b><span>compute LayerNorm by hand, explain why it ignores the scale of its input, and show how residual connections keep a deep stack's signal and gradients alive</span></div>
+  </div>
+</section>
+
+<h2>1 · <em>Definition</em></h2>
+<div class="card defn">
+  <p><b>LayerNorm</b> takes one token's vector x of d numbers, subtracts their mean μ, divides by their standard deviation σ, then multiplies by a learned gain γ and adds a learned shift β. A tiny ε inside the square root stops a division by zero.</p>
+  <p>A <b>residual connection</b> adds a layer's output to the layer's input: out = x + f(x). The <b>pre-LN block</b> used in GPT-2 and later puts LayerNorm inside the branch: out = x + f(LN(x)).</p>
+  <p class="muted"><code>LN(x) = γ · (x − μ) / √(σ² + ε) + β,   μ = mean of x,   σ² = mean of (x − μ)²</code></p>
+</div>
+
+<h2>2 · Prerequisite <em>check</em></h2>
+<details><summary>From 3.4: a layer multiplies the size of its input by 1.5. What happens after 12 such layers?</summary><div class="ans">1.5¹² ≈ 130 times bigger. At 0.7 per layer it would be 0.7¹² ≈ 0.014 times the size. Products of many numbers drift far from 1.</div></details>
+<details><summary>From 5.1: the values (1, 3) have mean 2. What is their standard deviation?</summary><div class="ans">The deviations are −1 and +1, their squares average to 1, and the square root of 1 is 1.</div></details>
+
+<h2>3 · Every <em>symbol</em>, from scratch</h2>
+<div class="symbols">
+  <div class="sym"><div class="glyph">μ</div><div><h3>Mean</h3><div class="say">say "mew"</div><p class="muted" style="margin:4px 0 0">The average of the d numbers in one vector.</p><div class="bi">AVERAGE</div></div></div>
+  <div class="sym"><div class="glyph">σ</div><div><h3>Standard deviation</h3><div class="say">say "sigma"</div><p class="muted" style="margin:4px 0 0">How spread out those numbers are.</p><div class="bi">STDEV.P</div></div></div>
+  <div class="sym"><div class="glyph">x̂</div><div><h3>Normalised</h3><div class="say">say "x hat"</div><p class="muted" style="margin:4px 0 0">(x − μ) / σ: mean 0, spread 1.</p><div class="bi">a z-score</div></div></div>
+  <div class="sym"><div class="glyph">γ β</div><div><h3>Gain and shift</h3><div class="say">say "gamma, beta"</div><p class="muted" style="margin:4px 0 0">Learned numbers that rescale and move x̂ again.</p><div class="bi">a format rule</div></div></div>
+  <div class="sym"><div class="glyph">ε</div><div><h3>Epsilon</h3><div class="say">say "epsilon"</div><p class="muted" style="margin:4px 0 0">0.00001, so a flat vector does not divide by 0.</p><div class="bi">DIVIDE's alternate result</div></div></div>
+  <div class="sym"><div class="glyph">x +</div><div><h3>Residual</h3><div class="say">say "residual"</div><p class="muted" style="margin:4px 0 0">Keep the input and add the layer's change to it.</p><div class="bi">opening balance + movement</div></div></div>
+</div>
+
+<h2>4 · The <em>lab</em></h2>
+<p class="muted">One token's vector of 6 numbers, times a scale k you choose. Top: LayerNorm in four panels, from the raw vector to γ · x̂ + β. Bottom: a fixed layer f(v) = ReLU(W v) applied to the normalised vector, and the block's output. Pick the block type under the picture. Press › to go one operation at a time.</p>
+
+<div class="lab lab2">
+  <div class="left card">
+    <p class="sentence" id="sentence" aria-live="polite"></p>
+    <div class="stage"><svg class="plot plane viz big" id="viz" style="--voff:450px;--vasp:2.05" viewBox="0 0 820 400" role="img" aria-label="A vector going through LayerNorm in four steps, then a layer and the residual connection"></svg></div>
+    <div class="fpick" id="fpick" role="group" aria-label="Block type"></div>
+    <div class="lossro mini">
+      <div class="mae"><span>mean μ</span><b id="ro1"></b></div>
+      <div class="mae"><span>std σ</span><b id="ro2"></b></div>
+      <div class="mse"><span>size of the output</span><b id="ro3"></b><i id="ro3G"></i></div>
+    </div>
+    <div class="ctrl" style="margin-top:12px">
+      <button class="primary" id="play">Play</button>
+      <button id="prev" aria-label="Previous step">‹</button>
+      <button id="next" aria-label="Next step">›</button>
+      <button id="reset" class="ghost" aria-label="Reset to the starting values">↺ Reset</button>
+      <div class="dots" id="dots"></div>
+    </div>
+    <div class="sliders three" id="sliders" style="margin-top:12px"></div>
+  </div>
+
+  <div class="right"><div class="rin">
+    <div class="math" id="math" aria-label="LayerNorm's mean, spread and output, and the block's output with the current numbers"></div>
+    <div class="stepcard" id="stepCard" aria-live="polite"><div class="sc-h" id="stepHead"></div><div class="sc-b" id="stepBody"></div></div>
+    <details class="allsteps" id="allSteps"><summary>All 8 steps</summary><ol class="steps" id="steps" aria-label="Every step and what it gives"></ol></details>
+    <div class="tools">
+      <div class="tabs" role="tablist">
+        <button role="tab" class="tab-b" data-tab="t-pred" aria-selected="true">Predict</button>
+        <button role="tab" class="tab-b" data-tab="t-nudge" aria-selected="false">Nudge</button>
+        <button role="tab" class="tab-b" data-tab="t-break" aria-selected="false">Break it</button>
+        <button class="i-btn" data-note="n-tools" aria-label="What these tools are for">i</button>
+      </div>
+      <div class="i-note" id="n-tools" hidden>
+        <span class="t">How to use the lab</span>
+        <ul>
+          <li><b>Predict, then reveal:</b> press "Hide the results and guess", work out the first number after LayerNorm, then press Reveal.</li>
+          <li><b>Tap to follow:</b> tap an element in the math or a row of the table to light up its bar in every panel.</li>
+          <li><b>Nudge:</b> add 0.1 to the scale k and see how little the normalised vector moves.</li>
+          <li><b>Break it:</b> "Huge input", "γ = 0" and "Flat vector" test the scale, the gain and the ε. Undo restores your values.</li>
+          <li><b>Ghost trail:</b> while you slide, the old output bars stay as outlines, and "was …" shows the old output size.</li>
+        </ul>
+      </div>
+      <div class="tab-p" id="t-pred" role="tabpanel">
+        <p class="muted">Set k, γ and β, then hide the results and work out the first number of γ · x̂ + β.</p>
+        <div class="tool-row" id="predIdle"><button class="ghost" id="predStart">Hide the results and guess</button></div>
+        <div class="tool-row" id="predAsk" hidden>
+          <label for="guess" class="muted">first normalised number</label>
+          <input class="numin wide" id="guess" type="number" step="0.01" placeholder="0.00">
+          <button class="primary" id="predReveal">Reveal</button>
+        </div>
+        <p class="live" id="predOut" aria-live="polite"></p>
+      </div>
+      <div class="tab-p" id="t-nudge" role="tabpanel" hidden>
+        <p class="muted">Add 0.1 to the scale k and measure the change in the first normalised number.</p>
+        <div class="tool-row"><button class="primary" id="nudgeGo">Nudge k +0.1</button><button class="ghost" id="nudgeUndo" hidden>↺ Undo nudge</button></div>
+        <div class="nudge-out" id="nudgeOut" aria-live="polite"></div>
+      </div>
+      <div class="tab-p" id="t-break" role="tabpanel" hidden>
+        <p class="muted">Feed LayerNorm something awkward.</p>
+        <div class="tool-row">
+          <button class="ghost brk" id="brkHuge">Huge input</button>
+          <button class="ghost brk" id="brkGamma">γ = 0</button>
+          <button class="ghost brk" id="brkFlat">Flat vector</button>
+          <button class="ghost" id="brkUndo" hidden>Undo</button>
+        </div>
+        <p class="live" id="brkOut" aria-live="polite"></p>
+      </div>
+    </div>
+    <div class="editor" id="editor">
+      <div class="bar"><span class="tab">layernorm.py</span><span class="sp"></span><button id="edit">Edit</button><button class="i-btn" data-note="n-code" aria-label="About this code">i</button></div>
+      <div class="i-note" id="n-code" hidden>
+        <span class="t">Reading this code</span>
+        <ul>
+          <li><b>W</b> is a fixed 6 × 6 layer built from a simple formula, so the lab stays the same every time. In a model it would be learned.</li>
+          <li><b>layer_norm</b> is the definition line for line: mean, mean of squared deviations, divide, then γ and β.</li>
+          <li><b>block</b> picks the wiring: "pre" is x + f(LN(x)) as in GPT-2, "nores" drops the residual, "noln" drops the LayerNorm.</li>
+          <li><b>size</b> is the root mean square of a vector: the typical size of its numbers.</li>
+        </ul>
+      </div>
+      <pre id="code"></pre>
+      <textarea id="area" hidden spellcheck="false" autocapitalize="off" aria-label="Edit the Python code"></textarea>
+    </div>
+    <div class="term">
+      <div class="bar"><span>Terminal</span><span class="sp"></span><button id="runpy">Run in real Python</button><button class="i-btn" data-note="n-py" aria-label="How the real Python works">i</button></div>
+      <div class="i-note" id="n-py" hidden>
+        <span class="t">How "Run in real Python" works</span>
+        <ul>
+          <li><b>Pyodide is Python compiled to WebAssembly</b>, running inside the page with NumPy.</li>
+          <li><b>It runs the exact code in the editor</b> and compares the output with the terminal line by line.</li>
+        </ul>
+        <p><b>Checked before publishing too:</b> the build runs this code for the starting values and 30 random settings.</p>
+      </div>
+      <pre id="term"></pre>
+      <div class="check" id="check">Numbers above are computed live. Press "Run in real Python" to check them yourself.</div>
+    </div>
+    <div class="card">
+      <h3 style="display:flex;justify-content:space-between;align-items:center">Every number, through the block <button class="i-btn" data-note="n-tbl" aria-label="About the table">i</button></h3>
+      <div class="i-note" id="n-tbl" hidden>
+        <span class="t">Why a table?</span>
+        <p>One row per element of the vector: its raw value, after subtracting the mean, after LayerNorm, and at the block's output.</p>
+      </div>
+      <div class="tblwrap"><table id="tbl"></table></div>
+    </div>
+  </div></div>
+</div>
+
+<h2>5 · See the math: twelve blocks <em>deep</em></h2>
+<p>The same idea, stacked. Each of 12 layers is ReLU(g · R v) with its own fixed random matrix R and a gain g. The chart shows the size of the vector after each layer, on a scale where every grid line is 100 times bigger than the one below. Plain layers, red, multiply the size by roughly the same factor every time, so it explodes or dies. Residuals alone, blue, keep the input but still compound. The pre-LN block, yellow, adds a change of controlled size each time, and grows slowly whatever g is. Play adds the layers one by one.</p>
+<div class="card slope">
+  <p class="sentence" id="cSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="deep" viewBox="0 0 400 300" role="img" aria-label="The size of a vector through 12 layers for plain layers, residual layers and pre-LN blocks"></svg>
+  <div class="sliders two" id="sliders2"></div>
+  <div class="vplay-row"><button class="primary vplay" id="cPlay">▶ Play: add layers</button><button class="vstep" data-for="cPlay" data-dir="-1" aria-label="Step back">‹</button><button class="vstep" data-for="cPlay" data-dir="1" aria-label="Step forward">›</button><button class="ghost reset2" aria-label="Reset to the starting values">↺ Reset</button></div>
+  <div style="margin-top:12px"><button class="i-btn" data-note="n-deep" aria-label="What this means for gradients">i</button> <span class="muted" style="font-size:calc(14px * var(--ts))">And the gradients?</span></div>
+  <div class="i-note" id="n-deep" hidden>
+    <span class="t">The same story, backwards</span>
+    <p>Backprop multiplies by each layer's derivative on the way down (2.8). For plain layers that is a product of 12 matrices, so gradients explode or vanish exactly like the sizes here. For out = x + f(x), the derivative is 1 + f'(x): the 1 is a straight path that carries the gradient from the loss to the first layer untouched, however small f' gets. That is why residual networks can be hundreds of layers deep.</p>
+  </div>
+</div>
+
+<h2>6 · Theory, in <em>depth</em></h2>
+<p class="muted">Open any card for the full story. Every number in them is computed from your sliders.</p>
+<div class="th-bar"><button class="ghost xall" data-scope="th84">Expand all</button></div>
+<div class="theory" id="th84">
+<details class="th"><summary><b>Why normalise at all</b><span>Every layer gets the same range</span></summary>
+<div class="thb">
+<p>A layer's weights are tuned for inputs of a certain size. If the previous blocks make the vector 100 times bigger, every score and every activation moves into a range the layer was not trained for, and softmax and ReLU behave very differently there. LayerNorm hands every layer a vector with mean 0 and spread 1 (then γ and β). Here it turns a vector with mean <span class="mono" id="th-mu"></span> and spread <span class="mono" id="th-sd"></span> into one with mean 0 and spread 1.</p>
+</div></details>
+<details class="th"><summary><b>The scale cancels</b><span>LN(k x) = LN(x)</span></summary>
+<div class="thb">
+<p>Multiply x by k and its mean and its spread are both multiplied by k, so (x − μ) / σ does not change. With your k, the first normalised number is <span class="mono" id="th-a"></span>, and with k = 1 it is <span class="mono" id="th-b"></span>. Only ε, which is not scaled, makes a tiny difference when σ is very small.</p>
+</div></details>
+<details class="th"><summary><b>γ and β give the freedom back</b><span>Learned per column</span></summary>
+<div class="thb">
+<p>Forcing mean 0 and spread 1 could throw away something useful, so each of the d columns gets its own learned γ and β (one shared pair in this lab, to keep it small). If the model needs a bigger spread or an offset in some column, it learns it. GPT-2 small has 25 LayerNorms with 768 γs and 768 βs each: about 38,000 numbers, a tiny part of its 124 million parameters.</p>
+</div></details>
+<details class="th"><summary><b>What ε is for</b><span>A flat vector</span></summary>
+<div class="thb">
+<p>If all d numbers are equal, σ = 0 and (x − μ) / σ is 0 / 0. With ε = 0.00001 inside the square root the division is by √0.00001 ≈ 0.0032, and since x − μ = 0 exactly, the result is 0: a flat vector becomes all β. "Flat vector" in Break it shows it.</p>
+</div></details>
+<details class="th"><summary><b>Residuals keep a straight path</b><span>Change, not replace</span></summary>
+<div class="thb">
+<p>With a residual, a block only has to learn a change to its input, and a block that learns nothing useful passes x through untouched. In this lab the block takes a vector of size <span class="mono" id="th-in"></span> to <span class="mono" id="th-out"></span>. In a transformer, attention and the MLP each sit on such a branch, and the running sum of all their changes is called the residual stream.</p>
+</div></details>
+<details class="th"><summary><b>Pre-LN, post-LN and RMSNorm</b><span>What real models use</span></summary>
+<div class="thb">
+<p>The 2017 transformer normalised after adding: LN(x + f(x)). That needs a careful learning-rate warm-up to train. GPT-2 moved LayerNorm inside the branch, x + f(LN(x)), which trains more stably in deep stacks and is now standard. Llama and many recent models use RMSNorm, which skips subtracting the mean and only divides by the root mean square: a little cheaper, and it works as well. BatchNorm, common in CNNs, normalises each feature across the batch instead of each token across its features, which suits text badly because sequences have different lengths.</p>
+</div></details>
+</div>
+
+<h2>7 · Step by step, in <em>words</em></h2>
+<ol id="walk" class="walk"></ol>
+
+<h2>8 · The Power BI / SQL <em>bridge</em></h2>
+<p>LayerNorm is a z-score computed within one row group: each token's numbers against their own mean and spread, not against the whole table. In SQL that is a window partitioned by the token. The residual is an opening balance plus a movement.</p>
+<div class="bridge">
+  <pre><span class="c">-- SQL: LayerNorm as a z-score per token</span>
+SELECT token_id, dim,
+       <span id="sqlg"></span> * (x - AVG(x) OVER (PARTITION BY token_id))
+         / SQRT(VAR_POP(x) OVER (PARTITION BY token_id) + 0.00001)
+       + <span id="sqlb"></span> AS ln_x
+FROM token_vectors;</pre>
+  <pre><span class="c">-- DAX: the same z-score inside one token</span>
+LN x = DIVIDE ( [x] - CALCULATE ( AVERAGE ( V[x] ), ALLEXCEPT ( V, V[Token] ) ),
+                SQRT ( CALCULATE ( VARX.P ( V, V[x] ), ALLEXCEPT ( V, V[Token] ) ) + 0.00001 ) )</pre>
+</div>
+<p class="muted" style="margin-top:10px">The first normalised number is <b class="mono" id="bridgez"></b>, the same as the terminal.</p>
+
+<h2>9 · Common <em>mistakes</em></h2>
+<ul class="tight">
+  <li><b>Normalising over the wrong axis.</b> LayerNorm averages over the d features of one token, not over the tokens of a sentence or the examples of a batch.</li>
+  <li><b>Thinking LayerNorm removes information.</b> It removes the scale and the offset of one vector, which γ and β can put back, and keeps the pattern.</li>
+  <li><b>Adding the residual after the LayerNorm in a pre-LN block.</b> The branch is normalised, the residual stream itself is not.</li>
+</ul>
+
+<h2>10 · Where this shows up in <em>ML</em></h2>
+<ul class="tight">
+  <li><b>Every transformer block</b>: one LayerNorm and one residual around attention, another pair around the MLP, plus one final LayerNorm before the output layer.</li>
+  <li><b>ResNets</b> brought residual connections to vision in 2015 and trained 152-layer networks.</li>
+  <li><b>Training instability</b> in large models often shows up first as exploding activations, which is why normalisation choices get so much attention.</li>
+</ul>
+
+<h2>11 · Practice <em>problems</em></h2>
+<div id="probs"></div>
+
+<h2>12 · Interview <em>questions</em></h2>
+<details><summary>What does LayerNorm do, and how is it different from BatchNorm?</summary><div class="ans">LayerNorm normalises each token's feature vector on its own: it subtracts the mean of its d features, divides by their standard deviation with a small ε for stability, then applies a learned per-feature gain γ and shift β. BatchNorm instead normalises each feature across the examples in a batch, and needs running averages for inference. LayerNorm does not depend on the batch size or on other sequences, works the same in training and inference, and handles variable-length text, which is why transformers use it. It keeps the input of every sublayer in a stable range, so the depth of the network does not change the scale each layer sees.</div></details>
+<details><summary>Why do residual connections help deep networks train?</summary><div class="ans">With out = x + f(x), the derivative of the output with respect to the input is the identity plus f's derivative, so during backprop the gradient always has a direct path from the loss to every earlier layer, instead of being multiplied through every layer's derivative and vanishing or exploding. Each block also only needs to learn a change to its input, and a block that is not useful can learn f ≈ 0 and pass the signal through. In transformers the residual stream is the running sum all attention and MLP sublayers read from and write to.</div></details>
+
+<h2>13 · <em>Recap</em></h2>
+<ul class="tight">
+  <li>LayerNorm: subtract the vector's mean, divide by its spread, then γ and β. The input's scale cancels out.</li>
+  <li>Residual: out = x + f(x). A straight path for the signal forward and the gradient backward.</li>
+  <li>Together, in pre-LN blocks, they keep 12 or 96 blocks trainable. Next: training a tiny GPT with all the pieces.</li>
+</ul>
+
+<nav class="lnav" id="lnav" aria-label="Lesson navigation"></nav>
+</div>
+
+<script src="../roadmap.js"></script>
+<script src="../assets/lab.js"></script>
+<script>
+const { py, show, tok: T } = GA;
+const X0 = [2.0, -1.0, 0.5, 3.0, -2.0, 1.5], D = 6;
+const W = Array.from({ length: D }, (_, i) => Array.from({ length: D }, (_, j) => ((i * 3 + j * 5) % 7 - 3) / 4));
+const START = { k: 1.0, g: 1.0, b: 0.0, block: 'pre', flat: false };
+const S = { ...START };
+const KEYS = Object.keys(START);
+const CA = '#ffc53d', CB = '#70b8ff', CC = '#d19dff', CW = '#edeef0', CR = '#e5484d', CG = '#71d083';
+const d2 = v => show(v, 2), d3 = v => show(v, 3), d4 = v => show(v, 4);
+const seqsum = a => { let r = a[0]; for (let i = 1; i < a.length; i++) r += a[i]; return r; };   // numpy, under 8 items
+const mean = a => seqsum(a) / a.length;
+const mv = (M, v) => M.map(r => { let s = 0; for (let j = 0; j < v.length; j++) s += r[j] * v[j]; return s; });
+const size = v => Math.sqrt(mean(v.map(x => x * x)));
+function ln(v, g = S.g, b = S.b) {
+  const mu = mean(v), c = v.map(x => x - mu), varr = mean(c.map(x => x * x)), sd = Math.sqrt(varr + 1e-5);
+  return { mu, c, varr, xh: c.map(x => x / sd), y: c.map(x => g * x / sd + b) };
+}
+const f = v => mv(W, v).map(x => Math.max(0, x));
+function compute(k = S.k) {
+  const x = S.flat ? Array(D).fill(1.0 * k) : X0.map(v => v * k), L = ln(x), fy = f(L.y), fx = f(x);
+  const out = S.block === 'pre' ? x.map((v, i) => v + fy[i]) : S.block === 'nores' ? fy : x.map((v, i) => v + fx[i]);
+  return { x, ...L, fy, fx, fin: S.block === 'noln' ? fx : fy, out, sin: size(x), sout: size(out) };
+}
+const LAST = 7;
+const kNow = () => (K.live() ? S.step : LAST);
+
+// ---------- the picture ----------
+const svg = document.getElementById('viz');
+const f1 = v => v.toFixed(1);
+const pop = (st, i = 0) => (S.fresh === st ? ` class="pop" style="animation-delay:${i * 40}ms"` : '');
+function panel(v, x, y, w, hgt, title, col, { on = true, line = null, fi = null, ghost = null, hidden = false } = {}) {
+  const mx = Math.max(1e-9, ...v.map(Math.abs), ...(ghost || []).map(Math.abs)), sc = (hgt / 2 - 14) / mx, base = y + hgt / 2, bw = (w - 20) / D;
+  let h = `<text class="lab-t" x="${x}" y="${y - 6}">${title}</text><rect x="${x}" y="${y}" width="${w}" height="${hgt}" rx="8" fill="#0d1520" stroke="#26292e"/><line x1="${x + 6}" x2="${x + w - 6}" y1="${base}" y2="${base}" stroke="#3a3f47"/>`;
+  if (!on) return h;
+  v.forEach((val, i) => {
+    const bx = x + 10 + i * bw, top = base - Math.max(val, 0) * sc, lit = fi === i;
+    h += `<rect x="${f1(bx + 2)}" y="${f1(top)}" width="${f1(bw - 4)}" height="${f1(Math.max(0.8, Math.abs(val) * sc))}" rx="2" fill="${lit ? CA : col}" opacity="${fi === null || lit ? 1 : 0.35}"/>`;
+    if (!hidden) h += `<text x="${f1(bx + bw / 2)}" y="${f1(val >= 0 ? top - 3 : base + Math.abs(val) * sc + 10)}" text-anchor="middle" style="font:600 8.5px var(--mono);fill:#8b8d98">${show(val, 1)}</text>`;
+    if (ghost) h += `<rect x="${f1(bx + 2)}" y="${f1(base - Math.max(ghost[i], 0) * sc)}" width="${f1(bw - 4)}" height="${f1(Math.max(0.8, Math.abs(ghost[i]) * sc))}" rx="2" fill="none" stroke="${CW}" stroke-dasharray="3 2" opacity=".5"/>`;
+  });
+  if (line !== null) h += `<line x1="${x + 6}" x2="${x + w - 6}" y1="${f1(base - line * sc)}" y2="${f1(base - line * sc)}" stroke="${CA}" stroke-dasharray="5 3"/><text x="${x + w - 8}" y="${f1(base - line * sc - 4)}" text-anchor="end" style="font:600 9px var(--mono);fill:${CA}">μ ${show(line, 2)}</text>`;
+  return h;
+}
+function draw(R) {
+  const H = S.predicting, s = kNow(), F = S.focus, fi = F === null ? null : +F;
+  const g = S.ghost && !H && !K.live() && S.ghost.sout !== R.sout ? S.ghost : null;
+  const noln = S.block === 'noln';
+  let h = '';
+  h += `<g${pop(0)}>${panel(R.x, 14, 26, 186, 150, `x (k = ${show(S.k, 1)})`, CB, { line: s >= 1 && !noln ? R.mu : null, fi })}</g>`;
+  h += `<g${pop(2)}>${panel(R.c, 216, 26, 186, 150, 'x − μ', CB, { on: s >= 2 && !noln, fi })}</g>`;
+  h += `<g${pop(4)}>${panel(R.xh, 418, 26, 186, 150, '÷ √(σ² + ε)', CC, { on: s >= 4 && !noln && !H, fi })}</g>`;
+  h += `<g${pop(5)}>${panel(R.y, 620, 26, 186, 150, '× γ, + β', CA, { on: s >= 5 && !noln && !H, fi })}</g>`;
+  if (noln) h += `<text class="tk" x="420" y="110" style="fill:${CR}">no LayerNorm in this block</text>`;
+  if (s >= 3 && !noln) h += `<text${pop(3)} class="tk" x="216" y="196" style="fill:${CW}">σ² = mean of (x − μ)² = ${H ? '?' : d3(R.varr)}, σ = ${H ? '?' : d3(Math.sqrt(R.varr))}</text>`;
+  h += `<line class="ax" x1="14" x2="806" y1="208" y2="208"/>`;
+  h += `<g${pop(6)}>${panel(R.fin, 14, 236, 250, 150, noln ? 'f(x) = ReLU(W x)' : 'f(LN x) = ReLU(W · LN x)', CG, { on: s >= 6 && !H, fi })}</g>`;
+  h += `<g${pop(7)}>${panel(R.out, 300, 236, 250, 150, S.block === 'nores' ? 'out = f(LN x), no residual' : noln ? 'out = x + f(x)' : 'out = x + f(LN x)', CW, { on: s >= 7 && !H, fi, ghost: g ? g.out : null })}</g>`;
+  if (s >= 7 && !H) h += `<text${pop(7)} x="584" y="290" style="font:600 13px var(--mono);fill:${CW}">size in  ${d3(R.sin)}</text><text x="584" y="314" style="font:600 13px var(--mono);fill:${CA}">size out ${d3(R.sout)}</text><text class="tk" x="584" y="338">${S.block === 'nores' ? 'the input is gone' : 'input kept, change added'}</text>`;
+  else if (H) h += `<text class="tk" x="584" y="300" style="fill:${CA}">first number of γ · x̂ + β?</text>`;
+  svg.innerHTML = h;
+  document.getElementById('ro1').textContent = K.hide(1) ? '?' : d3(R.mu);
+  document.getElementById('ro2').textContent = K.hide(3) ? '?' : d3(Math.sqrt(R.varr));
+  document.getElementById('ro3').textContent = K.hide(7) ? '?' : d3(R.sout);
+  const gEl = document.getElementById('ro3G'), gt = g ? 'was ' + d3(g.sout) : '';
+  gEl.textContent = gt; gEl.classList.remove('ghost-t'); void gEl.offsetWidth; if (gt) gEl.classList.add('ghost-t');
+  for (const b of document.querySelectorAll('#fpick [data-pick]')) b.setAttribute('aria-pressed', String(b.dataset.pick === S.block));
+  renderMath(R); renderTable(R); renderWalk(R); renderDeep(); renderProblems(); renderTheory(R);
+  for (const sl of sliders) sl.sync();
+}
+
+function renderMath(R) {
+  const q = (st, v) => (K.hide(st) ? '?' : v), tap = i => `<span class="tm tap" data-f="${i}" role="button" tabindex="0">x${'₀₁₂₃₄₅'[i]}</span>`;
+  document.getElementById('math').innerHTML = `<div class="cap"><span>The math · step ${kNow() + 1} of 8</span><span>γ (x − μ) / √(σ² + ε) + β</span></div>` +
+    `<div class="row">${[0, 1, 2, 3, 4, 5].map(i => `${tap(i)} ${d2(R.x[i])}`).join(' ')}</div>` +
+    `<div class="row">μ = ${q(1, d3(R.mu))} · σ² = ${q(3, d3(R.varr))}</div>` +
+    `<div class="row">size in ${d3(R.sin)} → out ${q(7, d3(R.sout))}</div>` +
+    `<div class="row res">first normalised = <span class="tm hl" id="mathz">${q(5, d3(R.y[0]))}</span></div>`;
+}
+function sentence(R) {
+  const n = v => `<span class="n">${v}</span>`, F = S.focus;
+  if (S.predicting) return `Your turn: what is the <mark>first number</mark> after LayerNorm, with γ = ${n(show(S.g, 1))} and β = ${n(show(S.b, 1))}?`;
+  if (F !== null) { const i = +F; return `Element ${n(i)}: ${n(d2(R.x[i]))} → minus μ ${n(d2(R.c[i]))} → normalised <mark>${d3(R.y[i])}</mark> → output ${n(d3(R.out[i]))}.`; }
+  if (K.live()) {
+    const st = S.step;
+    const m = [`One token's <mark>vector</mark>: 6 numbers, scaled by k = ${n(show(S.k, 1))}.`, `Its <mark>mean</mark> μ is ${n(d3(R.mu))}.`, `<mark>Subtract</mark> the mean: now the numbers average to 0.`, `The <mark>spread</mark>: σ² is the mean squared deviation, ${n(d3(R.varr))}, so σ = ${n(d3(Math.sqrt(R.varr)))}.`, `<mark>Divide</mark> by σ (with ε): the spread is now 1, whatever k was.`, `Scale by γ = ${n(show(S.g, 1))} and shift by β = ${n(show(S.b, 1))}: the first number is ${n(d3(R.y[0]))}.`, `The layer <mark>f</mark> = ReLU(W v) works on ${S.block === 'noln' ? 'the raw x' : 'the normalised vector'}.`];
+    if (st <= 6) return m[st];
+  }
+  if (S.block === 'nores') return `Without the residual the output is f alone, size ${n(d3(R.sout))}: the input's own numbers are <mark>gone</mark>.`;
+  if (S.block === 'noln') return `Without LayerNorm, f sees x at its raw scale: size ${n(d3(R.sin))} in, ${n(d3(R.sout))} out. Scale k up and f's change <mark>grows with it</mark>.`;
+  return `The block keeps x and <mark>adds</mark> f(LN x): size ${n(d3(R.sin))} in, ${n(d3(R.sout))} out. f always sees a vector of spread ${n(show(Math.abs(S.g), 1))}, whatever k is.`;
+}
+const STEPS = [
+  ['The vector', 'Six numbers for one token, times k.', R => [[`x₀ ${d2(R.x[0])}`, '']]],
+  ['Mean', 'μ = the average of the six numbers.', R => [[`μ ${d3(R.mu)}`, 'pos']]],
+  ['Subtract', 'x − μ: the numbers now average to 0.', R => [[`x₀ − μ ${d3(R.c[0])}`, '']]],
+  ['Spread', 'σ² = mean of (x − μ)².', R => [[`σ ${d3(Math.sqrt(R.varr))}`, 'pos']]],
+  ['Divide', 'x̂ = (x − μ) / √(σ² + ε): spread 1.', R => [[`x̂₀ ${d3(R.xh[0])}`, 'blue']]],
+  ['Gain and shift', 'γ · x̂ + β.', R => [[`${d3(R.y[0])}`, 'big']]],
+  ['The layer', 'f(v) = ReLU(W v).', R => [[`f₀ ${d3(R.fin[0])}`, '']]],
+  ['Residual', () => (S.block === 'nores' ? 'No residual: the output is f alone.' : 'Add the input back: out = x + f.'), R => [[`size ${d3(R.sout)}`, 'big']]],
+];
+
+// ---------- code + terminal ----------
+const num = (v, dg = 1) => T(v < 0 ? 'nu neg' : 'nu', v.toFixed(dg));
+const L = s => [T('', s)];
+function codeLines() {
+  return [
+    [T('k', 'import'), T('', ' numpy '), T('k', 'as'), T('', ' np')],
+    [],
+    [T('', 'k, gamma, beta, block, flat = '), num(S.k), T('', ', '), num(S.g), T('', ', '), num(S.b), T('', ', '), T('s', `"${S.block}"`), T('', ', '), T('k', S.flat ? 'True' : 'False')],
+    [T('', 'x = (np.ones(6) '), T('k', 'if'), T('', ' flat '), T('k', 'else'), T('', ' np.array([2.0, -1.0, 0.5, 3.0, -2.0, 1.5])) * k'), T('c', '  # one token, d = 6')],
+    [T('', 'W = ((np.arange(6)[:, None] * 3 + np.arange(6) * 5) % 7 - 3) / 4'), T('c', '  # a fixed layer')],
+    [],
+    [T('k', 'def'), T('', ' layer_norm(v):')],
+    L('    mu = v.mean()'),
+    L('    var = ((v - mu) ** 2).mean()'),
+    [T('k', '    return'), T('', ' gamma * (v - mu) / np.sqrt(var + 1e-5) + beta, mu, var')],
+    [T('k', 'def'), T('', ' f(v): '), T('k', 'return'), T('', ' np.maximum(0, W @ v)')],
+    [T('k', 'def'), T('', ' size(v): '), T('k', 'return'), T('', ' np.sqrt((v ** 2).mean())'), T('c', '  # root mean square')],
+    [],
+    L('y, mu, var = layer_norm(x)'),
+    [T('k', 'if'), T('', ' block == '), T('s', '"pre"'), T('', ': out = x + f(y)'), T('c', '  # GPT-2: x + f(LN(x))')],
+    [T('k', 'elif'), T('', ' block == '), T('s', '"nores"'), T('', ': out = f(y)'), T('c', '  # no residual')],
+    [T('k', 'else'), T('', ': out = x + f(x)'), T('c', '  # no LayerNorm')],
+    [T('', 'print(f'), T('s', '"mean {mu:.4f}  variance {var:.4f}  std {np.sqrt(var):.4f}"'), T('', ')')],
+    [T('', 'print('), T('s', '"normalised:"'), T('', ', '), T('s', '" "'), T('', '.join(f'), T('s', '"{v:.3f}"'), T('', ' '), T('k', 'for'), T('', ' v '), T('k', 'in'), T('', ' y))')],
+    [T('', 'print('), T('s', '"block out: "'), T('', ', '), T('s', '" "'), T('', '.join(f'), T('s', '"{v:.3f}"'), T('', ' '), T('k', 'for'), T('', ' v '), T('k', 'in'), T('', ' out))')],
+    [T('', 'print(f'), T('s', '"size in {size(x):.4f}  size out {size(out):.4f}"'), T('', ')')],
+  ];
+}
+function output(R) {
+  const j = v => v.map(x => py(x, 3)).join(' ');
+  return [`mean ${py(R.mu, 4)}  variance ${py(R.varr, 4)}  std ${py(Math.sqrt(R.varr), 4)}`, `normalised: ${j(R.y)}`, `block out:  ${j(R.out)}`, `size in ${py(R.sin, 4)}  size out ${py(R.sout, 4)}`];
+}
+
+function renderTable(R) {
+  const F = S.focus, q = (st, v) => (K.hide(st) ? '?' : v);
+  document.getElementById('tbl').innerHTML = `<tr><th>i</th><th>x</th><th>x − μ</th><th>LN x</th><th>out</th></tr>` +
+    R.x.map((v, i) => `<tr data-f="${i}"${F === String(i) ? ' class="focus"' : ''} style="cursor:pointer"><td>${i}</td><td>${d2(v)}</td><td>${q(2, d3(R.c[i]))}</td><td${i === 0 ? ' id="tblz"' : ''}>${q(5, d3(R.y[i]))}</td><td>${q(7, d3(R.out[i]))}</td></tr>`).join('');
+  document.getElementById('sqlg').textContent = show(S.g, 1); document.getElementById('sqlb').textContent = show(S.b, 1);
+  document.getElementById('bridgez').textContent = K.hide(5) ? '?' : d3(R.y[0]);
+}
+function renderWalk(R) {
+  const el = document.getElementById('walk');
+  if (S.predicting) { el.innerHTML = '<li class="muted">Hidden while you predict. Press Reveal in the lab.</li>'; return; }
+  el.innerHTML = `<li>The vector is <span class="mono">${R.x.map(d2).join(', ')}</span>, with mean <span class="mono">${d3(R.mu)}</span>.</li>` +
+    `<li>The squared deviations average to <span class="mono">${d3(R.varr)}</span>, so σ = <span class="mono">${d3(Math.sqrt(R.varr))}</span>.</li>` +
+    `<li>Normalised, then times ${show(S.g, 1)} plus ${show(S.b, 1)}: <span class="mono">${R.y.map(d3).join(', ')}</span>.</li>` +
+    `<li>The block (${S.block === 'pre' ? 'x + f(LN x)' : S.block === 'nores' ? 'f(LN x) only' : 'x + f(x)'}) gives <span class="mono">${R.out.map(d3).join(', ')}</span>, size <span class="mono">${d3(R.sin)}</span> → <span class="mono">${d3(R.sout)}</span>.</li>`;
+}
+
+// ---------- section 5: twelve layers ----------
+const dv = document.getElementById('deep');
+const S2 = { gain: 0.7, k: 12 };
+const RM = (() => { let st = 12345; const rnd = () => { st = (st * 1103515245 + 12345) % 2147483648; return st / 2147483648 * 2 - 1; };
+  return Array.from({ length: 12 }, () => Array.from({ length: D }, () => Array.from({ length: D }, () => rnd() * Math.sqrt(3 / D) * 1.4))); })();
+function stack(gain) {
+  const runs = { plain: [X0], res: [X0], pre: [X0] };
+  for (let l = 0; l < 12; l++) {
+    const M = RM[l].map(r => r.map(v => v * gain)), fl = v => mv(M, v).map(x => Math.max(0, x));
+    const p = runs.plain[l], r = runs.res[l], q = runs.pre[l];
+    runs.plain.push(fl(p)); runs.res.push(r.map((v, i) => v + fl(r)[i])); const lq = ln(q, 1, 0).y, fq = fl(lq); runs.pre.push(q.map((v, i) => v + fq[i]));
+  }
+  return Object.fromEntries(Object.entries(runs).map(([k, a]) => [k, a.map(size)]));
+}
+function renderDeep() {
+  const R = stack(S2.gain), L0 = 50, R0 = 320, T0 = 20, B0 = 240, lo = -4, hi = 6, X = l => L0 + l / 12 * (R0 - L0), Y = v => { const t = Math.log10(Math.max(v, 1e-4)); return B0 - (Math.min(hi, t) - lo) / (hi - lo) * (B0 - T0); };
+  let h = `<line class="ax" x1="${L0}" x2="${R0}" y1="${B0}" y2="${B0}"/><line class="ax" x1="${L0}" x2="${L0}" y1="${T0}" y2="${B0}"/>`;
+  for (let e = lo; e <= hi; e += 2) h += `<line x1="${L0}" x2="${R0}" y1="${f1(Y(10 ** e))}" y2="${f1(Y(10 ** e))}" stroke="#1a2130"/><text class="tk" x="${L0 - 6}" y="${f1(Y(10 ** e) + 4)}" text-anchor="end">${e === 0 ? '1' : `10${e < 0 ? '⁻' : ''}${'⁰¹²³⁴⁵⁶'[Math.abs(e)]}`}</text>`;
+  for (let l = 0; l <= 12; l += 3) h += `<text class="tk" x="${f1(X(l))}" y="${B0 + 16}" text-anchor="middle">${l}</text>`;
+  h += `<text class="tk" x="${(L0 + R0) / 2}" y="${B0 + 34}" text-anchor="middle" style="fill:#b0b4ba">layer</text><text class="tk" x="14" y="${(T0 + B0) / 2}" text-anchor="middle" style="fill:#b0b4ba" transform="rotate(-90 14 ${(T0 + B0) / 2})">size of the vector</text>`;
+  [['plain', CR, 'plain'], ['res', CB, 'residual'], ['pre', CA, 'pre-LN']].forEach(([key, col, nm]) => {
+    const a = R[key].slice(0, S2.k + 1);
+    h += `<path d="${a.map((v, l) => `${l ? 'L' : 'M'}${f1(X(l))} ${f1(Y(v))}`).join('')}" fill="none" stroke="${col}" stroke-width="2.4"/><circle cx="${f1(X(S2.k))}" cy="${f1(Y(a[S2.k]))}" r="4" fill="${col}"/><text class="tk" x="${f1(X(S2.k) + 7)}" y="${f1(Y(a[S2.k]) + 4)}" style="fill:${col}">${nm}</text>`;
+  });
+  dv.innerHTML = h;
+  const n = v => `<span class="n">${v}</span>`, fmt = v => (v >= 1e4 || v < 0.1 ? v.toExponential(1) : show(v, 2));
+  document.getElementById('cSentence').innerHTML = `After ${n(S2.k)} layers with gain ${n(show(S2.gain, 1))}: plain ${n(fmt(R.plain[S2.k]))}, residual ${n(fmt(R.res[S2.k]))}, pre-LN ${n(fmt(R.pre[S2.k]))}. Only pre-LN stays in a <mark>sane</mark> range for every gain.`;
+}
+GA.stepper('cPlay', { ms: 6000, steps: 12, frame: t => { S2.k = Math.round(t * 12); renderDeep(); }, end: () => {}, note: () => {
+  const R = stack(S2.gain);
+  return { title: `layer ${S2.k}`, rows: [['plain', R.plain[S2.k], 3], ['residual', R.res[S2.k], 3], ['pre-LN', R.pre[S2.k], 3, 'mse']],
+    text: 'Each step adds one more layer. Plain multiplies, residual compounds, pre-LN adds a change of fixed size.' };
+} });
+
+// ---------- practice ----------
+function renderProblems() {
+  const probs = document.getElementById('probs');
+  if (probs.dataset.built) return;
+  probs.dataset.built = '1';
+  probs.innerHTML = `
+  <div class="prob"><div class="tag">By hand</div>
+    <p>LayerNorm the vector (1, 3, 5, 7) with γ = 1, β = 0, ignoring ε.</p>
+    <details><summary>Answer</summary><div class="ans">μ = 4. Deviations −3, −1, 1, 3; squares 9, 1, 1, 9 average to 5, so σ = √5 ≈ 2.236. Result ≈ (−1.342, −0.447, 0.447, 1.342).</div></details></div>
+  <div class="prob"><div class="tag">Slider challenge</div>
+    <p>Set k = 0.5 and then k = 4. Predict which panels change and which stay the same.</p>
+    <details><summary>Answer</summary><div class="ans">The raw vector, its mean and x − μ all scale with k. The two right panels, x̂ and γ · x̂ + β, do not move: the scale cancels. The output changes only because of the residual, which adds the raw x back.</div></details></div>
+  <div class="prob"><div class="tag">Read the picture</div>
+    <p>In section 5 with gain 0.5, the red line dives and the yellow one barely moves. What does that say about training a plain 12-layer network with small weights?</p>
+    <details><summary>Answer</summary><div class="ans">The signal reaching the top is almost 0, and the gradient reaching the bottom shrinks the same way, so the first layers barely learn: vanishing gradients (3.4). The pre-LN stack keeps both alive.</div></details></div>
+  <div class="prob"><div class="tag">Code reading</div>
+    <p>What does this print?</p>
+    <pre>v = np.array([4.0, 4.0, 4.0])
+mu = v.mean(); var = ((v - mu) ** 2).mean()
+print((v - mu) / np.sqrt(var + 1e-5))</pre>
+    <details><summary>Answer</summary><div class="ans"><code>[0. 0. 0.]</code>: the deviations are exactly 0 and ε keeps the division finite. Without ε it would be 0 / 0 = nan, with a warning.</div></details></div>
+  <div class="prob"><div class="tag">ML</div>
+    <p>A model normalises over the batch (BatchNorm) and works in training, but its outputs change when you serve one example at a time. Why, and why does LayerNorm not have this problem?</p>
+    <details><summary>Answer</summary><div class="ans">BatchNorm's mean and spread come from the other examples in the batch, so a different batch gives a different result, and at inference it must use stored running averages that may not match. LayerNorm uses only the token's own features, so it gives the same answer for any batch, including a batch of one.</div></details></div>
+  <div class="prob"><div class="tag">GenAI</div>
+    <p>Interpretability work describes a transformer as attention and MLP layers "reading from and writing to the residual stream". What is the residual stream in terms of this lesson?</p>
+    <details><summary>Answer</summary><div class="ans">The running vector x of each token: it starts as the embedding plus position, and every sublayer adds its change, x ← x + f(LN(x)). Nothing overwrites it, so information written by an early layer is still there for later ones to read.</div></details></div>`;
+}
+
+function renderTheory(R) {
+  const set = (id, v) => { document.getElementById(id).textContent = v; }, one = compute(1);
+  set('th-mu', d3(R.mu)); set('th-sd', d3(Math.sqrt(R.varr))); set('th-a', d4(R.y[0])); set('th-b', d4(one.y[0])); set('th-in', d3(R.sin)); set('th-out', d3(R.sout));
+}
+
+// ---------- sliders + kit ----------
+const sliders = [];
+const box1 = document.getElementById('sliders'), box2 = document.getElementById('sliders2');
+const mk = (box, id, label, lo, hi, step, k, obj = S, after = () => K.changed()) => sliders.push(GA.slider({ box, id, label, min: lo, max: hi, step, get: () => obj[k], set: v => { obj[k] = v; after(); }, before: () => (obj === S ? K.markGhost() : null) }));
+const K = GA.labKit({
+  S, id: '8.4', file: 'layernorm.py', nsteps: 8, compute, draw, sentence, steps: STEPS, stepMs: 1500,
+  summary: R => [[`LN x₀ ${d3(R.y[0])} · size ${d3(R.sin)} → ${d3(R.sout)}`, 'big']],
+  codeLines, codeHL: { 0: [2, 3], 1: [7], 2: [8], 3: [8, 17], 4: [9], 5: [9, 13, 18], 6: [4, 10], 7: [14, 15, 16, 19, 20] },
+  focusHL: () => [3, 9],
+  output, shown: [0, 0, 0, 1, 1, 2, 2, 99],
+  reset: () => { Object.assign(S, START); S2.gain = 0.7; S2.k = 12; },
+  atStart: () => KEYS.every(k => S[k] === START[k]) && S2.gain === 0.7,
+  ghost: () => { const R = compute(); return { sout: R.sout, out: R.out }; },
+  snap: () => Object.fromEntries(KEYS.map(k => [k, S[k]])), restore: s => { for (const k of KEYS) S[k] = s[k]; },
+  score: () => [compute().y[0], 3, 'first normalised number', 'Subtract the mean of all six, divide by their spread, then times γ plus β.'],
+  tol: [0.005, 0.03, 0.1], focusKey: f => f,
+  compare(out) {
+    const m = out.match(/normalised: (\S+)/), v = m ? m[1] : '', bad = [];
+    for (const [k, id] of Object.entries({ formula: 'mathz', table: 'tblz', bridge: 'bridgez' })) { const t = document.getElementById(id).textContent.replace('−', '-'); if (t !== '?' && t !== v) bad.push(`${k} shows ${t}, Python says ${v}`); }
+    return bad;
+  },
+});
+mk(box1, 's-k', 'scale k', 0.1, 5, 0.1, 'k');
+mk(box1, 's-g', 'gain γ', 0, 2, 0.1, 'g');
+mk(box1, 's-b', 'shift β', -1, 1, 0.1, 'b');
+mk(box2, 's-gain', 'layer gain g', 0.4, 2, 0.1, 'gain', S2, () => { renderDeep(); K.render(); });
+mk(box2, 's-k-2', 'scale k', 0.1, 5, 0.1, 'k');
+const fpick = document.getElementById('fpick');
+fpick.innerHTML = [['pre', 'x + f(LN x)'], ['nores', 'no residual'], ['noln', 'no LayerNorm']].map(([k, t]) => `<button class="chip-b" data-pick="${k}" aria-pressed="false">${t}</button>`).join('');
+fpick.addEventListener('click', e => { const b = e.target.closest('[data-pick]'); if (!b || b.dataset.pick === S.block) return; K.markGhost(); S.block = b.dataset.pick; K.changed(); });
+K.nudge(() => {
+  const R = compute(), R2 = compute(S.k + 0.1), ratio = (R2.y[0] - R.y[0]) / 0.1;
+  return `<div class="nrow"><span>first normalised now</span><b>${show(R.y[0], 6)}</b></div>
+    <div class="nrow"><span>with k + 0.1</span><b>${show(R2.y[0], 6)}</b></div>
+    <div class="nrow hl"><span>change ÷ 0.1</span><b>${show(ratio, 6)}</b></div>
+    <p>The <b>derivative</b> of LayerNorm's output with respect to the input's scale is ${Math.abs(ratio) < 1e-4 ? 'practically 0' : 'small'}: k multiplies the mean and the spread alike, and the division cancels it. ${S.flat ? 'For the flat vector it is exactly 0.' : 'It is not exactly 0 only because ε is not scaled with k.'} The output of the whole block still moves, through the residual.</p>`;
+});
+K.breakIt('brkHuge', () => { S.k = 5; S.flat = false; }, (A, B) =>
+  `<b>k = 5.</b> The raw vector is 5 times bigger, but the normalised one is unchanged (first number ${d3(B.y[0])}), so f sees the same input. ${S.block === 'noln' ? `Without LayerNorm, f sees the big vector and the output size jumps to ${d3(B.sout)}.` : `The output grows to ${d3(B.sout)} only through the residual's copy of x.`}`);
+K.breakIt('brkGamma', () => { S.g = 0; }, (A, B) =>
+  `<b>γ = 0.</b> LayerNorm's output is β in every column, so the layer sees no information at all. ${S.block === 'nores' ? 'Without a residual the block\'s output carries nothing about x.' : 'The residual still carries x through untouched: a block that has learned nothing useful does no harm.'}`);
+K.breakIt('brkFlat', () => { S.flat = true; }, (A, B) =>
+  `<b>Flat vector.</b> All six numbers are equal, so σ = ${d3(Math.sqrt(B.varr))} and x − μ is exactly 0. ε keeps the division finite and every normalised number becomes β = ${d3(B.y[0])}. Without ε this would be 0 / 0, nan.`);
+K.start();
+</script>
+</body>
+</html>
