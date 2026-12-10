@@ -45,7 +45,7 @@ window.ROADMAP = [
       'Three balls race down the same curve with different learning rates; one crawls, one lands, one flies off.'],
     ['3.3', 'Mini-batches and SGD', 'Why noisy small steps still get there.', 'lessons/3-3-minibatch-sgd.html',
       'Small-batch steps zigzag across the contour map next to smooth full-batch steps.'],
-    ['3.4', 'Initialisation and vanishing gradients', 'Why starting weights decide whether deep networks learn.', null,
+    ['3.4', 'Initialisation and vanishing gradients', 'Why starting weights decide whether deep networks learn.', 'lessons/3-4-initialisation.html',
       'Signal and gradient sizes as bars through ten layers, shrinking or exploding as you change the starting scale.'],
     ['3.5', 'Overfitting', 'When the model memorises instead of learning, and the fixes.', null,
       'Train and validation curves split apart; switch on L2, early stopping or dropout and watch them pull back together.'],
