@@ -37,7 +37,7 @@ fs.mkdirSync(shots, { recursive: true });
 // Chrome on this machine sometimes dies on start or mid-run (exit 3221226505); relaunch and retry instead of failing the gate
 const launch = async () => { for (let t = 0; t < 5; t++) { try { return await chromium.launch({ executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe' }); } catch { await new Promise(r => setTimeout(r, 3000)); } } throw new Error('Chrome would not start'); };
 let browser = await launch();
-const newPage = async opts => { try { return await browser.newPage(opts); } catch { try { await browser.close(); } catch {} browser = await launch(); return browser.newPage(opts); } };
+const newPage = async opts => { for (let t = 0; ; t++) { try { return await browser.newPage(opts); } catch (e) { if (t >= 3) throw e; try { await browser.close(); } catch {} browser = await launch(); } } };
 const fails = [];
 
 async function phone(url, name) {
