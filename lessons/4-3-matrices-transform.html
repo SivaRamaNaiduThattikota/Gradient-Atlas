@@ -1,0 +1,579 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>4.3 Matrices transform space · Gradient Atlas</title>
+<meta name="description" content="A 2×2 matrix moves the two basis arrows, and the whole grid follows. Edit the four numbers and watch space stretch, turn, shear and flip.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <a class="brand" href="../index.html">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 5 Q13 34 24 5" fill="none" stroke="#ffc53d" stroke-width="2.2" stroke-linecap="round"/><circle cx="13" cy="15.6" r="3.4" fill="#edeef0"/></svg>
+    Gradient <em>Atlas</em>
+  </a>
+  <a class="crumb" href="../index.html#map">All lessons ›</a>
+</header>
+
+<section class="hero">
+  <div class="kicker">Part 4 · Vectors and matrices, visually</div>
+  <h1>Matrices transform <em>space</em></h1>
+  <p class="lede">In 1.4 a layer's weights were a matrix, and multiplying by it was a pile of dot products. Here is the picture behind that arithmetic: a 2×2 matrix is a rule for moving every point of the plane. Its two columns say where the two basis arrows go, and the whole grid follows them.</p>
+  <div class="meta">
+    <div><b>Time</b><span>25 min</span></div>
+    <div><b>Level</b><span>After 4.2</span></div>
+    <div class="wide"><b>You will be able to</b><span>read a matrix's columns as the new basis arrows, compute M·v two ways, and use the determinant to say how much a matrix stretches area and whether it flips or squashes space</span></div>
+  </div>
+</section>
+
+<h2>1 · <em>Definition</em></h2>
+<div class="card defn">
+  <p>A 2×2 <b>matrix</b> M = [[a, b], [c, d]] maps every vector v to a new vector M·v. Its <b>first column</b> (a, c) is where the arrow (1, 0) lands, and its <b>second column</b> (b, d) is where (0, 1) lands.</p>
+  <p>Every other vector follows from those two: v = (vₓ, v_y) lands on vₓ·(first column) + v_y·(second column). The <b>determinant</b> ad − bc says how much areas are scaled, and its sign says whether the plane was flipped over.</p>
+  <p class="muted"><code>M·v = vₓ·(a, c) + v_y·(b, d) = (a·vₓ + b·v_y, c·vₓ + d·v_y)      det M = ad − bc</code></p>
+</div>
+
+<h2>2 · Prerequisite <em>check</em></h2>
+<details><summary>From 4.1: what is 2·(1, 0.5) + 3·(0, 1)?</summary><div class="ans">(2, 1) + (0, 3) = (2, 4). A matrix does exactly this: it scales its columns by the vector's components and adds them.</div></details>
+<details><summary>From 4.2: what is (1, 2) · (3, −1)?</summary><div class="ans">3 − 2 = 1. Each component of M·v is one row of M dotted with v.</div></details>
+
+<h2>3 · Every <em>symbol</em>, from scratch</h2>
+<div class="symbols">
+  <div class="sym"><div class="glyph">M</div><div><h3>Matrix</h3><div class="say">say "matrix M"</div><p class="muted" style="margin:4px 0 0">A grid of numbers, here 2 rows and 2 columns. Read it as a way to move points.</p><div class="bi">a small table of weights</div></div></div>
+  <div class="sym"><div class="glyph">e₁, e₂</div><div><h3>Basis arrows</h3><div class="say">say "e one, e two"</div><p class="muted" style="margin:4px 0 0">(1, 0) and (0, 1). Every vector is a mix of them: v = vₓe₁ + v_y e₂.</p><div class="bi">the unit of each axis</div></div></div>
+  <div class="sym"><div class="glyph">M·v</div><div><h3>Matrix times vector</h3><div class="say">say "M times v"</div><p class="muted" style="margin:4px 0 0">Where v lands. NumPy: M @ v.</p><div class="bi">every row's SUMX against v</div></div></div>
+  <div class="sym"><div class="glyph">M[:, 0]</div><div><h3>A column</h3><div class="say">say "column zero"</div><p class="muted" style="margin:4px 0 0">NumPy's way to take the first column. M[0] is the first row.</p><div class="bi">one column of the table</div></div></div>
+  <div class="sym"><div class="glyph">det</div><div><h3>Determinant</h3><div class="say">say "det M"</div><p class="muted" style="margin:4px 0 0">ad − bc. How many times bigger areas get. Negative: flipped. Zero: squashed flat.</p><div class="bi">a scale factor for area</div></div></div>
+  <div class="sym"><div class="glyph">I</div><div><h3>Identity</h3><div class="say">say "the identity"</div><p class="muted" style="margin:4px 0 0">[[1, 0], [0, 1]]: leaves every vector where it is.</p><div class="bi">multiplying by 1</div></div></div>
+</div>
+
+<h2>4 · The <em>lab</em></h2>
+<p class="muted">Edit the four numbers of M with the sliders, or drag the tips of the two column arrows: <b>first column</b> (amber) and <b>second column</b> (blue). The purple grid is the old grid after M has moved it, and the purple shape is where the unit square went. The white arrow is <b>M·v</b>. Press › to build it one step at a time.</p>
+
+<div class="lab lab2">
+  <div class="left card">
+    <p class="sentence" id="sentence" aria-live="polite"></p>
+    <div class="stage"><svg class="plot plane viz big" id="viz" style="--voff:470px;--vasp:2.05" viewBox="0 0 820 400" role="img" aria-label="A grid transformed by a 2 by 2 matrix, with the two column arrows, the image of the unit square and the image of a vector v, next to the matrix written out"></svg></div>
+    <div class="lossro mini">
+      <div class="mae"><span>M·v</span><b id="ro1"></b></div>
+      <div class="mae"><span>area ×</span><b id="ro2"></b></div>
+      <div class="mse"><span>det</span><b id="ro3"></b><i id="ro3G"></i></div>
+    </div>
+    <div class="ctrl" style="margin-top:12px">
+      <button class="primary" id="play">Play</button>
+      <button id="prev" aria-label="Previous step">‹</button>
+      <button id="next" aria-label="Next step">›</button>
+      <button id="reset" class="ghost" aria-label="Reset to the starting values">↺ Reset</button>
+      <div class="dots" id="dots"></div>
+    </div>
+    <div class="sliders three" id="sliders" style="margin-top:12px"></div>
+  </div>
+
+  <div class="right"><div class="rin">
+    <div class="math" id="math" aria-label="M times v by columns and by rows, and the determinant, with the current numbers"></div>
+    <div class="stepcard" id="stepCard" aria-live="polite"><div class="sc-h" id="stepHead"></div><div class="sc-b" id="stepBody"></div></div>
+    <details class="allsteps" id="allSteps"><summary>All 7 steps</summary><ol class="steps" id="steps" aria-label="Every step and what it gives"></ol></details>
+    <div class="tools">
+      <div class="tabs" role="tablist">
+        <button role="tab" class="tab-b" data-tab="t-pred" aria-selected="true">Predict</button>
+        <button role="tab" class="tab-b" data-tab="t-nudge" aria-selected="false">Nudge</button>
+        <button role="tab" class="tab-b" data-tab="t-break" aria-selected="false">Break it</button>
+        <button class="i-btn" data-note="n-tools" aria-label="What these tools are for">i</button>
+      </div>
+      <div class="i-note" id="n-tools" hidden>
+        <span class="t">How to use the lab</span>
+        <ul>
+          <li><b>Predict, then reveal:</b> press "Hide the area and guess", work out the determinant from the four numbers, then press Reveal.</li>
+          <li><b>Tap to follow:</b> tap a column, v or M·v in the math or the table to light it up in the picture and the code.</li>
+          <li><b>Nudge:</b> add 0.1 to a and see the determinant change by 0.1 × d.</li>
+          <li><b>Break it:</b> "Squash flat", "Rotate 90°" and "Mirror" load three landmark matrices. Undo restores your values.</li>
+          <li><b>Ghost trail:</b> while you drag or slide, the old unit-square shape stays as a dashed outline, and "was …" shows the old determinant.</li>
+        </ul>
+      </div>
+      <div class="tab-p" id="t-pred" role="tabpanel">
+        <p class="muted">Set the matrix, then hide the area and work out det = ad − bc.</p>
+        <div class="tool-row" id="predIdle"><button class="ghost" id="predStart">Hide the area and guess</button></div>
+        <div class="tool-row" id="predAsk" hidden>
+          <label for="guess" class="muted">det</label>
+          <input class="numin wide" id="guess" type="number" step="0.01" placeholder="0.00">
+          <button class="primary" id="predReveal">Reveal</button>
+        </div>
+        <p class="live" id="predOut" aria-live="polite"></p>
+      </div>
+      <div class="tab-p" id="t-nudge" role="tabpanel" hidden>
+        <p class="muted">Add 0.1 to the top-left number a and measure the change in the determinant.</p>
+        <div class="tool-row"><button class="primary" id="nudgeGo">Nudge a +0.1</button><button class="ghost" id="nudgeUndo" hidden>↺ Undo nudge</button></div>
+        <div class="nudge-out" id="nudgeOut" aria-live="polite"></div>
+      </div>
+      <div class="tab-p" id="t-break" role="tabpanel" hidden>
+        <p class="muted">Load a landmark matrix.</p>
+        <div class="tool-row">
+          <button class="ghost brk" id="brkFlat">Squash flat</button>
+          <button class="ghost brk" id="brkRot">Rotate 90°</button>
+          <button class="ghost brk" id="brkMirror">Mirror</button>
+          <button class="ghost" id="brkUndo" hidden>Undo</button>
+        </div>
+        <p class="live" id="brkOut" aria-live="polite"></p>
+      </div>
+    </div>
+    <div class="editor" id="editor">
+      <div class="bar"><span class="tab">transform.py</span><span class="sp"></span><button id="edit">Edit</button><button class="i-btn" data-note="n-code" aria-label="About this code">i</button></div>
+      <div class="i-note" id="n-code" hidden>
+        <span class="t">Reading this code</span>
+        <ul>
+          <li><b>np.array([[a, b], [c, d]])</b> is a list of rows. M[0] is the first row, M[:, 0] the first column.</li>
+          <li><b>M @ e1</b> picks out the first column: that is where (1, 0) lands.</li>
+          <li><b>combo</b> builds M·v from the columns and <b>rows</b> builds it from row dot products. All three lines print the same point.</li>
+          <li><b>det</b> is written out as ad − bc. np.linalg.det(M) gives the same value, computed a different way that can leave tiny rounding errors such as −0.0000.</li>
+        </ul>
+      </div>
+      <pre id="code"></pre>
+      <textarea id="area" hidden spellcheck="false" autocapitalize="off" aria-label="Edit the Python code"></textarea>
+    </div>
+    <div class="term">
+      <div class="bar"><span>Terminal</span><span class="sp"></span><button id="runpy">Run in real Python</button><button class="i-btn" data-note="n-py" aria-label="How the real Python works">i</button></div>
+      <div class="i-note" id="n-py" hidden>
+        <span class="t">How "Run in real Python" works</span>
+        <ul>
+          <li><b>Pyodide is Python compiled to WebAssembly</b>, running inside the page with NumPy.</li>
+          <li><b>It runs the exact code in the editor</b> and compares the output with the terminal line by line.</li>
+        </ul>
+        <p><b>Checked before publishing too:</b> the build runs this code for the starting values and 30 random slider states.</p>
+      </div>
+      <pre id="term"></pre>
+      <div class="check" id="check">Numbers above are computed live. Press "Run in real Python" to check them yourself.</div>
+    </div>
+    <div class="card">
+      <h3 style="display:flex;justify-content:space-between;align-items:center">Where things land <button class="i-btn" data-note="n-tbl" aria-label="About the table">i</button></h3>
+      <div class="i-note" id="n-tbl" hidden>
+        <span class="t">Why a table?</span>
+        <p>Each row is one arrow before and after M. The two columns of M are the "after" of e₁ and e₂, and the last row is the area factor, the determinant.</p>
+      </div>
+      <div class="tblwrap"><table id="tbl"></table></div>
+    </div>
+  </div></div>
+</div>
+
+<h2>5 · See the math: from the identity to <em>M</em></h2>
+<p>Slide smoothly from the identity, which moves nothing, to your matrix: at time t the matrix is (1 − t)·I + t·M. The circle of unit arrows turns into an ellipse, and the grid lines stay straight and evenly spaced the whole way. That is what "linear" means. Play runs the morph.</p>
+<div class="card slope">
+  <p class="sentence" id="mSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="morph" viewBox="0 0 400 320" role="img" aria-label="The grid and the unit circle morphing from the identity into the chosen matrix"></svg>
+  <div class="sliders two" id="sliders2"></div>
+  <div class="vplay-row"><button class="primary vplay" id="mPlay">▶ Play: morph from I to M</button><button class="vstep" data-for="mPlay" data-dir="-1" aria-label="Step back">‹</button><button class="vstep" data-for="mPlay" data-dir="1" aria-label="Step forward">›</button><button class="ghost reset2" aria-label="Reset to the starting values">↺ Reset</button></div>
+  <div style="margin-top:12px"><button class="i-btn" data-note="n-morph" aria-label="What the ellipse shows">i</button> <span class="muted" style="font-size:calc(14px * var(--ts))">What do the ellipse's axes mean?</span></div>
+  <div class="i-note" id="n-morph" hidden>
+    <span class="t">The longest and shortest stretch</span>
+    <p>Every matrix sends the unit circle to an ellipse. Its longest radius is the most M can stretch any unit arrow, and its shortest radius is the least. Their product is |det|. Those two numbers are the <b>singular values</b> of M, and they come back in ML as the way to measure how much a layer can blow up or shrink signals, the same problem 3.4 looked at with initialisation.</p>
+  </div>
+</div>
+
+<h2>6 · Theory, in <em>depth</em></h2>
+<p class="muted">Open any card for the full story. Every number in them is computed from your sliders.</p>
+<div class="th-bar"><button class="ghost xall" data-scope="th43">Expand all</button></div>
+<div class="theory" id="th43">
+<details class="th"><summary><b>Why the columns tell the whole story</b><span>Linearity</span></summary>
+<div class="thb">
+<p>Any v is vₓ·e₁ + v_y·e₂. A matrix keeps scaling and adding intact, so M·v = vₓ·(M·e₁) + v_y·(M·e₂). Know where the two basis arrows go and you know where everything goes. Right now the columns are <span class="mono" id="th-cols"></span>.</p>
+</div></details>
+<details class="th"><summary><b>Rows: the dot-product view</b><span>What a layer computes</span></summary>
+<div class="thb">
+<p>The same answer, one row at a time: the first component of M·v is (a, b) · v, the second is (c, d) · v. In a neural layer each row is one neuron's weight vector, so a layer of 16 neurons is a 16-row matrix and M·x is 16 dot products at once: <span class="mono" id="th-rows"></span>.</p>
+</div></details>
+<details class="th"><summary><b>The determinant is area</b><span>Stretch, flip, squash</span></summary>
+<div class="thb">
+<p>The unit square goes to the parallelogram spanned by the columns, and its area is |ad − bc| = <span class="mono" id="th-det"></span>. Every other shape's area is scaled by the same factor. A negative determinant means the plane was flipped over, like a mirror: going from e₁ to e₂ turns the other way. A zero determinant means the plane was squashed onto a line or a point, and no matrix can undo that, since many points landed on the same spot.</p>
+</div></details>
+<details class="th"><summary><b>A gallery of matrices</b><span>Scale, rotate, shear, mirror</span></summary>
+<div class="thb">
+<ul class="tight">
+  <li><b>[[2, 0], [0, 0.5]]</b>: stretch x by 2, squash y by half. det 1.</li>
+  <li><b>[[cos θ, −sin θ], [sin θ, cos θ]]</b>: rotate by θ. det 1, lengths kept.</li>
+  <li><b>[[1, k], [0, 1]]</b>: shear. e₁ stays, e₂ leans over by k. det 1.</li>
+  <li><b>[[−1, 0], [0, 1]]</b>: mirror in the y axis. det −1.</li>
+  <li><b>[[1, 1], [1, 1]]</b>: squash onto the line y = x. det 0.</li>
+</ul>
+</div></details>
+<details class="th"><summary><b>Two matrices in a row</b><span>Matrix multiplication is composition</span></summary>
+<div class="thb">
+<p>Apply B, then A: A·(B·v) = (A·B)·v. Matrix multiplication is defined so that the product is "do B, then A" as one matrix. The order matters: rotating and then stretching along x is not the same as stretching and then rotating. A deep network without activations is a chain of matrices, so it collapses to a single matrix, which is why the activation in between is essential (4.5).</p>
+</div></details>
+<details class="th"><summary><b>Linear versus affine</b><span>Where the bias fits</span></summary>
+<div class="thb">
+<p>A matrix always keeps the origin fixed. A layer computes W·x + b, which also shifts everything by b: that is an <b>affine</b> map. Lines still stay straight and parallel. Only the activation function bends them.</p>
+</div></details>
+</div>
+
+<h2>7 · Step by step, in <em>words</em></h2>
+<ol id="walk" class="walk"></ol>
+
+<h2>8 · The Power BI / SQL <em>bridge</em></h2>
+<p>Store the matrix in long form, one row per (row, column, value), and the vector as (column, value). Then M·v is a join on the column index and a SUM grouped by the row index: every output component is one row's dot product.</p>
+<div class="bridge">
+  <pre><span class="c">-- SQL: M·v as a join and a GROUP BY</span>
+SELECT m.row_idx, SUM(m.value * v.value) AS mv
+FROM matrix_m m
+JOIN vector_v v ON v.idx = m.col_idx
+GROUP BY m.row_idx;</pre>
+  <pre><span class="c">-- DAX: one output component per row of M</span>
+Mv = SUMX ( FILTER ( M, M[row] = SELECTEDVALUE ( Rows[row] ) ),
+            M[value] * LOOKUPVALUE ( V[value], V[idx], M[col] ) )
+-- here M·v = <span id="dmv"></span></pre>
+</div>
+<p class="muted" style="margin-top:10px">The determinant is <b class="mono" id="bridgez"></b>, the same as the terminal.</p>
+
+<h2>9 · Common <em>mistakes</em></h2>
+<ul class="tight">
+  <li><b>Reading the rows as where e₁ and e₂ land.</b> It is the columns. The rows are the dot-product view.</li>
+  <li><b>Assuming A·B = B·A.</b> Order matters for matrices. Try a rotation and a stretch in both orders.</li>
+  <li><b>Using * for matrix times vector.</b> In NumPy, M * v multiplies element by element (with broadcasting, 4.4). M @ v is the matrix product.</li>
+</ul>
+
+<h2>10 · Where this shows up in <em>ML</em></h2>
+<ul class="tight">
+  <li><b>Every dense layer</b> is a matrix: W·x moves the input space, then the activation bends it.</li>
+  <li><b>Data augmentation</b> rotates, shears and flips images with exactly these 2×2 matrices on the pixel coordinates.</li>
+  <li><b>PCA</b> finds the matrix that rotates the data so its spread lines up with the axes, the stretch directions of section 5.</li>
+</ul>
+
+<h2>11 · Practice <em>problems</em></h2>
+<div id="probs"></div>
+
+<h2>12 · Interview <em>questions</em></h2>
+<details><summary>What does it mean if a weight matrix has determinant 0, or is close to it?</summary><div class="ans">The matrix squashes the space onto a lower-dimensional one: different inputs land on the same output, so information is lost and the matrix cannot be inverted. Near zero means some directions are shrunk almost to nothing, so solving with it is numerically unstable: tiny input changes cause huge changes in the solution. In practice you look at the singular values rather than the determinant, since the determinant also depends on the size: a 1000×1000 matrix with all singular values 0.99 has a determinant near 0.00004 but is perfectly well behaved.</div></details>
+<details><summary>Why does the order of matrix multiplication matter? Give an example.</summary><div class="ans">A·B means "apply B, then A", and different orders give different maps. Take R, a 90° rotation, and S = [[2, 0], [0, 1]], a stretch along x. S·R first rotates e₁ to (0, 1) and then stretches x, so e₁ ends at (0, 1). R·S first stretches e₁ to (2, 0) and then rotates it to (0, 2). Same two matrices, different results, so S·R ≠ R·S.</div></details>
+
+<h2>13 · <em>Recap</em></h2>
+<ul class="tight">
+  <li>A matrix's columns are where e₁ and e₂ land, and every vector follows: M·v = vₓ·col₁ + v_y·col₂.</li>
+  <li>The same M·v is the rows dotted with v, which is what a layer of neurons computes.</li>
+  <li>det = ad − bc scales area. Negative flips, zero squashes. Next: what shapes must match to multiply whole batches at once.</li>
+</ul>
+
+<nav class="lnav" id="lnav" aria-label="Lesson navigation"></nav>
+</div>
+
+<script src="../roadmap.js"></script>
+<script src="../assets/lab.js"></script>
+<script>
+const { py, show, r1, tok: T } = GA;
+const START = { a: 1.2, b: 0.6, vx: 1.0, c: -0.4, d: 1.0, vy: 1.0 };
+const S = { ...START };
+const KEYS = ['a', 'b', 'c', 'd', 'vx', 'vy'];
+const CA = '#ffc53d', CB = '#70b8ff', CC = '#d19dff', CW = '#edeef0';
+const d2 = v => show(v, 2), d4 = v => show(v, 4);
+const pair = u => `(${d2(u[0])}, ${d2(u[1])})`;
+const mv = (m, v) => [0 + m[0][0] * v[0] + m[0][1] * v[1], 0 + m[1][0] * v[0] + m[1][1] * v[1]];   // numpy matmul: each row from +0
+function compute() {
+  const M = [[S.a, S.b], [S.c, S.d]], v = [S.vx, S.vy];
+  const c1 = mv(M, [1.0, 0.0]), c2 = mv(M, [0.0, 1.0]), Mv = mv(M, v);
+  const combo = [v[0] * M[0][0] + v[1] * M[0][1], v[0] * M[1][0] + v[1] * M[1][1]];
+  const rows = [0 + M[0][0] * v[0] + M[0][1] * v[1], 0 + M[1][0] * v[0] + M[1][1] * v[1]];
+  const det = M[0][0] * M[1][1] - M[0][1] * M[1][0];
+  return { M, v, c1, c2, Mv, combo, rows, det };
+}
+const LAST = 6;
+const kNow = () => (K.live() ? S.step : LAST);
+
+// ---------- the picture ----------
+const svg = document.getElementById('viz');
+const CX = 205, CY = 200, HALF = 182, f1 = v => v.toFixed(1);
+let RG = 3;
+const P = (x, y) => [CX + x / RG * HALF, CY - y / RG * HALF];
+const nice = m => [1.5, 2, 3, 4, 5, 6, 8].find(r => r >= m * 1.08) || 8;
+function arrow(x0, y0, x1, y1, col, { w = 3.5, op = 1, dash = '', cls = '' } = {}, toP = P) {
+  const [X0, Y0] = toP(x0, y0), [X1, Y1] = toP(x1, y1), dx = X1 - X0, dy = Y1 - Y0, L = Math.hypot(dx, dy);
+  if (L < 3) return `<circle${cls} cx="${f1(X1)}" cy="${f1(Y1)}" r="5" fill="${col}" opacity="${op}"/>`;
+  const ux = dx / L, uy = dy / L, hl = Math.min(15, L * 0.45), hw = hl * 0.5, bx = X1 - ux * hl, by = Y1 - uy * hl;
+  return `<g${cls} opacity="${op}"><line x1="${f1(X0)}" y1="${f1(Y0)}" x2="${f1(bx)}" y2="${f1(by)}" stroke="${col}" stroke-width="${w}" stroke-linecap="round"${dash ? ` stroke-dasharray="${dash}"` : ''}/><polygon points="${f1(X1)},${f1(Y1)} ${f1(bx - uy * hw)},${f1(by + ux * hw)} ${f1(bx + uy * hw)},${f1(by - ux * hw)}" fill="${col}"/></g>`;
+}
+function tipLabel(x, y, text, col, toP = P) {
+  const [X, Y] = toP(x, y), [X0, Y0] = toP(0, 0), L = Math.hypot(X - X0, Y - Y0) || 1;
+  return `<text class="elab" x="${f1(X + (X - X0) / L * 20)}" y="${f1(Y + (Y - Y0) / L * 20 + 5)}" text-anchor="middle" style="fill:${col}">${text}</text>`;
+}
+function gridLines(M, G, toP, col, w, op) {   // the images of the lines x = i and y = i
+  let h = '';
+  for (let i = -G; i <= G; i++) for (const [p0, p1] of [[[i, -G], [i, G]], [[-G, i], [G, i]]]) {
+    const [x0, y0] = toP(...mv(M, p0)), [x1, y1] = toP(...mv(M, p1));
+    h += `<line x1="${f1(x0)}" y1="${f1(y0)}" x2="${f1(x1)}" y2="${f1(y1)}" stroke="${col}" stroke-width="${i === 0 ? w * 1.8 : w}" opacity="${op}"/>`;
+  }
+  return h;
+}
+const poly = (pts, toP) => pts.map(p => toP(...p).map(f1).join(',')).join(' ');
+const pop = (st, i = 0) => (S.fresh === st ? ` class="pop" style="animation-delay:${i * 90}ms"` : '');
+function draw(R) {
+  const H = S.predicting, s = kNow(), F = S.focus, op = k => (F === null || F === k ? 1 : 0.2);
+  const g = S.ghost && !H && !K.live() && S.ghost.det !== R.det ? S.ghost : null;
+  RG = nice(Math.max(1.5, ...[R.c1, R.c2, R.v, R.Mv, [R.c1[0] + R.c2[0], R.c1[1] + R.c2[1]]].flat().map(Math.abs)));
+  let h = `<defs><clipPath id="cp"><rect x="${CX - HALF}" y="${CY - HALF}" width="${2 * HALF}" height="${2 * HALF}"/></clipPath></defs><g clip-path="url(#cp)">`;
+  h += gridLines([[1, 0], [0, 1]], RG, P, '#5a6169', 1, 0.35);
+  if (s >= 3) h += `<g${pop(3)}>${gridLines(R.M, 2 * RG, P, CC, 1.2, 0.5)}</g>`;
+  const sq = [[0, 0], R.c1, [R.c1[0] + R.c2[0], R.c1[1] + R.c2[1]], R.c2];
+  if (g) h += `<polygon points="${poly(g.sq, P)}" fill="none" stroke="${CC}" stroke-width="2" stroke-dasharray="6 5" opacity=".6"/>`;
+  h += `<polygon points="${poly([[0, 0], [1, 0], [1, 1], [0, 1]], P)}" fill="#edeef0" opacity=".07" stroke="#b0b4ba" stroke-dasharray="3 4"/>`;
+  if (s >= 3) h += `<polygon${pop(3)} points="${poly(sq, P)}" fill="${CC}" fill-opacity="${H ? 0 : s === 6 ? 0.42 : 0.22}" stroke="${CC}" stroke-width="2"/>`;
+  h += `</g>`;
+  h += `<line class="ax" x1="${CX - HALF}" x2="${CX + HALF}" y1="${CY}" y2="${CY}" opacity=".6"/><line class="ax" x1="${CX}" x2="${CX}" y1="${CY - HALF}" y2="${CY + HALF}" opacity=".6"/>`;
+  h += `<text class="tk" x="${CX + HALF - 2}" y="${CY + 18}" text-anchor="end">${RG}</text><text class="tk" x="${CX + 8}" y="${CY - HALF + 14}">${RG}</text>`;
+  // basis arrows and where they land
+  h += arrow(0, 0, 1, 0, CA, { w: 2, op: s >= 1 ? 0.35 : 1, dash: s >= 1 ? '4 4' : '' }) + arrow(0, 0, 0, 1, CB, { w: 2, op: s >= 2 ? 0.35 : 1, dash: s >= 2 ? '4 4' : '' });
+  if (s === 0) h += tipLabel(1, 0, 'e₁', CA) + tipLabel(0, 1, 'e₂', CB);
+  if (s >= 1) h += arrow(0, 0, R.c1[0], R.c1[1], CA, { op: op('c1'), cls: pop(1) }) + tipLabel(R.c1[0], R.c1[1], 'col 1', CA);
+  if (s >= 2) h += arrow(0, 0, R.c2[0], R.c2[1], CB, { op: op('c2'), cls: pop(2) }) + tipLabel(R.c2[0], R.c2[1], 'col 2', CB);
+  // v and where it lands, built from the columns
+  if (s >= 4) {
+    const p1 = [R.v[0] * R.c1[0], R.v[0] * R.c1[1]];
+    h += arrow(0, 0, R.v[0], R.v[1], CW, { w: 2, op: 0.5 * op('v'), dash: '5 5' }) + `<text class="elab" x="${f1(P(R.v[0] / 2, R.v[1] / 2)[0] + 12)}" y="${f1(P(R.v[0] / 2, R.v[1] / 2)[1] - 8)}" style="fill:#b0b4ba">v</text>`;
+    h += `<g${pop(4)}>` + arrow(0, 0, p1[0], p1[1], CA, { w: 2.5, op: 0.75 * op('mv') }) + arrow(p1[0], p1[1], R.Mv[0], R.Mv[1], CB, { w: 2.5, op: 0.75 * op('mv') }) + `</g>`;
+  }
+  if (s >= 5) h += arrow(0, 0, R.Mv[0], R.Mv[1], CW, { w: 4, op: op('mv'), cls: pop(5) }) + tipLabel(R.Mv[0], R.Mv[1], 'M·v', CW);
+  for (const [u, col] of [[R.c1, CA], [R.c2, CB]]) if (s >= 1) { const [x, y] = P(u[0], u[1]); h += `<circle cx="${f1(x)}" cy="${f1(y)}" r="8" fill="none" stroke="${col}" stroke-width="1.5" opacity=".55"/>`; }
+  h += drawRight(R, s, H);
+  svg.innerHTML = h;
+  document.getElementById('ro1').textContent = K.hide(5) ? '?' : pair(R.Mv);
+  document.getElementById('ro2').textContent = K.hide(6) ? '?' : d2(Math.abs(R.det));
+  document.getElementById('ro3').textContent = K.hide(6) ? '?' : d4(R.det);
+  const gEl = document.getElementById('ro3G'), gt = g ? 'was ' + d4(g.det) : '';
+  gEl.textContent = gt; gEl.classList.remove('ghost-t'); void gEl.offsetWidth; if (gt) gEl.classList.add('ghost-t');
+  renderMath(R); renderTable(R); renderWalk(R); renderMorph(); renderProblems(); renderTheory(R);
+  for (const sl of sliders) sl.sync();
+}
+// right half: the matrix written out, the row dot products, and the area
+function drawRight(R, s, H) {
+  const x0 = 470;
+  const br = (x, y, w, hgt) => `<path d="M${x + 8} ${y} h-8 v${hgt} h8 M${x + w - 8} ${y} h8 v${hgt} h-8" fill="none" stroke="#b0b4ba" stroke-width="1.6"/>`;
+  const cell = (x, y, v, col, st) => `<text class="elab" x="${x}" y="${y}" text-anchor="middle" style="fill:${s >= st ? col : '#5a6169'}">${d2(v)}</text>`;
+  let h = `<text class="lab-t" x="${x0 - 10}" y="26">M · v</text>`;
+  h += br(x0, 44, 136, 64) + cell(x0 + 38, 70, R.M[0][0], CA, 1) + cell(x0 + 98, 70, R.M[0][1], CB, 2) + cell(x0 + 38, 100, R.M[1][0], CA, 1) + cell(x0 + 98, 100, R.M[1][1], CB, 2);
+  if (s >= 4) {
+    h += `<g${pop(4)}>${br(x0 + 150, 44, 70, 64)}${cell(x0 + 185, 70, R.v[0], CW, 4)}${cell(x0 + 185, 100, R.v[1], CW, 4)}<text class="elab" x="${x0 + 236}" y="86" text-anchor="middle" style="fill:#b0b4ba">=</text></g>`;
+    if (s >= 5) h += `<g${pop(5)}>${br(x0 + 252, 44, 78, 64)}${cell(x0 + 291, 70, R.Mv[0], CC, 5)}${cell(x0 + 291, 100, R.Mv[1], CC, 5)}</g>`;
+  }
+  if (s >= 5) {
+    h += `<text class="lab-t" x="${x0 - 10}" y="150">rows dot v</text>`;
+    [0, 1].forEach(i => { h += `<text${pop(5, i)} class="tk" x="${x0}" y="${176 + i * 26}">row ${i + 1}: ${d2(R.M[i][0])}×${d2(R.v[0])} + ${d2(R.M[i][1])}×${d2(R.v[1])} = ${d2(R.rows[i])}</text>`; });
+  }
+  h += `<text class="lab-t" x="${x0 - 10}" y="252">area</text>`;
+  if (s >= 3) {
+    const U = 44, side = Math.min(118, U * Math.sqrt(Math.abs(R.det))), yb = 372;
+    h += `<rect x="${x0}" y="${yb - U}" width="${U}" height="${U}" fill="none" stroke="#b0b4ba" stroke-dasharray="3 4"/><text class="tk" x="${x0 + U / 2}" y="${yb + 18}" text-anchor="middle">1</text>`;
+    if (!H && s >= 6) h += `<rect${pop(6)} x="${x0 + 80}" y="${f1(yb - side)}" width="${f1(Math.max(1, side))}" height="${f1(Math.max(1, side))}" fill="${CC}" opacity=".5" stroke="${CC}"/><text class="tk" x="${f1(x0 + 80 + side / 2)}" y="${yb + 18}" text-anchor="middle">${d2(Math.abs(R.det))}</text>`;
+    if (!H && s >= 6) h += `<text class="tk" x="${x0 + 210}" y="${yb - 40}">det = ad − bc</text><text class="tk" x="${x0 + 210}" y="${yb - 18}" style="fill:${R.det < 0 ? '#ff9592' : R.det === 0 ? '#ff9592' : '#b0b4ba'}">= ${d4(R.det)}${R.det < 0 ? ', flipped' : R.det === 0 ? ', squashed' : ''}</text>`;
+  }
+  return h;
+}
+(function drag() {
+  let on = null;
+  const toXY = e => { const pt = svg.createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY; const q = pt.matrixTransform(svg.getScreenCTM().inverse()); return { x: (q.x - CX) / HALF * RG, y: (CY - q.y) / HALF * RG, sx: q.x }; };
+  const clamp = v => Math.max(-2, Math.min(2, r1(v)));
+  svg.addEventListener('pointerdown', e => {
+    const p = toXY(e); if (p.sx > 430) return;
+    on = Math.hypot(p.x - S.a, p.y - S.c) <= Math.hypot(p.x - S.b, p.y - S.d) ? 1 : 2; svg.setPointerCapture(e.pointerId); move(e);
+  });
+  function move(e) {
+    const p = toXY(e), x = clamp(p.x), y = clamp(p.y), [kx, ky] = on === 1 ? ['a', 'c'] : ['b', 'd'];
+    if (S[kx] !== x || S[ky] !== y) { K.markGhost(); S[kx] = x; S[ky] = y; K.changed(); }
+  }
+  svg.addEventListener('pointermove', e => { if (on) move(e); });
+  svg.addEventListener('pointerup', () => { on = null; });
+})();
+
+function renderMath(R) {
+  const q = (st, v) => (K.hide(st) ? '?' : v);
+  const tap = (f, col, txt) => `<span class="tm tap" data-f="${f}" role="button" tabindex="0" style="color:${col}">${txt}</span>`;
+  document.getElementById('math').innerHTML = `<div class="cap"><span>The math · step ${kNow() + 1} of 7</span><span>M = [[${d2(S.a)}, ${d2(S.b)}], [${d2(S.c)}, ${d2(S.d)}]]</span></div>` +
+    `<div class="row">${tap('c1', CA, 'col 1')} = M·e₁ = ${q(1, pair(R.c1))},  ${tap('c2', CB, 'col 2')} = M·e₂ = ${q(2, pair(R.c2))}</div>` +
+    `<div class="row">${tap('mv', CC, 'M·v')} = ${d2(S.vx)}·col 1 + ${d2(S.vy)}·col 2 = ${q(4, pair(R.combo))}</div>` +
+    `<div class="row">rows: (${q(5, d2(R.rows[0]))}, ${q(5, d2(R.rows[1]))}),  ${tap('v', CW, 'v')} = ${pair(R.v)}</div>` +
+    `<div class="row res">det = ${d2(S.a)}×${d2(S.d)} − ${d2(S.b)}×${d2(S.c)} = <span class="tm hl" id="mathz">${q(6, d4(R.det))}</span></div>`;
+}
+function kind(R) {
+  if (R.det === 0) return 'it squashes the plane onto a line';
+  if (Math.abs(R.det - 1) < 1e-9 && Math.abs(R.M[0][0] - R.M[1][1]) < 1e-9 && Math.abs(R.M[0][1] + R.M[1][0]) < 1e-9) return 'a pure rotation: areas and lengths kept';
+  return R.det < 0 ? `it flips the plane over and scales areas by ${d2(-R.det)}` : `it scales areas by ${d2(R.det)}`;
+}
+function sentence(R) {
+  const n = v => `<span class="n">${v}</span>`, F = S.focus;
+  if (S.predicting) return `Your turn: M = [[${n(d2(S.a))}, ${n(d2(S.b))}], [${n(d2(S.c))}, ${n(d2(S.d))}]]. What is <mark>det</mark> = ad − bc?`;
+  if (F === 'c1') return `<mark>Column 1</mark> = ${n(pair(R.c1))}: where the arrow (1, 0) lands.`;
+  if (F === 'c2') return `<mark>Column 2</mark> = ${n(pair(R.c2))}: where the arrow (0, 1) lands.`;
+  if (F === 'v') return `<mark>v</mark> = ${n(pair(R.v))}: ${n(d2(S.vx))} of e₁ plus ${n(d2(S.vy))} of e₂, before M moves it.`;
+  if (F === 'mv') return `<mark>M·v</mark> = ${n(d2(S.vx))}·col 1 + ${n(d2(S.vy))}·col 2 = ${n(pair(R.Mv))}: the same mix, of the new arrows.`;
+  if (K.live()) {
+    const st = S.step;
+    if (st === 0) return `The plain grid, built from <mark>e₁</mark> = (1, 0) and <mark>e₂</mark> = (0, 1).`;
+    if (st === 1) return `M sends e₁ to its <mark>first column</mark>: ${n(pair(R.c1))}.`;
+    if (st === 2) return `And e₂ to its <mark>second column</mark>: ${n(pair(R.c2))}.`;
+    if (st === 3) return `The whole <mark>grid follows</mark>: lines stay straight, parallel and evenly spaced.`;
+    if (st === 4) return `v = ${n(pair(R.v))} lands on the same <mark>mix</mark> of the new arrows: ${n(d2(S.vx))}·col 1 + ${n(d2(S.vy))}·col 2.`;
+    if (st === 5) return `Row by row gives the same point: <mark>M·v</mark> = ${n(pair(R.Mv))}.`;
+  }
+  return `The unit square becomes a parallelogram of area ${n(d2(Math.abs(R.det)))}: <mark>det</mark> = ${n(d4(R.det))}, so ${kind(R)}.`;
+}
+const STEPS = [
+  ['The grid', 'Every point is a mix of e₁ = (1, 0) and e₂ = (0, 1).', R => [['e₁ (1.00, 0.00)', 'pos'], ['e₂ (0.00, 1.00)', 'blue']]],
+  ['First column', 'M·e₁ picks out the first column: (a, c).', R => [[`col 1 ${pair(R.c1)}`, 'pos']]],
+  ['Second column', 'M·e₂ picks out the second column: (b, d).', R => [[`col 2 ${pair(R.c2)}`, 'blue']]],
+  ['Everything follows', 'The grid is rebuilt from the new arrows. The unit square becomes the purple parallelogram.', R => [[`col 1 ${pair(R.c1)}`, 'pos'], [`col 2 ${pair(R.c2)}`, 'blue']]],
+  ['A vector', () => `v = ${pair([S.vx, S.vy])} is ${d2(S.vx)}·e₁ + ${d2(S.vy)}·e₂, so it lands on ${d2(S.vx)}·col 1 + ${d2(S.vy)}·col 2.`, R => [[`v ${pair(R.v)}`, ''], [`lands on ${pair(R.combo)}`, 'big']]],
+  ['Rows dot v', 'Each component of M·v is one row of M dotted with v. Same point.', R => [[`row 1 · v ${d2(R.rows[0])}`, 'pos'], [`row 2 · v ${d2(R.rows[1])}`, 'pos']]],
+  ['Area', 'det = ad − bc: the area of the parallelogram, negative if the plane flipped.', R => [[`det ${d4(R.det)}`, 'big'], [`area × ${d2(Math.abs(R.det))}`, '']]],
+];
+
+// ---------- code + terminal ----------
+const num = (v, dg = 1) => T(v < 0 ? 'nu neg' : 'nu', v.toFixed(dg));
+function codeLines() {
+  return [
+    [T('k', 'import'), T('', ' numpy '), T('k', 'as'), T('', ' np')],
+    [],
+    [T('', 'M = np.'), T('f', 'array'), T('', '([['), num(S.a), T('', ', '), num(S.b), T('', '],')],
+    [T('', '              ['), num(S.c), T('', ', '), num(S.d), T('', ']])')],
+    [T('', 'v = np.'), T('f', 'array'), T('', '(['), num(S.vx), T('', ', '), num(S.vy), T('', '])')],
+    [],
+    [T('k', 'def'), T('f', ' show'), T('', '(name, u):')],
+    [T('', '    '), T('f', 'print'), T('', '('), T('s', 'f"{name:<8} = ({u[0]:.2f}, {u[1]:.2f})"'), T('', ')')],
+    [],
+    [T('f', 'show'), T('', '('), T('s', '"M @ e1"'), T('', ', M @ np.'), T('f', 'array'), T('', '(['), T('nu', '1.0'), T('', ', '), T('nu', '0.0'), T('', ']))'), T('c', '  # column 1')],
+    [T('f', 'show'), T('', '('), T('s', '"M @ e2"'), T('', ', M @ np.'), T('f', 'array'), T('', '(['), T('nu', '0.0'), T('', ', '), T('nu', '1.0'), T('', ']))'), T('c', '  # column 2')],
+    [T('f', 'show'), T('', '('), T('s', '"M @ v"'), T('', ', M @ v)')],
+    [T('', 'combo = v['), T('nu', '0'), T('', '] * M[:, '), T('nu', '0'), T('', '] + v['), T('nu', '1'), T('', '] * M[:, '), T('nu', '1'), T('', ']'), T('c', '  # mix of the columns')],
+    [T('f', 'show'), T('', '('), T('s', '"columns"'), T('', ', combo)')],
+    [T('', 'rows = np.'), T('f', 'array'), T('', '([M['), T('nu', '0'), T('', '] @ v, M['), T('nu', '1'), T('', '] @ v])'), T('c', '  # row dot v')],
+    [T('f', 'show'), T('', '('), T('s', '"rows"'), T('', ', rows)')],
+    [T('', 'det = M['), T('nu', '0'), T('', ', '), T('nu', '0'), T('', '] * M['), T('nu', '1'), T('', ', '), T('nu', '1'), T('', '] - M['), T('nu', '0'), T('', ', '), T('nu', '1'), T('', '] * M['), T('nu', '1'), T('', ', '), T('nu', '0'), T('', ']')],
+    [T('f', 'print'), T('', '('), T('s', 'f"{\'det\':<8} = {det:.4f}"'), T('', ')')],
+  ];
+}
+const line = (name, u) => `${name.padEnd(8)} = (${py(u[0], 2)}, ${py(u[1], 2)})`;
+function output(R) { return [line('M @ e1', R.c1), line('M @ e2', R.c2), line('M @ v', R.Mv), line('columns', R.combo), line('rows', R.rows), `${'det'.padEnd(8)} = ${py(R.det, 4)}`]; }
+
+function renderTable(R) {
+  const F = S.focus, q = (st, v) => (K.hide(st) ? '?' : v);
+  const rows = [['c1', 'e₁ → col 1', CA, [1, 0], R.c1, 1], ['c2', 'e₂ → col 2', CB, [0, 1], R.c2, 2], ['v', 'v', CW, R.v, R.v, 0], ['mv', 'v → M·v', CC, R.v, R.Mv, 5]];
+  document.getElementById('tbl').innerHTML = `<tr><th>arrow</th><th>before</th><th>after</th></tr>` +
+    rows.map(([k, nm, col, b, a, st]) => `<tr data-f="${k}"${F === k ? ' class="focus"' : ''} style="cursor:pointer"><td style="color:${col}">${nm}</td><td>${pair(b)}</td><td>${q(st, pair(a))}</td></tr>`).join('') +
+    `<tr><td>area</td><td>1.00</td><td id="tblz">${q(6, d4(R.det))}</td></tr>`;
+  document.getElementById('dmv').textContent = K.hide(5) ? '?' : pair(R.Mv);
+  document.getElementById('bridgez').textContent = K.hide(6) ? '?' : d4(R.det);
+}
+function renderWalk(R) {
+  const el = document.getElementById('walk');
+  if (S.predicting) { el.innerHTML = '<li class="muted">Hidden while you predict. Press Reveal in the lab.</li>'; return; }
+  el.innerHTML = `<li>The first column <span class="mono">${pair(R.c1)}</span> is where e₁ lands, the second <span class="mono">${pair(R.c2)}</span> is where e₂ lands.</li>` +
+    `<li>v = <span class="mono">${pair(R.v)}</span> lands on <span class="mono">${d2(S.vx)} × ${pair(R.c1)} + ${d2(S.vy)} × ${pair(R.c2)} = ${pair(R.combo)}</span>.</li>` +
+    `<li>Row by row: <span class="mono">${d2(S.a)}×${d2(S.vx)} + ${d2(S.b)}×${d2(S.vy)} = ${d2(R.rows[0])}</span> and <span class="mono">${d2(S.c)}×${d2(S.vx)} + ${d2(S.d)}×${d2(S.vy)} = ${d2(R.rows[1])}</span>.</li>` +
+    `<li>det = <span class="mono">${d2(S.a)}×${d2(S.d)} − ${d2(S.b)}×${d2(S.c)} = ${d4(R.det)}</span>: ${kind(R)}.</li>`;
+}
+
+// ---------- section 5: morph from the identity ----------
+const mvEl = document.getElementById('morph');
+const S2 = { i: 20 };
+function renderMorph() {
+  const t = S2.i / 20, M = [[1 - t + t * S.a, t * S.b], [t * S.c, 1 - t + t * S.d]], det = M[0][0] * M[1][1] - M[0][1] * M[1][0];
+  const cx = 200, cy = 160, hf = 146, RR = 3, Q = (x, y) => [cx + x / RR * hf, cy - y / RR * hf];
+  let h = `<defs><clipPath id="cm"><rect x="${cx - hf}" y="${cy - hf}" width="${2 * hf}" height="${2 * hf}"/></clipPath></defs><g clip-path="url(#cm)">`;
+  h += gridLines([[1, 0], [0, 1]], 3, Q, '#5a6169', 1, 0.3) + gridLines(M, 6, Q, CC, 1, 0.45);
+  let p = ''; for (let k = 0; k <= 48; k++) { const a = k / 48 * 2 * Math.PI, [x, y] = Q(...mv(M, [Math.cos(a), Math.sin(a)])); p += `${k ? 'L' : 'M'}${f1(x)} ${f1(y)}`; }
+  h += `<path d="${p}" fill="${CC}" fill-opacity=".15" stroke="${CW}" stroke-width="2"/>`;
+  for (let k = 0; k < 12; k++) { const a = k / 12 * 2 * Math.PI, e = mv(M, [Math.cos(a), Math.sin(a)]); h += arrow(0, 0, e[0], e[1], '#b0b4ba', { w: 1.2, op: 0.5 }, Q); }
+  h += `</g>` + arrow(0, 0, M[0][0], M[1][0], CA, { w: 3 }, Q) + arrow(0, 0, M[0][1], M[1][1], CB, { w: 3 }, Q);
+  mvEl.innerHTML = h;
+  const n = v => `<span class="n">${v}</span>`;
+  document.getElementById('mSentence').innerHTML = `t = ${n(show(t, 2))}: the circle has become an ellipse of area ${n(d2(Math.abs(det)))} × π. ${t === 0 ? 'At t = 0 nothing has moved.' : det < 0 ? 'The plane has <mark class="neg">flipped</mark>: det went through 0 on the way.' : 'Lines stay <mark>straight</mark> the whole way.'}`;
+}
+GA.stepper('mPlay', { ms: 5000, steps: 20, frame: t => { S2.i = Math.round(t * 20); renderMorph(); }, end: () => {}, note: () => {
+  const t = S2.i / 20, M = [[1 - t + t * S.a, t * S.b], [t * S.c, 1 - t + t * S.d]], det = M[0][0] * M[1][1] - M[0][1] * M[1][0];
+  return { title: `t = ${show(t, 2)}`, rows: [['t', t, 2], ['det at t', det, 4, 'mse'], ['col 1 x', M[0][0], 2], ['col 2 y', M[1][1], 2]],
+    text: 'Each step moves the matrix a twentieth of the way from I to M. det changes smoothly, and passes through 0 only if the plane is about to flip.' };
+} });
+
+// ---------- practice ----------
+function renderProblems() {
+  const probs = document.getElementById('probs');
+  if (probs.dataset.built) return;
+  probs.dataset.built = '1';
+  probs.innerHTML = `
+  <div class="prob"><div class="tag">By hand</div>
+    <p>M = [[2, 1], [0, 3]] and v = (1, −1). Find where e₁ and e₂ land, M·v, and det M.</p>
+    <details><summary>Answer</summary><div class="ans">e₁ → (2, 0), e₂ → (1, 3). M·v = 1·(2, 0) − 1·(1, 3) = (1, −3). Row by row: 2 − 1 = 1 and 0 − 3 = −3. det = 2·3 − 1·0 = 6.</div></details></div>
+  <div class="prob"><div class="tag">Slider challenge</div>
+    <p>Make a matrix with det = 0 where neither column is zero. Predict what the purple grid will look like first.</p>
+    <details><summary>Answer</summary><div class="ans">Make one column a multiple of the other, for example a = 1, c = 0.5, b = 2, d = 1. Then ad − bc = 1 − 1 = 0, and the whole plane is squashed onto the line through (1, 0.5).</div></details></div>
+  <div class="prob"><div class="tag">Read the picture</div>
+    <p>In the lab the amber column arrow is to the left of the blue one when you turn from amber to blue the short way. What is the sign of det?</p>
+    <details><summary>Answer</summary><div class="ans">Negative. For e₁ and e₂, turning from e₁ to e₂ the short way is anticlockwise. If the turn from column 1 to column 2 is clockwise, the plane has been flipped, and det &lt; 0.</div></details></div>
+  <div class="prob"><div class="tag">Code reading</div>
+    <p>What do these print?</p>
+    <pre>M = np.array([[1.0, 2.0], [3.0, 4.0]])
+print(M[:, 1])
+print(M[1])
+print(M @ np.array([1.0, 1.0]))</pre>
+    <details><summary>Answer</summary><div class="ans"><code>[2. 4.]</code> (the second column), <code>[3. 4.]</code> (the second row), and <code>[3. 7.]</code> (the sum of the two columns, which is where (1, 1) lands).</div></details></div>
+  <div class="prob"><div class="tag">ML</div>
+    <p>A layer has weights W with shape (3, 2): 3 neurons, 2 inputs. Which part of W says where the input (1, 0) lands, and how many numbers is that?</p>
+    <details><summary>Answer</summary><div class="ans">The first column of W, with 3 numbers: the layer maps the 2D input plane into 3D, and (1, 0) lands on column 1. Each of the 3 rows is one neuron's weights.</div></details></div>
+  <div class="prob"><div class="tag">GenAI</div>
+    <p>LoRA fine-tuning adds a matrix B·A to a big weight matrix, where B has shape (4096, 8) and A has shape (8, 4096). What does the product do to space, and why does that save memory?</p>
+    <details><summary>Answer</summary><div class="ans">A squashes the 4096-dimensional input down to 8 numbers, and B maps those back up. So B·A can only move inputs within an 8-dimensional set of directions: its determinant is 0 and most directions are squashed flat. That is enough to adapt the model, and it needs 2 × 4096 × 8 ≈ 65 thousand numbers instead of 4096² ≈ 16.8 million.</div></details></div>`;
+}
+
+function renderTheory(R) {
+  const set = (id, v) => { document.getElementById(id).textContent = v; };
+  set('th-cols', `${pair(R.c1)} and ${pair(R.c2)}`);
+  set('th-rows', `(${d2(S.a)}, ${d2(S.b)}) · v = ${d2(R.rows[0])}, (${d2(S.c)}, ${d2(S.d)}) · v = ${d2(R.rows[1])}`);
+  set('th-det', `|${d4(R.det)}| = ${d4(Math.abs(R.det))}`);
+}
+
+// ---------- sliders + kit ----------
+const sliders = [];
+const box1 = document.getElementById('sliders'), box2 = document.getElementById('sliders2');
+const mk = (box, id, label, lo, hi, step, k, tint = false) => sliders.push(GA.slider({ box, id, label, min: lo, max: hi, step, tint, get: () => S[k], set: v => { S[k] = v; K.changed(); }, before: () => K.markGhost() }));
+const K = GA.labKit({
+  S, id: '4.3', file: 'transform.py', nsteps: 7, compute, draw, sentence, steps: STEPS, stepMs: 1500,
+  summary: R => [[`M·v ${pair(R.Mv)}`, 'big'], [`det ${d4(R.det)}`, 'big']],
+  codeLines, codeHL: { 0: [2, 3], 1: [9], 2: [10], 3: [2, 3], 4: [11, 12, 13], 5: [14, 15], 6: [16, 17] },
+  focusHL: f => ({ c1: [9], c2: [10], v: [4, 11], mv: [11, 12, 13, 14, 15] })[f],
+  output, shown: [0, 1, 2, 2, 4, 5, 6],
+  reset: () => { Object.assign(S, START); S2.i = 20; },
+  atStart: () => KEYS.every(k => S[k] === START[k]),
+  ghost: () => { const R = compute(); return { det: R.det, sq: [[0, 0], R.c1, [R.c1[0] + R.c2[0], R.c1[1] + R.c2[1]], R.c2] }; },
+  snap: () => Object.fromEntries(KEYS.map(k => [k, S[k]])), restore: s => { for (const k of KEYS) S[k] = s[k]; },
+  score: () => [compute().det, 2, 'det', 'Multiply the diagonal a × d, then subtract b × c.'],
+  tol: [0.005, 0.05, 0.2], focusKey: f => f,
+  compare(out) {
+    const v = out.trim().split('\n')[5].split('=').pop().trim(), bad = [];
+    for (const [k, id] of Object.entries({ formula: 'mathz', table: 'tblz', bridge: 'bridgez', 'read-out': 'ro3' })) { const t = document.getElementById(id).textContent.replace('−', '-'); if (t !== '?' && t !== v) bad.push(`${k} shows ${t}, Python says ${v}`); }
+    return bad;
+  },
+});
+mk(box1, 's-a', 'a (top left)', -2, 2, 0.1, 'a', true);
+mk(box1, 's-b', 'b (top right)', -2, 2, 0.1, 'b', true);
+mk(box1, 's-vx', 'v x', -2, 2, 0.1, 'vx', true);
+mk(box1, 's-c', 'c (bottom left)', -2, 2, 0.1, 'c', true);
+mk(box1, 's-d', 'd (bottom right)', -2, 2, 0.1, 'd', true);
+mk(box1, 's-vy', 'v y', -2, 2, 0.1, 'vy', true);
+mk(box2, 's-b-2', 'b (top right)', -2, 2, 0.1, 'b', true);
+mk(box2, 's-c-2', 'c (bottom left)', -2, 2, 0.1, 'c', true);
+K.nudge(() => {
+  const R = compute(), d1 = (S.a + 0.1) * S.d - S.b * S.c, ratio = (d1 - R.det) / 0.1;
+  return `<div class="nrow"><span>det now</span><b>${d4(R.det)}</b></div>
+    <div class="nrow"><span>with a + 0.1</span><b>${d4(d1)}</b></div>
+    <div class="nrow hl"><span>change ÷ 0.1</span><b>${show(ratio, 4)}</b></div>
+    <p>This is the <b>derivative</b> of det with respect to a, and it equals d = ${d2(S.d)}. Making column 1 longer along x adds a strip to the parallelogram whose height is set by column 2's y part, d.</p>`;
+});
+K.breakIt('brkFlat', () => { S.b = S.a; S.d = S.c; }, (A, B) =>
+  `<b>Column 2 = column 1.</b> Both basis arrows land on ${pair(B.c1)}, so the whole plane is squashed onto one line and det = ${d4(B.det)}. Every point on a line across it lands on the same spot, so M cannot be undone.`);
+K.breakIt('brkRot', () => { S.a = 0; S.b = -1; S.c = 1; S.d = 0; }, (A, B) =>
+  `<b>[[0, −1], [1, 0]]: rotate 90°.</b> e₁ goes to (0, 1) and e₂ to (−1, 0). det = ${d4(B.det)}: areas and lengths are kept, the grid just turns.`);
+K.breakIt('brkMirror', () => { S.a = -1; S.b = 0; S.c = 0; S.d = 1; }, (A, B) =>
+  `<b>[[−1, 0], [0, 1]]: mirror.</b> e₁ flips to (−1, 0), e₂ stays. det = ${d4(B.det)}: the same area, but the plane is turned over, like a page.`);
+K.start();
+</script>
+</body>
+</html>
