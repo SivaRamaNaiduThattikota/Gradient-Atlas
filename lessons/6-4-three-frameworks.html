@@ -1,0 +1,677 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>6.4 One network, three frameworks · Gradient Atlas</title>
+<meta name="description" content="The gradients of the digits network from NumPy, TensorFlow and PyTorch, side by side as heatmaps and subtracted cell by cell: identical to nine decimals in float64, visibly different in float32.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <a class="brand" href="../index.html">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 5 Q13 34 24 5" fill="none" stroke="#ffc53d" stroke-width="2.2" stroke-linecap="round"/><circle cx="13" cy="15.6" r="3.4" fill="#edeef0"/></svg>
+    Gradient <em>Atlas</em>
+  </a>
+  <a class="crumb" href="../index.html#map">All lessons ›</a>
+</header>
+
+<section class="hero">
+  <div class="kicker">Part 6 · From NumPy to frameworks</div>
+  <h1>One network, three <em>frameworks</em></h1>
+  <p class="lede">6.2 and 6.3 compared losses. The strongest test of a port is the gradient itself: every one of the network's 1,210 partial derivatives. Here the digits network is trained to the epoch you choose, then NumPy, TensorFlow and PyTorch each compute the gradient of the loss at those exact weights. The output layer's 160 gradients are drawn side by side and subtracted cell by cell. In float64 the difference is nothing at all. Switch to float32, as frameworks normally run, and the differences appear.</p>
+  <div class="meta">
+    <div><b>Time</b><span>25 min</span></div>
+    <div><b>Level</b><span>After 6.3</span></div>
+    <div class="wide"><b>You will be able to</b><span>compare gradients from different implementations, check one with finite differences, and explain why float32 results differ in the last digits</span></div>
+  </div>
+</section>
+
+<h2>1 · <em>Definition</em></h2>
+<div class="card defn">
+  <p>The <b>gradient</b> of the loss is one number per weight: 16 × 64 + 16 for the hidden layer and 10 × 16 + 10 for the output layer, 1,210 in all. Two implementations of a network agree only if they produce the same gradient for the same weights and data.</p>
+  <p>Comparing <b>cell by cell</b> means subtracting the two gradient arrays and looking at the largest absolute difference. A <b>finite-difference check</b> nudges a single weight by a tiny h and compares (L(w + h) − L(w)) / h with that weight's gradient.</p>
+  <p class="muted"><code>max |g_TF − g_NumPy|      (L(w + h) − L(w)) / h ≈ ∂L/∂w</code></p>
+</div>
+
+<h2>2 · Prerequisite <em>check</em></h2>
+<details><summary>From 6.2: why did all three frameworks print the same losses?</summary><div class="ans">Same data, same starting weights, the same operations, all in float64. The libraries add things up in slightly different orders, which only changes digits far beyond the ones printed.</div></details>
+<details><summary>From 6.1: what did the numeric check compare?</summary><div class="ans">The slope (L(w + h) − L(w − h)) / 2h with autograd's gradient for the same weight. The Nudge here does the same for one of the 1,210 gradients.</div></details>
+
+<h2>3 · Every <em>symbol</em>, from scratch</h2>
+<div class="symbols">
+  <div class="sym"><div class="glyph">gW2</div><div><h3>Output-layer gradient</h3><div class="say">say "g W two"</div><p class="muted" style="margin:4px 0 0">10 × 16: ∂L/∂(each weight of the last layer). The heatmaps.</p><div class="bi">a sensitivity matrix</div></div></div>
+  <div class="sym"><div class="glyph">gW1</div><div><h3>Hidden-layer gradient</h3><div class="say">say "g W one"</div><p class="muted" style="margin:4px 0 0">16 × 64 numbers, summarised by their largest and their total size.</p><div class="bi">the bigger sensitivity matrix</div></div></div>
+  <div class="sym"><div class="glyph">|a − b|</div><div><h3>Difference</h3><div class="say">say "absolute difference"</div><p class="muted" style="margin:4px 0 0">How far apart two implementations are for one number.</p><div class="bi">a reconciliation variance</div></div></div>
+  <div class="sym"><div class="glyph">float32</div><div><h3>Single precision</h3><div class="say">say "float thirty-two"</div><p class="muted" style="margin:4px 0 0">About 7 significant digits. Framework default, fast on GPUs.</p><div class="bi">rounding to fewer decimals</div></div></div>
+  <div class="sym"><div class="glyph">float64</div><div><h3>Double precision</h3><div class="say">say "float sixty-four"</div><p class="muted" style="margin:4px 0 0">About 16 significant digits. NumPy's default.</p><div class="bi">full precision</div></div></div>
+  <div class="sym"><div class="glyph">h</div><div><h3>Nudge size</h3><div class="say">say "h"</div><p class="muted" style="margin:4px 0 0">The tiny change used in a finite-difference check.</p><div class="bi">a what-if delta</div></div></div>
+</div>
+
+<h2>4 · The <em>lab</em></h2>
+<p class="muted">Top: the output layer's gradient gW2 from NumPy (live in your browser), TensorFlow and PyTorch (saved from real runs). Amber cells say "lower this weight", blue cells "raise it". Bottom: each framework minus NumPy, cell by cell. Dark means identical to all nine printed decimals. Press › to build the comparison one step at a time.</p>
+
+<div class="lab lab2">
+  <div class="left card">
+    <p class="sentence" id="sentence" aria-live="polite"></p>
+    <div class="stage"><svg class="plot plane viz big" id="viz" style="--voff:470px;--vasp:2.05" viewBox="0 0 820 400" role="img" aria-label="The output-layer gradient from NumPy, TensorFlow and PyTorch as heatmaps, and their differences from NumPy"></svg></div>
+    <div class="fpick" id="fpick" role="group" aria-label="Which framework's code to show"></div>
+    <div class="lossro mini">
+      <div class="mae"><span>NumPy loss</span><b id="ro1"></b></div>
+      <div class="mae"><span>largest difference</span><b id="ro2"></b></div>
+      <div class="mse"><span>sum |gW1|</span><b id="ro3"></b><i id="ro3G"></i></div>
+    </div>
+    <div class="ctrl" style="margin-top:12px">
+      <button class="primary" id="play">Play</button>
+      <button id="prev" aria-label="Previous step">‹</button>
+      <button id="next" aria-label="Next step">›</button>
+      <button id="reset" class="ghost" aria-label="Reset to the starting values">↺ Reset</button>
+      <div class="dots" id="dots"></div>
+    </div>
+    <div class="sliders two" id="sliders" style="margin-top:12px"></div>
+  </div>
+
+  <div class="right"><div class="rin">
+    <div class="math" id="math" aria-label="The loss and gradient summaries from each framework"></div>
+    <div class="stepcard" id="stepCard" aria-live="polite"><div class="sc-h" id="stepHead"></div><div class="sc-b" id="stepBody"></div></div>
+    <details class="allsteps" id="allSteps"><summary>All 7 steps</summary><ol class="steps" id="steps" aria-label="Every step and what it gives"></ol></details>
+    <div class="tools">
+      <div class="tabs" role="tablist">
+        <button role="tab" class="tab-b" data-tab="t-pred" aria-selected="true">Predict</button>
+        <button role="tab" class="tab-b" data-tab="t-nudge" aria-selected="false">Nudge</button>
+        <button role="tab" class="tab-b" data-tab="t-break" aria-selected="false">Break it</button>
+        <button class="i-btn" data-note="n-tools" aria-label="What these tools are for">i</button>
+      </div>
+      <div class="i-note" id="n-tools" hidden>
+        <span class="t">How to use the lab</span>
+        <ul>
+          <li><b>Predict, then reveal:</b> press "Hide the result and guess", estimate the loss at these weights, then press Reveal.</li>
+          <li><b>Tap to follow:</b> tap NumPy, TensorFlow or PyTorch in the math or the table to light up its heatmap and its code.</li>
+          <li><b>Nudge:</b> nudge one weight, W2[0, 0], by 0.0001 and compare the change in loss with its gradient: a finite-difference check.</li>
+          <li><b>Break it:</b> "float32" runs both frameworks in single precision, "Sum, not mean" changes the loss's reduction in all three, and "Untrained" takes the gradient at the starting weights. Undo restores your values.</li>
+          <li><b>Ghost trail:</b> after a change, "was …" shows the old sum of |gW1|.</li>
+        </ul>
+      </div>
+      <div class="tab-p" id="t-pred" role="tabpanel">
+        <p class="muted">Set the epoch and learning rate, then hide the result and guess the loss.</p>
+        <div class="tool-row" id="predIdle"><button class="ghost" id="predStart">Hide the result and guess</button></div>
+        <div class="tool-row" id="predAsk" hidden>
+          <label for="guess" class="muted">loss</label>
+          <input class="numin wide" id="guess" type="number" step="0.01" placeholder="0.00">
+          <button class="primary" id="predReveal">Reveal</button>
+        </div>
+        <p class="live" id="predOut" aria-live="polite"></p>
+      </div>
+      <div class="tab-p" id="t-nudge" role="tabpanel" hidden>
+        <p class="muted">Nudge W2[0, 0] by 0.0001 and compare the change in the loss with its gradient.</p>
+        <div class="tool-row"><button class="primary" id="nudgeGo">Nudge W2[0, 0] +0.0001</button><button class="ghost" id="nudgeUndo" hidden>↺ Undo nudge</button></div>
+        <div class="nudge-out" id="nudgeOut" aria-live="polite"></div>
+      </div>
+      <div class="tab-p" id="t-break" role="tabpanel" hidden>
+        <p class="muted">Change one thing.</p>
+        <div class="tool-row">
+          <button class="ghost brk" id="brkF32">float32</button>
+          <button class="ghost brk" id="brkSum">Sum, not mean</button>
+          <button class="ghost brk" id="brkZero">Untrained</button>
+          <button class="ghost" id="brkUndo" hidden>Undo</button>
+        </div>
+        <p class="live" id="brkOut" aria-live="polite"></p>
+      </div>
+    </div>
+    <div class="editor" id="editor">
+      <div class="bar"><span class="tab">grads_numpy.py</span><span class="sp"></span><button id="edit">Edit</button><button class="i-btn" data-note="n-code" aria-label="About this code">i</button></div>
+      <div class="i-note" id="n-code" hidden>
+        <span class="t">Reading this code</span>
+        <ul>
+          <li>The loop trains for the chosen epochs, as in 6.2. Then one more forward and backward pass at the final weights gives the gradient that is printed.</li>
+          <li>Every gradient is printed with 9 decimals: the whole of gW2 and gb2, and the largest and total size of gW1.</li>
+          <li>The frameworks print with exactly these lines, after turning their gradients into NumPy arrays.</li>
+        </ul>
+      </div>
+      <pre id="code"></pre>
+      <textarea id="area" hidden spellcheck="false" autocapitalize="off" aria-label="Edit the Python code"></textarea>
+    </div>
+    <div class="term">
+      <div class="bar"><span>Terminal</span><span class="sp"></span><button id="runpy">Run in real Python</button><button class="i-btn" data-note="n-py" aria-label="How the real Python works">i</button></div>
+      <div class="i-note" id="n-py" hidden>
+        <span class="t">How "Run in real Python" works</span>
+        <ul>
+          <li><b>Pyodide is Python compiled to WebAssembly</b>, running inside the page with NumPy. Only the NumPy version runs here.</li>
+          <li><b>It runs the exact code in the editor</b> and compares the output with the terminal line by line.</li>
+        </ul>
+        <p><b>Checked before publishing too:</b> for the starting values and 30 random slider states, the saved TensorFlow and PyTorch gradients must equal NumPy's to every one of the 9 printed decimals (in float32, to within 0.0001).</p>
+      </div>
+      <pre id="term"></pre>
+      <div class="check" id="check">Numbers above are computed live. Press "Run in real Python" to check them yourself.</div>
+    </div>
+    <div class="editor" id="fwbox">
+      <div class="bar"><span class="tab" id="fwtab">grads_tensorflow.py</span><span class="sp"></span><span class="muted" style="font-size:12px" id="fwver"></span><button class="i-btn" data-note="n-fw" aria-label="Where this output comes from">i</button></div>
+      <div class="i-note" id="n-fw" hidden>
+        <span class="t">Where this output comes from</span>
+        <p>When this page was built, a script ran this exact code on TensorFlow 2.22 and PyTorch 2.13 for every setting the sliders allow and saved what it printed. The page draws the TensorFlow and PyTorch heatmaps from that saved output.</p>
+      </div>
+      <pre id="fwcode"></pre>
+      <pre class="fwout" id="fwout"></pre>
+      <div class="check" id="fwcheck"></div>
+    </div>
+    <div class="card">
+      <h3 style="display:flex;justify-content:space-between;align-items:center">Three gradients, side by side <button class="i-btn" data-note="n-tbl" aria-label="About the table">i</button></h3>
+      <div class="i-note" id="n-tbl" hidden>
+        <span class="t">Why a table?</span>
+        <p>A few of the 1,210 numbers from each framework, and the largest difference from NumPy over all of gW2 and gb2. A port you can trust has a 0 in that last column.</p>
+      </div>
+      <div class="tblwrap"><table id="tbl"></table></div>
+    </div>
+  </div></div>
+</div>
+
+<h2>5 · See the math: float32 is off, float64 is <em>not</em></h2>
+<p>The same comparison at every saved epoch, for both precisions: the largest difference between a framework's gW2 and NumPy's float64 gW2, on a log scale. In float64 it stays at 0, below the ninth decimal. In float32 every number and every operation is rounded to about 7 significant digits, so the gradients are off by around 10⁻⁸ from the very first epoch. On this calm network training does not make that worse: the gap stays about the same size. Play steps through the epochs.</p>
+<div class="card slope">
+  <p class="sentence" id="cSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="drift" viewBox="0 0 400 300" role="img" aria-label="The largest gradient difference from NumPy over the epochs, for float32 and float64"></svg>
+  <div class="sliders two" id="sliders2"></div>
+  <div class="vplay-row"><button class="primary vplay" id="cPlay">▶ Play: through the epochs</button><button class="vstep" data-for="cPlay" data-dir="-1" aria-label="Step back">‹</button><button class="vstep" data-for="cPlay" data-dir="1" aria-label="Step forward">›</button><button class="ghost reset2" aria-label="Reset to the starting values">↺ Reset</button></div>
+  <div style="margin-top:12px"><button class="i-btn" data-note="n-drift" aria-label="Is float32 a problem">i</button> <span class="muted" style="font-size:calc(14px * var(--ts))">So is float32 a problem?</span></div>
+  <div class="i-note" id="n-drift" hidden>
+    <span class="t">No, but test in float64</span>
+    <p>Differences of 10⁻⁹ to 10⁻⁸ in a gradient are tiny next to the noise of mini-batches (3.3), so training in float32, or even 16-bit formats, works fine and is much faster. But when you check that two implementations agree, float32 makes small real bugs hard to tell from rounding. So test ports in float64, as this part did, then train in float32.</p>
+  </div>
+</div>
+
+<h2>6 · Theory, in <em>depth</em></h2>
+<p class="muted">Open any card for the full story. Every number in them is computed from your sliders.</p>
+<div class="th-bar"><button class="ghost xall" data-scope="th64">Expand all</button></div>
+<div class="theory" id="th64">
+<details class="th"><summary><b>Why compare gradients, not just losses</b><span>A stronger test</span></summary>
+<div class="thb">
+<p>Two implementations can print the same loss and still differ in the gradient, for instance with a wrong derivative in one layer that is only noticed after many steps. Comparing all 1,210 gradients at the same weights tests the forward pass, the loss and every backward formula at once. Here the largest difference over gW2 and gb2 is <span class="mono" id="th-max"></span>.</p>
+</div></details>
+<details class="th"><summary><b>Reading the heatmap</b><span>Which weights want to move</span></summary>
+<div class="thb">
+<p>Row k of gW2 belongs to output digit k, column j to hidden neuron j. An amber cell (positive gradient) means gradient descent will lower that weight, a blue cell (negative) that it will raise it. Near the end of training the colours fade: the gradient shrinks as the loss flattens, from <span class="mono" id="th-g0"></span> at epoch 0 to <span class="mono" id="th-g"></span> now (sum of |gW1|).</p>
+</div></details>
+<details class="th"><summary><b>Finite differences</b><span>Checking one gradient by hand</span></summary>
+<div class="thb">
+<p>For a single weight, (L(w + h) − L(w)) / h approaches ∂L/∂w as h shrinks, down to about h = 10⁻⁶ in float64, after which rounding takes over. It costs one extra forward pass per weight, far too slow for training a million weights, but perfect for spot-checking a few. The Nudge does it for W2[0, 0].</p>
+</div></details>
+<details class="th"><summary><b>float32 and float64</b><span>Where the gap comes from</span></summary>
+<div class="thb">
+<p>float32 keeps 24 binary digits of every number, about 7 decimal digits, against float64's 53 binary digits, about 16. Converting the weights and data already rounds them, each operation rounds its result, and sums of many terms round many times. For gradients of size 0.01 that leaves an error around 10⁻⁹ to 10⁻⁸. Here training keeps it at that size; in long or unstable runs the roundings can add up, which is one reason mixed-precision training keeps a float32 master copy of the weights.</p>
+</div></details>
+<details class="th"><summary><b>Mean or sum</b><span>The reduction scales every gradient</span></summary>
+<div class="thb">
+<p>A mean loss over 200 examples has gradients 200 times smaller than a sum loss. Both are correct, but the learning rate that works for one is 200 times too big for the other. Frameworks default to the mean (reduction="mean" in PyTorch, sum over batch size in Keras), and a mismatch is a common porting bug. "Sum, not mean" shows the factor of 200 in all three.</p>
+</div></details>
+<details class="th"><summary><b>What Part 6 showed</b><span>Frameworks are your code, automated</span></summary>
+<div class="thb">
+<p>6.1 built autograd. 6.2 put the network into TensorFlow and PyTorch tensors, 6.3 into layers and optimizers. 6.4 proves all of it computes the same numbers as the NumPy you wrote by hand. From here on, using a framework is a choice for speed and convenience, not a black box.</p>
+</div></details>
+</div>
+
+<h2>7 · Step by step, in <em>words</em></h2>
+<ol id="walk" class="walk"></ol>
+
+<h2>8 · The Power BI / SQL <em>bridge</em></h2>
+<p>Checking gradients across frameworks is a reconciliation of two matrices: join them cell by cell and report the largest absolute variance. In a report you would show it as a KPI with a threshold.</p>
+<div class="bridge">
+  <pre><span class="c">-- SQL: cell-by-cell reconciliation of two gradient tables</span>
+SELECT MAX(ABS(t.g - n.g)) AS max_diff
+FROM grad_tensorflow t
+JOIN grad_numpy n ON n.row_idx = t.row_idx AND n.col_idx = t.col_idx;   <span class="c">-- here: <span id="sqlmax"></span></span></pre>
+  <pre><span class="c">-- DAX: a pass/fail measure</span>
+Port OK = IF ( [Max Grad Diff] &lt;= 0.000000001, "match", "check the code" )</pre>
+</div>
+<p class="muted" style="margin-top:10px">The sum of |gW1| is <b class="mono" id="bridgez"></b>, the same as the terminal.</p>
+
+<h2>9 · Common <em>mistakes</em></h2>
+<ul class="tight">
+  <li><b>Comparing implementations in float32</b> and chasing differences that are only rounding.</li>
+  <li><b>Comparing gradients at different weights</b>: after one training step the weights already differ, so compare at the same step.</li>
+  <li><b>Mixing a sum loss with a mean loss</b> between two codebases, so gradients are off by exactly the batch size.</li>
+</ul>
+
+<h2>10 · Where this shows up in <em>ML</em></h2>
+<ul class="tight">
+  <li><b>Framework developers</b> test every new operation's gradient against finite differences, as torch.autograd.gradcheck does.</li>
+  <li><b>Model conversion</b> (PyTorch to TensorFlow Lite or ONNX) is validated by comparing outputs, and sometimes gradients, on the same inputs.</li>
+  <li><b>Mixed-precision training</b> runs in 16 or 32 bits and keeps a float32 copy of the weights, because of exactly this rounding.</li>
+</ul>
+
+<h2>11 · Practice <em>problems</em></h2>
+<div id="probs"></div>
+
+<h2>12 · Interview <em>questions</em></h2>
+<details><summary>How would you verify that your custom layer's backward pass is correct?</summary><div class="ans">Use a finite-difference gradient check in float64 on a small input: for each parameter (or a random sample of them), nudge it by h in both directions, compute (L(w + h) − L(w − h)) / 2h, and compare with the analytic gradient using a relative error such as |a − b| / max(|a|, |b|), which should be around 10⁻⁷ or smaller. PyTorch's torch.autograd.gradcheck does this automatically. Also compare against a trusted reference implementation if one exists, at the same weights and inputs.</div></details>
+<details><summary>Two teams' implementations of the same model give losses that agree to 4 decimals but not to 7. Is something wrong?</summary><div class="ans">Not necessarily. If either runs in float32, agreement to about 6 or 7 significant digits is all you can expect, and different summation orders or fused operations (such as GPU kernels or cuDNN algorithms) change the last digits. To decide, rerun both in float64 with the same data, weights and order: then they should agree to about 12 or more digits. If they still differ in float64, there is a real difference, often in the loss reduction, an epsilon in a normalisation, or a default such as bias or initialisation.</div></details>
+
+<h2>13 · <em>Recap</em></h2>
+<ul class="tight">
+  <li>Compare gradients, not just losses: all 1,210 of them, at the same weights.</li>
+  <li>In float64, NumPy, TensorFlow and PyTorch agree to all nine printed decimals. In float32 they are off by about 10⁻⁹ to 10⁻⁸.</li>
+  <li>Finite differences check any single gradient. Next, Part 7: convolution, the first new kind of layer.</li>
+</ul>
+
+<nav class="lnav" id="lnav" aria-label="Lesson navigation"></nav>
+</div>
+
+<script src="../roadmap.js"></script>
+<script src="../assets/lab.js"></script>
+<script src="data/6-4-three-frameworks.fw.js"></script>
+<script>
+const PX = "aafnjbaaaanpkpfaadpcaliaaemaaiiaafiaajiaaelabmhaacofkmaaaagnkaaaaaamnfaaaaalqjaaaadpqgaaahpqqcaaaabqqdaaaabqqgaaaabqqgaaaaalqkaaaaaepmaaaadqpoaaaainiqaaaabgplaaabinpbaaajqqfaaaadnqqlfaaaadlqjaaahpnbaaaingpeaaacbnnaaaaacplbaaaaabmmbaaaaabkiaaaiefojaaahnnjaaaaablaaaaaahiaaaaabngccaaahpajiaafqkaqgaaepqnqbaaaadpkaaaaacqeaaaamkaaaaaaoqqoaaaanqpkbaaalqqhaaaaaehqhaaaaaeqjaaafemqeaaajqqkaaaaamnaaaaafqiaaaaanqdaaaaaonaaaaaapmhcaaaanqnqdaaahqlpiaaabjpldaaahinqpbaahhelmaaaaainbaaeiippgaaclppeaaaaaqfaaaaajpbaaaaanfaaaaaajoibaaaamoomaaaajkapeaaadqmocaaaeqqcaaadqikncaabpbdqiaaalqplbaaalmaaaaacqqqnaaadqmkoaaabqbmpaaaanqjpcaaaadajlaaaaajpeaaajmndaaaabjplaaaalqiogaacqkajjaabqeaiiaaeqeaiiaabqfbldaaammkkaaaabkndaaaaaaonbaaaafqqcaaaaoqmaaabkqqmaaadmoqjaaaaafqpaaaaaeqoaaaaabnqbaaafmbaaaaapohaaaaanbmaaaackaoaaaaacaqbaaaaagpaaaaajqpjicaadlinmeacjpojdaaenijqiaaaagopdaaaalocaaaaacplaaaaaacpeaabfgnqgaacmmnlaaaaaipbaaaabonbbaaakpdplaahqhbqiaajqnoqfaabkpqoaaaaabqkaaaaakpeaaafmnqqcaalqpieaaaiolbaaaaiqqoaaaabggqaaaaaafqdaaabfpnaaaaepqcaaaaaaipbaaaaamoaaaaadqhaaaaagqcaaaaahqqnfaaapqjjoaaadojcqcaaahpqlaaabipkaaadnpooaaafkakmaaaadfpkcaaaqqqqmaabimoidaaaaknaaaaaaljaaaaakhnjaaaajkmpcaaaelklaaaabqkbaaaamneaaaaambmaaaabkcoaaaaalofaaaaagoeaaaaalqkaaaaaioqcaaaabmmlaaaaaaaldaaaaaaflaaabeehqcaahqqnlbaadnlhaaaalqqqcaaeqjbocaaeqaaqcaaaqbamiaaapjangaaajojobaaacmneaaaaacqqcaaaaeqqcaabemqmaaahqqqmaaaadkqoaaaaaiqmaaaaagqqcaaaacmpeaaaiqfaaaabnlqaaaaakandaaaadbqbaaaaajmaaaaadpfaaaaaopiidaaahmmmnbabimpoeaadliimmaaaaacnhaaaacpmbaaaaanfaaaaaajnaaaahiopaaaaoplcaaaaaamcaaaaagobaaaaeqhiaaaanjaqgaagqklqaaaafknqaaaaaagqaaaaaamiaaaamiihaaadqqlhaaacobaaaaafofaaaaacpqjaaaaaacqcaaaaeiqeaaaalojaaaaabnodaaaaiqncaaacqqdaaaadqmbaaaafqofaaaadqqqqgaaboqqqmaaadmpohaaaaioocaaaagkplaaaaaaokaacilmqiaaiqqqqhaaaaalpbaaaajqhaaaaamnbaaaakleaaaaakpnnbaaailaoeaaaanpnaaablqqaaaabpdjkaaaaogpkaaaaiohbaaaajnhaaaaamqqcaaaamnqgaaaagqqoaaaaaacqdaaaaaajkaaadhmoqcaahmmmlaaakoldaaaeqngobaaeqcalhaaiqaakfaaiqaaoeaaiqabqbaaeqblpaaaalqmdaaaacniaaaaagqqgaaaafpnlaaaaahqpaaaaaaaodaaaaaahlaaaadeeqcaacpnoncacnqqqlaafqkfebaagqhdaaaajqqqgaaadielpaaaaabmpaaaaenqgaaacqpiaaaagnfiibaaiqqqqgaagqjgeaaagqqpfaaaaefpmaaaaadqjaaabinpdaaaeqpdaaaaaafocaaaabnlaaaaafqcaaaaagpfaaaabpqplbaacnobmjaaaeqhnjaaaafqpdaadpiigaaaeqqqncaadqjcaaaacqqpdaaaahgmjaaaaabokaaaafopcaaabpobaaaaagokcaaaappnpdaacqkanjaabqfamfaaaqdangaabpfgnbaaaqlokaaaahqlbaaaankbaaaafqohaaaaeqioaaaacoqqgaaaabejnbaaaaaangaaafifjoaaannpqnaaahhnqeaaanngmhaaakeklbaaaiqkaaaadoqaaaaaiilfaaaaekjiaaaablqgaaaabjqnhaaahoekmaaagpjqlaaaajlhoaaaaaaapcaaaaaalgaadnifofaaajonkbaaalkmeaaaamnjqbaaahnlqaaaabqoeaaaakqnaaaaaohmhaaaeoemnaaablomeaaaaajpbaaaaeqmaaaaapocldaaeqjeqkaajqlnqcaaajqqoaaaaaiqgaaaaajqcaaaaaamfaaaaacqmaaaabmqlaaacmqqkaaaglfpgaaaaabqjaaaaacqlaaaaadqiaaaaajpmaaaaehhoaaaaaaandaaejiknbaaeqpqqgaaaaaodaaaaajmaaaaaalhaaaaajqqqfaabokiqiaaaaahqdaadilpqlaaiqqpldaaacqhaaaaaiqbaaaaankaaaaaajqngaaaagfqqaaaaaipfaaaaafodaaaaaajpcaaaaaalmaaaeilpmaaalomiaaabpeaaaaacqqqocaagqliidaafqlfaaaaaloobaaaaafqhaaaagqqeaaaaooeaaaaaabljaaaaahqnaaaaeoqjaaakqlqiaaaaadqgaaaaadqiaaaaafqkaaaaacogaaaacpndaaaakplpaaadqgakaaaeqiadiaaiodaeiaadpbadhaaaolgofaaaempgaaaabpnbaaaahqoiaaaimjcncaahjbaggaafjaadjaaapcaimaaajpnqgaaaanoiaaaaafomcaaahpioeaaagcdnbaaaabneaaaabljaaaaiqnaaaaafoqlcaaaaagmndaaaadpkbaaaalkqeaaaambpgaaaadepeaaaagpgaaaepqjaaaaanqpjdaaaaejohaaadmqqgaaaklhqlaaaaacokaaflijqdaajqqqqjaabejqgaaaaaloaaaaaeqfaaaaaeiqfaaaajqilaaaafkancaaaanepcaaaajqiaaaaipofaaaaqfoeaaaagqmbaaaaaboodaaaaklniaaaahaniaaaaahpbaaeimpeaaagqqgaaaaacmmecaaaabnqfaaacopfaaaakqqpbaadqkkqeaafqaaogaafqgamhaabpnengaaalqqpaaaaclneaaaaaamnbaaaaiqpcaaakqqmaaaeqqqnaaaeheqgaaaaabqiaaaaabqiaaaaaammaaaaabjlaaaaanqqaaaaamhoaaaaaaohaaaafmmaaaahqqgaaaaejnqleaaaaajndaaaaknbaaablmhaaaacqmaaaaaeqlaaaaaeqpieaaaeqqnqgaaahqhnoaaaahppfaabkplbaaadiilmaaaaafopbaaaalpcaaaaaepcaaaaaamkaaaadekqbaaanqpkaaaakpoeaaaaegnqcaaaadqjaaaaabqgaaaaaakmaaaaaabqeaabjfgqhaaaomplcaaagnqgaaadqopqbaaafaiqcaaaaaiqdaadpqqqjaafnoqldaaaampbaaaaeqhaaaaaoqogaaaahkqqdaaaafqqbaaaacqiaaaaaamnbaaaaaeqhaaafjoqhaaanqqkbaadqqohbaabjjpqeaaaahqmbaaaajqcaaaaadphaaaaaajpaaabkkqqdaacnqmfaaaaagqeaaaabnpbaaablqfaaaaiqkakgaamqijqmaacpqqqhaaaaeqlaaaaahqdaaaaajkaaaaahqhaaaaannbaaaaaphaaaaaeqpmhaaacqmelkaaaiofjoaaaagmojaaaaklaaaaajqgaaaaapnaaaaaaokaaaaabpmicaaaamqqqkbaahqmmqeaaajpmfaaafoaaaaaamjaaaaaapdaaaaabqaaaaaabqcheaaadqqqqjaaappekqaaaeoqmhaaaajjaaaaadqjaaaadokacaaakqfhpbaaclpqnbaaaahqdaaaaagpaaaaaaeqfaaaagmngaaagqjmqcaahqjpnaaaalpqeaaaaamkaaaaadqeaaaaabqcaaaaaglaaaaaaaaohaaaaanqjaaaakqqhaaahqiqcaaabfgqgaaaaaeqgaaaaacqgaaaaaamlaaabnpmmfaaeqiigaaahnaaaaaaipnphaaabgfimaaaaaamlaaaacnobaaadokbaaaaabnkaaaahqqqhaaaiqnkpaaaiqccpdaafpcamhaabpgcqdaaalpnqaaaabpoiaaabmneaaaaeqqqdaaaeqqqkaaaagqoqaaaaaaaqeaaaaaanhaabcdhokaacmqomdaaannicaaafqqqmaaabpmaaaaaamnhbaaaaiqqmaaaaaejqdaaabfopbaaakqqgaaaaaajnaaaaacqqbaaaafjpaaaaaafoaaaaadphaaahqqlaaaaaloqhdaaaaajpjaadfongaaajqmkmaaagqdmlaaabnkqgaaaakqkaaaabpqkaaaaaqmqaaaaadpqfaaaaaalpeaaaadqqmaaaaioqmaaaafkqgaabhlqnaaajqqobaaadioqjaaaaablqmaaakmkaaaadqqqeaaahpdinaaaimaaobaaimaahiaafnaaeiaaaoiakiaaahmnmeaaaeolaaaadppqjaaainadpbaaimaaigaaimaaiiaafnbaiiaacpompgaaafqpiaaaaabonbaaaabqqdaaflpqqaaaepqqpaaaaaiqhaaaaakqdaaaaaiqgaaaaacnpcaaadoqoaaaannnqcaaabajpaaaajmpqkaaeqqqldaaaejocaaaacpjaaaaaenbaaaaaakpdaaaahqlaaaaanpbaaaaaplaaaaaaqnibaaaapqqpgaaakqoqocaabjpqlaacnpkeaaaafenpcaaaaalqeaaaaaqmaaaaaanlaaaaaainaaabgiomaaacmolbaaabnpcaaaagppjaaaajiknaaaafdmmaaaaadqgaaaafppbaaaagqpmmlaablnqqmaaaabqfaaaaafqlaaaaamqlaaahmqqhaaaeimqeaaaaajqcaaaaakqcaaaaadnfaaaachpnbaaaomjoiaaacaamiaaaaaangaafqqqqfaacfhnocaaaabpfaaaaaljaaaaaajqeaaabjqncaaaoqoiaaabppfqjaaafqqqiaaaacnqbaaaaalnaaaaaalnaaaaaaklaaaaadqkaaaaaiqaaaaaamoaaaaaaoqpgaaaamqmpgaaahqknoaaaajnlgaaanqpeaaaajinqdaaaaanqhaaaabqmaaaaaapkaaaaaaipaaaadgpqhaaapqqlbaaaabmibaaaaeqqbaaabnqlaaablqqmaaacmiqkaaaaaapiaaaaaeqeaaaaadneaaaeoqqmbaacmhoqgaaaafqkaaaaaeqhaaaaaeqgaaaaabplaaabikqkaaafqqpbaaaajnofaaaeqknqaaaanpoqbaaaadhqdaaaaaeqaaaaaabqdaabpfiqcaaahpqjaaaaalqfaaaaakqfaaaaeqqfaaalqqqdaaafioqcaaaaaoqcaaaaalqcaaaaaiqiaaaadmqkaaacommmaaafkaklaaaaabojcaaaiqqqkaaagqnhaaaaaqfaaaaafnaaaaaaalqiaaaagqndaaaaiqiaaaaanqcaaaaapqfaaaacqqqfaaabkqqoaaaaamqpaaabjqpkaaagqihqdaaaloqlbaabnqgaaaaipqdaaaafoklaaaaaphqdaaaalqiaaaaaadobaaaaanmbaaaahqfdaaadplfqcaafqllqgaaagmqndaaaabphaaaaacqhaaacpqqncaabkioqiaaaaaqpbaaaaaqiaaaaaaooaaaaaalqbaaconqqdaacpqofaaaabpnaaaaabqqfaaaahqqaaaaanqnaaaahqqnaaaablqnaaaaacqqaaaaaboqdaaaaacnaaaaaaipaaaaafqfcaaaapmbqeaaeqcjqiaaakoqqeaaaaaniaaaaaangaaaabmfaaaaajqodaaacqolnaaacqkaoeaaeqaameaaeqdalkaaanmiogaaadkqmbaaamqqiaaadqnifaaacqdaaaaaaqnjaaaaakqqhaaaaabknaaaaclqkaaaalqmaaaaenqqmdaadhenqgaaaaipfaaaaamiaaaaaahmaaaaaaemaaaabhmlaaaadpmcaaaaaaioeaaaahqhaaaaaokaaaaabqgaaaaadqqkaaaacqmogaaaamplkaaaaakniaaaajpfaaaaanonhaaaagoknbaaaajmpfaaaaaakkaaaaaahoaaadijppaaafmmjbaaaaflbaaaaaoocaaaafqfaaaaaipcaaaaaknaaaaaaoqqiaaaagqjpgaaaagoqiaaaaagkaaaaaaopaaaaakqqaaaahqqpaaadphpkaaaaaanlaaaaaapjaaaaaaipaaaaclqeaaaamjlpbaaacaeqaaaaacipbaaeqqqphaadgeqdaaaaaglaaaaaamhaaaaapqqmcaacqpmmdaaeqiaaaaaiqmeaaaaamqqaaaaaadqiaaacgjqiaaabpqpdaaaaakpaaaaalpdaaaahpeaaaaamlbdicaaemppqjaaaaiqicaaaakmaaaaaamjaaaaabkjaaaaajpeaaaabqfaaaaaeqbeoeaaeqmoqfaaabhqjaaaaacqeaaaaaknaaaaadlqnaaadppnqaaagicjoaaaaehpofaaeqqqogaabinmaaaaabqeaaaaadpbaaaaacqnbaaaagpqhaaaadgqiaaaaadqgaaaabnnaaaagoqeaaaajqqnkdaaaelpqkaaaejnfaaabqqmlaaaalifqaaaahknkaaaaeqnaaaaanpmaaaaaljofaaaaakqiaaaaaipiaaaadqmqeaaackbqeaaaaaioaaaaajpdaaadqoeaaaaepohbaaaaajmoeaaabkqiaaaalnkqaaaambeqbaaabanhaaaaajmaaaacnpbaaaaepoheaaaablopfaacpqqocaadqojkbaahqgaaaaadopgaaaaabnmaaaaaaiqaaaaajqlaaaadqnbaaaaajmppcaabpolqhaaacacqeaaacekpcaaanqqqjaaanqkbaaaagqbaaaaaljaaaaaaamobaaaajqkfaaaainfoaaaacoqqeaaaaaekkaaaaaaeqaaacgejqaaablqphaaagncaaaaeqqqlaaaamlbgbaaamokcaaaabimmaaaaaajoaaaaejqfaaaajoeaaaaaamnaaaaafqkaaaagqnlmcaamqkpqjaaeoqqmeaaaaonaaaaaaomaaaaaalnaaaaadgofaaaahppnaaaadonmaaaaaqnbaaaacqiaaaaakjoaaaaamepcaaaaepoaaaaafopeaaaaiqqoaaaafqqjaaaaapqbaaaabqnaaaaalpofaaaammipbaaafqqqcaaaaioaaaaafqlaaaabpobgaaahqfdqiaaiqioqcaaagoqlaaaaagqeaaaaakpaaaaamqhaaaacqfmdaaaaogdqcaaacoqmaaaaaakkaaaaaakiaaaaicnhaaaalqqdaaaadmkbaaabqqqkaaafqngqbaafqhandaafqeanhaabqiaohaaanonqdaaacnpgaaaafejkaaaakilqcaaaimoobaaafphaaaaaomaaaaabondaaaaamnfaaaaahqfaaaaablpiaaaamokqfaaaqhnqeaaajpnqeaaaaabpeaaaaaaqeaaiqojqeaaackppcaaahnpfaaaaiqqmaaaahqpdaaaagqfaaaaafqcaaaaaiqgaaaaammnaaaaafnkaaaaacmjaaaaalpmfaaaapfaoaaacpbajhaaekaahiaaamaaikaacpfkqbaaafomeaaaaaafpiaaaacpqjaaadpqqkaahqkiqhaaabaiqeaaaaalqbaaaaajqbaaaaaioaaacpqgaaaafqpoaaaafnkoaaaaaammaaaaabqhaaaaakpcaaaadqkigbaacpqqqhaadqqmmgaaaeefoiaaaaallaaaaaeqdaaaaaamlaaaaaajoaaaadhpeaaadqoeaaaaaadqdaaaaamqcaaaaiqqeaaahqpqmlaaiqqqndaaaahobaaaaagqaaaaaaeoaaaaeqqqkdaamqjimdaakqcaaaaadqmaaaaaahqjaaaaaamqbaaadkppbaaaeqndaaaaacpeaaaaalnaaaaaaqgaaaaadqhaaaaaeqqpfaaaeqfdnhaabojainaaacnqqiaaacppdaaaaioqlaaaaaaloaaaaaalodaaaemqqhaaalqmbaaaabogaaaaaembaaaaafmncaaadqoqnbaaeqjqmbaabjqpbaaabnqqfaaadqfmqaaadphomaaaagqndaaaafpfaaaaamlniaaaaljkqaaaadpqqbaaaaaaogaaaaaaniaaagdaogaaacnqpdaaamjmbaaaaoqqiaaadqjdpcaaeqbaqfaafmaaqfaadobeqeaaapmooaaaahmmcaaaaaahnfaaaaapqiaaabnqqdaaamqqqaaaiqdqnaaacdaqmaaaaaaqnaaaaaaimaaaanoibaaabqqqgaaaadfqiaaaaajqcaaaabqjaaaabqnaaaaafqleeaaabnommaaagqqphaaaclmqqfaaaaaopcaaaabqlaaaaaaooaaaaaafqjaaadhmqhaadqqplbaaaafoaaaaabpnaaaaajqnaaaafqpnaaaaiqqqpjaaaekoifaaaaimaaaaaahkaaaaepqqqeaaeqpjhbaaapobaaaaafqjaaaaaaoqaaaaaajqfaaadknqeaaafqqmaaaaaagobaaaacqkaaaaalpcaaaaannifaaacqomqdaabqlafmaaalpfmmaaaajpogaaadpobaaaanqqgaaaaeeqiaaaaabqkbaaahqqqiaaampqgaaaaaolaaaaaembaaaaadnndaaacommlaaaeqifpdaabnoqhaaaalqnbaaabqmnobaaannjqhaaadnqkbaaagnkeaaaeqpnnaaaeqoqqbaackqqqfaaaaadqfaaaaaaqiaaaaciqiaaahqojbaaacmeaaaabmqqdaaahqgenaaaiqganfaabqfahjaaaqiaimaaanooqkaaaeophaaaaaafodaaaaajqiaaaajqqfaabnpmqbaaemdkpaaaaaalmaaaaaaimaaaaaafneaaagnkdaaafplqlaaacgaqmaaaaaaqmaaaaahqgaaaafpkaaaaalqieaaaaionmeaablmogaaabgeiqhaaaaadqfaaaacojaaaaaeqhaaaaabonaaaaabmoaaafmpjbaaaaadqdaaaaakqlaaaaeqqiaaacomqfaaakqoqqlaafmnqidaaaacpdaaaaaemaaaacoqqnfaahqniibaakpaaaaaakqaaaaaahqgaaaaabmqiaaaabiqkaaaadqpbaaaaaaqhaaaaagqeaaaaalpaaaaaammaaaaaapqqiaaaamqnpiaaamqhnpaaablqpjaaakqobaaaaoqqhaaaabfqhaaaackqlgaahqqpmhaalkpkaaaaagqcaaaaanjaaaaaacnnbaaaaiqoeaaaafqkieaaabqqkcaacpnmaaaafmdpbaaaaodneaaaadpnbaaaafneaaaaapoofaaaamhiqbaaaenqqbaaaaaapcaaaaaaogaaachiqeaaagmnkaaaafokhaaaaqqqqdaadqkcqhaahqdamiaaiqbamiaahqfcqeaacqponaaaahpncaaaacngaaaaaeqpfaaaabpmpaaaaakqqbaaaaacqcaaaaaapfaaaeegqdaaacoqkaaafqqqlbaaeqpkibaaeqmaaaaabnqfaaaaagqnaaaaaakqeaaaaenqcaaacpqjaaaagqqqpkaajqnigfaamqbaaaaakqhaaaaadppdaaaaadqnaaaabfqjaaaajqlaaaaaafnbaaaaamnaaaaaaqiaaaaafqcaaaaaeqipjbaaeqqmplaabpoeolaaafookbaacpqqncaahqniidaaeqeaaaaaaqlaaaaaamqdaaaaacnlaaaadipiaaaacppbaaaaafqpbaaabpjkmaaadqbaqeaagqaalgaadqbaliaaeqedpeaabnnnobaaaenobaaaacnigaaaahooqaaaahjdqeaaafopqeaaaadcnfaaadaamgaabmgalhaaadmqqbaaagpndaaaanopmaaaaolnpfaaajqpiaaacqqqcaaaiqcokaaafqjolaaaaioncaaaagpgaaaaaolneaaaalhhnaaaafqqqbaaaaaaohaaaaaaknaaaclalmaaafqojeaaacneaaaaaiolaaaaakgofcaaacomoaaaabpncaaaalnobaaaanikeaaaaclqhaaaaainaaaaabqqaaaaahqqaaaabpqqaaaagqpqjcaagpqqqlaaaalqaaaaaakoaaaaaaaoqhaaaafqqiaaabmqqiaafoqqqfaabehqqiaaaacqqhaaaacqqdaaaaaqqaaaahqqqnaaaijippaaaaaeqhaaaeimqfaadqqqohaaadiqdaaaaapnaaaaahqdaaaaabikplaacopnqhaaagagocaaaadlmcaaacqqpiaaadnpcaaaaankaaaaabqfaaaabkqqlaaafkimqeaaaabkoaaaaagqeaaaaahqfaaaaabmqeaaacejqeaabpoleaaahqqqlcaafqmigbaajqbaaaaacqpdaaaaafqobaaaaacqkaaabhnqdaaaepqgaaaaaaamlbaaaabqqhaaaboqqhaaboqoqiaafmdiqhaaaaaiqeaaaaaiqbaaaaalmaaaagppdaaadqoonaaagpcbofaaiocajiaaiqeaiiaafqgaljaabqqoqjaaafopkbaaaakpbaaaafqqkaaaaoggpaaaeqeapdaafpfalfaaamlanfaaaiqqqdaaabiniaaaahppeaaaiqqqeaaaipiqeaaaaakpaaaaabpjaaaaagqcaaaaaiqiljaaajqqmdaabmokaaaafqqqeaaaaaeqeaaaaahpbaaaacpjaaaaajpcaaaaaqoiidaaakpnjeaaafqmcaaaaelqkaaaaaaolaaaaceoocaaanqqkeaaadkoaaaaaapfaaaaaglaaaaaafpndaaaampmoaaaammooaaaadqodaaaajopdaaabpfimbaaaqeeqeaaafqqmcaaalmaaaaahqqfaaaafnqiaaaaabqiaaaaahqfaaaaajpbaaaaaqpjhcaaamonmfaaacpnaaaaanqqjaaafqjgqeaafqdbohaagqeaqiaadqmgqmaaaoqqqeaaacnpiaaaaablofaaaajqqfaaakqqqbaafqqqqaaabflqqaaaaafqqaaaaaalqaaaaaalkaaaajqfaaaagqqpaaaahqoqcaaadgmqaaaaaapmaaaaahqgbdaaajqnpiaaahqqibaaaeogaaaaakpcaaaaaqlaaaaaanlaaaaadqmidaaacqoimjaaaqnemmaaagpqmbaaemnngaaagoinqaaaaaalqcaaaaaqpaaaaaamqdaaaaaeqjaaabemqiaacnqmgaaacppgaaaaaknqfaaaaacqjaaaaadqlaaaaaanobaaaaahqfaabegnpbaadpolcaaaappcaaaaaiplaaaaaamoaaaaahmqnjaahqqqkfaabfqoaaaaajpdaaaacqeaaaaabkpqndaafoffpiaaaaacpgaaaaajqaaaaaajqaaaaaaeqgaaacdnmaaaapnhaaaacoqoeaaaelfnmaaaaacphaaaaaeqeaaaaabnnbaaaaacqeaaabdlpcaabmqjcaaaaaalfaaaaaiqcaaaaepqdaaaamgqdaaafpapfdaagqqqleaaaaaoaaaaaaamcaaaaagodaaaacqlaaaaalpcaaaabpncaaaadqqqhaaaeqoinhaaamqfmkaaaaionfaaabogaaaaahqbaaaaankaaaaaaohaaaaadqkidaaaaqnmohaaaojelnaaacmqmeaaacolaaaaakqbaaaabqjaaaaaeqfaaaaafqmmlbaaeqokolaacpkgqkaaadpqkbaaaacpeaaaaaipbaaaabomaaaaagqmaaaaanqpecaajqqqqlaadiiqdaaaaadpaaaaagpfaaaabpppdaaacqgloaaaapopqbaaadikqfaaaaadqiaaaaekqiaaahmnmbaaaaalmaaaaadpoaaaaalqlaaaajqqkaaaeqmqmaaadkdqlaaaaaaqoaaaaaallaaacqqqofaajqlgidaajqcaaaaadqnbaaaaaiqmaaaaaamqeaaaablqgaaaeqqiaaaaaeplbaaacooqiaaaipcdnaaaeqaamhaahqaamiaadqgbojaaapqqqcaaaenogaaaakphaaaaeqnllaaakqmpqeaadmmoqeaaaaakqeaaaaajqeaaaeeppaaabmpmdaaaeqqqqfaalqifidaakqcaaaaadqgaaaaaaqjaaaaaamqcaaaaagqlaaaaeqmbaaaaadnmcaaaaonplaaaahaipaaaaaangaaaaadqeaaaaanlaaaaadqmibaaadqliaaaaknaaaaaaoplaaaaamjqicaaafoqlbaaadqkaaaaamlqaaaabqhqfaaaalqnbaaaafolaaaaapqpaaaaakiqbaaaaagoaaaaaamjaaaaabqdaaaaaiqmlaaaahqmhaaaacmmcaaaakqqjaaadqqipdaagqganiaaiqeapiaafqimqgaaapqqpcaaadnmdaaaaaohaaaabjqqdaaaeqillaaadqheqeaaiqeaqiaafqkanlaaanqqqjaaackngaaaaaahohaaaadqqjaaagpqqgaafqqqqcaaeiiqqaaaaadqqdaaaabnqaaaaaaipaaaaiqnaaaaahoqeaaaabmqnmbaalqqojaaakqobaaaaaojaaaaadqbaaaaamjaaaaaadodaaaaannaaaaaaqhaaaaafqdaaaaadqhecaaaeqqqqhaabopelpaaafoqmgaacoqmgaaabkioqbaaaaakpcaaaacqmaaaaadqmaaaaaalqcaaahkppcaadnlhcaaaakqjaaaaeqqqaaaacmjpaaaaaallaaaaabqhaaaaajqcaaaaapqifaaaalqqqcaaaaahpbaaaaalqaaaaaaqoaaaaakqpaaaamqqlaaafqgpmaaaabamqaaaaaaepeaaajqdaaaaalqobaaaaalqeaaaaaiqkbaabmqqqjaablqleaaaagqeaaaaallaaaaaapqldaaaaekppdaaaaaoqfaaaafqmaaaaadqlbaaaacnqjaaagpqmdaaapohbaaaaaadpgaaaaalqhaaaajqqeaaakqqqeaaeqhiqeaabeakqcaaaaahqbaaaaadqbaabmmnibaaaijpqcaaaadqkaaaaahqgaaaaafqkaaaaaahqhaaadipncaacoqkbaaaalqiaaaagqlnjaaahqajqaaacpmqqdaaafhhqeaaaaafqfaaadhqlaaaanqlbaaaaaeoofaaaajqqhaaafpqpdaaepqqmaaafqqqmaaaaamqnbaaaaiqqhaaaaeopgaaaepqqfaaagjlqlaaaaadqfaaaadoqkaaahqqldaaaipnaaaaafqhaaaaahocaaaaaaimbaaaabpmbaaaagqdaaaaahqbaaaabqqofaaabmqgojaaacqgkpaaaagqqlaaaakmdaaaaiqpoaaaafqkqbaaafqqkbaabqmqiaaabqdeqeaaamleqjaaackoneaaaahpbaaaaapqbaaaajqqcaaacqqqaaaakqqqqiaaippoifaaaalmaaaaaagpbaaaclqqibaacmjjqkaaaaaeqjaaaacpqaaaaadqoaaaaaanqdaaaelqiaaadpmeaaaaaabqlaaaaabqqeaaaaiqqaaaakqqqbaagqoqpaaabdfqmaaaaaeqmaaaaacpmaaaaacpiaaaaalqeaaaajqqaaaadpqqaaaamqqqogaagmoqmfaaaainaaaaaacobaaaaemkbaaadqnpkaaafqcbodaainaakiaaimaaiiaaioaaliaadqonqcaaaiqnfaaadpnmibaaeqommcaaaqeaaaaaamjaaaaaahqdaaaaaaoiaaaaafpkaaaacpqcaaaaaflqqiaaapoimpaaaaacojaaaaalmbaaaabqfaaaaabojaaaabepjaaaahqlcaaaaaloaaaaakqeaaaabplaaaaadqmicaaahqqmodaaeqiakjaabmpjokaaacknlbaaafphaaaaaoqqfaaaanoopaaaadloqdaaaaagqcaaaaaeqhaaaablqgaaaepqkaaaadpeaaaaamqcaaaabqhbaaaadqbgbaaadpimndaacqcahmaaanjejpaaadnqpfaaaaaknhaaaafqqlaaaeoqqhaadoqqqeaahqqqqeaaacnqqdaaaalqqaaaaacnqbaaajpqfaaaaqqqnaaaaadqlaaaachqnkaacpqqmeaadnqkaaaaahqcaaaaamnaaaaaanqmhaaaeqpmmdaaeqfaaaaadqjaaaaaapqcaaaaaeqoaaaabjoqaaaabnqkaaaaaadnbaaaaaiqdaaaabpqeaaaaiqqbaaacqoqfbaalqqqqkaafilqebaaaacqcaaaaaapjaaaaaiqfaaaabqqfaaaalqqbbaagqqqpjaahpqqkbaaabhqbaaaaabpfaaaahpgaaaaacopcaaaaafqgaaaaafqjcaafoqpleaafhmlaaaaaepbaaaaaklaaaaacpnaaaaamqqdaaaafnqeaaaaaiqeaaaaaiqeaaaaamqaaaaaaqqqogaabqqqmhaaacmmaaaaahqpjbaaagonpdaaabqqeaaaahqoaaaabpjqfaaacnnqkaaaablmfaaacppfaaaafqqlaaaajpqmaaaaaeqgaaaaaiqcaaaabonaaaaaeqooqfaacoqnjbaaaeoqeaaadqqqgaaaiqmqhaaadfmpaaaaaapmaaaaagqcaaaaaiqmfbaaaeqqpeaadlpmhbaaeqnljgaaepaaaaaadqiaaaaaalqiaaaaaanmaaaabhqdaaaafngaaaaaenjidaaafqommgaaiqbaaaaadqlbaaaaaiqjaaaaaakqaaaabbmoaaaaeoodaaaaaaanlaaaaaiqfaaaadpqeaaaaipqkbaaeqoqqlaahqnpodaaaaaqlaaaaaamlaaaadonbaaaajqqjaaaaiqlpbaaacoqpcaaagqqgaaaaplkmaaabqllpaaaafnphaaaacqkbaaaahqqmaaaadqqpaaaacqoaaaaaipqgaaaanijnaaaamkhqaaaadnpkaaaaafqdaaaabpqeaaaakqqbaaadqqpecaakqqqqmaabhongfaaaalmaaaaaaekaaaaahqlbaaabpmmmaaacqcgqcaabqggqgaaahqpqjaaaaaamlaaaddgqfaaaiqogaaaaconaaaaakppiaaacqhepaaaeqeanhaaeqbakiaaeqfbmlaabponqdaaadmnfaaaaampgaaaafqnpaaaacqqmbaaaalqobaaahqpkaaabqicofaaamkemhaaaclqndaaadmfaaaabpoqgaaagqagqgaafqloqeaaaikmqaaaabbhpbaaaikkqcaaacnohaaaafopcaaaanojkaaaapicpdaaalmjocaaahqocaaaanoqeaaadpiokaaaagqqiaaaaelpiaaaanqlnhaadqmaeiaagqfaeiaahjaajhaaekacpcaabqmokaaaaeoobaaaaanpiaaaabqqkaaaabqqiaaaaeqqcaaaalqoaaaacqqkaaaaanqpcaaaabnqeaaaagoiaaaagqkoeaaalfaleaaaegcqcaaaaanhaaaaahoaaaaaamkiieaaahooonaaakqkbaaagogqdaaafefpaaaaaamobaaaaadlpbaaaaaakiaaajiipgaaajppjaa";
+const LAB = "01234567890123456789012345678909556509898417735100227820126337334666491509528200176321746313917684314053696175447282257954884908980123456789012345678901234567890955650989841773510022782012633733466649150952820017632173139176843140536961754472822554884908980123";
+const { py, show, r1, tok: T } = GA;
+const NT = 200, NV = 60, NE = 60;
+const IMG = Array.from({ length: NT + NV }, (_, i) => Array.from({ length: 64 }, (_, j) => (PX.charCodeAt(i * 64 + j) - 97) / 16));
+const LABS = Array.from(LAB, c => +c);
+const START = { lr: 0.5, ep: 20, fw: 'tf', bug: null };
+const S = { ...START };
+const KEYS = Object.keys(START);
+const FWN = { np: 'NumPy', tf: 'TensorFlow', torch: 'PyTorch' }, FWV = { tf: 'TensorFlow 2.22', torch: 'PyTorch 2.13' };
+const CA = '#ffc53d', CB = '#70b8ff', CC = '#d19dff', CW = '#edeef0', CR = '#e5484d', CG = '#71d083', CO = '#f76b15';
+const d3 = v => show(v, 3), d4 = v => show(v, 4), d9 = v => show(v, 9);
+const seqsum = a => {
+  if (a.length < 8) { let r = a[0]; for (let i = 1; i < a.length; i++) r += a[i]; return r; }
+  if (a.length > 128) { let n2 = Math.floor(a.length / 2); n2 -= n2 % 8; return seqsum(a.slice(0, n2)) + seqsum(a.slice(n2)); }
+  const r = a.slice(0, 8), m = a.length - (a.length % 8); let i = 8;
+  for (; i < m; i += 8) for (let j = 0; j < 8; j++) r[j] += a[i + j];
+  let res = ((r[0] + r[1]) + (r[2] + r[3])) + ((r[4] + r[5]) + (r[6] + r[7]));
+  for (; i < a.length; i++) res += a[i];
+  return res;
+};
+const pf = (v, dg) => (Number.isNaN(v) ? 'nan' : v === Infinity ? 'inf' : v === -Infinity ? '-inf' : py(v, dg));
+const dot = (a, b) => { let s = 0; for (let k = 0; k < a.length; k++) s += a[k] * b[k]; return s; };
+function initW() {
+  let seed = 12345; const rand = () => { seed = seed * 48271 % 2147483647; return seed / 2147483647; };
+  const a1 = Math.sqrt(3 / 64), a2 = Math.sqrt(3 / 16);
+  const W1 = Array.from({ length: 16 }, () => Array.from({ length: 64 }, () => (2 * rand() - 1) * a1));
+  const W2 = Array.from({ length: 10 }, () => Array.from({ length: 16 }, () => (2 * rand() - 1) * a2));
+  return { W1, b1: Array(16).fill(0), W2, b2: Array(10).fill(0) };
+}
+function forward(P, xs) {
+  const H = xs.map(x => P.W1.map((w, j) => Math.tanh(dot(x, w) + P.b1[j])));
+  const Pr = H.map(h => { const z = P.W2.map((w, k) => dot(h, w) + P.b2[k]); let mx = z[0]; for (const v of z) if (v > mx) mx = v; const e = z.map(v => Math.exp(v - mx)), s = seqsum(e); return e.map(v => v / s); });
+  return { H, Pr };
+}
+const argmax = p => { let k = 0; for (let i = 1; i < p.length; i++) if (p[i] > p[k]) k = i; return k; };
+const cache = new Map();
+// train once per learning rate and keep the weights after every epoch
+function history(lr = S.lr) {
+  const key = `${lr}`; if (cache.has(key)) return cache.get(key);
+  const Xt = IMG.slice(0, NT), yt = LABS.slice(0, NT); let P = initW(); const snaps = [];
+  for (let e = 0; e <= NE; e++) {
+    snaps.push(P); if (e === NE) break;
+    const g = grads(P, false); P = { W1: P.W1.map((r, j) => r.map((v, q) => v - lr * g.gW1[j][q])), b1: P.b1.map((v, j) => v - lr * g.gb1[j]), W2: P.W2.map((r, k) => r.map((v, j) => v - lr * g.gW2[k][j])), b2: P.b2.map((v, k) => v - lr * g.gb2[k]) };
+  }
+  const out = { snaps }; cache.set(key, out); return out;
+}
+function grads(P, sum) {   // one forward and backward pass, in NumPy's order
+  const Xt = IMG.slice(0, NT), yt = LABS.slice(0, NT), { H, Pr } = forward(P, Xt), lg = Pr.map((p, i) => Math.log(p[yt[i]]));
+  const loss = sum ? -seqsum(lg) : -seqsum(lg) / NT;
+  const dZ = Pr.map((p, i) => p.map((v, k) => (sum ? v - (k === yt[i] ? 1 : 0) : (v - (k === yt[i] ? 1 : 0)) / NT)));
+  const gW2 = P.W2.map((_, k) => Array.from({ length: 16 }, (_, j) => { let s = 0; for (let i = 0; i < NT; i++) s += dZ[i][k] * H[i][j]; return s; }));
+  const gb2 = Array.from({ length: 10 }, (_, k) => { let s = 0; for (let i = 0; i < NT; i++) s += dZ[i][k]; return s; });
+  const dH = dZ.map(dz => Array.from({ length: 16 }, (_, j) => { let s = 0; for (let k = 0; k < 10; k++) s += dz[k] * P.W2[k][j]; return s; }));
+  const dZ1 = dH.map((r, i) => r.map((v, j) => v * (1 - H[i][j] * H[i][j])));
+  const gW1 = Array.from({ length: 16 }, (_, j) => Array.from({ length: 64 }, (_, q) => { let s = 0; for (let i = 0; i < NT; i++) s += dZ1[i][j] * Xt[i][q]; return s; }));
+  const gb1 = Array.from({ length: 16 }, (_, j) => { let s = 0; for (let i = 0; i < NT; i++) s += dZ1[i][j]; return s; });
+  return { loss, gW1, gb1, gW2, gb2 };
+}
+
+// ---------- the three programs, as plain lines ----------
+const nm = v => v.toFixed(1);
+function commonLines() {
+  return ['import numpy as np', '', `px = "${PX}"`, `lab = "${LAB}"`,
+    'X = (np.frombuffer(px.encode(), dtype=np.uint8) - 97).reshape(260, 64) / 16',
+    'y = np.array([int(c) for c in lab])', 'Xt, yt = X[:200], y[:200]', '',
+    'seed = 12345', 'def rand():', '    global seed; seed = seed * 48271 % 2147483647; return seed / 2147483647',
+    'W1 = np.array([[(2 * rand() - 1) * np.sqrt(3 / 64) for _ in range(64)] for _ in range(16)]); b1 = np.zeros(16)',
+    'W2 = np.array([[(2 * rand() - 1) * np.sqrt(3 / 16) for _ in range(16)] for _ in range(10)]); b2 = np.zeros(10)',
+    `lr, epochs = ${nm(S.lr)}, ${S.ep}`, ''];
+}
+const PRINT = ['print(f"weights after {epochs} epochs, lr {lr:.1f}")', 'print(f"loss {float(loss):.9f}")',
+  'for r in gW2: print("gW2", " ".join(f"{v:12.9f}" for v in r))', 'print("gb2", " ".join(f"{v:12.9f}" for v in gb2))',
+  'print(f"gW1 max {np.abs(gW1).max():.9f}  sum {np.abs(gW1).sum():.9f}")'];
+function npLines() {
+  const sum = S.bug === 'sum';
+  return [...commonLines(),
+    'Y = np.eye(10)[yt]',
+    'def forward(A):',
+    '    H = np.tanh(A @ W1.T + b1)',
+    '    Z = H @ W2.T + b2; Z = Z - Z.max(axis=1, keepdims=True)',
+    '    E = np.exp(Z); return H, E / E.sum(axis=1, keepdims=True)',
+    'for e in range(epochs):  # train to the chosen epoch',
+    '    H, P = forward(Xt)',
+    '    dZ = (P - Y) / 200',
+    '    gW2, gb2 = dZ.T @ H, dZ.sum(axis=0)',
+    '    dZ1 = (dZ @ W2) * (1 - H ** 2)',
+    '    gW1, gb1 = dZ1.T @ Xt, dZ1.sum(axis=0)',
+    '    W1, b1, W2, b2 = W1 - lr * gW1, b1 - lr * gb1, W2 - lr * gW2, b2 - lr * gb2',
+    'H, P = forward(Xt)  # the gradient at the final weights',
+    sum ? 'loss = -np.log(P[np.arange(200), yt]).sum()  # sum, not mean' : 'loss = -np.log(P[np.arange(200), yt]).mean()',
+    sum ? 'dZ = P - Y' : 'dZ = (P - Y) / 200',
+    'gW2, gb2 = dZ.T @ H, dZ.sum(axis=0)',
+    'gW1 = ((dZ @ W2) * (1 - H ** 2)).T @ Xt',
+    ...PRINT];
+}
+function fwLines(fw) {
+  const sum = S.bug === 'sum', f32 = S.bug === 'f32';
+  if (fw === 'tf') return [...commonLines(),
+    'import tensorflow as tf',
+    f32 ? 'dt = tf.float32  # single precision, the framework default' : 'dt = tf.float64',
+    'params = [tf.Variable(tf.constant(v, dtype=dt)) for v in (W1, b1, W2, b2)]',
+    'Xt_ = tf.constant(Xt, dtype=dt)',
+    'def logits(A):',
+    '    W1, b1, W2, b2 = params',
+    '    return tf.tanh(A @ tf.transpose(W1) + b1) @ tf.transpose(W2) + b2',
+    'ce = lambda: tf.nn.sparse_softmax_cross_entropy_with_logits(labels=yt, logits=logits(Xt_))',
+    'for e in range(epochs):  # train to the chosen epoch',
+    '    with tf.GradientTape() as tape: loss = tf.reduce_mean(ce())',
+    '    for p, g in zip(params, tape.gradient(loss, params)): p.assign_sub(lr * g)',
+    sum ? 'with tf.GradientTape() as tape: loss = tf.reduce_sum(ce())  # sum, not mean' : 'with tf.GradientTape() as tape: loss = tf.reduce_mean(ce())',
+    'gW1, gb1, gW2, gb2 = [g.numpy() for g in tape.gradient(loss, params)]',
+    'loss = loss.numpy()',
+    ...PRINT];
+  return [...commonLines(),
+    'import torch',
+    f32 ? 'dt = torch.float32  # single precision, the framework default' : 'dt = torch.float64',
+    'params = [torch.tensor(v, dtype=dt, requires_grad=True) for v in (W1, b1, W2, b2)]',
+    'Xt_, yt_ = torch.tensor(Xt, dtype=dt), torch.tensor(yt)',
+    'def logits(A):',
+    '    W1, b1, W2, b2 = params',
+    '    return torch.tanh(A @ W1.T + b1) @ W2.T + b2',
+    'for e in range(epochs):  # train to the chosen epoch',
+    '    loss = torch.nn.functional.cross_entropy(logits(Xt_), yt_)',
+    '    loss.backward()',
+    '    with torch.no_grad():',
+    '        for p in params: p -= lr * p.grad; p.grad.zero_()',
+    sum ? 'loss = torch.nn.functional.cross_entropy(logits(Xt_), yt_, reduction="sum")  # sum, not mean' : 'loss = torch.nn.functional.cross_entropy(logits(Xt_), yt_)',
+    'loss.backward()',
+    'gW1, gb1, gW2, gb2 = [p.grad.numpy() for p in params]',
+    'loss = loss.item()',
+    ...PRINT];
+}
+function toks(line) {
+  const out = [], re = /(#.*$)|("(?:[^"\\]|\\.)*")|\b(import|for|in|if|else|is|def|return|with|as|global|break|None|True|False)\b|(\b\d+(?:\.\d+)?\b)/g;
+  let last = 0, m;
+  while ((m = re.exec(line))) {
+    if (m.index > last) out.push(T('', line.slice(last, m.index)));
+    out.push(T(m[1] ? 'c' : m[2] ? (m[2].length > 200 ? 's data' : 's') : m[3] ? 'k' : 'nu', m[0]));
+    last = m.index + m[0].length;
+  }
+  if (last < line.length) out.push(T('', line.slice(last)));
+  return out;
+}
+const fnv = s => { let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; } return h.toString(16); };
+
+
+// ---------- what was saved from the real runs ----------
+const stKey = (fw, st = S) => `${fw}|${nm(st.lr)}|${st.ep}|${st.bug || 'ok'}`;
+function saved(fw, st = S) {
+  const k = stKey(fw, st), rec = window.FWOUT && FWOUT[k];
+  if (!rec) return { ok: false, out: null, why: 'not run yet: run node build/fw.mjs' };
+  const keep = { ...S }; Object.assign(S, st); const code = fwLines(fw).join('\n'); Object.assign(S, keep);
+  return rec.hash === fnv(code) ? { ok: true, out: rec.out } : { ok: false, out: rec.out, why: 'the code changed since the run: run node build/fw.mjs' };
+}
+window.__fw = {
+  jobs() {
+    const keep = { ...S }, jobs = [];
+    for (let l = 1; l <= 10; l++) for (let ep = 0; ep <= 60; ep += 10) for (const bug of [null, 'f32', 'sum']) for (const fw of ['tf', 'torch']) {
+      Object.assign(S, { lr: l / 10, ep, bug }); const code = fwLines(fw).join('\n'); jobs.push({ key: stKey(fw), code, hash: fnv(code) });
+    }
+    Object.assign(S, keep); return jobs;
+  },
+};
+// the gW2 and gb2 numbers in a printed output
+function parseG(out) {
+  if (!out) return null;
+  const L = out.split('\n'), gW2 = L.filter(l => l.startsWith('gW2')).map(l => l.trim().split(/\s+/).slice(1).map(Number)), gb2 = (L.find(l => l.startsWith('gb2')) || '').trim().split(/\s+/).slice(1).map(Number);
+  const loss = +((L.find(l => l.startsWith('loss')) || '').split(' ')[1]), m = (L.find(l => l.startsWith('gW1')) || '').match(/max (\S+)\s+sum (\S+)/);
+  return gW2.length === 10 ? { gW2, gb2, loss, max: m ? +m[1] : NaN, sum: m ? +m[2] : NaN } : null;
+}
+function maxDiff(a, b) { if (!a || !b) return NaN; let m = 0; a.gW2.forEach((r, k) => r.forEach((v, j) => { m = Math.max(m, Math.abs(v - b.gW2[k][j])); })); a.gb2.forEach((v, k) => { m = Math.max(m, Math.abs(v - b.gb2[k])); }); return m; }
+
+function compute() {
+  const Pw = history().snaps[S.ep], G = grads(Pw, S.bug === 'sum'), out = output({ G });
+  const npP = parseG(out.join('\n')), sv = { tf: saved('tf'), torch: saved('torch') }, fp = { tf: parseG(sv.tf.out), torch: parseG(sv.torch.out) };
+  return { Pw, G, out, npP, sv, fp, diff: { tf: maxDiff(fp.tf, npP), torch: maxDiff(fp.torch, npP) }, sumG: seqsum(G.gW1.flat().map(Math.abs)) };
+}
+function output(R) {
+  const G = R.G, row = a => a.map(v => py(v, 9).padStart(12)).join(' '), abs = G.gW1.flat().map(Math.abs);
+  return [`weights after ${S.ep} epochs, lr ${S.lr.toFixed(1)}`, `loss ${py(G.loss, 9)}`, ...G.gW2.map(r => `gW2 ${row(r)}`), `gb2 ${row(G.gb2)}`,
+    `gW1 max ${py(Math.max(...abs), 9)}  sum ${py(seqsum(abs), 9)}`];
+}
+const LAST = 6;
+const kNow = () => (K.live() ? S.step : LAST);
+
+// ---------- the picture ----------
+const svg = document.getElementById('viz');
+const f1 = v => v.toFixed(1), esc = GA.esc;
+const pop = (st, i = 0) => (S.fresh === st ? ` class="pop" style="animation-delay:${i * 90}ms"` : '');
+function heat(g, x0, y0, cs, scale) {   // amber positive, blue negative
+  let h = '';
+  g.forEach((r, k) => r.forEach((v, j) => { const t = Math.min(1, Math.abs(v) / scale); h += `<rect x="${f1(x0 + j * cs)}" y="${f1(y0 + k * cs)}" width="${f1(cs - 1)}" height="${f1(cs - 1)}" fill="${v >= 0 ? CA : CB}" opacity="${f1(0.06 + 0.94 * Math.sqrt(t))}"/>`; }));
+  return h;
+}
+function dheat(a, b, x0, y0, cs) {   // |a − b| on a log scale: dark = identical at 9 decimals
+  let h = '';
+  a.forEach((r, k) => r.forEach((v, j) => { const d = Math.abs(v - b[k][j]), t = d === 0 ? 0 : Math.min(1, (Math.log10(d) + 9.5) / 4.5); h += `<rect x="${f1(x0 + j * cs)}" y="${f1(y0 + k * cs)}" width="${f1(cs - 1)}" height="${f1(cs - 1)}" fill="${d === 0 ? '#161b22' : CR}" opacity="${d === 0 ? 1 : f1(0.25 + 0.75 * t)}"/>`; }));
+  return h;
+}
+function draw(R) {
+  const H = S.predicting, s = kNow(), F = S.focus, cs = 15.5, PW = 16 * cs, cols = [{ k: 'np', x: 14, c: CA }, { k: 'tf', x: 288, c: CO }, { k: 'torch', x: 562, c: CB }];
+  const g = S.ghost && !H && !K.live() && S.ghost.sum !== R.sumG ? S.ghost : null;
+  const scale = Math.max(1e-9, ...R.G.gW2.flat().map(Math.abs));
+  let h = '';
+  cols.forEach((c, i) => {
+    const on = F === null || F === c.k, show2 = s >= 2 + i && !H, P = c.k === 'np' ? R.npP : R.fp[c.k];
+    h += `<text class="lab-t" x="${c.x}" y="22" style="fill:${c.c}" opacity="${on ? 1 : 0.35}">${FWN[c.k]}${c.k !== 'np' && S.bug === 'f32' ? ' (float32)' : ''}</text>`;
+    h += `<rect x="${c.x - 2}" y="32" width="${PW + 2}" height="${10 * cs + 2}" fill="#0d1520" stroke="${on && F === c.k ? c.c : '#26292e'}"/>`;
+    if (show2 && P) h += `<g${pop(2 + i)} opacity="${on ? 1 : 0.35}">${heat(P.gW2, c.x, 33, cs, scale)}</g>`;
+    else h += `<text class="tk" x="${c.x + PW / 2}" y="${33 + 5 * cs}" text-anchor="middle">${H ? 'hidden' : !P ? 'no saved run' : 'press ›'}</text>`;
+  });
+  h += `<text class="tk" x="14" y="${33 + 10 * cs + 16}">gW2: 10 output digits × 16 hidden neurons</text>`;
+  // differences from NumPy
+  const DY = 236;
+  ['tf', 'torch'].forEach((k, i) => {
+    const x = 288 + i * 274, on = F === null || F === k, P = R.fp[k], ready = s >= 5 && !H && P;
+    h += `<text class="tk" x="${x}" y="${DY - 8}" style="fill:${CW}" opacity="${on ? 1 : 0.35}">${FWN[k]} − NumPy</text><rect x="${x - 2}" y="${DY}" width="${PW + 2}" height="${10 * cs + 2}" fill="#0d1520" stroke="#26292e"/>`;
+    if (ready) h += `<g${pop(5, i)} opacity="${on ? 1 : 0.35}">${dheat(P.gW2, R.npP.gW2, x, DY + 1, cs)}</g>`;
+    if (s >= 6 && !H && P) h += `<text class="elab" x="${x + PW / 2}" y="${DY + 5 * cs + 6}" text-anchor="middle" style="fill:${R.diff[k] === 0 ? CG : '#ff9592'}">${R.diff[k] === 0 ? 'all 170 identical' : `max ${R.diff[k].toExponential(1)}`}</text>`;
+  });
+  h += `<text class="lab-t" x="14" y="${DY + 20}">the difference</text><text class="tk" x="14" y="${DY + 44}">dark: equal to 9 decimals</text><text class="tk" x="14" y="${DY + 64}" style="fill:#ff9592">red: differs (log scale)</text>`;
+  if (s >= 1 && !H) h += `<text class="tk" x="14" y="${DY + 104}">loss, three ways:</text>` + ['np', 'tf', 'torch'].map((k, i) => `<text class="tk" x="14" y="${DY + 124 + i * 18}" style="fill:${[CA, CO, CB][i]}">${FWN[k]} ${k === 'np' ? py(R.G.loss, 9) : R.fp[k] ? py(R.fp[k].loss, 9) : '–'}</text>`).join('');
+  svg.innerHTML = h;
+  const dm = Math.max(R.diff.tf, R.diff.torch);
+  document.getElementById('ro1').textContent = H ? '?' : py(R.G.loss, 9);
+  document.getElementById('ro2').textContent = K.hide(5) ? '?' : Number.isNaN(dm) ? '–' : dm === 0 ? '0' : dm.toExponential(1);
+  document.getElementById('ro3').textContent = K.hide(2) ? '?' : d9(R.sumG);
+  const gEl = document.getElementById('ro3G'), gt = g ? 'was ' + d9(g.sum) : '';
+  gEl.textContent = gt; gEl.classList.remove('ghost-t'); void gEl.offsetWidth; if (gt) gEl.classList.add('ghost-t');
+  for (const b of document.querySelectorAll('#fpick [data-pick]')) b.setAttribute('aria-pressed', String(b.dataset.pick === S.fw));
+  renderFw(R); renderMath(R); renderTable(R); renderWalk(R); renderDrift(); renderProblems(); renderTheory(R);
+  for (const sl of sliders) sl.sync();
+}
+function within(a, b) {   // float32 runs only need to be close
+  const A = a.split('\n'), B = b.split('\n'); if (A.length !== B.length || A[0] !== B[0]) return false;
+  for (let i = 1; i < A.length; i++) { const x = A[i].match(/-?\d+\.\d+/g) || [], y = B[i].match(/-?\d+\.\d+/g) || []; if (x.length !== y.length) return false; for (let j = 0; j < x.length; j++) if (Math.abs(x[j] - y[j]) > 1e-4 + 1e-4 * Math.abs(y[j])) return false; }
+  return true;
+}
+function renderFw(R) {
+  const lines = fwLines(S.fw), file = S.fw === 'tf' ? 'grads_tensorflow.py' : 'grads_pytorch.py', hl = linesWith(lines, ['tape.gradient(loss, params)]', 'p.grad.numpy()', 'dtype=dt'] );
+  document.getElementById('fwtab').textContent = file; document.getElementById('fwver').textContent = `ran on ${FWV[S.fw]}`;
+  document.getElementById('fwcode').innerHTML = GA.codeHTML(lines.map(toks), hl);
+  const sv = R.sv[S.fw], exact = sv.out === R.out.join('\n'), ok = sv.ok && (exact || (S.bug === 'f32' && within(sv.out, R.out.join('\n'))));
+  document.getElementById('fwout').textContent = S.predicting ? '(output hidden while you predict)' : sv.out ? `$ python ${file}\n${sv.out}` : sv.why;
+  document.getElementById('fwcheck').textContent = !sv.ok ? sv.why : exact ? `Saved ${FWN[S.fw]} output matches the NumPy terminal to every printed digit.` : ok ? `float32: not identical, but every number is within 0.0001 of NumPy's float64 value. Largest gap ${R.diff[S.fw].toExponential(1)}.` : `Saved ${FWN[S.fw]} output differs from NumPy.`;
+  document.getElementById('fwcheck').classList.toggle('ok', ok);
+}
+const linesWith = (lines, needles) => lines.map((l, i) => (needles.some(n => l.includes(n)) ? i : -1)).filter(i => i >= 0);
+
+function renderMath(R) {
+  const q = (st, v) => (K.hide(st) ? '?' : v), tap = (k, c) => `<span class="tm tap" data-f="${k}" role="button" tabindex="0" style="color:${c}">${FWN[k]}</span>`, fmt = v => (Number.isNaN(v) ? '–' : v === 0 ? '0' : v.toExponential(1));
+  document.getElementById('math').innerHTML = `<div class="cap"><span>The math · step ${kNow() + 1} of 7</span><span>after ${S.ep} epochs, η = ${show(S.lr, 1)}${S.bug === 'f32' ? ', float32' : S.bug === 'sum' ? ', sum loss' : ''}</span></div>` +
+    `<div class="row">${tap('np', CA)} loss ${q(1, py(R.G.loss, 9))}, gW2[0, 0] = ${q(2, d9(R.G.gW2[0][0]))}</div>` +
+    `<div class="row">${tap('tf', CO)} loss ${q(1, R.fp.tf ? py(R.fp.tf.loss, 9) : '–')}, gW2[0, 0] = ${q(3, R.fp.tf ? d9(R.fp.tf.gW2[0][0]) : '–')}</div>` +
+    `<div class="row">${tap('torch', CB)} loss ${q(1, R.fp.torch ? py(R.fp.torch.loss, 9) : '–')}, gW2[0, 0] = ${q(4, R.fp.torch ? d9(R.fp.torch.gW2[0][0]) : '–')}</div>` +
+    `<div class="row">largest difference from NumPy: TensorFlow ${q(5, fmt(R.diff.tf))}, PyTorch ${q(5, fmt(R.diff.torch))}</div>` +
+    `<div class="row res">sum |gW1| = <span class="tm hl" id="mathz">${q(2, d9(R.sumG))}</span></div>`;
+}
+function sentence(R) {
+  const n = v => `<span class="n">${v}</span>`, F = S.focus, fmt = v => (v === 0 ? '0' : v.toExponential(1));
+  if (S.predicting) return `Your turn: after ${n(S.ep)} epochs at η = ${n(show(S.lr, 1))}, what is the <mark>loss</mark>?`;
+  if (F !== null) { const P = F === 'np' ? R.npP : R.fp[F]; return `<mark>${FWN[F]}</mark>: loss ${n(P ? py(P.loss, 9) : '–')}, sum |gW1| ${n(P ? show(P.sum, 9) : '–')}${F !== 'np' ? `, largest difference from NumPy ${n(fmt(R.diff[F]))}` : ''}.`; }
+  if (K.live()) {
+    const st = S.step;
+    const m = [`All three trained the same weights for ${n(S.ep)} epochs. Now each takes <mark>one more</mark> gradient.`, `The loss at those weights: ${n(py(R.G.loss, 9))} in NumPy.`, `NumPy's gradient by hand: ${n('gW2')} as a heatmap, amber up, blue down.`, `TensorFlow's <mark>tape.gradient</mark> at the same weights.`, `PyTorch's <mark>loss.backward()</mark> at the same weights.`, `Subtract NumPy, <mark>cell by cell</mark>.`];
+    if (st <= 5) return m[st];
+  }
+  const dm = Math.max(R.diff.tf, R.diff.torch);
+  if (S.bug === 'f32') return `In <mark>float32</mark> the frameworks are off: the largest gap from NumPy is ${n(fmt(dm))}, tiny for training but enough to fail an exact check.`;
+  return dm === 0 ? `All 170 output-layer gradients from TensorFlow and PyTorch equal NumPy's to <mark>every printed digit</mark>, and so do the loss and the gW1 summaries.` : `The largest gap from NumPy is ${n(fmt(dm))}.`;
+}
+const STEPS = [
+  ['Same weights', () => `Trained for ${S.ep} epochs with the same code in all three.`, R => [[`epoch ${S.ep}`, '']]],
+  ['The loss', 'One more forward pass at those weights.', R => [[`loss ${py(R.G.loss, 9)}`, 'pos']]],
+  ['NumPy gradient', 'Five lines of hand-written backward pass.', R => [[`gW2[0,0] ${d9(R.G.gW2[0][0])}`, 'pos']]],
+  ['TensorFlow gradient', 'tape.gradient(loss, params), saved from a real run.', R => [[`gW2[0,0] ${R.fp.tf ? d9(R.fp.tf.gW2[0][0]) : '–'}`, 'pos']]],
+  ['PyTorch gradient', 'loss.backward(), then p.grad, saved from a real run.', R => [[`gW2[0,0] ${R.fp.torch ? d9(R.fp.torch.gW2[0][0]) : '–'}`, 'blue']]],
+  ['Subtract', 'Each framework minus NumPy, all 170 numbers of gW2 and gb2.', R => [[`TF ${R.diff.tf === 0 ? '0' : R.diff.tf.toExponential(1)}`, ''], [`PyTorch ${R.diff.torch === 0 ? '0' : R.diff.torch.toExponential(1)}`, '']]],
+  ['Verdict', 'Identical to nine decimals in float64. float32 runs are off in the last few of them.', R => [[`sum |gW1| ${d9(R.sumG)}`, 'big']]],
+];
+
+// ---------- code + terminal ----------
+function codeLines() { return npLines().map(toks); }
+function renderTable(R) {
+  const F = S.focus, H = S.predicting, fmt = v => (Number.isNaN(v) ? '–' : v === 0 ? '0' : v.toExponential(1));
+  const rows = [['np', R.npP, CA], ['tf', R.fp.tf, CO], ['torch', R.fp.torch, CB]];
+  document.getElementById('tbl').innerHTML = `<tr><th>framework</th><th>loss</th><th>gW2[0, 0]</th><th>gb2[0]</th><th>sum |gW1|</th><th>max diff</th></tr>` +
+    rows.map(([k, P, c]) => `<tr data-f="${k}"${F === k ? ' class="focus"' : ''} style="cursor:pointer"><td style="color:${c}">${FWN[k]}</td><td>${H || !P ? '?' : py(P.loss, 9)}</td><td>${H || !P ? '?' : d9(P.gW2[0][0])}</td><td>${H || !P ? '?' : d9(P.gb2[0])}</td><td${k === 'np' ? ' id="tblz"' : ''}>${H || !P ? '?' : k === 'np' ? d9(R.sumG) : show(P.sum, 9)}</td><td>${k === 'np' ? '' : H ? '?' : fmt(R.diff[k])}</td></tr>`).join('');
+  document.getElementById('sqlmax').textContent = fmt(R.diff.tf);
+  document.getElementById('bridgez').textContent = H ? '?' : d9(R.sumG);
+}
+function renderWalk(R) {
+  const el = document.getElementById('walk'), fmt = v => (v === 0 ? '0' : v.toExponential(1));
+  if (S.predicting) { el.innerHTML = '<li class="muted">Hidden while you predict. Press Reveal in the lab.</li>'; return; }
+  el.innerHTML = `<li>Train for ${S.ep} epochs at η = ${show(S.lr, 1)}: all three reach the same weights.</li>` +
+    `<li>One more forward pass: the ${S.bug === 'sum' ? 'summed ' : ''}loss is <span class="mono">${py(R.G.loss, 9)}</span>.</li>` +
+    `<li>NumPy's backward pass gives gW2[0, 0] = <span class="mono">${d9(R.G.gW2[0][0])}</span> and a total |gW1| of <span class="mono">${d9(R.sumG)}</span>.</li>` +
+    `<li>Largest difference over gW2 and gb2: TensorFlow <span class="mono">${fmt(R.diff.tf)}</span>, PyTorch <span class="mono">${fmt(R.diff.torch)}</span>${S.bug === 'f32' ? ', the size of float32 rounding' : ''}.</li>`;
+}
+
+// ---------- section 5: the float32 gap over the epochs ----------
+const cv = document.getElementById('drift');
+const S2 = { k: 6 };
+function npAt(ep) { const keep = S.ep, kb = S.bug; S.ep = ep; S.bug = null; const G = grads(history().snaps[ep], false), o = output({ G }).join('\n'); S.ep = keep; S.bug = kb; return parseG(o); }
+function renderDrift() {
+  const L = 50, Rr = 390, T0 = 20, B0 = 240, X = e => L + e / 60 * (Rr - L), LO = -10, HI = -5, Y = d => (d <= 0 ? B0 : B0 - (Math.max(LO, Math.min(HI, Math.log10(d))) - LO) / (HI - LO) * (B0 - T0));
+  const pts = []; for (let e = 0; e <= 60; e += 10) { const np = npAt(e), a = parseG(saved('torch', { ...S, ep: e, bug: 'f32' }).out), b = parseG(saved('torch', { ...S, ep: e, bug: null }).out); pts.push([e, maxDiff(a, np), maxDiff(b, np)]); }
+  let h = `<line class="ax" x1="${L}" x2="${Rr}" y1="${B0}" y2="${B0}"/><line class="ax" x1="${L}" x2="${L}" y1="${T0}" y2="${B0}"/>`;
+  for (const v of [-9, -7, -5]) h += `<text class="tk" x="${L - 6}" y="${f1(Y(Math.pow(10, v)) + 4)}" text-anchor="end">1e${v}</text>`;
+  h += `<text class="tk" x="${L - 6}" y="${B0 + 4}" text-anchor="end">0</text><text class="tk" x="${Rr}" y="${B0 + 18}" text-anchor="end">epoch</text>`;
+  const k = S2.k, line = (j, col, dash) => `<path d="${pts.slice(0, k + 1).map((p, i) => `${i ? 'L' : 'M'}${f1(X(p[0]))} ${f1(Y(p[j]))}`).join('')}" fill="none" stroke="${col}" stroke-width="2.5"${dash ? ' stroke-dasharray="6 4"' : ''}/>`;
+  h += line(1, CR) + line(2, CG, true);
+  pts.slice(0, k + 1).forEach(p => { h += `<circle cx="${f1(X(p[0]))}" cy="${f1(Y(p[1]))}" r="4" fill="${CR}"/><circle cx="${f1(X(p[0]))}" cy="${f1(Y(p[2]))}" r="4" fill="${CG}"/>`; });
+  h += `<text class="tk" x="${Rr}" y="${T0 + 10}" text-anchor="end" style="fill:${CR}">PyTorch float32</text><text class="tk" x="${Rr}" y="${T0 + 26}" text-anchor="end" style="fill:${CG}">PyTorch float64 (at 0)</text>`;
+  cv.innerHTML = h;
+  const p = pts[k], n = v => `<span class="n">${v}</span>`;
+  document.getElementById('cSentence').innerHTML = `Epoch ${n(p[0])}: float32 is off by up to ${n(Number.isNaN(p[1]) ? '–' : p[1] === 0 ? '0' : p[1].toExponential(1))}, float64 by ${n(Number.isNaN(p[2]) ? '–' : p[2] === 0 ? '0' : p[2].toExponential(1))}. ${p[2] === 0 ? 'float64 stays <mark>exact</mark> to nine decimals.' : ''}`;
+}
+GA.stepper('cPlay', { ms: 4200, steps: 6, frame: t => { S2.k = Math.round(t * 6); renderDrift(); }, end: () => {}, note: () => {
+  const e = S2.k * 10, np = npAt(e), a = maxDiff(parseG(saved('torch', { ...S, ep: e, bug: 'f32' }).out), np), b = maxDiff(parseG(saved('torch', { ...S, ep: e, bug: null }).out), np);
+  return { title: `epoch ${e}`, rows: [['epoch', e, 0], ['float32 gap ×10⁹', (a || 0) * 1e9, 2, 'mse'], ['float64 gap ×10⁹', (b || 0) * 1e9, 2]],
+    text: 'Each step reads the saved runs 10 epochs further on.' };
+} });
+
+// ---------- practice ----------
+function renderProblems() {
+  const probs = document.getElementById('probs');
+  if (probs.dataset.built) return;
+  probs.dataset.built = '1';
+  probs.innerHTML = `
+  <div class="prob"><div class="tag">By hand</div>
+    <p>How many gradients does a 64 → 16 → 10 network have? Count weights and biases per layer.</p>
+    <details><summary>Answer</summary><div class="ans">Hidden layer: 16 × 64 = 1,024 weights and 16 biases. Output layer: 10 × 16 = 160 weights and 10 biases. Total 1,210, one gradient for each.</div></details></div>
+  <div class="prob"><div class="tag">Slider challenge</div>
+    <p>Find the epoch where the gradient heatmap is faintest at η = 1.0. Predict whether later is always fainter.</p>
+    <details><summary>Answer</summary><div class="ans">Usually the last one: as training converges the loss flattens and the gradient shrinks, which the sum of |gW1| shows. It need not shrink at every single epoch, since the path can wiggle, so check a few.</div></details></div>
+  <div class="prob"><div class="tag">Read the picture</div>
+    <p>In "Sum, not mean" all three heatmaps look the same as before, but the numbers are 200 times bigger. Why do the pictures not change?</p>
+    <details><summary>Answer</summary><div class="ans">The colour scale follows the largest gradient, and every gradient is multiplied by the same 200, so the pattern is identical. Only the numbers show the factor, and the difference maps stay dark because all three use the same reduction.</div></details></div>
+  <div class="prob"><div class="tag">Code reading</div>
+    <p>What does this print, roughly?</p>
+    <pre>a = np.float32(0.1) + np.float32(0.2)
+b = 0.1 + 0.2
+print(abs(float(a) - b))</pre>
+    <details><summary>Answer</summary><div class="ans">About 1.2e-08: float32 can only hold 0.3 to about 7 significant digits, while float64 holds it to about 16. One addition already differs in the 8th digit, and a training run does millions.</div></details></div>
+  <div class="prob"><div class="tag">ML</div>
+    <p>A colleague's PyTorch port has gradients exactly 64 times larger than the reference. What do you suspect?</p>
+    <details><summary>Answer</summary><div class="ans">A sum loss where the reference uses a mean over a batch of 64 (or the other way round): reduction="sum" against "mean". Check the batch size, and the reduction argument of the loss.</div></details></div>
+  <div class="prob"><div class="tag">GenAI</div>
+    <p>An LLM is trained in bfloat16, which keeps only about 3 significant digits. Why does training still work, and what is kept in float32?</p>
+    <details><summary>Answer</summary><div class="ans">Gradient noise from mini-batches is far bigger than bfloat16 rounding, so each step's direction is still useful. But tiny updates would vanish when added to large weights at 3 digits, so the optimizer keeps a float32 master copy of the weights (and its moment estimates) and applies updates there: mixed-precision training.</div></details></div>`;
+}
+
+function renderTheory(R) {
+  const set = (id, v) => { document.getElementById(id).textContent = v; }, dm = Math.max(R.diff.tf, R.diff.torch);
+  set('th-max', Number.isNaN(dm) ? '–' : dm === 0 ? '0 (equal to every printed digit)' : dm.toExponential(1));
+  set('th-g0', d9(seqsum(grads(history().snaps[0], false).gW1.flat().map(Math.abs)))); set('th-g', d9(R.sumG));
+}
+
+// ---------- sliders + kit ----------
+const sliders = [];
+const box1 = document.getElementById('sliders'), box2 = document.getElementById('sliders2');
+const mk = (box, id, label, lo, hi, step, k) => sliders.push(GA.slider({ box, id, label, min: lo, max: hi, step, get: () => S[k], set: v => { S[k] = v; K.changed(); }, before: () => K.markGhost() }));
+const K = GA.labKit({
+  S, id: '6.4', file: 'grads_numpy.py', nsteps: 7, compute, draw, sentence, steps: STEPS, stepMs: 1500,
+  summary: R => [[`loss ${py(R.G.loss, 9)}`, ''], [`max diff ${Math.max(R.diff.tf, R.diff.torch) === 0 ? '0' : Math.max(R.diff.tf, R.diff.torch).toExponential(1)}`, 'big']],
+  codeLines, codeHL: { 0: [20, 21, 22, 23, 24, 25, 26], 1: [27, 28], 2: [29, 30, 31], 3: [], 4: [], 5: [34, 35], 6: [36] },
+  focusHL: () => [29, 30, 31],
+  output: R => R.out, shown: [0, 2, 99, 99, 99, 99, 99],
+  reset: () => { Object.assign(S, START); S2.k = 6; },
+  atStart: () => KEYS.every(k => S[k] === START[k]),
+  ghost: () => ({ sum: compute().sumG }),
+  snap: () => Object.fromEntries(KEYS.map(k => [k, S[k]])), restore: s => { for (const k of KEYS) S[k] = s[k]; },
+  score: () => [compute().G.loss, 3, 'loss', 'Training lowers the loss from about 2.4: 6.2 shows the curve for this learning rate.'],
+  tol: [0.0005, 0.02, 0.1], focusKey: f => f,
+  compare(out) {
+    const m = out.match(/sum (\S+)\s*$/m), v = m ? m[1] : '', bad = [], o = out.trim();
+    for (const [k, id] of Object.entries({ formula: 'mathz', table: 'tblz', bridge: 'bridgez', 'read-out': 'ro3' })) { const t = document.getElementById(id).textContent.replace('−', '-'); if (t !== '?' && t !== v) bad.push(`${k} shows ${t}, Python says ${v}`); }
+    for (const fw of ['tf', 'torch']) {
+      const sv = saved(fw);
+      if (!sv.ok) bad.push(`${FWN[fw]} output for ${stKey(fw)}: ${sv.why}`);
+      else if (S.bug === 'f32' ? !within(sv.out, o) : sv.out !== o) bad.push(`${FWN[fw]} output for ${stKey(fw)} is not what was expected\n saved:\n${sv.out}\n numpy:\n${o}`);
+    }
+    return bad;
+  },
+});
+mk(box1, 's-lr', 'η (learning rate)', 0.1, 1.0, 0.1, 'lr');
+mk(box1, 's-ep', 'trained epochs', 0, 60, 10, 'ep');
+mk(box2, 's-lr-2', 'η (learning rate)', 0.1, 1.0, 0.1, 'lr');
+sliders.push(GA.slider({ box: box2, id: 's-k-2', label: 'epoch to read', min: 0, max: 60, step: 10, get: () => S2.k * 10, set: v => { S2.k = v / 10; renderDrift(); } }));
+const fpick = document.getElementById('fpick');
+fpick.innerHTML = [['tf', 'show TensorFlow code'], ['torch', 'show PyTorch code']].map(([k, t]) => `<button class="chip-b" data-pick="${k}" aria-pressed="false">${t}</button>`).join('');
+fpick.addEventListener('click', e => { const b = e.target.closest('[data-pick]'); if (!b || b.dataset.pick === S.fw) return; S.fw = b.dataset.pick; K.render(); });
+K.nudge(() => {
+  const R = compute(), h = 1e-4, P2 = { ...R.Pw, W2: R.Pw.W2.map((r, k) => r.map((v, j) => (k === 0 && j === 0 ? v + h : v))) }, l2 = grads(P2, S.bug === 'sum').loss, ratio = (l2 - R.G.loss) / h;
+  return `<div class="nrow"><span>loss now</span><b>${py(R.G.loss, 8)}</b></div>
+    <div class="nrow"><span>with W2[0, 0] + 0.0001</span><b>${py(l2, 8)}</b></div>
+    <div class="nrow hl"><span>change ÷ 0.0001</span><b>${show(ratio, 6)}</b></div>
+    <p>The finite-difference slope is a <b>derivative</b> estimate, and all three frameworks say ∂L/∂W2[0, 0] = ${d9(R.G.gW2[0][0])}. They agree to about four digits; the rest is the curvature over the step h, which shrinks with h. One gradient checked takes one extra forward pass; autograd gave all 1,210 from a single backward pass.</p>`;
+});
+K.breakIt('brkF32', () => { S.bug = 'f32'; }, (A, B) =>
+  `<b>float32 in both frameworks.</b> NumPy stays in float64. The difference maps light up: the largest gap is ${B.diff.tf.toExponential(1)} for TensorFlow and ${B.diff.torch.toExponential(1)} for PyTorch, in the last printed decimals. Every number is still within 0.0001, which is why float32 is fine for training but not for exact checks.`);
+K.breakIt('brkSum', () => { S.bug = 'sum'; }, (A, B) =>
+  `<b>Sum instead of mean, in all three.</b> The loss becomes ${py(B.G.loss, 4)}, 200 times ${py(A.G.loss, 4)}, and every gradient grows by the same factor: sum |gW1| ${d9(B.sumG)} against ${d9(A.sumG)}. All three still agree exactly, because all three changed. Changing only one would be a porting bug.`);
+K.breakIt('brkZero', () => { S.ep = 0; }, (A, B) =>
+  `<b>Epoch 0.</b> The gradient at the random starting weights: loss ${py(B.G.loss, 4)} and sum |gW1| ${d9(B.sumG)}, the largest it will be, since nothing is learned yet. The three frameworks agree from the very first step.`);
+K.start();
+</script>
+</body>
+</html>

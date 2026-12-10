@@ -83,7 +83,7 @@ window.ROADMAP = [
       'NumPy lined up against TensorFlow or PyTorch with a toggle; tap a line to light up its partner.'],
     ['6.3', 'Training the easy way', 'Keras fit() against a PyTorch training loop.', 'lessons/6-3-training-easy.html',
       'Layers, a loss object and an optimizer: Keras and PyTorch lined up against NumPy with a toggle.'],
-    ['6.4', 'One network, three frameworks', 'Proof they compute the same thing.', null,
+    ['6.4', 'One network, three frameworks', 'Proof they compute the same thing.', 'lessons/6-4-three-frameworks.html',
       'Gradients from NumPy, PyTorch and TensorFlow lined up, matching to the last shown digit.'],
   ]},
   { part: 7, title: 'Capstone: CNN and', accent: 'attention', blurb: 'The two ideas behind modern vision and language models.', lessons: [
