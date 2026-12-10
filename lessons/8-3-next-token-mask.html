@@ -1,0 +1,526 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>8.3 Next-token prediction and the mask · Gradient Atlas</title>
+<meta name="description" content="A language model learns by predicting every next token of a sentence at once. Without the causal mask it can peek at the answer, and the training loss lies. See the gap open.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <a class="brand" href="../index.html">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 5 Q13 34 24 5" fill="none" stroke="#ffc53d" stroke-width="2.2" stroke-linecap="round"/><circle cx="13" cy="15.6" r="3.4" fill="#edeef0"/></svg>
+    Gradient <em>Atlas</em>
+  </a>
+  <a class="crumb" href="../index.html#map">All lessons ›</a>
+</header>
+
+<section class="hero">
+  <div class="kicker">Part 8 · A tiny GPT from scratch</div>
+  <h1>Next-token prediction and the <em>mask</em></h1>
+  <p class="lede">GPT is trained on one task only: given the text so far, predict the next token. A sentence of 6 tokens gives 5 of these questions, and a transformer answers all 5 in one pass, because every position computes its own output. That only works if position 3 cannot see token 4, which is its answer. The causal mask from 7.5 is what stops it. Here a tiny model is allowed to peek one step ahead, and you watch the training loss fall while the loss it would really get when writing text stays put.</p>
+  <div class="meta">
+    <div><b>Time</b><span>25 min</span></div>
+    <div><b>Level</b><span>After 8.2</span></div>
+    <div class="wide"><b>You will be able to</b><span>turn a sentence into input and target pairs, compute the next-token loss at every position, and explain why the causal mask makes training match generation</span></div>
+  </div>
+</section>
+
+<h2>1 · <em>Definition</em></h2>
+<div class="card defn">
+  <p>For a token sequence x₀, x₁, …, x_T−1, <b>next-token prediction</b> asks position i for a probability distribution over the vocabulary, and scores it on the true next token x_i+1. The <b>targets</b> are the inputs shifted one step left. The loss is the average cross-entropy (5.4) over all positions that have a next token.</p>
+  <p>The <b>causal mask</b> sets every attention score from position i to a later position j &gt; i to −∞, so position i only uses tokens 0 to i, exactly what it would have when generating text one token at a time.</p>
+  <p class="muted"><code>loss = − (1 / (T − 1)) Σᵢ log pᵢ(xᵢ₊₁),  with attention from i to j allowed only for j ≤ i</code></p>
+</div>
+
+<h2>2 · Prerequisite <em>check</em></h2>
+<details><summary>From 5.4: a model gives the right answer probability 0.25. What is its cross-entropy?</summary><div class="ans">−ln 0.25 ≈ 1.386. Probability 1 would give 0, and guessing evenly among 5 tokens gives ln 5 ≈ 1.609.</div></details>
+<details><summary>From 7.5: what does a −∞ score turn into after softmax?</summary><div class="ans">A weight of exactly 0, because e^−∞ = 0. The masked token adds nothing to the output.</div></details>
+
+<h2>3 · Every <em>symbol</em>, from scratch</h2>
+<div class="symbols">
+  <div class="sym"><div class="glyph">xᵢ</div><div><h3>Input token</h3><div class="say">say "x i"</div><p class="muted" style="margin:4px 0 0">The token at position i.</p><div class="bi">the current row</div></div></div>
+  <div class="sym"><div class="glyph">xᵢ₊₁</div><div><h3>Target</h3><div class="say">say "x i plus one"</div><p class="muted" style="margin:4px 0 0">The token right after it: the answer position i must guess.</p><div class="bi">LEAD(token)</div></div></div>
+  <div class="sym"><div class="glyph">pᵢ</div><div><h3>Prediction</h3><div class="say">say "p i"</div><p class="muted" style="margin:4px 0 0">Position i's probabilities for every token of the vocabulary.</p><div class="bi">a forecast per row</div></div></div>
+  <div class="sym"><div class="glyph">s</div><div><h3>Peek</h3><div class="say">say "peek"</div><p class="muted" style="margin:4px 0 0">A lab-only score bonus for attending one step ahead.</p><div class="bi">a leak from the future</div></div></div>
+  <div class="sym"><div class="glyph">β</div><div><h3>Confidence</h3><div class="say">say "beta"</div><p class="muted" style="margin:4px 0 0">How sharply the model bets on the tokens it looked at.</p><div class="bi">a scale on a measure</div></div></div>
+  <div class="sym"><div class="glyph">mask</div><div><h3>Causal mask</h3><div class="say">say "causal mask"</div><p class="muted" style="margin:4px 0 0">Only earlier positions and itself may be attended to.</p><div class="bi">ROWS UNBOUNDED PRECEDING</div></div></div>
+</div>
+
+<h2>4 · The <em>lab</em></h2>
+<p class="muted">The sentence "the cat sat on the mat" as 6 tokens from a 5-token vocabulary. A deliberately simple model: each position attends to some tokens and predicts that the next token is one of the tokens it looked at, with confidence β. The peek slider rewards attending one step ahead. Top: the tokens and their targets. Left: the attention matrix. Right: each position's probability for its true next token. Bottom: the loss in training against the loss when generating.</p>
+
+<div class="lab lab2">
+  <div class="left card">
+    <p class="sentence" id="sentence" aria-live="polite"></p>
+    <div class="stage"><svg class="plot plane viz big" id="viz" style="--voff:470px;--vasp:2.05" viewBox="0 0 820 400" role="img" aria-label="The sentence with its targets, the attention matrix with or without the mask, each position's probability for its next token, and the two losses"></svg></div>
+    <div class="fpick" id="fpick" role="group" aria-label="Mask"></div>
+    <div class="lossro mini">
+      <div class="mae"><span>training loss</span><b id="ro1"></b></div>
+      <div class="mae"><span>generating loss</span><b id="ro2"></b></div>
+      <div class="mse"><span>gap</span><b id="ro3"></b><i id="ro3G"></i></div>
+    </div>
+    <div class="ctrl" style="margin-top:12px">
+      <button class="primary" id="play">Play</button>
+      <button id="prev" aria-label="Previous step">‹</button>
+      <button id="next" aria-label="Next step">›</button>
+      <button id="reset" class="ghost" aria-label="Reset to the starting values">↺ Reset</button>
+      <div class="dots" id="dots"></div>
+    </div>
+    <div class="sliders two" id="sliders" style="margin-top:12px"></div>
+  </div>
+
+  <div class="right"><div class="rin">
+    <div class="math" id="math" aria-label="The loss at every position and the averages with the current numbers"></div>
+    <div class="stepcard" id="stepCard" aria-live="polite"><div class="sc-h" id="stepHead"></div><div class="sc-b" id="stepBody"></div></div>
+    <details class="allsteps" id="allSteps"><summary>All 8 steps</summary><ol class="steps" id="steps" aria-label="Every step and what it gives"></ol></details>
+    <div class="tools">
+      <div class="tabs" role="tablist">
+        <button role="tab" class="tab-b" data-tab="t-pred" aria-selected="true">Predict</button>
+        <button role="tab" class="tab-b" data-tab="t-nudge" aria-selected="false">Nudge</button>
+        <button role="tab" class="tab-b" data-tab="t-break" aria-selected="false">Break it</button>
+        <button class="i-btn" data-note="n-tools" aria-label="What these tools are for">i</button>
+      </div>
+      <div class="i-note" id="n-tools" hidden>
+        <span class="t">How to use the lab</span>
+        <ul>
+          <li><b>Predict, then reveal:</b> press "Hide the losses and guess", estimate the training loss, then press Reveal. Try it once with the mask and once without.</li>
+          <li><b>Tap to follow:</b> tap a token in the math or a row of the table to light up its row of attention and its prediction.</li>
+          <li><b>Nudge:</b> add 0.1 to the peek and see whether the training loss can move at all.</li>
+          <li><b>Break it:</b> "No mask", "Peek hard" and "β = 0" open the future, exploit it, or make the model guess blindly. Undo restores your values.</li>
+          <li><b>Ghost trail:</b> while you slide, the old probability bars stay as outlines, and "was …" shows the old gap.</li>
+        </ul>
+      </div>
+      <div class="tab-p" id="t-pred" role="tabpanel">
+        <p class="muted">Set the sliders and the mask, then hide the losses and estimate the training loss.</p>
+        <div class="tool-row" id="predIdle"><button class="ghost" id="predStart">Hide the losses and guess</button></div>
+        <div class="tool-row" id="predAsk" hidden>
+          <label for="guess" class="muted">training loss</label>
+          <input class="numin wide" id="guess" type="number" step="0.01" placeholder="0.00">
+          <button class="primary" id="predReveal">Reveal</button>
+        </div>
+        <p class="live" id="predOut" aria-live="polite"></p>
+      </div>
+      <div class="tab-p" id="t-nudge" role="tabpanel" hidden>
+        <p class="muted">Add 0.1 to the peek and measure the change in the training loss.</p>
+        <div class="tool-row"><button class="primary" id="nudgeGo">Nudge peek +0.1</button><button class="ghost" id="nudgeUndo" hidden>↺ Undo nudge</button></div>
+        <div class="nudge-out" id="nudgeOut" aria-live="polite"></div>
+      </div>
+      <div class="tab-p" id="t-break" role="tabpanel" hidden>
+        <p class="muted">Let the model cheat, or take its knowledge away.</p>
+        <div class="tool-row">
+          <button class="ghost brk" id="brkOpen">No mask</button>
+          <button class="ghost brk" id="brkPeek">Peek hard</button>
+          <button class="ghost brk" id="brkBlind">β = 0</button>
+          <button class="ghost" id="brkUndo" hidden>Undo</button>
+        </div>
+        <p class="live" id="brkOut" aria-live="polite"></p>
+      </div>
+    </div>
+    <div class="editor" id="editor">
+      <div class="bar"><span class="tab">next_token.py</span><span class="sp"></span><button id="edit">Edit</button><button class="i-btn" data-note="n-code" aria-label="About this code">i</button></div>
+      <div class="i-note" id="n-code" hidden>
+        <span class="t">Reading this code</span>
+        <ul>
+          <li><b>np.eye(V)[x]</b> turns each token id into a one-hot row: 1 in its own column, 0 elsewhere.</li>
+          <li><b>s[i, i + 1] = peek</b> gives every position a bonus for looking at the token after it. The mask then wipes that out, because j = i + 1 is in the future.</li>
+          <li><b>w @ onehot</b> adds up the one-hot rows with the attention weights: how much of each token position i looked at. β times that is the logits.</li>
+          <li><b>p[np.arange(T − 1), x[1:]]</b> picks, for each position, the probability of its true next token. That is the shifted target.</li>
+        </ul>
+      </div>
+      <pre id="code"></pre>
+      <textarea id="area" hidden spellcheck="false" autocapitalize="off" aria-label="Edit the Python code"></textarea>
+    </div>
+    <div class="term">
+      <div class="bar"><span>Terminal</span><span class="sp"></span><button id="runpy">Run in real Python</button><button class="i-btn" data-note="n-py" aria-label="How the real Python works">i</button></div>
+      <div class="i-note" id="n-py" hidden>
+        <span class="t">How "Run in real Python" works</span>
+        <ul>
+          <li><b>Pyodide is Python compiled to WebAssembly</b>, running inside the page with NumPy.</li>
+          <li><b>It runs the exact code in the editor</b> and compares the output with the terminal line by line.</li>
+        </ul>
+        <p><b>Checked before publishing too:</b> the build runs this code for the starting values and 30 random settings.</p>
+      </div>
+      <pre id="term"></pre>
+      <div class="check" id="check">Numbers above are computed live. Press "Run in real Python" to check them yourself.</div>
+    </div>
+    <div class="card">
+      <h3 style="display:flex;justify-content:space-between;align-items:center">Five questions from one sentence <button class="i-btn" data-note="n-tbl" aria-label="About the table">i</button></h3>
+      <div class="i-note" id="n-tbl" hidden>
+        <span class="t">Why a table?</span>
+        <p>Each row is one training example: the token at a position, the token that really comes next, the probability the model gave it, and the loss −ln p. The last row is the average, the training loss.</p>
+      </div>
+      <div class="tblwrap"><table id="tbl"></table></div>
+    </div>
+  </div></div>
+</div>
+
+<h2>5 · See the math: the loss that <em>lies</em></h2>
+<p>Here the peek grows from 0 to 4 with the mask off. The training loss, yellow, falls towards 0: each position learns to read its answer from the next token. The generating loss, purple, is a flat line, because when the model writes text the next token does not exist yet, so peeking has nothing to read. Turn the mask on in the lab and the two lines become one: what training measures is then exactly what generation gets.</p>
+<div class="card slope">
+  <p class="sentence" id="cSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="gap" viewBox="0 0 400 300" role="img" aria-label="Training loss and generating loss as the peek grows"></svg>
+  <div class="sliders two" id="sliders2"></div>
+  <div class="vplay-row"><button class="primary vplay" id="cPlay">▶ Play: peek more</button><button class="vstep" data-for="cPlay" data-dir="-1" aria-label="Step back">‹</button><button class="vstep" data-for="cPlay" data-dir="1" aria-label="Step forward">›</button><button class="ghost reset2" aria-label="Reset to the starting values">↺ Reset</button></div>
+  <div style="margin-top:12px"><button class="i-btn" data-note="n-gap" aria-label="Why the purple line is flat">i</button> <span class="muted" style="font-size:calc(14px * var(--ts))">Why is the generating loss flat?</span></div>
+  <div class="i-note" id="n-gap" hidden>
+    <span class="t">The future is not there yet</span>
+    <p>When generating, the model sees tokens 0 to i and nothing after them, which is exactly what the mask gives during training. With the mask, the peek bonus lands on a −∞ score, so it never changes a weight. The generating loss is the masked loss, and the peek does not appear in it at all.</p>
+  </div>
+</div>
+
+<h2>6 · Theory, in <em>depth</em></h2>
+<p class="muted">Open any card for the full story. Every number in them is computed from your sliders.</p>
+<div class="th-bar"><button class="ghost xall" data-scope="th83">Expand all</button></div>
+<div class="theory" id="th83">
+<details class="th"><summary><b>One sentence, many examples</b><span>Shift by one</span></summary>
+<div class="thb">
+<p>"the cat sat on the mat" gives 5 questions: after "the", "cat"? after "the cat", "sat"? and so on. A transformer computes all 5 answers in one forward pass, so one training sequence of 2,048 tokens is 2,047 examples at once. With your settings the 5 losses are <span class="mono" id="th-losses"></span>.</p>
+</div></details>
+<details class="th"><summary><b>Why parallel training needs the mask</b><span>Every answer is in the input</span></summary>
+<div class="thb">
+<p>All 5 targets are also inputs, one position later. Without the mask, position i can attend to position i + 1 and read its own answer. With the mask off and a peek of 4, the training loss would be <span class="mono" id="th-cheat"></span>: nearly perfect, and useless.</p>
+</div></details>
+<details class="th"><summary><b>The mask makes training honest</b><span>Train like you generate</span></summary>
+<div class="thb">
+<p>At generation time the model produces token i + 1 from tokens 0 to i, then appends it and goes on. The mask gives every position exactly that view during training, so the training loss measures the real task. Right now the gap between the two losses is <span class="mono" id="th-gap"></span>.</p>
+</div></details>
+<details class="th"><summary><b>No gradient to the future</b><span>Why a masked model cannot learn to peek</span></summary>
+<div class="thb">
+<p>With the mask, a score to a later position is −∞ whatever its value, so its weight is 0 and its derivative is 0 too. Backprop sends no signal that could teach the model to rely on future tokens. The Nudge tool shows this: with the mask on, changing the peek moves the loss by exactly 0.</p>
+</div></details>
+<details class="th"><summary><b>The know-nothing baseline</b><span>ln V</span></summary>
+<div class="thb">
+<p>With β = 0 the model gives every token the same probability, 1/5, and every position's loss is ln 5 = <span class="mono" id="th-ln"></span>. Any useful model must beat that. Real LLMs, with 50,000 tokens, start training near ln 50,000 ≈ 10.8 and end around 2 to 3.</p>
+</div></details>
+<details class="th"><summary><b>Teacher forcing</b><span>True inputs while training</span></summary>
+<div class="thb">
+<p>During training every position gets the true previous tokens, even where the model would have guessed wrong. This is called teacher forcing, and it is what makes parallel training possible. At generation time the model is fed its own guesses instead, so one bad token can lead it astray: a small mismatch called exposure bias.</p>
+</div></details>
+</div>
+
+<h2>7 · Step by step, in <em>words</em></h2>
+<ol id="walk" class="walk"></ol>
+
+<h2>8 · The Power BI / SQL <em>bridge</em></h2>
+<p>The targets are LEAD() of the tokens. The causal mask is a window frame that stops at the current row: a running calculation over the rows so far, never the rows after. Leaving the frame open is the SQL version of the leak in this lesson.</p>
+<div class="bridge">
+  <pre><span class="c">-- SQL: inputs, targets, and an honest running window</span>
+SELECT pos, token,
+       LEAD(token) OVER (ORDER BY pos) AS target,
+       COUNT(*) OVER (ORDER BY pos
+         ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS visible
+FROM sentence;</pre>
+  <pre><span class="c">-- DAX: only the rows up to the current position</span>
+Visible = CALCULATE ( COUNTROWS ( Sentence ), Sentence[Pos] &lt;= MAX ( Sentence[Pos] ) )</pre>
+</div>
+<p class="muted" style="margin-top:10px">The training loss is <b class="mono" id="bridgez"></b>, the same as the terminal.</p>
+
+<h2>9 · Common <em>mistakes</em></h2>
+<ul class="tight">
+  <li><b>Forgetting to shift the targets.</b> Predicting x_i at position i is copying, and the loss drops to 0 for nothing.</li>
+  <li><b>Masking only in generation.</b> The mask must be on during training too, or the model learns to rely on tokens it will never have.</li>
+  <li><b>Counting the last position.</b> It has no next token in the sequence, so it gives no loss: T tokens give T − 1 examples.</li>
+</ul>
+
+<h2>10 · Where this shows up in <em>ML</em></h2>
+<ul class="tight">
+  <li><b>Pre-training GPT-style models</b>: trillions of tokens, all next-token prediction, all with the causal mask.</li>
+  <li><b>Encoder models like BERT</b> drop the mask and instead hide random tokens and predict them, which is why they read in both directions but do not generate.</li>
+  <li><b>Data leakage</b> in any time-series model is the same bug: a feature computed with future rows.</li>
+</ul>
+
+<h2>11 · Practice <em>problems</em></h2>
+<div id="probs"></div>
+
+<h2>12 · Interview <em>questions</em></h2>
+<details><summary>How is a decoder-only language model trained, and what does the causal mask do?</summary><div class="ans">The model reads a sequence of tokens and, at every position, outputs a distribution over the vocabulary for the next token. The targets are the input sequence shifted by one, and the loss is the average cross-entropy over all positions, so one sequence of T tokens gives T − 1 training examples, all computed in a single forward pass. The causal mask sets the attention scores from each position to all later positions to −∞ before softmax, so position i only uses tokens 0 to i. That makes training match generation, where later tokens do not exist yet, and stops the model from reading its own answer, which would make the training loss look perfect while the model learns nothing useful.</div></details>
+<details><summary>What would happen if you trained without the mask and then generated text?</summary><div class="ans">During training every position could attend to the next token, which is its target, so the model would learn to copy it and the training loss would go close to 0. At generation time the next token does not exist, the attention the model relies on has nothing to read, and its predictions collapse to whatever it can do without that signal, often much worse than a model trained honestly. It is a form of data leakage: the evaluation during training uses information that is not available when the model is used.</div></details>
+
+<h2>13 · <em>Recap</em></h2>
+<ul class="tight">
+  <li>Targets are the inputs shifted by one. A sequence of T tokens is T − 1 examples, all trained in one pass.</li>
+  <li>The causal mask lets position i see only tokens 0 to i, so the training loss is the loss the model gets when it writes.</li>
+  <li>Without the mask the model learns to peek: the training loss falls, the generating loss does not. Next: keeping a deep stack of blocks trainable.</li>
+</ul>
+
+<nav class="lnav" id="lnav" aria-label="Lesson navigation"></nav>
+</div>
+
+<script src="../roadmap.js"></script>
+<script src="../assets/lab.js"></script>
+<script>
+const { py, show, tok: T } = GA;
+const VOC = ['the', 'cat', 'sat', 'on', 'mat'], X = [0, 1, 2, 3, 0, 4], NT = 6, NV = 5;
+const START = { peek: 2.0, beta: 3.0, mask: 'causal' };
+const S = { ...START };
+const KEYS = Object.keys(START);
+const CA = '#ffc53d', CB = '#70b8ff', CC = '#d19dff', CW = '#edeef0', CR = '#e5484d', CG = '#71d083';
+const d2 = v => show(v, 2), d3 = v => show(v, 3), d4 = v => show(v, 4);
+const seqsum = a => { let r = a[0]; for (let i = 1; i < a.length; i++) r += a[i]; return r; };   // numpy, under 8 items
+const soft = row => { let mx = row[0]; for (const v of row) if (v > mx) mx = v; const e = row.map(v => GA.npexp(v - mx)), t = seqsum(e); return e.map(v => v / t); };
+// the model in the editor, line for line
+function run(masked, peek = S.peek, beta = S.beta) {
+  const s = Array.from({ length: NT }, (_, i) => Array.from({ length: NT }, (_, j) => (masked && j > i ? -Infinity : j === i + 1 ? peek : 0)));
+  const w = s.map(soft);
+  const ctx = w.map(r => VOC.map((_, v) => { let a = 0; for (let j = 0; j < NT; j++) a += r[j] * (X[j] === v ? 1 : 0); return a; }));
+  const p = ctx.map(c => soft(c.map(v => beta * v)));
+  const loss = X.slice(1).map((t, i) => -Math.log(p[i][t]));
+  return { s, w, p, loss, mean: seqsum(loss) / (NT - 1) };
+}
+function compute() {
+  const tr = run(S.mask === 'causal'), gen = run(true);
+  return { ...tr, gen, gap: tr.mean - gen.mean };
+}
+const LAST = 7;
+const kNow = () => (K.live() ? S.step : LAST);
+
+// ---------- the picture ----------
+const svg = document.getElementById('viz');
+const f1 = v => v.toFixed(1), TXp = i => 64 + i * 72;
+const pop = (st, i = 0) => (S.fresh === st ? ` class="pop" style="animation-delay:${i * 50}ms"` : '');
+function draw(R) {
+  const H = S.predicting, s = kNow(), F = S.focus, fi = F === null ? null : +F, open = S.mask !== 'causal';
+  const g = S.ghost && !H && !K.live() && S.ghost.gap !== R.gap ? S.ghost : null;
+  let h = '';
+  // the sentence and its targets
+  X.forEach((t, i) => {
+    const lit = fi === i;
+    h += `<rect x="${TXp(i) - 32}" y="20" width="64" height="28" rx="7" fill="${lit ? '#2a2414' : '#161b22'}" stroke="${lit ? CA : '#26292e'}" stroke-width="${lit ? 2 : 1}"/><text x="${TXp(i)}" y="39" text-anchor="middle" style="font:600 13px var(--mono);fill:${lit ? CA : CW}">${VOC[t]}</text><text class="tk" x="${TXp(i)}" y="14" text-anchor="middle" style="font-size:10px">${i}</text>`;
+    if (s >= 1 && i < NT - 1) h += `<g${pop(1, i)}><path d="M${TXp(i)} 50 L${TXp(i)} 62" stroke="#5a6169"/><text x="${TXp(i)}" y="76" text-anchor="middle" style="font:600 12px var(--mono);fill:${CG}">${VOC[X[i + 1]]}</text></g>`;
+  });
+  if (s >= 1) h += `<text class="tk" x="${TXp(5) + 44}" y="39">input</text><text class="tk" x="${TXp(5) + 44}" y="76" style="fill:${CG}">target</text>`;
+  // attention matrix
+  const MX = 70, MY = 122, cs = 24;
+  h += `<text class="lab-t" x="${MX - 56}" y="${MY - 16}">attention${s >= 3 ? (open ? ', no mask' : ', masked') : ''}</text>`;
+  for (let a = 0; a < NT; a++) {
+    h += `<text class="tk" x="${MX - 6}" y="${MY + a * cs + 16}" text-anchor="end" style="font-size:10px;fill:${fi === a ? CA : '#8b8d98'}">${VOC[X[a]]}</text>`;
+    for (let b = 0; b < NT; b++) {
+      const masked = s >= 3 && R.s[a][b] === -Infinity, wv = R.w[a][b], showW = s >= 4 && !H, peekCell = b === a + 1;
+      h += `<rect x="${MX + b * cs + 1}" y="${MY + a * cs + 1}" width="${cs - 2}" height="${cs - 2}" rx="3" fill="${masked ? '#0b1017' : showW ? CA : '#161b22'}" opacity="${masked ? 1 : showW ? f1(0.08 + 0.92 * wv) : 1}" stroke="${s >= 2 && peekCell && !masked ? CR : fi === a ? CW : 'none'}" stroke-width="1.4"/>`;
+      if (masked) h += `<text x="${MX + b * cs + cs / 2}" y="${MY + a * cs + 16}" text-anchor="middle" style="font:600 9px var(--mono);fill:#3a3f47">−∞</text>`;
+    }
+  }
+  if (s >= 2) h += `<text class="tk" x="${MX - 56}" y="${MY + NT * cs + 18}" style="fill:${CR}">red outline: one step ahead, +${show(S.peek, 1)}</text>`;
+  // probability of the true next token, per position
+  const BX = 330, BY = 120, bw = 64, bh = 120;
+  h += `<text class="lab-t" x="${BX}" y="${BY - 16}">p(true next token)</text><line class="ax" x1="${BX}" x2="${BX + 5 * (bw + 14)}" y1="${BY + bh}" y2="${BY + bh}"/>`;
+  for (let i = 0; i < NT - 1; i++) {
+    const x = BX + i * (bw + 14), pv = R.p[i][X[i + 1]], lit = fi === i;
+    h += `<text class="tk" x="${x + bw / 2}" y="${BY + bh + 16}" text-anchor="middle" style="font-size:10px;fill:${lit ? CA : '#8b8d98'}">${VOC[X[i]]}→${VOC[X[i + 1]]}</text>`;
+    if (s >= 5 && !H) {
+      h += `<rect${pop(5, i)} x="${x}" y="${f1(BY + bh - pv * bh)}" width="${bw}" height="${f1(Math.max(1, pv * bh))}" rx="3" fill="${lit ? CA : CB}" opacity="${fi === null || lit ? 1 : 0.35}"/><text x="${x + bw / 2}" y="${f1(BY + bh - pv * bh - 5)}" text-anchor="middle" style="font:600 11px var(--mono);fill:${CW}">${show(pv, 2)}</text>`;
+      if (s >= 6) h += `<text${pop(6, i)} x="${x + bw / 2}" y="${BY + bh + 32}" text-anchor="middle" style="font:600 10px var(--mono);fill:#8b8d98">loss ${show(R.loss[i], 2)}</text>`;
+      if (g) { const gv = g.p[i]; h += `<rect x="${x}" y="${f1(BY + bh - gv * bh)}" width="${bw}" height="${f1(Math.max(1, gv * bh))}" rx="3" fill="none" stroke="${CW}" stroke-dasharray="3 2" opacity=".5"/>`; }
+    }
+  }
+  // the two losses
+  h += `<line class="ax" x1="14" x2="806" y1="300" y2="300"/>`;
+  if (s >= 6 && !H) {
+    const LX = 200, sc = 110;
+    [[R.mean, 'training loss', CA], [R.gen.mean, 'generating loss', CC]].forEach(([v, nm, col], r) => {
+      if (r === 1 && s < 7) return;
+      const y = 316 + r * 34;
+      h += `<text class="tk" x="${LX - 10}" y="${y + 15}" text-anchor="end">${nm}</text><rect${pop(6 + r)} x="${LX}" y="${y}" width="${f1(Math.max(2, v * sc))}" height="20" rx="3" fill="${col}"/><text x="${f1(LX + 8 + v * sc)}" y="${y + 15}" style="font:600 12px var(--mono);fill:${CW}">${d4(v)}</text>`;
+    });
+    if (s >= 7) h += `<text${pop(7)} x="560" y="334" style="font:600 14px var(--mono);fill:${Math.abs(R.gap) < 5e-5 ? CG : CR}">gap ${d4(R.gap)}</text><text class="tk" x="560" y="354">${Math.abs(R.gap) < 5e-5 ? 'training measures the real task' : 'training loss is flattering itself'}</text>`;
+  } else if (H) h += `<text class="tk" x="20" y="340" style="fill:${CA}">what is the training loss?</text>`;
+  svg.innerHTML = h;
+  document.getElementById('ro1').textContent = K.hide(6) ? '?' : d4(R.mean);
+  document.getElementById('ro2').textContent = K.hide(7) ? '?' : d4(R.gen.mean);
+  document.getElementById('ro3').textContent = K.hide(7) ? '?' : d4(R.gap);
+  const gEl = document.getElementById('ro3G'), gt = g ? 'was ' + d4(g.gap) : '';
+  gEl.textContent = gt; gEl.classList.remove('ghost-t'); void gEl.offsetWidth; if (gt) gEl.classList.add('ghost-t');
+  for (const b of document.querySelectorAll('#fpick [data-pick]')) b.setAttribute('aria-pressed', String(b.dataset.pick === S.mask));
+  renderMath(R); renderTable(R); renderWalk(R); renderGap(); renderProblems(); renderTheory(R);
+  for (const sl of sliders) sl.sync();
+}
+
+function renderMath(R) {
+  const q = (st, v) => (K.hide(st) ? '?' : v), tap = i => `<span class="tm tap" data-f="${i}" role="button" tabindex="0">${VOC[X[i]]}</span>`;
+  document.getElementById('math').innerHTML = `<div class="cap"><span>The math · step ${kNow() + 1} of 8</span><span>loss = mean of −ln pᵢ(xᵢ₊₁)</span></div>` +
+    `<div class="row">−ln p: ${[0, 1, 2, 3, 4].map(i => `${tap(i)} ${q(6, d2(R.loss[i]))}`).join(' ')}</div>` +
+    `<div class="row">mask: ${S.mask === 'causal' ? 'on, j ≤ i only' : 'off, every j'} · peek +${show(S.peek, 1)} · β ${show(S.beta, 1)}</div>` +
+    `<div class="row">generating loss (masked) = ${q(7, d4(R.gen.mean))}</div>` +
+    `<div class="row res">training loss = <span class="tm hl" id="mathz">${q(6, d4(R.mean))}</span></div>`;
+}
+function sentence(R) {
+  const n = v => `<span class="n">${v}</span>`, F = S.focus, open = S.mask !== 'causal';
+  if (S.predicting) return `Your turn: mask ${open ? 'off' : 'on'}, peek ${n(show(S.peek, 1))}. What is the <mark>training loss</mark>?`;
+  if (F !== null) { const i = +F; return i < NT - 1 ? `Position ${n(i)}, "${VOC[X[i]]}", should predict <mark>"${VOC[X[i + 1]]}"</mark>. It gives it ${n(d3(R.p[i][X[i + 1]]))}, a loss of ${n(d3(R.loss[i]))}.` : `Position 5, "mat", is last: it has no next token, so it gives <mark>no loss</mark>.`; }
+  if (K.live()) {
+    const st = S.step;
+    const m = [`Six tokens from a 5-token <mark>vocabulary</mark>. "the" appears twice.`, `Shift by one: each position's <mark>target</mark> is the token after it. 6 tokens, ${n(5)} questions.`, `Every position gets a bonus of ${n(show(S.peek, 1))} for looking <mark>one step ahead</mark>, at its own answer.`, open ? `<mark>No mask</mark>: every position may look at every token, the future included.` : `The <mark>mask</mark> sets every score to a later token to −∞, the bonus included.`, `Softmax over each row gives the <mark>attention</mark> weights.`, `Each position bets on the tokens it looked at: its <mark>probability</mark> for the true next token.`, `Average −ln p over the 5 positions: the <mark>training loss</mark> is ${n(d4(R.mean))}.`];
+    if (st <= 6) return m[st];
+  }
+  return Math.abs(R.gap) < 5e-5 ? `Training loss ${n(d4(R.mean))} and generating loss ${n(d4(R.gen.mean))} are the <mark>same</mark>: with the mask, training sees exactly what generation will.` : `Training loss ${n(d4(R.mean))}, but ${n(d4(R.gen.mean))} when generating: the model <mark>peeked</mark> at answers it will not have.`;
+}
+const STEPS = [
+  ['The sentence', 'Six tokens, five different words.', R => [['6 tokens', '']]],
+  ['Shift by one', 'Each position\'s target is the next token.', R => [['5 examples', 'pos']]],
+  ['The peek', 'A score bonus for looking one step ahead.', R => [[`+${show(S.peek, 1)}`, '']]],
+  ['The mask', () => (S.mask === 'causal' ? 'Later positions get a score of −∞.' : 'No mask: the future stays visible.'), R => [[S.mask === 'causal' ? 'masked' : 'open', S.mask === 'causal' ? 'pos' : 'neg']]],
+  ['Attention', 'Softmax over each row.', R => [[`row 0 on token 1: ${d3(R.w[0][1])}`, '']]],
+  ['Predictions', 'Each position bets on the tokens it looked at, times β.', R => [[`p(cat | the) ${d3(R.p[0][1])}`, 'blue']]],
+  ['Training loss', 'Average −ln p over the five positions.', R => [[`${d4(R.mean)}`, 'big']]],
+  ['Generating loss', 'The same, with only the past visible.', R => [[`${d4(R.gen.mean)}`, 'big']]],
+];
+
+// ---------- code + terminal ----------
+const num = (v, dg = 1) => T(v < 0 ? 'nu neg' : 'nu', v.toFixed(dg));
+const L = s => [T('', s)];
+function codeLines() {
+  return [
+    [T('k', 'import'), T('', ' numpy '), T('k', 'as'), T('', ' np')],
+    [],
+    [T('', 'words = ['), T('s', '"the", "cat", "sat", "on", "mat"'), T('', ']')],
+    [T('', 'x = [0, 1, 2, 3, 0, 4]'), T('c', '  # "the cat sat on the mat"')],
+    [T('', 'peek, beta, causal = '), num(S.peek), T('', ', '), num(S.beta), T('', ', '), T('k', S.mask === 'causal' ? 'True' : 'False')],
+    L('T, V = len(x), len(words)'),
+    [T('', 'onehot = np.eye(V)[x]'), T('c', '  # one row per position')],
+    [],
+    [T('k', 'def'), T('', ' run(mask):')],
+    L('    s = np.zeros((T, T))'),
+    [T('k', '    for'), T('', ' i '), T('k', 'in'), T('', ' range(T - 1): s[i, i + 1] = peek'), T('c', '  # a bonus for looking one step ahead')],
+    [T('k', '    if'), T('', ' mask: s = np.where(np.tril(np.ones((T, T))) == 1, s, -np.inf)')],
+    L('    w = np.exp(s - s.max(axis=1, keepdims=True)); w = w / w.sum(axis=1, keepdims=True)'),
+    [T('', '    logits = beta * (w @ onehot)'), T('c', '  # bet on the tokens it looked at')],
+    L('    p = np.exp(logits - logits.max(axis=1, keepdims=True)); p = p / p.sum(axis=1, keepdims=True)'),
+    [T('', '    loss = -np.log(p[np.arange(T - 1), x[1:]])'), T('c', '  # position i should predict token i + 1')],
+    [T('k', '    return'), T('', ' w, p, loss')],
+    [],
+    L('w, p, loss = run(causal)'),
+    [T('k', 'for'), T('', ' i '), T('k', 'in'), T('', ' range(T - 1): print(f'), T('s', '"{words[x[i]]:>4} -> {words[x[i + 1]]:<4} p = {p[i, x[i + 1]]:.3f}  loss {loss[i]:.3f}"'), T('', ')')],
+    [T('', 'print(f'), T('s', '"training loss:   {loss.mean():.4f}"'), T('', ')')],
+    [T('', 'print(f'), T('s', '"generating loss: {run(True)[2].mean():.4f}"'), T('', ')'), T('c', '  # only the past is visible')],
+  ];
+}
+function output(R) {
+  return [...[0, 1, 2, 3, 4].map(i => `${VOC[X[i]].padStart(4)} -> ${VOC[X[i + 1]].padEnd(4)} p = ${py(R.p[i][X[i + 1]], 3)}  loss ${py(R.loss[i], 3)}`),
+    `training loss:   ${py(R.mean, 4)}`, `generating loss: ${py(R.gen.mean, 4)}`];
+}
+
+function renderTable(R) {
+  const F = S.focus, q = (st, v) => (K.hide(st) ? '?' : v);
+  document.getElementById('tbl').innerHTML = `<tr><th>input</th><th>target</th><th>p(target)</th><th>−ln p</th></tr>` +
+    [0, 1, 2, 3, 4].map(i => `<tr data-f="${i}"${F === String(i) ? ' class="focus"' : ''} style="cursor:pointer"><td>${VOC[X[i]]}</td><td>${VOC[X[i + 1]]}</td><td>${q(5, d3(R.p[i][X[i + 1]]))}</td><td>${q(6, d3(R.loss[i]))}</td></tr>`).join('') +
+    `<tr><td>mean</td><td></td><td></td><td id="tblz">${q(6, d4(R.mean))}</td></tr>`;
+  document.getElementById('bridgez').textContent = K.hide(6) ? '?' : d4(R.mean);
+}
+function renderWalk(R) {
+  const el = document.getElementById('walk');
+  if (S.predicting) { el.innerHTML = '<li class="muted">Hidden while you predict. Press Reveal in the lab.</li>'; return; }
+  el.innerHTML = `<li>The targets are the tokens shifted by one: <span class="mono">${X.slice(1).map(t => VOC[t]).join(' ')}</span>, one for each of the first 5 positions.</li>` +
+    `<li>The mask is ${S.mask === 'causal' ? 'on, so position 0 can only attend to itself and puts weight <span class="mono">' + d3(R.w[0][0]) + '</span> on "the"' : 'off, so position 0 puts weight <span class="mono">' + d3(R.w[0][1]) + '</span> on the next token, "cat", its own answer'}.</li>` +
+    `<li>The probabilities for the true next tokens are <span class="mono">${[0, 1, 2, 3, 4].map(i => d3(R.p[i][X[i + 1]])).join(', ')}</span>, and their −ln values average to <span class="mono">${d4(R.mean)}</span>.</li>` +
+    `<li>With only the past visible, as when generating, the loss is <span class="mono">${d4(R.gen.mean)}</span>: a gap of <span class="mono">${d4(R.gap)}</span>.</li>`;
+}
+
+// ---------- section 5: the loss that lies ----------
+const gv = document.getElementById('gap');
+const S2 = { k: 40 };
+function renderGap() {
+  const L0 = 50, R0 = 380, T0 = 20, B0 = 240, ss = Array.from({ length: 41 }, (_, k) => k / 10), tr = ss.map(p => run(false, p).mean), gn = run(true).mean;
+  const top = Math.max(1.8, ...tr, gn), X0 = v => L0 + v / 4 * (R0 - L0), Y0 = v => B0 - v / top * (B0 - T0);
+  let h = `<line class="ax" x1="${L0}" x2="${R0}" y1="${B0}" y2="${B0}"/><line class="ax" x1="${L0}" x2="${L0}" y1="${T0}" y2="${B0}"/>`;
+  for (let v = 0; v <= top; v += 0.5) h += `<text class="tk" x="${L0 - 6}" y="${f1(Y0(v) + 4)}" text-anchor="end">${show(v, 1)}</text>`;
+  for (let v = 0; v <= 4; v++) h += `<text class="tk" x="${f1(X0(v))}" y="${B0 + 16}" text-anchor="middle">${v}</text>`;
+  h += `<text class="tk" x="${(L0 + R0) / 2}" y="${B0 + 34}" text-anchor="middle" style="fill:#b0b4ba">peek, mask off</text><text class="tk" x="14" y="${(T0 + B0) / 2}" text-anchor="middle" style="fill:#b0b4ba" transform="rotate(-90 14 ${(T0 + B0) / 2})">loss</text>`;
+  h += `<line x1="${L0}" x2="${R0}" y1="${f1(Y0(gn))}" y2="${f1(Y0(gn))}" stroke="${CC}" stroke-width="2.2"/><text class="tk" x="${R0}" y="${f1(Y0(gn) - 6)}" text-anchor="end" style="fill:${CC}">generating</text>`;
+  h += `<path d="${tr.slice(0, S2.k + 1).map((v, k) => `${k ? 'L' : 'M'}${f1(X0(ss[k]))} ${f1(Y0(v))}`).join('')}" fill="none" stroke="${CA}" stroke-width="2.5"/><circle cx="${f1(X0(ss[S2.k]))}" cy="${f1(Y0(tr[S2.k]))}" r="5" fill="${CA}"/><text class="tk" x="${f1(X0(ss[S2.k]) + 8)}" y="${f1(Y0(tr[S2.k]) + 16)}" style="fill:${CA}">training</text>`;
+  gv.innerHTML = h;
+  const n = v => `<span class="n">${v}</span>`, t = tr[S2.k];
+  document.getElementById('cSentence').innerHTML = `Peek ${n(show(ss[S2.k], 1))}: training says ${n(show(t, 3))}, generating gets ${n(show(gn, 3))}. ${gn - t > 0.3 ? `A gap of ${n(show(gn - t, 2))}: the training loss is <mark>lying</mark>.` : 'The two still roughly <mark>agree</mark>.'}`;
+}
+GA.stepper('cPlay', { ms: 6000, steps: 40, frame: t => { S2.k = Math.round(t * 40); renderGap(); }, end: () => {}, note: () => {
+  const pk = S2.k / 10, t = run(false, pk).mean, gn = run(true).mean;
+  return { title: `peek ${show(pk, 1)}`, rows: [['peek', pk, 1], ['training loss, no mask', t, 3, 'mse'], ['generating loss', gn, 3]],
+    text: 'Each step adds 0.1 to the peek bonus. Only the unmasked training loss moves.' };
+} });
+
+// ---------- practice ----------
+function renderProblems() {
+  const probs = document.getElementById('probs');
+  if (probs.dataset.built) return;
+  probs.dataset.built = '1';
+  probs.innerHTML = `
+  <div class="prob"><div class="tag">By hand</div>
+    <p>Write the input and target pairs for the tokens "to be or not", and say how many training examples they give.</p>
+    <details><summary>Answer</summary><div class="ans">to → be, to be → or, to be or → not. Three examples from four tokens: the last token has no next one.</div></details></div>
+  <div class="prob"><div class="tag">Slider challenge</div>
+    <p>Mask on. Can any β get the training loss below the β = 0 baseline of 1.609? Predict first, then try.</p>
+    <details><summary>Answer</summary><div class="ans">No. With the mask, position i can only bet on tokens it has already seen, and for 4 of the 5 positions the next token has not appeared yet: only "on → the" has its answer earlier. Raising β makes the wrong bets more confident, so the loss climbs, about 1.69 at β = 0.5 and 2.35 at β = 3. This toy model cannot learn which word follows which. A real model learns that in its weights, as in 8.5.</div></details></div>
+  <div class="prob"><div class="tag">Read the picture</div>
+    <p>With the mask on, row 0 of the attention matrix is a single 1.00. Why, and what does position 0 predict?</p>
+    <details><summary>Answer</summary><div class="ans">Every other score in row 0 is −∞, so all the weight goes on position 0 itself, "the". It bets on "the" coming next, which is wrong: the target is "cat".</div></details></div>
+  <div class="prob"><div class="tag">Code reading</div>
+    <p>What does this print?</p>
+    <pre>x = [5, 7, 2, 9]
+inputs, targets = x[:-1], x[1:]
+print(list(zip(inputs, targets)))</pre>
+    <details><summary>Answer</summary><div class="ans"><code>[(5, 7), (7, 2), (2, 9)]</code>: each token paired with the one after it, the standard way to build next-token targets.</div></details></div>
+  <div class="prob"><div class="tag">ML</div>
+    <p>A time-series model predicts tomorrow's sales and scores 99% on validation, then fails in production. One feature is a 7-day centred rolling average. What went wrong?</p>
+    <details><summary>Answer</summary><div class="ans">A centred window uses the 3 days after each date, so the feature contains the future, like attention without a mask. In production those days do not exist yet. The window should end at the current row: ROWS BETWEEN 6 PRECEDING AND CURRENT ROW.</div></details></div>
+  <div class="prob"><div class="tag">GenAI</div>
+    <p>A training batch holds 8 sequences of 1,024 tokens. How many next-token predictions does one step train on?</p>
+    <details><summary>Answer</summary><div class="ans">8 × 1,023 = 8,184, all computed in one forward pass thanks to the mask. That parallelism is why transformers train so much faster than models that read one token at a time.</div></details></div>`;
+}
+
+function renderTheory(R) {
+  const set = (id, v) => { document.getElementById(id).textContent = v; };
+  set('th-losses', R.loss.map(d2).join(', ')); set('th-cheat', d4(run(false, 4).mean)); set('th-gap', d4(R.gap)); set('th-ln', d4(Math.log(5)));
+}
+
+// ---------- sliders + kit ----------
+const sliders = [];
+const box1 = document.getElementById('sliders'), box2 = document.getElementById('sliders2');
+const mk = (box, id, label, lo, hi, step, k) => sliders.push(GA.slider({ box, id, label, min: lo, max: hi, step, get: () => S[k], set: v => { S[k] = v; K.changed(); }, before: () => K.markGhost() }));
+const K = GA.labKit({
+  S, id: '8.3', file: 'next_token.py', nsteps: 8, compute, draw, sentence, steps: STEPS, stepMs: 1500,
+  summary: R => [[`train ${d4(R.mean)} · generate ${d4(R.gen.mean)}`, 'big']],
+  codeLines, codeHL: { 0: [2, 3, 6], 1: [15], 2: [9, 10], 3: [11], 4: [12], 5: [13, 14], 6: [15, 18, 19, 20], 7: [21] },
+  focusHL: () => [15, 19],
+  output, shown: [0, 0, 0, 0, 0, 0, 6, 99],
+  reset: () => { Object.assign(S, START); S2.k = 40; },
+  atStart: () => KEYS.every(k => S[k] === START[k]),
+  ghost: () => { const R = compute(); return { gap: R.gap, p: [0, 1, 2, 3, 4].map(i => R.p[i][X[i + 1]]) }; },
+  snap: () => Object.fromEntries(KEYS.map(k => [k, S[k]])), restore: s => { for (const k of KEYS) S[k] = s[k]; },
+  score: () => [compute().mean, 3, 'training loss', 'Find each position\'s probability for the next token, take −ln, and average the five.'],
+  tol: [0.005, 0.03, 0.1], focusKey: f => f,
+  compare(out) {
+    const m = out.match(/training loss:\s+(\S+)/), v = m ? m[1] : '', bad = [];
+    for (const [k, id] of Object.entries({ formula: 'mathz', table: 'tblz', bridge: 'bridgez', 'read-out': 'ro1' })) { const t = document.getElementById(id).textContent.replace('−', '-'); if (t !== '?' && t !== v) bad.push(`${k} shows ${t}, Python says ${v}`); }
+    return bad;
+  },
+});
+mk(box1, 's-peek', 'peek one step ahead', 0, 4, 0.1, 'peek');
+mk(box1, 's-beta', 'confidence β', 0, 6, 0.1, 'beta');
+mk(box2, 's-beta-2', 'confidence β', 0, 6, 0.1, 'beta');
+mk(box2, 's-peek-2', 'your peek', 0, 4, 0.1, 'peek');
+const fpick = document.getElementById('fpick');
+fpick.innerHTML = [['causal', 'causal mask'], ['none', 'no mask']].map(([k, t]) => `<button class="chip-b" data-pick="${k}" aria-pressed="false">${t}</button>`).join('');
+fpick.addEventListener('click', e => { const b = e.target.closest('[data-pick]'); if (!b || b.dataset.pick === S.mask) return; K.markGhost(); S.mask = b.dataset.pick; K.changed(); });
+K.nudge(() => {
+  const R = compute(), R2 = run(S.mask === 'causal', S.peek + 0.1), ratio = (R2.mean - R.mean) / 0.1;
+  return `<div class="nrow"><span>training loss now</span><b>${d4(R.mean)}</b></div>
+    <div class="nrow"><span>with peek + 0.1</span><b>${d4(R2.mean)}</b></div>
+    <div class="nrow hl"><span>change ÷ 0.1</span><b>${show(ratio, 4)}</b></div>
+    <p>The <b>derivative</b> of the training loss with respect to the peek. ${S.mask === 'causal' ? 'It is exactly 0: the mask turns the peek score into −∞ whatever its value, so gradient descent gets no signal to learn peeking. That is the mask doing its job.' : 'It is negative: without the mask, gradient descent would happily push the peek up, because reading the answer lowers the training loss. A real model would learn this cheat on its own.'}</p>`;
+});
+K.breakIt('brkOpen', () => { S.mask = 'none'; }, (A, B) =>
+  `<b>No mask.</b> The training loss goes from ${d4(A.mean)} to ${d4(B.mean)}, but the generating loss stays at ${d4(B.gen.mean)}. Each position now puts weight on its own answer, and the training number no longer tells you how the model will write.`);
+K.breakIt('brkPeek', () => { S.mask = 'none'; S.peek = 4; S.beta = 6; }, (A, B) =>
+  `<b>Peek hard, no mask.</b> Training loss ${d4(B.mean)}: almost perfect. Generating loss ${d4(B.gen.mean)}. A model like this has learned to copy the next token, and when that token is not there it has learned nothing.`);
+K.breakIt('brkBlind', () => { S.beta = 0; }, (A, B) =>
+  `<b>β = 0.</b> Every token gets probability 1/5, every position's loss is ln 5 = ${d4(B.mean)}, and the mask makes no difference. That is the baseline any language model has to beat.`);
+K.start();
+</script>
+</body>
+</html>
