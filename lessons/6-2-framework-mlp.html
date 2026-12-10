@@ -1,0 +1,658 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>6.2 The same MLP in a framework · Gradient Atlas</title>
+<meta name="description" content="The NumPy digits network from 3.7, rewritten line by line in TensorFlow and in PyTorch, with a toggle between them. All three print the same numbers.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <a class="brand" href="../index.html">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 5 Q13 34 24 5" fill="none" stroke="#ffc53d" stroke-width="2.2" stroke-linecap="round"/><circle cx="13" cy="15.6" r="3.4" fill="#edeef0"/></svg>
+    Gradient <em>Atlas</em>
+  </a>
+  <a class="crumb" href="../index.html#map">All lessons ›</a>
+</header>
+
+<section class="hero">
+  <div class="kicker">Part 6 · From NumPy to frameworks</div>
+  <h1>The same MLP in a <em>framework</em></h1>
+  <p class="lede">Your 3.7 digits network is about 30 lines of NumPy, and a third of them are the backward pass you derived by hand. Here it is again in TensorFlow and in PyTorch, line by line, with a toggle between the two. The forward pass barely changes. The loss becomes one library call, and the five lines of backward pass become one: tape.gradient in TensorFlow, loss.backward() in PyTorch, both the engine you built in 6.1. All three versions print exactly the same numbers.</p>
+  <div class="meta">
+    <div><b>Time</b><span>30 min</span></div>
+    <div><b>Level</b><span>After 6.1</span></div>
+    <div class="wide"><b>You will be able to</b><span>translate a NumPy training loop into TensorFlow and into PyTorch, explain GradientTape against .backward() and .grad, and check a port by matching outputs</span></div>
+  </div>
+</section>
+
+<h2>1 · <em>Definition</em></h2>
+<div class="card defn">
+  <p>A <b>framework</b> such as TensorFlow or PyTorch gives you <b>tensors</b> (NumPy-like arrays that can live on a GPU) and <b>autograd</b> (6.1) for them. You write only the forward pass and the loss. The framework records the operations and computes every gradient.</p>
+  <p>In <b>TensorFlow</b> trainable numbers are <b>tf.Variable</b>s, and a <b>GradientTape</b> records the forward pass so that tape.gradient(loss, params) returns the gradients. In <b>PyTorch</b> tensors made with <b>requires_grad=True</b> record themselves, loss.backward() adds the gradients into each tensor's <b>.grad</b>, and you reset .grad yourself.</p>
+  <p class="muted"><code>TensorFlow: grads = tape.gradient(loss, params)      PyTorch: loss.backward(); p.grad</code></p>
+</div>
+
+<h2>2 · Prerequisite <em>check</em></h2>
+<details><summary>From 3.7: which lines of the NumPy loop are the backward pass?</summary><div class="ans">dZ = (P − Y)/200, then gW2 and gb2, dZ1 through tanh, and gW1 and gb1. Five lines that a framework replaces with one call.</div></details>
+<details><summary>From 6.1: why does PyTorch need zero_grad, and a tape-based system not?</summary><div class="ans">PyTorch adds each backward pass into .grad with +=, so old gradients must be cleared. tape.gradient returns new tensors every time and stores nothing on the variables.</div></details>
+
+<h2>3 · Every <em>symbol</em>, from scratch</h2>
+<div class="symbols">
+  <div class="sym"><div class="glyph">tensor</div><div><h3>Tensor</h3><div class="say">say "tensor"</div><p class="muted" style="margin:4px 0 0">A framework's array: like np.ndarray, plus a device and gradient tracking.</p><div class="bi">a column store that remembers lineage</div></div></div>
+  <div class="sym"><div class="glyph">Variable</div><div><h3>tf.Variable</h3><div class="say">say "T F variable"</div><p class="muted" style="margin:4px 0 0">A tensor you can update in place, which the tape watches.</p><div class="bi">a parameter you can write back</div></div></div>
+  <div class="sym"><div class="glyph">tape</div><div><h3>GradientTape</h3><div class="say">say "gradient tape"</div><p class="muted" style="margin:4px 0 0">Records the operations inside its with block, then plays them backwards.</p><div class="bi">a recording of the refresh</div></div></div>
+  <div class="sym"><div class="glyph">.grad</div><div><h3>PyTorch gradient</h3><div class="say">say "dot grad"</div><p class="muted" style="margin:4px 0 0">Where loss.backward() adds each tensor's gradient.</p><div class="bi">an accumulator column</div></div></div>
+  <div class="sym"><div class="glyph">logits</div><div><h3>Raw scores</h3><div class="say">say "logits"</div><p class="muted" style="margin:4px 0 0">Both libraries' losses take scores, not probabilities, and do softmax inside.</p><div class="bi">pre-normalised values</div></div></div>
+  <div class="sym"><div class="glyph">float64</div><div><h3>Precision</h3><div class="say">say "float sixty-four"</div><p class="muted" style="margin:4px 0 0">NumPy's default. Frameworks default to float32; here all use float64 so the digits match.</p><div class="bi">decimal places kept</div></div></div>
+</div>
+
+<h2>4 · The <em>lab</em></h2>
+<p class="muted">The same network three times. The picture lines up the key lines of NumPy against the framework you pick with the toggle. Tap a row to light it up in both code panels. The NumPy code runs live in your browser. The TensorFlow and PyTorch code ran for every slider setting on a real install when this page was built, and its output is shown next to it. Press › to walk through the translation one row at a time.</p>
+
+<div class="lab lab2">
+  <div class="left card">
+    <p class="sentence" id="sentence" aria-live="polite"></p>
+    <div class="stage"><svg class="plot plane viz big" id="viz" style="--voff:470px;--vasp:2.05" viewBox="0 0 820 400" role="img" aria-label="The key lines of the NumPy training loop lined up with the matching lines in TensorFlow or PyTorch"></svg></div>
+    <div class="fpick" id="fpick" role="group" aria-label="Framework"></div>
+    <div class="lossro mini">
+      <div class="mae"><span>NumPy loss</span><b id="ro1"></b></div>
+      <div class="mae"><span id="ro2l">TensorFlow loss</span><b id="ro2"></b></div>
+      <div class="mse"><span>validation accuracy</span><b id="ro3"></b><i id="ro3G"></i></div>
+    </div>
+    <div class="ctrl" style="margin-top:12px">
+      <button class="primary" id="play">Play</button>
+      <button id="prev" aria-label="Previous step">‹</button>
+      <button id="next" aria-label="Next step">›</button>
+      <button id="reset" class="ghost" aria-label="Reset to the starting values">↺ Reset</button>
+      <div class="dots" id="dots"></div>
+    </div>
+    <div class="sliders two" id="sliders" style="margin-top:12px"></div>
+  </div>
+
+  <div class="right"><div class="rin">
+    <div class="math" id="math" aria-label="The translation rule for the current row and the matching numbers"></div>
+    <div class="stepcard" id="stepCard" aria-live="polite"><div class="sc-h" id="stepHead"></div><div class="sc-b" id="stepBody"></div></div>
+    <details class="allsteps" id="allSteps"><summary>All 8 steps</summary><ol class="steps" id="steps" aria-label="Every step and what it gives"></ol></details>
+    <div class="tools">
+      <div class="tabs" role="tablist">
+        <button role="tab" class="tab-b" data-tab="t-pred" aria-selected="true">Predict</button>
+        <button role="tab" class="tab-b" data-tab="t-nudge" aria-selected="false">Nudge</button>
+        <button role="tab" class="tab-b" data-tab="t-break" aria-selected="false">Break it</button>
+        <button class="i-btn" data-note="n-tools" aria-label="What these tools are for">i</button>
+      </div>
+      <div class="i-note" id="n-tools" hidden>
+        <span class="t">How to use the lab</span>
+        <ul>
+          <li><b>Predict, then reveal:</b> press "Hide the result and guess", estimate the validation accuracy for this learning rate and number of epochs, then press Reveal.</li>
+          <li><b>Tap to follow:</b> tap a row in the picture, the math or the table to light up its lines in the NumPy and framework code.</li>
+          <li><b>Nudge:</b> add 0.1 to the learning rate and see how the final loss responds.</li>
+          <li><b>Break it:</b> "Forget zero_grad" makes PyTorch add up old gradients, and NumPy and TensorFlow are made to copy it so you can compare. "Untrained" and "Big steps" show the two ends of the sliders. Undo restores your values.</li>
+          <li><b>Ghost trail:</b> after a change, "was …" shows the old validation accuracy.</li>
+        </ul>
+      </div>
+      <div class="tab-p" id="t-pred" role="tabpanel">
+        <p class="muted">Set the learning rate and epochs, then hide the result and guess the validation accuracy.</p>
+        <div class="tool-row" id="predIdle"><button class="ghost" id="predStart">Hide the result and guess</button></div>
+        <div class="tool-row" id="predAsk" hidden>
+          <label for="guess" class="muted">validation accuracy</label>
+          <input class="numin wide" id="guess" type="number" step="0.01" placeholder="0.00">
+          <button class="primary" id="predReveal">Reveal</button>
+        </div>
+        <p class="live" id="predOut" aria-live="polite"></p>
+      </div>
+      <div class="tab-p" id="t-nudge" role="tabpanel" hidden>
+        <p class="muted">Add 0.1 to the learning rate and measure the change in the final loss.</p>
+        <div class="tool-row"><button class="primary" id="nudgeGo">Nudge η +0.1</button><button class="ghost" id="nudgeUndo" hidden>↺ Undo nudge</button></div>
+        <div class="nudge-out" id="nudgeOut" aria-live="polite"></div>
+      </div>
+      <div class="tab-p" id="t-break" role="tabpanel" hidden>
+        <p class="muted">Change one thing in all three versions.</p>
+        <div class="tool-row">
+          <button class="ghost brk" id="brkZero">Forget zero_grad</button>
+          <button class="ghost brk" id="brkUntrained">Untrained</button>
+          <button class="ghost brk" id="brkBig">Big steps</button>
+          <button class="ghost" id="brkUndo" hidden>Undo</button>
+        </div>
+        <p class="live" id="brkOut" aria-live="polite"></p>
+      </div>
+    </div>
+    <div class="editor" id="editor">
+      <div class="bar"><span class="tab">mlp_numpy.py</span><span class="sp"></span><button id="edit">Edit</button><button class="i-btn" data-note="n-code" aria-label="About this code">i</button></div>
+      <div class="i-note" id="n-code" hidden>
+        <span class="t">Reading this code</span>
+        <ul>
+          <li>This is 3.7's network with cross-entropy, printing the loss every 10 epochs. It is the reference the frameworks must match.</li>
+          <li>The data and the starting weights are made the same way in all three versions, then handed to the framework as tensors.</li>
+          <li>The five gradient lines are the part a framework writes for you.</li>
+        </ul>
+      </div>
+      <pre id="code"></pre>
+      <textarea id="area" hidden spellcheck="false" autocapitalize="off" aria-label="Edit the Python code"></textarea>
+    </div>
+    <div class="term">
+      <div class="bar"><span>Terminal</span><span class="sp"></span><button id="runpy">Run in real Python</button><button class="i-btn" data-note="n-py" aria-label="How the real Python works">i</button></div>
+      <div class="i-note" id="n-py" hidden>
+        <span class="t">How "Run in real Python" works</span>
+        <ul>
+          <li><b>Pyodide is Python compiled to WebAssembly</b>, running inside the page with NumPy. It has no TensorFlow or PyTorch, so only the NumPy version runs here.</li>
+          <li><b>It runs the exact code in the editor</b> and compares the output with the terminal line by line.</li>
+        </ul>
+        <p><b>Checked before publishing too:</b> the build runs this code for the starting values and 30 random slider states, and checks the stored TensorFlow and PyTorch output for each of them against it, line by line.</p>
+      </div>
+      <pre id="term"></pre>
+      <div class="check" id="check">Numbers above are computed live. Press "Run in real Python" to check them yourself.</div>
+    </div>
+    <div class="editor" id="fwbox">
+      <div class="bar"><span class="tab" id="fwtab">mlp_tensorflow.py</span><span class="sp"></span><span class="muted" style="font-size:12px" id="fwver"></span><button class="i-btn" data-note="n-fw" aria-label="Where this output comes from">i</button></div>
+      <div class="i-note" id="n-fw" hidden>
+        <span class="t">Where this output comes from</span>
+        <p>Your browser cannot run TensorFlow or PyTorch. When this page was built, a script ran this exact code on a real install for every setting the sliders allow and saved what it printed. The page shows the saved output for your current setting, and the publish check refuses the page if any of it differs from the NumPy output by a single character, or if the code changed since the run.</p>
+      </div>
+      <pre id="fwcode"></pre>
+      <pre class="fwout" id="fwout"></pre>
+      <div class="check" id="fwcheck"></div>
+    </div>
+    <div class="card">
+      <h3 style="display:flex;justify-content:space-between;align-items:center">The translation table <button class="i-btn" data-note="n-tbl" aria-label="About the table">i</button></h3>
+      <div class="i-note" id="n-tbl" hidden>
+        <span class="t">Why a table?</span>
+        <p>One row per job in the training loop, and how each version does it. Keep it next to you the first time you port code between NumPy, TensorFlow and PyTorch.</p>
+      </div>
+      <div class="tblwrap"><table id="tbl"></table></div>
+    </div>
+  </div></div>
+</div>
+
+<h2>5 · See the math: three curves, one <em>line</em></h2>
+<p>The training loss every 10 epochs from NumPy (computed live), TensorFlow and PyTorch (saved from the real runs), drawn on top of each other. If any version did anything differently, a different summation order, a float32 somewhere, a transposed weight, the curves would split. Play steps through the epochs and reads off all three.</p>
+<div class="card slope">
+  <p class="sentence" id="cSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="curves" viewBox="0 0 400 300" role="img" aria-label="Training loss from NumPy, TensorFlow and PyTorch over 60 epochs, drawn on top of each other"></svg>
+  <div class="sliders two" id="sliders2"></div>
+  <div class="vplay-row"><button class="primary vplay" id="cPlay">▶ Play: read the epochs</button><button class="vstep" data-for="cPlay" data-dir="-1" aria-label="Step back">‹</button><button class="vstep" data-for="cPlay" data-dir="1" aria-label="Step forward">›</button><button class="ghost reset2" aria-label="Reset to the starting values">↺ Reset</button></div>
+  <div style="margin-top:12px"><button class="i-btn" data-note="n-match" aria-label="Why they match exactly">i</button> <span class="muted" style="font-size:calc(14px * var(--ts))">Why do they match so exactly?</span></div>
+  <div class="i-note" id="n-match" hidden>
+    <span class="t">Same math, float64, small sums</span>
+    <p>All three do the same operations on the same float64 numbers. The libraries add things up in slightly different orders, which changes the 15th or 16th significant digit, far below the 4 decimals printed here, and this network is calm enough that 60 epochs do not amplify that. In float32, or with a chaotic learning rate, the last printed digits would start to disagree, which is normal and not a bug.</p>
+  </div>
+</div>
+
+<h2>6 · Theory, in <em>depth</em></h2>
+<p class="muted">Open any card for the full story. Every number in them is computed from your sliders.</p>
+<div class="th-bar"><button class="ghost xall" data-scope="th62">Expand all</button></div>
+<div class="theory" id="th62">
+<details class="th"><summary><b>What stays the same</b><span>The forward pass</span></summary>
+<div class="thb">
+<p>np.tanh becomes tf.tanh or torch.tanh, @ stays @, .T becomes tf.transpose or stays .T. The numbers, shapes and order of operations are identical, which is why the outputs match: after <span class="mono" id="th-ep"></span> epochs all three print a loss of <span class="mono" id="th-loss"></span>.</p>
+</div></details>
+<details class="th"><summary><b>GradientTape</b><span>TensorFlow's recorder</span></summary>
+<div class="thb">
+<p>Everything computed inside with tf.GradientTape() as tape: is recorded, and tape.gradient(loss, params) plays it backwards, like backward() in 6.1. It returns a fresh list of gradient tensors and stores nothing on the variables, so there is nothing to reset. Variables are updated in place with assign_sub.</p>
+</div></details>
+<details class="th"><summary><b>.backward() and .grad</b><span>PyTorch's accumulator</span></summary>
+<div class="thb">
+<p>Every tensor made with requires_grad=True records the operations it takes part in. loss.backward() walks them backwards and adds each gradient into the tensor's .grad. The update must run inside torch.no_grad(), so the update itself is not recorded, and .grad must be zeroed before the next backward, or it keeps adding up ("Forget zero_grad").</p>
+</div></details>
+<details class="th"><summary><b>The loss takes logits</b><span>Fused softmax and cross-entropy</span></summary>
+<div class="thb">
+<p>tf.nn.sparse_softmax_cross_entropy_with_logits and torch.nn.functional.cross_entropy both take raw scores and integer labels, and do log-softmax and the pick of the true class in one stable step (5.4). "Sparse" means the labels are class numbers, not one-hot rows. Passing probabilities instead would apply softmax twice.</p>
+</div></details>
+<details class="th"><summary><b>float32 is the default</b><span>Why we chose float64</span></summary>
+<div class="thb">
+<p>torch.tensor and tf.constant made from a NumPy float64 array keep float64, which is why the digits match here. Freshly created framework tensors and layers default to float32, which has about 7 significant digits instead of 16 and is much faster on GPUs. Real training uses float32 or even 16-bit formats, and results then differ from NumPy in the later digits.</p>
+</div></details>
+<details class="th"><summary><b>Porting checklist</b><span>How to trust a translation</span></summary>
+<div class="thb">
+<p>Use the same data, the same starting weights and float64, print the loss for a few steps, and compare to the reference. If the first loss already differs, the forward pass or the loss is wrong. If the first matches and the second does not, it is the gradient or the update. This lesson's build does exactly that for <span class="mono" id="th-runs"></span> saved runs.</p>
+</div></details>
+</div>
+
+<h2>7 · Step by step, in <em>words</em></h2>
+<ol id="walk" class="walk"></ol>
+
+<h2>8 · The Power BI / SQL <em>bridge</em></h2>
+<p>Porting a model between frameworks is like rewriting a measure from DAX in SQL for a warehouse: the logic must not change, so you prove it with a reconciliation query that lists every row where the two disagree. It should return nothing.</p>
+<div class="bridge">
+  <pre><span class="c">-- SQL: reconcile three implementations, epoch by epoch</span>
+SELECT n.epoch, n.loss AS numpy_loss, t.loss AS tf_loss, p.loss AS torch_loss
+FROM numpy_log n
+JOIN tf_log t    ON t.epoch = n.epoch
+JOIN torch_log p ON p.epoch = n.epoch
+WHERE n.loss &lt;&gt; t.loss OR n.loss &lt;&gt; p.loss;    <span class="c">-- here: <span id="sqlrows"></span></span></pre>
+  <pre><span class="c">-- DAX: a check measure for a report</span>
+Mismatches = COUNTROWS ( FILTER ( Log, Log[numpy] &lt;&gt; Log[tensorflow] || Log[numpy] &lt;&gt; Log[pytorch] ) )</pre>
+</div>
+<p class="muted" style="margin-top:10px">The validation accuracy is <b class="mono" id="bridgez"></b>, the same as the terminal.</p>
+
+<h2>9 · Common <em>mistakes</em></h2>
+<ul class="tight">
+  <li><b>Updating weights outside torch.no_grad()</b>, so the update becomes part of the graph.</li>
+  <li><b>Mixing float32 and float64</b>: PyTorch raises an error, TensorFlow raises one too, and NumPy quietly upcasts.</li>
+  <li><b>Calling .numpy() in the middle of a forward pass.</b> It leaves the framework, and the tape or autograd can no longer see what follows.</li>
+</ul>
+
+<h2>10 · Where this shows up in <em>ML</em></h2>
+<ul class="tight">
+  <li><b>Research code</b> is mostly PyTorch, and much production and mobile code is TensorFlow. Reading both is a real skill.</li>
+  <li><b>Hugging Face</b> models come in both flavours, with the same names: BertModel and TFBertModel.</li>
+  <li><b>Reproducing a paper</b> starts with matching a reference implementation's first few losses, as here.</li>
+</ul>
+
+<h2>11 · Practice <em>problems</em></h2>
+<div id="probs"></div>
+
+<h2>12 · Interview <em>questions</em></h2>
+<details><summary>Compare how TensorFlow and PyTorch compute gradients.</summary><div class="ans">Both use reverse-mode autograd over a graph recorded while the forward pass runs. TensorFlow records only inside a GradientTape context, and tape.gradient(loss, variables) returns new gradient tensors without changing the variables, so nothing accumulates unless you add it yourself. PyTorch records for every tensor with requires_grad=True, and loss.backward() adds gradients into each leaf tensor's .grad, so you must zero them each step. Both can also compile the recorded computation for speed, with tf.function and torch.compile.</div></details>
+<details><summary>Why do the framework cross-entropy functions take logits rather than probabilities?</summary><div class="ans">Computing softmax and then log separately can underflow: a tiny probability becomes 0 and its log −∞. Fusing them as log-softmax, z − max z − log Σ exp(z − max z), is stable for any scores, and the combined gradient is the simple p − y. So the API takes logits and does both steps inside. If you apply softmax in the model and pass probabilities, the loss applies softmax again and training suffers.</div></details>
+
+<h2>13 · <em>Recap</em></h2>
+<ul class="tight">
+  <li>The forward pass translates almost word for word. The loss becomes one fused call on the logits.</li>
+  <li>The backward pass becomes tape.gradient (TensorFlow) or loss.backward() (PyTorch), and PyTorch's .grad must be zeroed.</li>
+  <li>Same data, same weights, float64: same numbers. Next: let Keras and PyTorch write the training loop too.</li>
+</ul>
+
+<nav class="lnav" id="lnav" aria-label="Lesson navigation"></nav>
+</div>
+
+<script src="../roadmap.js"></script>
+<script src="../assets/lab.js"></script>
+<script src="data/6-2-framework-mlp.fw.js"></script>
+<script>
+const PX = "aafnjbaaaanpkpfaadpcaliaaemaaiiaafiaajiaaelabmhaacofkmaaaagnkaaaaaamnfaaaaalqjaaaadpqgaaahpqqcaaaabqqdaaaabqqgaaaabqqgaaaaalqkaaaaaepmaaaadqpoaaaainiqaaaabgplaaabinpbaaajqqfaaaadnqqlfaaaadlqjaaahpnbaaaingpeaaacbnnaaaaacplbaaaaabmmbaaaaabkiaaaiefojaaahnnjaaaaablaaaaaahiaaaaabngccaaahpajiaafqkaqgaaepqnqbaaaadpkaaaaacqeaaaamkaaaaaaoqqoaaaanqpkbaaalqqhaaaaaehqhaaaaaeqjaaafemqeaaajqqkaaaaamnaaaaafqiaaaaanqdaaaaaonaaaaaapmhcaaaanqnqdaaahqlpiaaabjpldaaahinqpbaahhelmaaaaainbaaeiippgaaclppeaaaaaqfaaaaajpbaaaaanfaaaaaajoibaaaamoomaaaajkapeaaadqmocaaaeqqcaaadqikncaabpbdqiaaalqplbaaalmaaaaacqqqnaaadqmkoaaabqbmpaaaanqjpcaaaadajlaaaaajpeaaajmndaaaabjplaaaalqiogaacqkajjaabqeaiiaaeqeaiiaabqfbldaaammkkaaaabkndaaaaaaonbaaaafqqcaaaaoqmaaabkqqmaaadmoqjaaaaafqpaaaaaeqoaaaaabnqbaaafmbaaaaapohaaaaanbmaaaackaoaaaaacaqbaaaaagpaaaaajqpjicaadlinmeacjpojdaaenijqiaaaagopdaaaalocaaaaacplaaaaaacpeaabfgnqgaacmmnlaaaaaipbaaaabonbbaaakpdplaahqhbqiaajqnoqfaabkpqoaaaaabqkaaaaakpeaaafmnqqcaalqpieaaaiolbaaaaiqqoaaaabggqaaaaaafqdaaabfpnaaaaepqcaaaaaaipbaaaaamoaaaaadqhaaaaagqcaaaaahqqnfaaapqjjoaaadojcqcaaahpqlaaabipkaaadnpooaaafkakmaaaadfpkcaaaqqqqmaabimoidaaaaknaaaaaaljaaaaakhnjaaaajkmpcaaaelklaaaabqkbaaaamneaaaaambmaaaabkcoaaaaalofaaaaagoeaaaaalqkaaaaaioqcaaaabmmlaaaaaaaldaaaaaaflaaabeehqcaahqqnlbaadnlhaaaalqqqcaaeqjbocaaeqaaqcaaaqbamiaaapjangaaajojobaaacmneaaaaacqqcaaaaeqqcaabemqmaaahqqqmaaaadkqoaaaaaiqmaaaaagqqcaaaacmpeaaaiqfaaaabnlqaaaaakandaaaadbqbaaaaajmaaaaadpfaaaaaopiidaaahmmmnbabimpoeaadliimmaaaaacnhaaaacpmbaaaaanfaaaaaajnaaaahiopaaaaoplcaaaaaamcaaaaagobaaaaeqhiaaaanjaqgaagqklqaaaafknqaaaaaagqaaaaaamiaaaamiihaaadqqlhaaacobaaaaafofaaaaacpqjaaaaaacqcaaaaeiqeaaaalojaaaaabnodaaaaiqncaaacqqdaaaadqmbaaaafqofaaaadqqqqgaaboqqqmaaadmpohaaaaioocaaaagkplaaaaaaokaacilmqiaaiqqqqhaaaaalpbaaaajqhaaaaamnbaaaakleaaaaakpnnbaaailaoeaaaanpnaaablqqaaaabpdjkaaaaogpkaaaaiohbaaaajnhaaaaamqqcaaaamnqgaaaagqqoaaaaaacqdaaaaaajkaaadhmoqcaahmmmlaaakoldaaaeqngobaaeqcalhaaiqaakfaaiqaaoeaaiqabqbaaeqblpaaaalqmdaaaacniaaaaagqqgaaaafpnlaaaaahqpaaaaaaaodaaaaaahlaaaadeeqcaacpnoncacnqqqlaafqkfebaagqhdaaaajqqqgaaadielpaaaaabmpaaaaenqgaaacqpiaaaagnfiibaaiqqqqgaagqjgeaaagqqpfaaaaefpmaaaaadqjaaabinpdaaaeqpdaaaaaafocaaaabnlaaaaafqcaaaaagpfaaaabpqplbaacnobmjaaaeqhnjaaaafqpdaadpiigaaaeqqqncaadqjcaaaacqqpdaaaahgmjaaaaabokaaaafopcaaabpobaaaaagokcaaaappnpdaacqkanjaabqfamfaaaqdangaabpfgnbaaaqlokaaaahqlbaaaankbaaaafqohaaaaeqioaaaacoqqgaaaabejnbaaaaaangaaafifjoaaannpqnaaahhnqeaaanngmhaaakeklbaaaiqkaaaadoqaaaaaiilfaaaaekjiaaaablqgaaaabjqnhaaahoekmaaagpjqlaaaajlhoaaaaaaapcaaaaaalgaadnifofaaajonkbaaalkmeaaaamnjqbaaahnlqaaaabqoeaaaakqnaaaaaohmhaaaeoemnaaablomeaaaaajpbaaaaeqmaaaaapocldaaeqjeqkaajqlnqcaaajqqoaaaaaiqgaaaaajqcaaaaaamfaaaaacqmaaaabmqlaaacmqqkaaaglfpgaaaaabqjaaaaacqlaaaaadqiaaaaajpmaaaaehhoaaaaaaandaaejiknbaaeqpqqgaaaaaodaaaaajmaaaaaalhaaaaajqqqfaabokiqiaaaaahqdaadilpqlaaiqqpldaaacqhaaaaaiqbaaaaankaaaaaajqngaaaagfqqaaaaaipfaaaaafodaaaaaajpcaaaaaalmaaaeilpmaaalomiaaabpeaaaaacqqqocaagqliidaafqlfaaaaaloobaaaaafqhaaaagqqeaaaaooeaaaaaabljaaaaahqnaaaaeoqjaaakqlqiaaaaadqgaaaaadqiaaaaafqkaaaaacogaaaacpndaaaakplpaaadqgakaaaeqiadiaaiodaeiaadpbadhaaaolgofaaaempgaaaabpnbaaaahqoiaaaimjcncaahjbaggaafjaadjaaapcaimaaajpnqgaaaanoiaaaaafomcaaahpioeaaagcdnbaaaabneaaaabljaaaaiqnaaaaafoqlcaaaaagmndaaaadpkbaaaalkqeaaaambpgaaaadepeaaaagpgaaaepqjaaaaanqpjdaaaaejohaaadmqqgaaaklhqlaaaaacokaaflijqdaajqqqqjaabejqgaaaaaloaaaaaeqfaaaaaeiqfaaaajqilaaaafkancaaaanepcaaaajqiaaaaipofaaaaqfoeaaaagqmbaaaaaboodaaaaklniaaaahaniaaaaahpbaaeimpeaaagqqgaaaaacmmecaaaabnqfaaacopfaaaakqqpbaadqkkqeaafqaaogaafqgamhaabpnengaaalqqpaaaaclneaaaaaamnbaaaaiqpcaaakqqmaaaeqqqnaaaeheqgaaaaabqiaaaaabqiaaaaaammaaaaabjlaaaaanqqaaaaamhoaaaaaaohaaaafmmaaaahqqgaaaaejnqleaaaaajndaaaaknbaaablmhaaaacqmaaaaaeqlaaaaaeqpieaaaeqqnqgaaahqhnoaaaahppfaabkplbaaadiilmaaaaafopbaaaalpcaaaaaepcaaaaaamkaaaadekqbaaanqpkaaaakpoeaaaaegnqcaaaadqjaaaaabqgaaaaaakmaaaaaabqeaabjfgqhaaaomplcaaagnqgaaadqopqbaaafaiqcaaaaaiqdaadpqqqjaafnoqldaaaampbaaaaeqhaaaaaoqogaaaahkqqdaaaafqqbaaaacqiaaaaaamnbaaaaaeqhaaafjoqhaaanqqkbaadqqohbaabjjpqeaaaahqmbaaaajqcaaaaadphaaaaaajpaaabkkqqdaacnqmfaaaaagqeaaaabnpbaaablqfaaaaiqkakgaamqijqmaacpqqqhaaaaeqlaaaaahqdaaaaajkaaaaahqhaaaaannbaaaaaphaaaaaeqpmhaaacqmelkaaaiofjoaaaagmojaaaaklaaaaajqgaaaaapnaaaaaaokaaaaabpmicaaaamqqqkbaahqmmqeaaajpmfaaafoaaaaaamjaaaaaapdaaaaabqaaaaaabqcheaaadqqqqjaaappekqaaaeoqmhaaaajjaaaaadqjaaaadokacaaakqfhpbaaclpqnbaaaahqdaaaaagpaaaaaaeqfaaaagmngaaagqjmqcaahqjpnaaaalpqeaaaaamkaaaaadqeaaaaabqcaaaaaglaaaaaaaaohaaaaanqjaaaakqqhaaahqiqcaaabfgqgaaaaaeqgaaaaacqgaaaaaamlaaabnpmmfaaeqiigaaahnaaaaaaipnphaaabgfimaaaaaamlaaaacnobaaadokbaaaaabnkaaaahqqqhaaaiqnkpaaaiqccpdaafpcamhaabpgcqdaaalpnqaaaabpoiaaabmneaaaaeqqqdaaaeqqqkaaaagqoqaaaaaaaqeaaaaaanhaabcdhokaacmqomdaaannicaaafqqqmaaabpmaaaaaamnhbaaaaiqqmaaaaaejqdaaabfopbaaakqqgaaaaaajnaaaaacqqbaaaafjpaaaaaafoaaaaadphaaahqqlaaaaaloqhdaaaaajpjaadfongaaajqmkmaaagqdmlaaabnkqgaaaakqkaaaabpqkaaaaaqmqaaaaadpqfaaaaaalpeaaaadqqmaaaaioqmaaaafkqgaabhlqnaaajqqobaaadioqjaaaaablqmaaakmkaaaadqqqeaaahpdinaaaimaaobaaimaahiaafnaaeiaaaoiakiaaahmnmeaaaeolaaaadppqjaaainadpbaaimaaigaaimaaiiaafnbaiiaacpompgaaafqpiaaaaabonbaaaabqqdaaflpqqaaaepqqpaaaaaiqhaaaaakqdaaaaaiqgaaaaacnpcaaadoqoaaaannnqcaaabajpaaaajmpqkaaeqqqldaaaejocaaaacpjaaaaaenbaaaaaakpdaaaahqlaaaaanpbaaaaaplaaaaaaqnibaaaapqqpgaaakqoqocaabjpqlaacnpkeaaaafenpcaaaaalqeaaaaaqmaaaaaanlaaaaaainaaabgiomaaacmolbaaabnpcaaaagppjaaaajiknaaaafdmmaaaaadqgaaaafppbaaaagqpmmlaablnqqmaaaabqfaaaaafqlaaaaamqlaaahmqqhaaaeimqeaaaaajqcaaaaakqcaaaaadnfaaaachpnbaaaomjoiaaacaamiaaaaaangaafqqqqfaacfhnocaaaabpfaaaaaljaaaaaajqeaaabjqncaaaoqoiaaabppfqjaaafqqqiaaaacnqbaaaaalnaaaaaalnaaaaaaklaaaaadqkaaaaaiqaaaaaamoaaaaaaoqpgaaaamqmpgaaahqknoaaaajnlgaaanqpeaaaajinqdaaaaanqhaaaabqmaaaaaapkaaaaaaipaaaadgpqhaaapqqlbaaaabmibaaaaeqqbaaabnqlaaablqqmaaacmiqkaaaaaapiaaaaaeqeaaaaadneaaaeoqqmbaacmhoqgaaaafqkaaaaaeqhaaaaaeqgaaaaabplaaabikqkaaafqqpbaaaajnofaaaeqknqaaaanpoqbaaaadhqdaaaaaeqaaaaaabqdaabpfiqcaaahpqjaaaaalqfaaaaakqfaaaaeqqfaaalqqqdaaafioqcaaaaaoqcaaaaalqcaaaaaiqiaaaadmqkaaacommmaaafkaklaaaaabojcaaaiqqqkaaagqnhaaaaaqfaaaaafnaaaaaaalqiaaaagqndaaaaiqiaaaaanqcaaaaapqfaaaacqqqfaaabkqqoaaaaamqpaaabjqpkaaagqihqdaaaloqlbaabnqgaaaaipqdaaaafoklaaaaaphqdaaaalqiaaaaaadobaaaaanmbaaaahqfdaaadplfqcaafqllqgaaagmqndaaaabphaaaaacqhaaacpqqncaabkioqiaaaaaqpbaaaaaqiaaaaaaooaaaaaalqbaaconqqdaacpqofaaaabpnaaaaabqqfaaaahqqaaaaanqnaaaahqqnaaaablqnaaaaacqqaaaaaboqdaaaaacnaaaaaaipaaaaafqfcaaaapmbqeaaeqcjqiaaakoqqeaaaaaniaaaaaangaaaabmfaaaaajqodaaacqolnaaacqkaoeaaeqaameaaeqdalkaaanmiogaaadkqmbaaamqqiaaadqnifaaacqdaaaaaaqnjaaaaakqqhaaaaabknaaaaclqkaaaalqmaaaaenqqmdaadhenqgaaaaipfaaaaamiaaaaaahmaaaaaaemaaaabhmlaaaadpmcaaaaaaioeaaaahqhaaaaaokaaaaabqgaaaaadqqkaaaacqmogaaaamplkaaaaakniaaaajpfaaaaanonhaaaagoknbaaaajmpfaaaaaakkaaaaaahoaaadijppaaafmmjbaaaaflbaaaaaoocaaaafqfaaaaaipcaaaaaknaaaaaaoqqiaaaagqjpgaaaagoqiaaaaagkaaaaaaopaaaaakqqaaaahqqpaaadphpkaaaaaanlaaaaaapjaaaaaaipaaaaclqeaaaamjlpbaaacaeqaaaaacipbaaeqqqphaadgeqdaaaaaglaaaaaamhaaaaapqqmcaacqpmmdaaeqiaaaaaiqmeaaaaamqqaaaaaadqiaaacgjqiaaabpqpdaaaaakpaaaaalpdaaaahpeaaaaamlbdicaaemppqjaaaaiqicaaaakmaaaaaamjaaaaabkjaaaaajpeaaaabqfaaaaaeqbeoeaaeqmoqfaaabhqjaaaaacqeaaaaaknaaaaadlqnaaadppnqaaagicjoaaaaehpofaaeqqqogaabinmaaaaabqeaaaaadpbaaaaacqnbaaaagpqhaaaadgqiaaaaadqgaaaabnnaaaagoqeaaaajqqnkdaaaelpqkaaaejnfaaabqqmlaaaalifqaaaahknkaaaaeqnaaaaanpmaaaaaljofaaaaakqiaaaaaipiaaaadqmqeaaackbqeaaaaaioaaaaajpdaaadqoeaaaaepohbaaaaajmoeaaabkqiaaaalnkqaaaambeqbaaabanhaaaaajmaaaacnpbaaaaepoheaaaablopfaacpqqocaadqojkbaahqgaaaaadopgaaaaabnmaaaaaaiqaaaaajqlaaaadqnbaaaaajmppcaabpolqhaaacacqeaaacekpcaaanqqqjaaanqkbaaaagqbaaaaaljaaaaaaamobaaaajqkfaaaainfoaaaacoqqeaaaaaekkaaaaaaeqaaacgejqaaablqphaaagncaaaaeqqqlaaaamlbgbaaamokcaaaabimmaaaaaajoaaaaejqfaaaajoeaaaaaamnaaaaafqkaaaagqnlmcaamqkpqjaaeoqqmeaaaaonaaaaaaomaaaaaalnaaaaadgofaaaahppnaaaadonmaaaaaqnbaaaacqiaaaaakjoaaaaamepcaaaaepoaaaaafopeaaaaiqqoaaaafqqjaaaaapqbaaaabqnaaaaalpofaaaammipbaaafqqqcaaaaioaaaaafqlaaaabpobgaaahqfdqiaaiqioqcaaagoqlaaaaagqeaaaaakpaaaaamqhaaaacqfmdaaaaogdqcaaacoqmaaaaaakkaaaaaakiaaaaicnhaaaalqqdaaaadmkbaaabqqqkaaafqngqbaafqhandaafqeanhaabqiaohaaanonqdaaacnpgaaaafejkaaaakilqcaaaimoobaaafphaaaaaomaaaaabondaaaaamnfaaaaahqfaaaaablpiaaaamokqfaaaqhnqeaaajpnqeaaaaabpeaaaaaaqeaaiqojqeaaackppcaaahnpfaaaaiqqmaaaahqpdaaaagqfaaaaafqcaaaaaiqgaaaaammnaaaaafnkaaaaacmjaaaaalpmfaaaapfaoaaacpbajhaaekaahiaaamaaikaacpfkqbaaafomeaaaaaafpiaaaacpqjaaadpqqkaahqkiqhaaabaiqeaaaaalqbaaaaajqbaaaaaioaaacpqgaaaafqpoaaaafnkoaaaaaammaaaaabqhaaaaakpcaaaadqkigbaacpqqqhaadqqmmgaaaeefoiaaaaallaaaaaeqdaaaaaamlaaaaaajoaaaadhpeaaadqoeaaaaaadqdaaaaamqcaaaaiqqeaaahqpqmlaaiqqqndaaaahobaaaaagqaaaaaaeoaaaaeqqqkdaamqjimdaakqcaaaaadqmaaaaaahqjaaaaaamqbaaadkppbaaaeqndaaaaacpeaaaaalnaaaaaaqgaaaaadqhaaaaaeqqpfaaaeqfdnhaabojainaaacnqqiaaacppdaaaaioqlaaaaaaloaaaaaalodaaaemqqhaaalqmbaaaabogaaaaaembaaaaafmncaaadqoqnbaaeqjqmbaabjqpbaaabnqqfaaadqfmqaaadphomaaaagqndaaaafpfaaaaamlniaaaaljkqaaaadpqqbaaaaaaogaaaaaaniaaagdaogaaacnqpdaaamjmbaaaaoqqiaaadqjdpcaaeqbaqfaafmaaqfaadobeqeaaapmooaaaahmmcaaaaaahnfaaaaapqiaaabnqqdaaamqqqaaaiqdqnaaacdaqmaaaaaaqnaaaaaaimaaaanoibaaabqqqgaaaadfqiaaaaajqcaaaabqjaaaabqnaaaaafqleeaaabnommaaagqqphaaaclmqqfaaaaaopcaaaabqlaaaaaaooaaaaaafqjaaadhmqhaadqqplbaaaafoaaaaabpnaaaaajqnaaaafqpnaaaaiqqqpjaaaekoifaaaaimaaaaaahkaaaaepqqqeaaeqpjhbaaapobaaaaafqjaaaaaaoqaaaaaajqfaaadknqeaaafqqmaaaaaagobaaaacqkaaaaalpcaaaaannifaaacqomqdaabqlafmaaalpfmmaaaajpogaaadpobaaaanqqgaaaaeeqiaaaaabqkbaaahqqqiaaampqgaaaaaolaaaaaembaaaaadnndaaacommlaaaeqifpdaabnoqhaaaalqnbaaabqmnobaaannjqhaaadnqkbaaagnkeaaaeqpnnaaaeqoqqbaackqqqfaaaaadqfaaaaaaqiaaaaciqiaaahqojbaaacmeaaaabmqqdaaahqgenaaaiqganfaabqfahjaaaqiaimaaanooqkaaaeophaaaaaafodaaaaajqiaaaajqqfaabnpmqbaaemdkpaaaaaalmaaaaaaimaaaaaafneaaagnkdaaafplqlaaacgaqmaaaaaaqmaaaaahqgaaaafpkaaaaalqieaaaaionmeaablmogaaabgeiqhaaaaadqfaaaacojaaaaaeqhaaaaabonaaaaabmoaaafmpjbaaaaadqdaaaaakqlaaaaeqqiaaacomqfaaakqoqqlaafmnqidaaaacpdaaaaaemaaaacoqqnfaahqniibaakpaaaaaakqaaaaaahqgaaaaabmqiaaaabiqkaaaadqpbaaaaaaqhaaaaagqeaaaaalpaaaaaammaaaaaapqqiaaaamqnpiaaamqhnpaaablqpjaaakqobaaaaoqqhaaaabfqhaaaackqlgaahqqpmhaalkpkaaaaagqcaaaaanjaaaaaacnnbaaaaiqoeaaaafqkieaaabqqkcaacpnmaaaafmdpbaaaaodneaaaadpnbaaaafneaaaaapoofaaaamhiqbaaaenqqbaaaaaapcaaaaaaogaaachiqeaaagmnkaaaafokhaaaaqqqqdaadqkcqhaahqdamiaaiqbamiaahqfcqeaacqponaaaahpncaaaacngaaaaaeqpfaaaabpmpaaaaakqqbaaaaacqcaaaaaapfaaaeegqdaaacoqkaaafqqqlbaaeqpkibaaeqmaaaaabnqfaaaaagqnaaaaaakqeaaaaenqcaaacpqjaaaagqqqpkaajqnigfaamqbaaaaakqhaaaaadppdaaaaadqnaaaabfqjaaaajqlaaaaaafnbaaaaamnaaaaaaqiaaaaafqcaaaaaeqipjbaaeqqmplaabpoeolaaafookbaacpqqncaahqniidaaeqeaaaaaaqlaaaaaamqdaaaaacnlaaaadipiaaaacppbaaaaafqpbaaabpjkmaaadqbaqeaagqaalgaadqbaliaaeqedpeaabnnnobaaaenobaaaacnigaaaahooqaaaahjdqeaaafopqeaaaadcnfaaadaamgaabmgalhaaadmqqbaaagpndaaaanopmaaaaolnpfaaajqpiaaacqqqcaaaiqcokaaafqjolaaaaioncaaaagpgaaaaaolneaaaalhhnaaaafqqqbaaaaaaohaaaaaaknaaaclalmaaafqojeaaacneaaaaaiolaaaaakgofcaaacomoaaaabpncaaaalnobaaaanikeaaaaclqhaaaaainaaaaabqqaaaaahqqaaaabpqqaaaagqpqjcaagpqqqlaaaalqaaaaaakoaaaaaaaoqhaaaafqqiaaabmqqiaafoqqqfaabehqqiaaaacqqhaaaacqqdaaaaaqqaaaahqqqnaaaijippaaaaaeqhaaaeimqfaadqqqohaaadiqdaaaaapnaaaaahqdaaaaabikplaacopnqhaaagagocaaaadlmcaaacqqpiaaadnpcaaaaankaaaaabqfaaaabkqqlaaafkimqeaaaabkoaaaaagqeaaaaahqfaaaaabmqeaaacejqeaabpoleaaahqqqlcaafqmigbaajqbaaaaacqpdaaaaafqobaaaaacqkaaabhnqdaaaepqgaaaaaaamlbaaaabqqhaaaboqqhaaboqoqiaafmdiqhaaaaaiqeaaaaaiqbaaaaalmaaaagppdaaadqoonaaagpcbofaaiocajiaaiqeaiiaafqgaljaabqqoqjaaafopkbaaaakpbaaaafqqkaaaaoggpaaaeqeapdaafpfalfaaamlanfaaaiqqqdaaabiniaaaahppeaaaiqqqeaaaipiqeaaaaakpaaaaabpjaaaaagqcaaaaaiqiljaaajqqmdaabmokaaaafqqqeaaaaaeqeaaaaahpbaaaacpjaaaaajpcaaaaaqoiidaaakpnjeaaafqmcaaaaelqkaaaaaaolaaaaceoocaaanqqkeaaadkoaaaaaapfaaaaaglaaaaaafpndaaaampmoaaaammooaaaadqodaaaajopdaaabpfimbaaaqeeqeaaafqqmcaaalmaaaaahqqfaaaafnqiaaaaabqiaaaaahqfaaaaajpbaaaaaqpjhcaaamonmfaaacpnaaaaanqqjaaafqjgqeaafqdbohaagqeaqiaadqmgqmaaaoqqqeaaacnpiaaaaablofaaaajqqfaaakqqqbaafqqqqaaabflqqaaaaafqqaaaaaalqaaaaaalkaaaajqfaaaagqqpaaaahqoqcaaadgmqaaaaaapmaaaaahqgbdaaajqnpiaaahqqibaaaeogaaaaakpcaaaaaqlaaaaaanlaaaaadqmidaaacqoimjaaaqnemmaaagpqmbaaemnngaaagoinqaaaaaalqcaaaaaqpaaaaaamqdaaaaaeqjaaabemqiaacnqmgaaacppgaaaaaknqfaaaaacqjaaaaadqlaaaaaanobaaaaahqfaabegnpbaadpolcaaaappcaaaaaiplaaaaaamoaaaaahmqnjaahqqqkfaabfqoaaaaajpdaaaacqeaaaaabkpqndaafoffpiaaaaacpgaaaaajqaaaaaajqaaaaaaeqgaaacdnmaaaapnhaaaacoqoeaaaelfnmaaaaacphaaaaaeqeaaaaabnnbaaaaacqeaaabdlpcaabmqjcaaaaaalfaaaaaiqcaaaaepqdaaaamgqdaaafpapfdaagqqqleaaaaaoaaaaaaamcaaaaagodaaaacqlaaaaalpcaaaabpncaaaadqqqhaaaeqoinhaaamqfmkaaaaionfaaabogaaaaahqbaaaaankaaaaaaohaaaaadqkidaaaaqnmohaaaojelnaaacmqmeaaacolaaaaakqbaaaabqjaaaaaeqfaaaaafqmmlbaaeqokolaacpkgqkaaadpqkbaaaacpeaaaaaipbaaaabomaaaaagqmaaaaanqpecaajqqqqlaadiiqdaaaaadpaaaaagpfaaaabpppdaaacqgloaaaapopqbaaadikqfaaaaadqiaaaaekqiaaahmnmbaaaaalmaaaaadpoaaaaalqlaaaajqqkaaaeqmqmaaadkdqlaaaaaaqoaaaaaallaaacqqqofaajqlgidaajqcaaaaadqnbaaaaaiqmaaaaaamqeaaaablqgaaaeqqiaaaaaeplbaaacooqiaaaipcdnaaaeqaamhaahqaamiaadqgbojaaapqqqcaaaenogaaaakphaaaaeqnllaaakqmpqeaadmmoqeaaaaakqeaaaaajqeaaaeeppaaabmpmdaaaeqqqqfaalqifidaakqcaaaaadqgaaaaaaqjaaaaaamqcaaaaagqlaaaaeqmbaaaaadnmcaaaaonplaaaahaipaaaaaangaaaaadqeaaaaanlaaaaadqmibaaadqliaaaaknaaaaaaoplaaaaamjqicaaafoqlbaaadqkaaaaamlqaaaabqhqfaaaalqnbaaaafolaaaaapqpaaaaakiqbaaaaagoaaaaaamjaaaaabqdaaaaaiqmlaaaahqmhaaaacmmcaaaakqqjaaadqqipdaagqganiaaiqeapiaafqimqgaaapqqpcaaadnmdaaaaaohaaaabjqqdaaaeqillaaadqheqeaaiqeaqiaafqkanlaaanqqqjaaackngaaaaaahohaaaadqqjaaagpqqgaafqqqqcaaeiiqqaaaaadqqdaaaabnqaaaaaaipaaaaiqnaaaaahoqeaaaabmqnmbaalqqojaaakqobaaaaaojaaaaadqbaaaaamjaaaaaadodaaaaannaaaaaaqhaaaaafqdaaaaadqhecaaaeqqqqhaabopelpaaafoqmgaacoqmgaaabkioqbaaaaakpcaaaacqmaaaaadqmaaaaaalqcaaahkppcaadnlhcaaaakqjaaaaeqqqaaaacmjpaaaaaallaaaaabqhaaaaajqcaaaaapqifaaaalqqqcaaaaahpbaaaaalqaaaaaaqoaaaaakqpaaaamqqlaaafqgpmaaaabamqaaaaaaepeaaajqdaaaaalqobaaaaalqeaaaaaiqkbaabmqqqjaablqleaaaagqeaaaaallaaaaaapqldaaaaekppdaaaaaoqfaaaafqmaaaaadqlbaaaacnqjaaagpqmdaaapohbaaaaaadpgaaaaalqhaaaajqqeaaakqqqeaaeqhiqeaabeakqcaaaaahqbaaaaadqbaabmmnibaaaijpqcaaaadqkaaaaahqgaaaaafqkaaaaaahqhaaadipncaacoqkbaaaalqiaaaagqlnjaaahqajqaaacpmqqdaaafhhqeaaaaafqfaaadhqlaaaanqlbaaaaaeoofaaaajqqhaaafpqpdaaepqqmaaafqqqmaaaaamqnbaaaaiqqhaaaaeopgaaaepqqfaaagjlqlaaaaadqfaaaadoqkaaahqqldaaaipnaaaaafqhaaaaahocaaaaaaimbaaaabpmbaaaagqdaaaaahqbaaaabqqofaaabmqgojaaacqgkpaaaagqqlaaaakmdaaaaiqpoaaaafqkqbaaafqqkbaabqmqiaaabqdeqeaaamleqjaaackoneaaaahpbaaaaapqbaaaajqqcaaacqqqaaaakqqqqiaaippoifaaaalmaaaaaagpbaaaclqqibaacmjjqkaaaaaeqjaaaacpqaaaaadqoaaaaaanqdaaaelqiaaadpmeaaaaaabqlaaaaabqqeaaaaiqqaaaakqqqbaagqoqpaaabdfqmaaaaaeqmaaaaacpmaaaaacpiaaaaalqeaaaajqqaaaadpqqaaaamqqqogaagmoqmfaaaainaaaaaacobaaaaemkbaaadqnpkaaafqcbodaainaakiaaimaaiiaaioaaliaadqonqcaaaiqnfaaadpnmibaaeqommcaaaqeaaaaaamjaaaaaahqdaaaaaaoiaaaaafpkaaaacpqcaaaaaflqqiaaapoimpaaaaacojaaaaalmbaaaabqfaaaaabojaaaabepjaaaahqlcaaaaaloaaaaakqeaaaabplaaaaadqmicaaahqqmodaaeqiakjaabmpjokaaacknlbaaafphaaaaaoqqfaaaanoopaaaadloqdaaaaagqcaaaaaeqhaaaablqgaaaepqkaaaadpeaaaaamqcaaaabqhbaaaadqbgbaaadpimndaacqcahmaaanjejpaaadnqpfaaaaaknhaaaafqqlaaaeoqqhaadoqqqeaahqqqqeaaacnqqdaaaalqqaaaaacnqbaaajpqfaaaaqqqnaaaaadqlaaaachqnkaacpqqmeaadnqkaaaaahqcaaaaamnaaaaaanqmhaaaeqpmmdaaeqfaaaaadqjaaaaaapqcaaaaaeqoaaaabjoqaaaabnqkaaaaaadnbaaaaaiqdaaaabpqeaaaaiqqbaaacqoqfbaalqqqqkaafilqebaaaacqcaaaaaapjaaaaaiqfaaaabqqfaaaalqqbbaagqqqpjaahpqqkbaaabhqbaaaaabpfaaaahpgaaaaacopcaaaaafqgaaaaafqjcaafoqpleaafhmlaaaaaepbaaaaaklaaaaacpnaaaaamqqdaaaafnqeaaaaaiqeaaaaaiqeaaaaamqaaaaaaqqqogaabqqqmhaaacmmaaaaahqpjbaaagonpdaaabqqeaaaahqoaaaabpjqfaaacnnqkaaaablmfaaacppfaaaafqqlaaaajpqmaaaaaeqgaaaaaiqcaaaabonaaaaaeqooqfaacoqnjbaaaeoqeaaadqqqgaaaiqmqhaaadfmpaaaaaapmaaaaagqcaaaaaiqmfbaaaeqqpeaadlpmhbaaeqnljgaaepaaaaaadqiaaaaaalqiaaaaaanmaaaabhqdaaaafngaaaaaenjidaaafqommgaaiqbaaaaadqlbaaaaaiqjaaaaaakqaaaabbmoaaaaeoodaaaaaaanlaaaaaiqfaaaadpqeaaaaipqkbaaeqoqqlaahqnpodaaaaaqlaaaaaamlaaaadonbaaaajqqjaaaaiqlpbaaacoqpcaaagqqgaaaaplkmaaabqllpaaaafnphaaaacqkbaaaahqqmaaaadqqpaaaacqoaaaaaipqgaaaanijnaaaamkhqaaaadnpkaaaaafqdaaaabpqeaaaakqqbaaadqqpecaakqqqqmaabhongfaaaalmaaaaaaekaaaaahqlbaaabpmmmaaacqcgqcaabqggqgaaahqpqjaaaaaamlaaaddgqfaaaiqogaaaaconaaaaakppiaaacqhepaaaeqeanhaaeqbakiaaeqfbmlaabponqdaaadmnfaaaaampgaaaafqnpaaaacqqmbaaaalqobaaahqpkaaabqicofaaamkemhaaaclqndaaadmfaaaabpoqgaaagqagqgaafqloqeaaaikmqaaaabbhpbaaaikkqcaaacnohaaaafopcaaaanojkaaaapicpdaaalmjocaaahqocaaaanoqeaaadpiokaaaagqqiaaaaelpiaaaanqlnhaadqmaeiaagqfaeiaahjaajhaaekacpcaabqmokaaaaeoobaaaaanpiaaaabqqkaaaabqqiaaaaeqqcaaaalqoaaaacqqkaaaaanqpcaaaabnqeaaaagoiaaaagqkoeaaalfaleaaaegcqcaaaaanhaaaaahoaaaaaamkiieaaahooonaaakqkbaaagogqdaaafefpaaaaaamobaaaaadlpbaaaaaakiaaajiipgaaajppjaa";
+const LAB = "01234567890123456789012345678909556509898417735100227820126337334666491509528200176321746313917684314053696175447282257954884908980123456789012345678901234567890955650989841773510022782012633733466649150952820017632173139176843140536961754472822554884908980123";
+const { py, show, r1, tok: T } = GA;
+const NT = 200, NV = 60, NE = 60;
+const IMG = Array.from({ length: NT + NV }, (_, i) => Array.from({ length: 64 }, (_, j) => (PX.charCodeAt(i * 64 + j) - 97) / 16));
+const LABS = Array.from(LAB, c => +c);
+const START = { lr: 0.5, ep: 30, fw: 'tf', bug: null };
+const S = { ...START };
+const KEYS = Object.keys(START);
+const FWN = { tf: 'TensorFlow', torch: 'PyTorch' }, FWV = { tf: 'TensorFlow 2.22', torch: 'PyTorch 2.13' };
+const CA = '#ffc53d', CB = '#70b8ff', CC = '#d19dff', CW = '#edeef0', CR = '#e5484d', CG = '#71d083', CO = '#f76b15';
+const d3 = v => show(v, 3), d4 = v => show(v, 4);
+const seqsum = a => {
+  if (a.length < 8) { let r = a[0]; for (let i = 1; i < a.length; i++) r += a[i]; return r; }
+  if (a.length > 128) { let n2 = Math.floor(a.length / 2); n2 -= n2 % 8; return seqsum(a.slice(0, n2)) + seqsum(a.slice(n2)); }
+  const r = a.slice(0, 8), m = a.length - (a.length % 8); let i = 8;
+  for (; i < m; i += 8) for (let j = 0; j < 8; j++) r[j] += a[i + j];
+  let res = ((r[0] + r[1]) + (r[2] + r[3])) + ((r[4] + r[5]) + (r[6] + r[7]));
+  for (; i < a.length; i++) res += a[i];
+  return res;
+};
+const pf = (v, dg) => (Number.isNaN(v) ? 'nan' : v === Infinity ? 'inf' : v === -Infinity ? '-inf' : py(v, dg));
+const dot = (a, b) => { let s = 0; for (let k = 0; k < a.length; k++) s += a[k] * b[k]; return s; };
+function initW() {
+  let seed = 12345; const rand = () => { seed = seed * 48271 % 2147483647; return seed / 2147483647; };
+  const a1 = Math.sqrt(3 / 64), a2 = Math.sqrt(3 / 16);
+  const W1 = Array.from({ length: 16 }, () => Array.from({ length: 64 }, () => (2 * rand() - 1) * a1));
+  const W2 = Array.from({ length: 10 }, () => Array.from({ length: 16 }, () => (2 * rand() - 1) * a2));
+  return { W1, b1: Array(16).fill(0), W2, b2: Array(10).fill(0) };
+}
+function forward(P, xs) {
+  const H = xs.map(x => P.W1.map((w, j) => Math.tanh(dot(x, w) + P.b1[j])));
+  const Pr = H.map(h => { const z = P.W2.map((w, k) => dot(h, w) + P.b2[k]); let mx = z[0]; for (const v of z) if (v > mx) mx = v; const e = z.map(v => Math.exp(v - mx)), s = seqsum(e); return e.map(v => v / s); });
+  return { H, Pr };
+}
+const argmax = p => { let k = 0; for (let i = 1; i < p.length; i++) if (p[i] > p[k]) k = i; return k; };
+const cache = new Map();
+// the NumPy reference, trained once per (learning rate, bug); loss and accuracy after every epoch
+function history(lr = S.lr, bug = S.bug) {
+  const key = `${lr}|${bug}`; if (cache.has(key)) return cache.get(key);
+  const Xt = IMG.slice(0, NT), Xv = IMG.slice(NT), yt = LABS.slice(0, NT), yv = LABS.slice(NT);
+  let P = initW(), G = null; const tl = [], va = [];
+  for (let e = 0; e <= NE; e++) {
+    const { H, Pr } = forward(P, Xt);
+    tl.push(-seqsum(Pr.map((p, i) => Math.log(p[yt[i]]))) / NT);
+    va.push(forward(P, Xv).Pr.filter((p, i) => argmax(p) === yv[i]).length / NV);
+    if (e === NE) break;
+    const dZ = Pr.map((p, i) => p.map((v, k) => (v - (k === yt[i] ? 1 : 0)) / NT));
+    let gW2 = P.W2.map((_, k) => Array.from({ length: 16 }, (_, j) => { let s = 0; for (let i = 0; i < NT; i++) s += dZ[i][k] * H[i][j]; return s; }));
+    let gb2 = Array.from({ length: 10 }, (_, k) => { let s = 0; for (let i = 0; i < NT; i++) s += dZ[i][k]; return s; });
+    const dH = dZ.map(dz => Array.from({ length: 16 }, (_, j) => { let s = 0; for (let k = 0; k < 10; k++) s += dz[k] * P.W2[k][j]; return s; }));
+    const dZ1 = dH.map((r, i) => r.map((v, j) => v * (1 - H[i][j] * H[i][j])));
+    let gW1 = Array.from({ length: 16 }, (_, j) => Array.from({ length: 64 }, (_, q) => { let s = 0; for (let i = 0; i < NT; i++) s += dZ1[i][j] * Xt[i][q]; return s; }));
+    let gb1 = Array.from({ length: 16 }, (_, j) => { let s = 0; for (let i = 0; i < NT; i++) s += dZ1[i][j]; return s; });
+    if (bug === 'acc') {   // the bug: keep adding every gradient so far, as PyTorch does without zero_grad
+      const add = (a, b) => (Array.isArray(a) ? a.map((x, i) => add(x, b[i])) : a + b);
+      G = G ? [add(G[0], gW1), add(G[1], gb1), add(G[2], gW2), add(G[3], gb2)] : [gW1, gb1, gW2, gb2];
+      [gW1, gb1, gW2, gb2] = G;
+    }
+    P = { W1: P.W1.map((r, j) => r.map((v, q) => v - lr * gW1[j][q])), b1: P.b1.map((v, j) => v - lr * gb1[j]), W2: P.W2.map((r, k) => r.map((v, j) => v - lr * gW2[k][j])), b2: P.b2.map((v, k) => v - lr * gb2[k]) };
+  }
+  const out = { tl, va }; cache.set(key, out); return out;
+}
+
+// ---------- the three programs, as plain lines ----------
+const nm = v => v.toFixed(1);
+function commonLines() {
+  return ['import numpy as np', '', `px = "${PX}"`, `lab = "${LAB}"`,
+    'X = (np.frombuffer(px.encode(), dtype=np.uint8) - 97).reshape(260, 64) / 16',
+    'y = np.array([int(c) for c in lab])', 'Xt, yt, Xv, yv = X[:200], y[:200], X[200:], y[200:]', '',
+    'seed = 12345', 'def rand():', '    global seed; seed = seed * 48271 % 2147483647; return seed / 2147483647',
+    'W1 = np.array([[(2 * rand() - 1) * np.sqrt(3 / 64) for _ in range(64)] for _ in range(16)]); b1 = np.zeros(16)',
+    'W2 = np.array([[(2 * rand() - 1) * np.sqrt(3 / 16) for _ in range(16)] for _ in range(10)]); b2 = np.zeros(10)',
+    `lr, epochs = ${nm(S.lr)}, ${S.ep}`, ''];
+}
+function npLines() {
+  const acc = S.bug === 'acc';
+  return [...commonLines(),
+    'Y = np.eye(10)[yt]',
+    'def forward(A):',
+    '    H = np.tanh(A @ W1.T + b1)',
+    '    Z = H @ W2.T + b2; Z = Z - Z.max(axis=1, keepdims=True)',
+    '    E = np.exp(Z); return H, E / E.sum(axis=1, keepdims=True)',
+    ...(acc ? ['G = None  # bug: add up every gradient so far'] : []),
+    'for e in range(epochs + 1):',
+    '    H, P = forward(Xt)',
+    '    if e % 10 == 0: print(f"epoch {e:3d}  loss {-np.log(P[np.arange(200), yt]).mean():.4f}")',
+    '    if e == epochs: break',
+    '    dZ = (P - Y) / 200  # the backward pass, by hand',
+    '    gW2, gb2 = dZ.T @ H, dZ.sum(axis=0)',
+    '    dZ1 = (dZ @ W2) * (1 - H ** 2)',
+    '    gW1, gb1 = dZ1.T @ Xt, dZ1.sum(axis=0)',
+    ...(acc ? ['    G = [gW1, gb1, gW2, gb2] if G is None else [a + g for a, g in zip(G, (gW1, gb1, gW2, gb2))]', '    gW1, gb1, gW2, gb2 = G'] : []),
+    '    W1, b1, W2, b2 = W1 - lr * gW1, b1 - lr * gb1, W2 - lr * gW2, b2 - lr * gb2',
+    '_, Pv = forward(Xv)',
+    'print(f"validation accuracy {(Pv.argmax(axis=1) == yv).mean():.3f}")'];
+}
+function fwLines(fw) {
+  const acc = S.bug === 'acc';
+  if (fw === 'tf') return [...commonLines(),
+    'import tensorflow as tf',
+    'params = [tf.Variable(v) for v in (W1, b1, W2, b2)]  # trainable copies, still float64',
+    'Xt_, Xv_ = tf.constant(Xt), tf.constant(Xv)',
+    'def logits(A):',
+    '    W1, b1, W2, b2 = params',
+    '    H = tf.tanh(A @ tf.transpose(W1) + b1)',
+    '    return H @ tf.transpose(W2) + b2',
+    ...(acc ? ['acc = None  # bug, copied from PyTorch: add up every gradient so far'] : []),
+    'for e in range(epochs + 1):',
+    '    with tf.GradientTape() as tape:  # records the forward pass',
+    '        loss = tf.reduce_mean(tf.nn.sparse_softmax_cross_entropy_with_logits(labels=yt, logits=logits(Xt_)))',
+    '    if e % 10 == 0: print(f"epoch {e:3d}  loss {loss.numpy():.4f}")',
+    '    if e == epochs: break',
+    '    grads = tape.gradient(loss, params)  # the whole backward pass',
+    ...(acc ? ['    acc = grads if acc is None else [a + g for a, g in zip(acc, grads)]', '    grads = acc'] : []),
+    '    for p, g in zip(params, grads): p.assign_sub(lr * g)',
+    'pred = tf.argmax(logits(Xv_), axis=1).numpy()',
+    'print(f"validation accuracy {(pred == yv).mean():.3f}")'];
+  return [...commonLines(),
+    'import torch',
+    'params = [torch.tensor(v, requires_grad=True) for v in (W1, b1, W2, b2)]  # float64, tracked',
+    'Xt_, Xv_, yt_ = torch.tensor(Xt), torch.tensor(Xv), torch.tensor(yt)',
+    'def logits(A):',
+    '    W1, b1, W2, b2 = params',
+    '    H = torch.tanh(A @ W1.T + b1)',
+    '    return H @ W2.T + b2',
+    'for e in range(epochs + 1):',
+    '    loss = torch.nn.functional.cross_entropy(logits(Xt_), yt_)',
+    '    if e % 10 == 0: print(f"epoch {e:3d}  loss {loss.item():.4f}")',
+    '    if e == epochs: break',
+    '    loss.backward()  # the whole backward pass: adds into p.grad',
+    '    with torch.no_grad():',
+    '        for p in params:',
+    '            p -= lr * p.grad',
+    acc ? '            # p.grad.zero_()  <- forgotten: .grad keeps adding up' : '            p.grad.zero_()',
+    'with torch.no_grad(): pred = logits(Xv_).argmax(dim=1).numpy()',
+    'print(f"validation accuracy {(pred == yv).mean():.3f}")'];
+}
+// light syntax colouring for plain lines
+function toks(line) {
+  const out = [], re = /(#.*$)|("(?:[^"\\]|\\.)*")|\b(import|for|in|if|else|is|def|return|with|as|global|break|None|True|False)\b|(\b\d+(?:\.\d+)?\b)/g;
+  let last = 0, m;
+  while ((m = re.exec(line))) {
+    if (m.index > last) out.push(T('', line.slice(last, m.index)));
+    out.push(T(m[1] ? 'c' : m[2] ? (m[2].length > 200 ? 's data' : 's') : m[3] ? 'k' : 'nu', m[0]));
+    last = m.index + m[0].length;
+  }
+  if (last < line.length) out.push(T('', line.slice(last)));
+  return out;
+}
+const fnv = s => { let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; } return h.toString(16); };
+
+// ---------- the translation rows ----------
+const ROWS = [
+  { name: 'Data in', np: 'X = (np.frombuffer(px…) - 97) / 16', tf: 'Xt_ = tf.constant(Xt)', torch: 'Xt_ = torch.tensor(Xt)', n: ['X = (np.frombuffer'], f: { tf: ['tf.constant'], torch: ['torch.tensor(Xt)'] },
+    text: 'The data is made the same way, then wrapped as a framework tensor. It stays float64.' },
+  { name: 'Trainable weights', np: 'W1 = np.array([...])', tf: 'tf.Variable(v) for v in (W1, …)', torch: 'torch.tensor(v, requires_grad=True)', n: ['W1 = np.array', 'W2 = np.array'], f: { tf: ['tf.Variable'], torch: ['requires_grad=True'] },
+    text: { tf: 'tf.Variable marks numbers as trainable: the tape will watch them and you can update them in place.', torch: 'requires_grad=True makes PyTorch record every operation on these tensors.' } },
+  { name: 'Forward pass', np: 'H = np.tanh(A @ W1.T + b1)', tf: 'H = tf.tanh(A @ tf.transpose(W1) + b1)', torch: 'H = torch.tanh(A @ W1.T + b1)', n: ['H = np.tanh', 'Z = H @ W2.T'], f: { tf: ['H = tf.tanh', 'return H @'], torch: ['H = torch.tanh', 'return H @'] },
+    text: 'Almost word for word: same operations, same shapes, same order.' },
+  { name: 'The loss', np: 'softmax by hand, then −log P[y]', tf: 'sparse_softmax_cross_entropy_with_logits', torch: 'F.cross_entropy(logits, y)', n: ['E = np.exp(Z)', '-np.log(P['], f: { tf: ['sparse_softmax'], torch: ['cross_entropy('] },
+    text: 'One fused, stable call that takes the logits: softmax, log and the pick of the true class (5.4).' },
+  { name: 'Backward pass', np: 'dZ = (P − Y) / 200 … 5 lines', tf: 'grads = tape.gradient(loss, params)', torch: 'loss.backward()', n: ['dZ = (P - Y)', 'gW2, gb2', 'dZ1 = (dZ', 'gW1, gb1'], f: { tf: ['GradientTape()', 'tape.gradient'], torch: ['loss.backward()'] },
+    text: { tf: 'The five hand-written lines become one: the tape plays the forward pass backwards (6.1).', torch: 'The five hand-written lines become one: autograd walks the graph backwards (6.1) and adds into p.grad.' } },
+  { name: 'Update', np: 'W1 = W1 − lr * gW1', tf: 'p.assign_sub(lr * g)', torch: 'p -= lr * p.grad; p.grad.zero_()', n: ['W1, b1, W2, b2 = W1 - lr'], f: { tf: ['assign_sub'], torch: ['p -= lr', 'zero_()', 'no_grad'] },
+    text: { tf: 'assign_sub updates each Variable in place. Nothing to reset: tape.gradient gave fresh gradients.', torch: 'Update inside torch.no_grad() so it is not recorded, then zero .grad for the next step.' } },
+  { name: 'Evaluate', np: 'Pv.argmax(axis=1)', tf: 'tf.argmax(logits(Xv_), axis=1)', torch: 'logits(Xv_).argmax(dim=1)', n: ['_, Pv = forward', 'Pv.argmax'], f: { tf: ['tf.argmax', 'validation accuracy'], torch: ['argmax(dim=1)', 'validation accuracy'] },
+    text: 'The prediction is the biggest score. Softmax is not even needed for that, since it keeps the order.' },
+  { name: 'Same numbers', np: 'prints loss every 10 epochs', tf: 'prints the same lines', torch: 'prints the same lines', n: ['print('], f: { tf: ['print('], torch: ['print('] },
+    text: 'Same data, same starting weights, same float64 arithmetic: the outputs match line for line.' },
+];
+const rowText = r => (typeof r.text === 'string' ? r.text : r.text[S.fw]);
+const linesWith = (lines, needles) => lines.map((l, i) => (needles.some(n => l.includes(n)) ? i : -1)).filter(i => i >= 0);
+
+// ---------- what was saved from the real runs ----------
+const stKey = (fw, st = S) => `${fw}|${nm(st.lr)}|${st.ep}|${st.bug || 'ok'}`;
+function saved(fw, st = S) {
+  const k = stKey(fw, st), rec = window.FWOUT && FWOUT[k];
+  if (!rec) return { ok: false, out: null, why: 'not run yet: run node build/fw.mjs' };
+  const keep = { ...S }; Object.assign(S, st); const code = fwLines(fw).join('\n'); Object.assign(S, keep);
+  return rec.hash === fnv(code) ? { ok: true, out: rec.out } : { ok: false, out: rec.out, why: 'the code changed since the run: run node build/fw.mjs' };
+}
+window.__fw = {
+  jobs() {
+    const keep = { ...S }, jobs = [];
+    for (let l = 1; l <= 10; l++) for (let ep = 0; ep <= 60; ep += 10) for (const bug of [null, 'acc']) for (const fw of ['tf', 'torch']) {
+      Object.assign(S, { lr: l / 10, ep, bug }); const code = fwLines(fw).join('\n'); jobs.push({ key: stKey(fw), code, hash: fnv(code) });
+    }
+    Object.assign(S, keep); return jobs;
+  },
+};
+const parseLoss = out => (out || '').split('\n').filter(l => l.startsWith('epoch')).map(l => +l.trim().split(/\s+/).pop());
+
+function compute() {
+  const Hs = history(), ep = S.ep, out = output({ Hs });
+  return { Hs, tl: Hs.tl[ep], vacc: Hs.va[ep], right: Math.round(Hs.va[ep] * NV), out, sv: { tf: saved('tf'), torch: saved('torch') } };
+}
+function output(R) {
+  const Hs = R.Hs, lines = [];
+  for (let e = 0; e <= S.ep; e += 10) lines.push(`epoch ${String(e).padStart(3)}  loss ${pf(Hs.tl[e], 4)}`);
+  lines.push(`validation accuracy ${py(Hs.va[S.ep], 3)}`);
+  return lines;
+}
+const LAST = 7;
+const kNow = () => (K.live() ? S.step : LAST);
+
+// ---------- the picture ----------
+const svg = document.getElementById('viz');
+const f1 = v => v.toFixed(1);
+function draw(R) {
+  const H = S.predicting, s = kNow(), F = S.focus, fi = F === null ? null : +F;
+  const g = S.ghost && !H && !K.live() && S.ghost.vacc !== R.vacc ? S.ghost : null;
+  const L0 = 14, M = 412, RH = 44, TOP = 34, fcol = S.fw === 'tf' ? CO : CB;
+  let h = `<text class="lab-t" x="${L0}" y="22" style="fill:${CA}">NumPy (by hand)</text><text class="lab-t" x="${M + 14}" y="22" style="fill:${fcol}">${FWN[S.fw]}</text>`;
+  ROWS.forEach((r, i) => {
+    const y = TOP + i * RH, on = fi === null ? (!K.live() || i === s) : fi === i, reached = !K.live() || i <= s, cur = (K.live() && i === s) || fi === i;
+    h += `<g data-f="${i}" style="cursor:pointer"${cur && S.fresh === s ? ' class="pop"' : ''} opacity="${reached ? (on || fi === null && !K.live() ? 1 : 0.5) : 0.3}">`;
+    h += `<rect x="${L0 - 6}" y="${y}" width="${M - L0 - 4}" height="${RH - 8}" rx="6" fill="${cur ? '#2a2414' : '#161b22'}" stroke="${cur ? CA : '#26292e'}"/><rect x="${M + 8}" y="${y}" width="${810 - M - 8}" height="${RH - 8}" rx="6" fill="${cur ? '#14212e' : '#161b22'}" stroke="${cur ? fcol : '#26292e'}"/>`;
+    h += `<text x="${L0}" y="${y + 14}" style="font:600 10px var(--mono);fill:#8b8d98">${i + 1} · ${r.name}</text><text x="${L0}" y="${y + 30}" style="font:600 12.5px var(--mono);fill:${CW}">${esc(r.np)}</text>`;
+    h += `<text x="${M + 16}" y="${y + 14}" style="font:600 10px var(--mono);fill:#8b8d98">${i === 4 ? (S.fw === 'tf' ? '1 line instead of 5' : '1 line instead of 5') : ''}</text><text x="${M + 16}" y="${y + 30}" style="font:600 12.5px var(--mono);fill:${CW}">${esc(r[S.fw])}</text>`;
+    h += `<path d="M${M - 12} ${y + 18} L${M + 4} ${y + 18}" stroke="${cur ? CW : '#5a6169'}" stroke-width="2"/><polygon points="${M + 6},${y + 18} ${M},${y + 14} ${M},${y + 22}" fill="${cur ? CW : '#5a6169'}"/></g>`;
+  });
+  svg.innerHTML = h;
+  const sv = R.sv[S.fw], fl = sv.out ? parseLoss(sv.out) : [];
+  document.getElementById('ro1').textContent = H ? '?' : pf(R.tl, 4);
+  document.getElementById('ro2l').textContent = `${FWN[S.fw]} loss`;
+  document.getElementById('ro2').textContent = H ? '?' : fl.length ? show(fl[fl.length - 1], 4) : '–';
+  document.getElementById('ro3').textContent = H ? '?' : d3(R.vacc);
+  const gEl = document.getElementById('ro3G'), gt = g ? 'was ' + d3(g.vacc) : '';
+  gEl.textContent = gt; gEl.classList.remove('ghost-t'); void gEl.offsetWidth; if (gt) gEl.classList.add('ghost-t');
+  for (const b of document.querySelectorAll('#fpick [data-pick]')) b.setAttribute('aria-pressed', String(b.dataset.pick === S.fw));
+  renderFw(R); renderMath(R); renderTable(R); renderWalk(R); renderCurves(); renderProblems(); renderTheory(R);
+  for (const sl of sliders) sl.sync();
+}
+const esc = GA.esc;
+svg.addEventListener('click', e => { const gEl = e.target.closest('[data-f]'); if (gEl) K.setFocus(gEl.dataset.f); });
+function renderFw(R) {
+  const lines = fwLines(S.fw), row = S.focus !== null ? ROWS[+S.focus] : K.live() ? ROWS[S.step] : null, hl = row ? linesWith(lines, row.f[S.fw]) : [];
+  document.getElementById('fwtab').textContent = S.fw === 'tf' ? 'mlp_tensorflow.py' : 'mlp_pytorch.py';
+  document.getElementById('fwver').textContent = `ran on ${FWV[S.fw]}`;
+  document.getElementById('fwcode').innerHTML = GA.codeHTML(lines.map(toks), hl);
+  const sv = R.sv[S.fw], ok = sv.ok && sv.out === R.out.join('\n');
+  document.getElementById('fwout').textContent = S.predicting ? '(output hidden while you predict)' : sv.out ? `$ python ${S.fw === 'tf' ? 'mlp_tensorflow.py' : 'mlp_pytorch.py'}\n${sv.out}` : sv.why;
+  document.getElementById('fwcheck').textContent = !sv.ok ? sv.why : ok ? `Saved ${FWN[S.fw]} output matches the NumPy terminal line for line.` : `Saved ${FWN[S.fw]} output differs from NumPy.`;
+  document.getElementById('fwcheck').classList.toggle('ok', ok);
+}
+
+function renderMath(R) {
+  const row = ROWS[S.focus !== null ? +S.focus : Math.min(kNow(), 7)], q = v => (S.predicting ? '?' : v);
+  const fl = { tf: parseLoss(R.sv.tf.out), torch: parseLoss(R.sv.torch.out) }, last = a => (a.length ? show(a[a.length - 1], 4) : '–');
+  document.getElementById('math').innerHTML = `<div class="cap"><span>The math · step ${kNow() + 1} of 8</span><span>${row.name}</span></div>` +
+    `<div class="row">${ROWS.map((r, i) => `<span class="tm tap" data-f="${i}" role="button" tabindex="0">${i + 1}</span>`).join(' ')}</div>` +
+    `<div class="row">NumPy: ${esc(row.np)}</div><div class="row">${FWN[S.fw]}: ${esc(row[S.fw])}</div>` +
+    `<div class="row">loss after ${S.ep} epochs: NumPy ${q(pf(R.tl, 4))}, TensorFlow ${q(last(fl.tf))}, PyTorch ${q(last(fl.torch))}</div>` +
+    `<div class="row res">validation accuracy <span class="tm hl" id="mathz">${q(d3(R.vacc))}</span></div>`;
+}
+function sentence(R) {
+  const n = v => `<span class="n">${v}</span>`, F = S.focus;
+  if (S.predicting) return `Your turn: η = ${n(show(S.lr, 1))}, ${n(S.ep)} epochs. What <mark>validation accuracy</mark>, in all three?`;
+  if (S.bug === 'acc' && !K.live() && F === null) return `Gradients keep <mark class="neg">adding up</mark>: each step uses the sum of all gradients so far, so the steps grow. After ${n(S.ep)} epochs the loss is ${n(pf(R.tl, 4))}. In PyTorch this is just one missing line, p.grad.zero_().`;
+  if (F !== null || K.live()) { const i = F !== null ? +F : S.step, r = ROWS[i]; return `<mark>${r.name}</mark>: ${rowText(r)}`; }
+  const same = R.sv.tf.ok && R.sv.torch.ok && R.sv.tf.out === R.out.join('\n') && R.sv.torch.out === R.out.join('\n');
+  return `After ${n(S.ep)} epochs at η = ${n(show(S.lr, 1))}: loss ${n(pf(R.tl, 4))} and ${n(R.right)} of 60 right, ${same ? 'in NumPy, TensorFlow and PyTorch <mark>alike</mark>' : 'but the saved framework runs <mark class="neg">differ</mark>'}.`;
+}
+const STEPS = ROWS.map((r, i) => [r.name, () => rowText(r), R => (i === 7 ? [[`loss ${pf(R.tl, 4)}`, 'big'], [`accuracy ${d3(R.vacc)}`, 'big']] : [[`${FWN[S.fw]}: ${r[S.fw].slice(0, 34)}`, S.fw === 'tf' ? 'pos' : 'blue']])]);
+
+// ---------- code + terminal ----------
+function codeLines() { return npLines().map(toks); }
+const npHL = i => linesWith(npLines(), ROWS[i].n);
+
+function renderTable(R) {
+  const F = S.focus;
+  document.getElementById('tbl').innerHTML = `<tr><th>job</th><th>NumPy</th><th>TensorFlow</th><th>PyTorch</th></tr>` +
+    ROWS.slice(0, 7).map((r, i) => `<tr data-f="${i}"${F === String(i) ? ' class="focus"' : ''} style="cursor:pointer"><td>${r.name}</td><td>${esc(r.np)}</td><td>${esc(r.tf)}</td><td>${esc(r.torch)}</td></tr>`).join('') +
+    `<tr><td>validation accuracy</td><td id="tblz">${S.predicting ? '?' : d3(R.vacc)}</td><td>${S.predicting ? '?' : (R.sv.tf.out || '').split(' ').pop()}</td><td>${S.predicting ? '?' : (R.sv.torch.out || '').split(' ').pop()}</td></tr>`;
+  const bad = ['tf', 'torch'].filter(f => R.sv[f].out !== R.out.join('\n')).length;
+  document.getElementById('sqlrows').textContent = bad ? `${bad} framework(s) disagree` : '0 rows';
+  document.getElementById('bridgez').textContent = S.predicting ? '?' : d3(R.vacc);
+}
+function renderWalk(R) {
+  const el = document.getElementById('walk');
+  if (S.predicting) { el.innerHTML = '<li class="muted">Hidden while you predict. Press Reveal in the lab.</li>'; return; }
+  el.innerHTML = `<li>All three start from the same 200 training digits and the same random weights, made by the same seeded generator.</li>` +
+    `<li>NumPy computes softmax, the loss and five gradient lines by hand. TensorFlow wraps the forward pass in a GradientTape and calls tape.gradient. PyTorch calls loss.backward() and reads p.grad.</li>` +
+    `<li>The loss goes from <span class="mono">${pf(R.Hs.tl[0], 4)}</span> at epoch 0 to <span class="mono">${pf(R.tl, 4)}</span> after ${S.ep} epochs, in all three.</li>` +
+    `<li>On the 60 validation digits: <span class="mono">${R.right}</span> right, accuracy <span class="mono">${d3(R.vacc)}</span>.</li>`;
+}
+
+// ---------- section 5: three curves ----------
+const cv = document.getElementById('curves');
+const S2 = { k: 6 };
+function renderCurves() {
+  const np = history(S.lr, S.bug).tl, full = { ...S, ep: 60 }, tf = parseLoss(saved('tf', full).out), to = parseLoss(saved('torch', full).out);
+  const L = 44, Rr = 390, T0 = 20, B0 = 250, fin = [np[0], ...tf, ...to].filter(Number.isFinite), top = Math.max(2.5, ...fin.filter(v => v < 50)), X = e => L + e / 60 * (Rr - L), Y = v => B0 - Math.min(v, top) / top * (B0 - T0), k = S2.k * 10;
+  let h = `<line class="ax" x1="${L}" x2="${Rr}" y1="${B0}" y2="${B0}"/><line class="ax" x1="${L}" x2="${L}" y1="${T0}" y2="${B0}"/><text class="tk" x="${L - 6}" y="${T0 + 5}" text-anchor="end">${show(top, 1)}</text><text class="tk" x="${L - 6}" y="${B0}" text-anchor="end">0</text><text class="tk" x="${Rr}" y="${B0 + 18}" text-anchor="end">epoch</text>`;
+  h += `<path d="${np.map((v, e) => `${e ? 'L' : 'M'}${f1(X(e))} ${f1(Y(Number.isFinite(v) ? v : top))}`).join('')}" fill="none" stroke="${CA}" stroke-width="7" opacity=".35"/>`;
+  h += `<path d="${tf.map((v, i) => `${i ? 'L' : 'M'}${f1(X(i * 10))} ${f1(Y(Number.isFinite(v) ? v : top))}`).join('')}" fill="none" stroke="${CO}" stroke-width="2.5"/>`;
+  h += `<path d="${to.map((v, i) => `${i ? 'L' : 'M'}${f1(X(i * 10))} ${f1(Y(Number.isFinite(v) ? v : top))}`).join('')}" fill="none" stroke="${CB}" stroke-width="2" stroke-dasharray="5 5"/>`;
+  for (let e = 0; e <= k; e += 10) h += `<circle cx="${f1(X(e))}" cy="${f1(Y(Number.isFinite(np[e]) ? np[e] : top))}" r="${e === k ? 6 : 3.5}" fill="${CW}"/>`;
+  h += `<text class="tk" x="${Rr}" y="${T0 + 10}" text-anchor="end" style="fill:${CA}">NumPy (wide)</text><text class="tk" x="${Rr}" y="${T0 + 26}" text-anchor="end" style="fill:${CO}">TensorFlow</text><text class="tk" x="${Rr}" y="${T0 + 42}" text-anchor="end" style="fill:${CB}">PyTorch (dashed)</text>`;
+  cv.innerHTML = h;
+  const n = v => `<span class="n">${v}</span>`, i = k / 10, a = np[k], b = tf[i], c = to[i];
+  document.getElementById('cSentence').innerHTML = `Epoch ${n(k)}: NumPy ${n(pf(a, 4))}, TensorFlow ${n(b === undefined ? '–' : show(b, 4))}, PyTorch ${n(c === undefined ? '–' : show(c, 4))}. ${pf(a, 4) === (b === undefined ? '' : py(b, 4)) && pf(a, 4) === (c === undefined ? '' : py(c, 4)) ? '<mark>One line</mark>, three programs.' : 'They <mark class="neg">differ</mark>.'}`;
+}
+GA.stepper('cPlay', { ms: 4200, steps: 6, frame: t => { S2.k = Math.round(t * 6); renderCurves(); }, end: () => {}, note: () => {
+  const k = S2.k * 10, np = history(S.lr, S.bug).tl, full = { ...S, ep: 60 }, tf = parseLoss(saved('tf', full).out), to = parseLoss(saved('torch', full).out);
+  return { title: `epoch ${k}`, rows: [['NumPy loss', np[k], 4, 'mse'], ['TensorFlow loss', tf[k / 10] ?? 0, 4], ['PyTorch loss', to[k / 10] ?? 0, 4]],
+    text: 'Each step reads all three logs 10 epochs further on.' };
+} });
+
+// ---------- practice ----------
+function renderProblems() {
+  const probs = document.getElementById('probs');
+  if (probs.dataset.built) return;
+  probs.dataset.built = '1';
+  probs.innerHTML = `
+  <div class="prob"><div class="tag">By hand</div>
+    <p>Translate this NumPy line into TensorFlow and into PyTorch: <code>Z = np.maximum(0, X @ W.T + b)</code>.</p>
+    <details><summary>Answer</summary><div class="ans">TensorFlow: <code>Z = tf.nn.relu(X @ tf.transpose(W) + b)</code> (or tf.maximum(0., …)). PyTorch: <code>Z = torch.relu(X @ W.T + b)</code> (or torch.clamp(…, min=0)).</div></details></div>
+  <div class="prob"><div class="tag">Slider challenge</div>
+    <p>Find the smallest learning rate that reaches at least 0.95 validation accuracy within 60 epochs. Predict first, then check that all three frameworks agree on it.</p>
+    <details><summary>Answer</summary><div class="ans">Step η down from 1.0 at 60 epochs and watch the accuracy chip. The framework panel and section 5 confirm that TensorFlow and PyTorch reach exactly the same number at each setting.</div></details></div>
+  <div class="prob"><div class="tag">Read the picture</div>
+    <p>Row 5 has five lines of NumPy on the left and one on the right. Which NumPy lines does tape.gradient replace, and which line does it not replace?</p>
+    <details><summary>Answer</summary><div class="ans">It replaces dZ, gW2 and gb2, dZ1, and gW1 and gb1: all the gradient computations. It does not replace the update W − lr·g (row 6), which you still write yourself, or an optimizer does for you (6.3).</div></details></div>
+  <div class="prob"><div class="tag">Code reading</div>
+    <p>What does this PyTorch snippet print?</p>
+    <pre>w = torch.tensor(3.0, requires_grad=True)
+(w * w).backward(); (w * w).backward()
+print(w.grad)</pre>
+    <details><summary>Answer</summary><div class="ans"><code>tensor(12.)</code>: each backward adds 2w = 6 into w.grad, and nothing zeroed it in between. In TensorFlow, two separate tapes would each return 6.</div></details></div>
+  <div class="prob"><div class="tag">ML</div>
+    <p>You port a NumPy model to PyTorch. The first printed loss matches, the second does not. Where do you look first?</p>
+    <details><summary>Answer</summary><div class="ans">The forward pass and the loss are right (the first loss matches), so the problem is in the step: the gradient, the update or its learning rate. Common causes are a missing zero_grad, an update outside no_grad, a loss that sums instead of averaging (gradients 200 times too big), or a learning rate applied twice.</div></details></div>
+  <div class="prob"><div class="tag">GenAI</div>
+    <p>A Hugging Face model card shows PyTorch code, and your team's pipeline is TensorFlow. What do you check after loading the TF version of the same model?</p>
+    <details><summary>Answer</summary><div class="ans">Run the same tokenised input through both and compare the logits, ideally to 4 or 5 decimals in float32. Check that the tokenizer and its settings are identical, that the model is in evaluation mode (dropout off) in both, and that the weights were converted from the same checkpoint.</div></details></div>`;
+}
+
+function renderTheory(R) {
+  const set = (id, v) => { document.getElementById(id).textContent = v; };
+  set('th-ep', String(S.ep)); set('th-loss', pf(R.tl, 4)); set('th-runs', window.FWOUT ? String(Object.keys(FWOUT).length) : '0');
+}
+
+// ---------- sliders + kit ----------
+const sliders = [];
+const box1 = document.getElementById('sliders'), box2 = document.getElementById('sliders2');
+const mk = (box, id, label, lo, hi, step, k) => sliders.push(GA.slider({ box, id, label, min: lo, max: hi, step, get: () => S[k], set: v => { S[k] = v; K.changed(); }, before: () => K.markGhost() }));
+const K = GA.labKit({
+  S, id: '6.2', file: 'mlp_numpy.py', nsteps: 8, compute, draw, sentence, steps: STEPS, stepMs: 1500,
+  summary: R => [[`loss ${pf(R.tl, 4)}`, 'big'], [`${R.right} of 60 right`, 'big']],
+  codeLines, codeHL: Object.fromEntries(ROWS.map((_, i) => [i, npHL(i)])), focusHL: f => npHL(+f),
+  output: R => R.out, shown: [99, 99, 99, 99, 99, 99, 99, 99],
+  reset: () => { Object.assign(S, START); S2.k = 6; },
+  atStart: () => KEYS.every(k => S[k] === START[k]),
+  ghost: () => ({ vacc: compute().vacc }),
+  snap: () => Object.fromEntries(KEYS.map(k => [k, S[k]])), restore: s => { for (const k of KEYS) S[k] = s[k]; },
+  score: () => [compute().vacc, 3, 'validation accuracy', 'Section 5 shows how fast the loss falls at this learning rate.'],
+  tol: [0.009, 0.05, 0.12], focusKey: f => f,
+  compare(out) {
+    const m = out.match(/validation accuracy (\S+)/), v = m ? m[1] : '', bad = [];
+    for (const [k, id] of Object.entries({ formula: 'mathz', table: 'tblz', bridge: 'bridgez', 'read-out': 'ro3' })) { const t = document.getElementById(id).textContent.replace('−', '-'); if (t !== '?' && t !== v) bad.push(`${k} shows ${t}, Python says ${v}`); }
+    for (const fw of ['tf', 'torch']) { const sv = saved(fw); if (!sv.ok) bad.push(`${FWN[fw]} output for ${stKey(fw)}: ${sv.why}`); else if (sv.out !== out.trim()) bad.push(`${FWN[fw]} output differs from NumPy for ${stKey(fw)}\n saved:\n${sv.out}\n numpy:\n${out.trim()}`); }
+    return bad;
+  },
+});
+mk(box1, 's-lr', 'η (learning rate)', 0.1, 1.0, 0.1, 'lr');
+mk(box1, 's-ep', 'epochs', 0, 60, 10, 'ep');
+mk(box2, 's-lr-2', 'η (learning rate)', 0.1, 1.0, 0.1, 'lr');
+sliders.push(GA.slider({ box: box2, id: 's-k-2', label: 'epoch to read', min: 0, max: 60, step: 10, get: () => S2.k * 10, set: v => { S2.k = v / 10; renderCurves(); } }));
+const fpick = document.getElementById('fpick');
+fpick.innerHTML = [['tf', 'TensorFlow'], ['torch', 'PyTorch']].map(([k, t]) => `<button class="chip-b" data-pick="${k}" aria-pressed="false">${t}</button>`).join('');
+fpick.addEventListener('click', e => { const b = e.target.closest('[data-pick]'); if (!b || b.dataset.pick === S.fw) return; S.fw = b.dataset.pick; K.render(); });
+K.nudge(() => {
+  const R = compute(), l2 = history(Math.round((S.lr + 0.1) * 10) / 10, S.bug).tl[S.ep], ratio = (l2 - R.tl) / 0.1;
+  return `<div class="nrow"><span>loss after ${S.ep} epochs</span><b>${pf(R.tl, 4)}</b></div>
+    <div class="nrow"><span>with η + 0.1</span><b>${pf(l2, 4)}</b></div>
+    <div class="nrow hl"><span>change ÷ 0.1</span><b>${Number.isFinite(ratio) ? show(ratio, 4) : 'n/a'}</b></div>
+    <p>A <b>derivative</b> of the whole training run with respect to the learning rate, measured on the NumPy version. The frameworks would give the same number, since their runs match NumPy's digit for digit.</p>`;
+});
+K.breakIt('brkZero', () => { S.bug = 'acc'; }, (A, B) =>
+  `<b>No zero_grad.</b> In PyTorch, deleting one line makes p.grad the sum of every gradient so far, so each step is bigger than the last. NumPy and TensorFlow were changed to do the same on purpose, and all three agree: loss ${pf(B.tl, 4)} and ${B.right} of 60 right after ${S.ep} epochs, against ${pf(A.tl, 4)} before. TensorFlow cannot make this mistake by accident: tape.gradient returns fresh gradients every time.`);
+K.breakIt('brkUntrained', () => { S.ep = 0; }, (A, B) =>
+  `<b>Epoch 0.</b> No training at all: the loss is ${pf(B.tl, 4)}, close to log 10 = 2.303, and ${B.right} of 60 right. All three frameworks agree on the starting point, which is the first thing to check in a port.`);
+K.breakIt('brkBig', () => { S.lr = 1.0; S.ep = 60; }, (A, B) =>
+  `<b>η = 1.0, 60 epochs.</b> The largest steps the sliders allow: loss ${pf(B.tl, 4)} and ${B.right} of 60 right. Even here the three frameworks match to every printed digit, because the arithmetic is the same float64 and this network does not amplify the tiny differences in summation order.`);
+K.start();
+</script>
+</body>
+</html>

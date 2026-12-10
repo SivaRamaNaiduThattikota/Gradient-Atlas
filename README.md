@@ -26,3 +26,15 @@ and every (i) note. It exits non-zero on any mismatch.
 Needs `playwright-core` with system Chrome and the Node `pyodide` package (with the NumPy
 wheel). Set `GA_TOOLS` to the folder that holds them. `GA_NOFONTS=1` skips web fonts when
 they are slow to load.
+
+## Framework lessons (Part 6)
+
+The browser cannot run TensorFlow or PyTorch, so their output is produced on a real install:
+
+    node build/fw.mjs lessons/6-2-framework-mlp.html
+
+It runs the lesson's TensorFlow and PyTorch code for every slider setting and writes
+`lessons/data/<lesson>.fw.js`. The page shows that output, and `check.mjs` fails if it differs
+from the live NumPy output by one character or if the framework code changed since the run.
+Needs Python with `tensorflow-cpu` and `torch`.
+

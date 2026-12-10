@@ -79,8 +79,8 @@ window.ROADMAP = [
   { part: 6, title: 'From NumPy to', accent: 'frameworks', blurb: 'Your network, rebuilt in PyTorch and TensorFlow.', lessons: [
     ['6.1', 'A tiny autograd engine', 'Build the thing PyTorch does for you.', 'lessons/6-1-autograd.html',
       'The computation graph builds itself as the code runs, then the gradients flow back through it.'],
-    ['6.2', 'The same MLP in PyTorch', 'Your NumPy code, line by line, in torch.', null,
-      'Two code panels side by side; tap a line in one to light up its partner in the other.'],
+    ['6.2', 'The same MLP in a framework', 'Your NumPy code, line by line, in TensorFlow or PyTorch.', 'lessons/6-2-framework-mlp.html',
+      'NumPy lined up against TensorFlow or PyTorch with a toggle; tap a line to light up its partner.'],
     ['6.3', 'The same MLP in TensorFlow/Keras', 'The same mapping for Keras.', null,
       'The same side-by-side mapping, NumPy to Keras.'],
     ['6.4', 'One network, three frameworks', 'Proof they compute the same thing.', null,
