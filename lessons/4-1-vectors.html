@@ -1,0 +1,578 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>4.1 Vectors as arrows · Gradient Atlas</title>
+<meta name="description" content="A vector is a list of numbers and an arrow at the same time. Drag two arrows, scale one, add them tip to tail.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <a class="brand" href="../index.html">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 5 Q13 34 24 5" fill="none" stroke="#ffc53d" stroke-width="2.2" stroke-linecap="round"/><circle cx="13" cy="15.6" r="3.4" fill="#edeef0"/></svg>
+    Gradient <em>Atlas</em>
+  </a>
+  <a class="crumb" href="../index.html#map">All lessons ›</a>
+</header>
+
+<section class="hero">
+  <div class="kicker">Part 4 · Vectors and matrices, visually</div>
+  <h1>Vectors as <em>arrows</em></h1>
+  <p class="lede">Every input, weight row and gradient you have met so far was a short list of numbers. Draw that list as an arrow and the arithmetic turns into geometry: scaling stretches the arrow, adding puts arrows tip to tail. Drag the two arrows and watch both views stay in step.</p>
+  <div class="meta">
+    <div><b>Time</b><span>20 min</span></div>
+    <div><b>Level</b><span>After Part 3</span></div>
+    <div class="wide"><b>You will be able to</b><span>read a vector as numbers and as an arrow, scale and add vectors both ways, and compute a vector's length</span></div>
+  </div>
+</section>
+
+<h2>1 · <em>Definition</em></h2>
+<div class="card defn">
+  <p>A <b>vector</b> is an ordered list of numbers, like a = (2, 1). Each number is a <b>component</b>. In two dimensions you can draw it as an <b>arrow</b> from the origin: 2 to the right, 1 up.</p>
+  <p>Two operations make vectors useful. <b>Scaling</b> multiplies every component by the same number k. <b>Adding</b> adds matching components: x to x, y to y. As arrows, scaling stretches or flips, and adding puts the second arrow's tail on the first one's tip.</p>
+  <p class="muted"><code>a + k·b = (aₓ + k·bₓ, a_y + k·b_y)      |a| = √(aₓ² + a_y²)</code></p>
+</div>
+
+<h2>2 · Prerequisite <em>check</em></h2>
+<details><summary>What is √(3² + 4²)?</summary><div class="ans">√(9 + 16) = √25 = 5. This is Pythagoras, and it is exactly how the length of the arrow (3, 4) is computed.</div></details>
+<details><summary>In 2.4 the gradient was two numbers, one per weight. What did they tell you together?</summary><div class="ans">The direction of steepest increase of the loss. Gradient descent steps the opposite way. That pair of numbers was already a vector, and the update w − η·g was a vector scaled and added.</div></details>
+
+<h2>3 · Every <em>symbol</em>, from scratch</h2>
+<div class="symbols">
+  <div class="sym"><div class="glyph">a</div><div><h3>Vector</h3><div class="say">say "vector a"</div><p class="muted" style="margin:4px 0 0">An ordered list of numbers. Written in bold or with an arrow on top in books.</p><div class="bi">one row of a table, as a list</div></div></div>
+  <div class="sym"><div class="glyph">aₓ</div><div><h3>Component</h3><div class="say">say "a x"</div><p class="muted" style="margin:4px 0 0">One entry of the list. In NumPy, a[0] is aₓ and a[1] is a_y.</p><div class="bi">one column value in that row</div></div></div>
+  <div class="sym"><div class="glyph">|a|</div><div><h3>Length (norm)</h3><div class="say">say "length of a"</div><p class="muted" style="margin:4px 0 0">How long the arrow is: √(sum of squares). NumPy: np.linalg.norm(a).</p><div class="bi">distance from zero</div></div></div>
+  <div class="sym"><div class="glyph">k</div><div><h3>Scalar</h3><div class="say">say "k"</div><p class="muted" style="margin:4px 0 0">A single plain number. Multiplying by it scales every component.</p><div class="bi">a constant multiplier column</div></div></div>
+  <div class="sym"><div class="glyph">a + b</div><div><h3>Vector sum</h3><div class="say">say "a plus b"</div><p class="muted" style="margin:4px 0 0">Add matching components. As arrows: b's tail on a's tip.</p><div class="bi">adding two columns row by row</div></div></div>
+  <div class="sym"><div class="glyph">ℝ²</div><div><h3>The plane</h3><div class="say">say "R two"</div><p class="muted" style="margin:4px 0 0">All pairs of real numbers. A vector with n numbers lives in ℝⁿ.</p><div class="bi">a table with n numeric columns</div></div></div>
+</div>
+
+<h2>4 · The <em>lab</em></h2>
+<p class="muted">Drag the tips of <b>a</b> (amber) and <b>b</b> (blue), or use the sliders. k scales b into <b>k·b</b> (green), and <b>c = a + k·b</b> (purple) is the sum. Right: the same sum on each axis separately, and the three lengths. Press › to build it one step at a time.</p>
+
+<div class="lab lab2">
+  <div class="left card">
+    <p class="sentence" id="sentence" aria-live="polite"></p>
+    <div class="stage"><svg class="plot plane viz big" id="viz" style="--voff:440px;--vasp:2.05" viewBox="0 0 820 400" role="img" aria-label="Two arrows a and b on a grid, b scaled by k, and their sum drawn tip to tail, with the components added on each axis"></svg></div>
+    <div class="lossro mini">
+      <div class="mae"><span>|a|</span><b id="ro1"></b></div>
+      <div class="mae"><span>|k·b|</span><b id="ro2"></b></div>
+      <div class="mse"><span>|c|</span><b id="ro3"></b><i id="ro3G"></i></div>
+    </div>
+    <div class="ctrl" style="margin-top:12px">
+      <button class="primary" id="play">Play</button>
+      <button id="prev" aria-label="Previous step">‹</button>
+      <button id="next" aria-label="Next step">›</button>
+      <button id="reset" class="ghost" aria-label="Reset to the starting values">↺ Reset</button>
+      <div class="dots" id="dots"></div>
+    </div>
+    <div class="sliders three" id="sliders" style="margin-top:12px"></div>
+  </div>
+
+  <div class="right"><div class="rin">
+    <div class="math" id="math" aria-label="The scaling, the sum and the lengths with the current numbers"></div>
+    <div class="stepcard" id="stepCard" aria-live="polite"><div class="sc-h" id="stepHead"></div><div class="sc-b" id="stepBody"></div></div>
+    <details class="allsteps" id="allSteps"><summary>All 7 steps</summary><ol class="steps" id="steps" aria-label="Every step and what it gives"></ol></details>
+    <div class="tools">
+      <div class="tabs" role="tablist">
+        <button role="tab" class="tab-b" data-tab="t-pred" aria-selected="true">Predict</button>
+        <button role="tab" class="tab-b" data-tab="t-nudge" aria-selected="false">Nudge</button>
+        <button role="tab" class="tab-b" data-tab="t-break" aria-selected="false">Break it</button>
+        <button class="i-btn" data-note="n-tools" aria-label="What these tools are for">i</button>
+      </div>
+      <div class="i-note" id="n-tools" hidden>
+        <span class="t">How to use the lab</span>
+        <ul>
+          <li><b>Predict, then reveal:</b> press "Hide the sum and guess", work out the length of c from the numbers, then press Reveal.</li>
+          <li><b>Tap to follow:</b> tap a, b, k·b or c in the math or the table to light up that arrow and its code.</li>
+          <li><b>Nudge:</b> add 0.1 to k and see how much longer c gets per unit of k.</li>
+          <li><b>Break it:</b> "k = 0", "Cancel out" and "Same direction" show the edge cases of adding arrows. Undo restores your values.</li>
+          <li><b>Ghost trail:</b> while you drag or slide, the old c stays as a dashed arrow, and "was …" shows its old length.</li>
+        </ul>
+      </div>
+      <div class="tab-p" id="t-pred" role="tabpanel">
+        <p class="muted">Set a, b and k, then hide c and work out its length.</p>
+        <div class="tool-row" id="predIdle"><button class="ghost" id="predStart">Hide the sum and guess</button></div>
+        <div class="tool-row" id="predAsk" hidden>
+          <label for="guess" class="muted">|c|</label>
+          <input class="numin wide" id="guess" type="number" step="0.01" placeholder="0.00">
+          <button class="primary" id="predReveal">Reveal</button>
+        </div>
+        <p class="live" id="predOut" aria-live="polite"></p>
+      </div>
+      <div class="tab-p" id="t-nudge" role="tabpanel" hidden>
+        <p class="muted">Add 0.1 to k and measure how the length of c responds.</p>
+        <div class="tool-row"><button class="primary" id="nudgeGo">Nudge k +0.1</button><button class="ghost" id="nudgeUndo" hidden>↺ Undo nudge</button></div>
+        <div class="nudge-out" id="nudgeOut" aria-live="polite"></div>
+      </div>
+      <div class="tab-p" id="t-break" role="tabpanel" hidden>
+        <p class="muted">Push the arrows into the edge cases.</p>
+        <div class="tool-row">
+          <button class="ghost brk" id="brkZero">k = 0</button>
+          <button class="ghost brk" id="brkCancel">Cancel out</button>
+          <button class="ghost brk" id="brkSame">Same direction</button>
+          <button class="ghost" id="brkUndo" hidden>Undo</button>
+        </div>
+        <p class="live" id="brkOut" aria-live="polite"></p>
+      </div>
+    </div>
+    <div class="editor" id="editor">
+      <div class="bar"><span class="tab">vectors.py</span><span class="sp"></span><button id="edit">Edit</button><button class="i-btn" data-note="n-code" aria-label="About this code">i</button></div>
+      <div class="i-note" id="n-code" hidden>
+        <span class="t">Reading this code</span>
+        <ul>
+          <li><b>np.array([2.0, 1.0])</b> makes a vector. A plain Python list would not add or scale this way: [1, 2] * 3 repeats the list.</li>
+          <li><b>k * b</b> multiplies every component by k, and <b>a + kb</b> adds component by component. No loop needed.</li>
+          <li><b>np.linalg.norm(a)</b> is the length √(aₓ² + a_y²).</li>
+          <li><b>{name:&lt;10}</b> pads the name to 10 characters so the = signs line up.</li>
+        </ul>
+      </div>
+      <pre id="code"></pre>
+      <textarea id="area" hidden spellcheck="false" autocapitalize="off" aria-label="Edit the Python code"></textarea>
+    </div>
+    <div class="term">
+      <div class="bar"><span>Terminal</span><span class="sp"></span><button id="runpy">Run in real Python</button><button class="i-btn" data-note="n-py" aria-label="How the real Python works">i</button></div>
+      <div class="i-note" id="n-py" hidden>
+        <span class="t">How "Run in real Python" works</span>
+        <ul>
+          <li><b>Pyodide is Python compiled to WebAssembly</b>, running inside the page with NumPy.</li>
+          <li><b>It runs the exact code in the editor</b> and compares the output with the terminal line by line.</li>
+        </ul>
+        <p><b>Checked before publishing too:</b> the build runs this code for the starting values and 30 random slider states.</p>
+      </div>
+      <pre id="term"></pre>
+      <div class="check" id="check">Numbers above are computed live. Press "Run in real Python" to check them yourself.</div>
+    </div>
+    <div class="card">
+      <h3 style="display:flex;justify-content:space-between;align-items:center">The four arrows <button class="i-btn" data-note="n-tbl" aria-label="About the table">i</button></h3>
+      <div class="i-note" id="n-tbl" hidden>
+        <span class="t">Why a table?</span>
+        <p>Each arrow is one row: its two components and its length. That is how a vector looks in a dataset: one row, one number per column.</p>
+      </div>
+      <div class="tblwrap"><table id="tbl"></table></div>
+    </div>
+  </div></div>
+</div>
+
+<h2>5 · See the math: k traces a <em>line</em></h2>
+<p>Keep a and b fixed and let k run from −2 to 2. Each k gives one point a + k·b, and together the points form a straight line through a's tip, pointing along b. Somewhere on that line c is shortest: the point closest to the origin. Play sweeps k.</p>
+<div class="card slope">
+  <p class="sentence" id="lSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="line" viewBox="0 0 400 320" role="img" aria-label="The points a plus k times b for k from minus 2 to 2 lie on one straight line"></svg>
+  <div class="sliders two" id="sliders2"></div>
+  <div class="vplay-row"><button class="primary vplay" id="lPlay">▶ Play: sweep k</button><button class="vstep" data-for="lPlay" data-dir="-1" aria-label="Step back">‹</button><button class="vstep" data-for="lPlay" data-dir="1" aria-label="Step forward">›</button><button class="ghost reset2" aria-label="Reset to the starting values">↺ Reset</button></div>
+  <div style="margin-top:12px"><button class="i-btn" data-note="n-line" aria-label="Why the closest point matters">i</button> <span class="muted" style="font-size:calc(14px * var(--ts))">Why care about the closest point?</span></div>
+  <div class="i-note" id="n-line" hidden>
+    <span class="t">The closest point is a projection</span>
+    <p>The white ring marks the k where c is shortest. There, c is at a right angle to b. Finding it needs the dot product, the subject of the next lesson: k* = −(a·b)/(b·b). Least-squares regression is the same idea in more dimensions: find the point in a set of reachable predictions that is closest to the real answers.</p>
+  </div>
+</div>
+
+<h2>6 · Theory, in <em>depth</em></h2>
+<p class="muted">Open any card for the full story. Every number in them is computed from your sliders.</p>
+<div class="th-bar"><button class="ghost xall" data-scope="th41">Expand all</button></div>
+<div class="theory" id="th41">
+<details class="th"><summary><b>Two views of one thing</b><span>A list and an arrow</span></summary>
+<div class="thb">
+<p>The list (aₓ, a_y) is what the computer stores. The arrow is what you see. Every operation has both forms, and they always agree: that is the point of the lab. With more than three numbers you cannot draw the arrow any more, but the list rules stay the same, and the 2D pictures still give the right intuition.</p>
+</div></details>
+<details class="th"><summary><b>Length is Pythagoras</b><span>|a| = √(aₓ² + a_y²)</span></summary>
+<div class="thb">
+<p>The components are the two short sides of a right triangle, and the arrow is the long side. Right now |a| = <span class="mono" id="th-na"></span> and |b| = <span class="mono" id="th-nb"></span>.</p>
+<p>In n dimensions the length is the square root of the sum of all n squares. That is the <b>L2 norm</b>, the same sum of squares you met in the MSE loss in 2.1.</p>
+</div></details>
+<details class="th"><summary><b>Scaling</b><span>|k·b| = |k| · |b|</span></summary>
+<div class="thb">
+<p>Multiplying every component by k multiplies the length by |k|: here <span class="mono" id="th-k"></span> × <span class="mono" id="th-nb2"></span> = <span class="mono" id="th-nkb"></span>. k &gt; 1 stretches, 0 &lt; k &lt; 1 shrinks, k &lt; 0 flips the arrow round, k = 0 squashes it to a point. The direction never changes except for the flip.</p>
+</div></details>
+<details class="th"><summary><b>Adding, and why the order does not matter</b><span>Tip to tail, the parallelogram</span></summary>
+<div class="thb">
+<p>a + k·b and k·b + a give the same numbers, because adding numbers does not care about order. As arrows, the two orders go round the two sides of a parallelogram and meet at the same corner. The faint dashed lines in the lab show the other way round.</p>
+<p>The <b>triangle inequality</b> says |a + k·b| ≤ |a| + |k·b|: <span class="mono" id="th-tri"></span>. Equal only when the two arrows point the same way.</p>
+</div></details>
+<details class="th"><summary><b>Combinations reach everywhere</b><span>Span and basis</span></summary>
+<div class="thb">
+<p>a + k·b with one k only reaches a line (section 5). With two free numbers, s·a + t·b, two arrows that are not parallel reach every point of the plane. They are a <b>basis</b>. The plain basis is (1, 0) and (0, 1): then s and t are just the coordinates. Lesson 4.3 uses this to see what a matrix does: it moves the basis arrows, and everything else follows.</p>
+</div></details>
+<details class="th"><summary><b>You have done this already</b><span>The weight update is vector arithmetic</span></summary>
+<div class="thb">
+<p>w ← w − η·g scales the gradient arrow g by −η and adds it to the weight arrow w. With η = 0.1 and g = (2, −1), the step is (−0.2, 0.1). Every optimiser in 3.6 is a different recipe for building that step arrow.</p>
+</div></details>
+</div>
+
+<h2>7 · Step by step, in <em>words</em></h2>
+<ol id="walk" class="walk"></ol>
+
+<h2>8 · The Power BI / SQL <em>bridge</em></h2>
+<p>A vector is a row of numeric columns. Scaling and adding are calculated columns that work row by row, and the length is a square root of a sum of squares. In long form, with one row per component, adding vectors is a GROUP BY.</p>
+<div class="bridge">
+  <pre><span class="c">-- DAX: one row holds a and b, k is a what-if parameter</span>
+c x = Vec[a_x] + [k Value] * Vec[b_x]
+c y = Vec[a_y] + [k Value] * Vec[b_y]
+c length = SQRT ( [c x] ^ 2 + [c y] ^ 2 )</pre>
+  <pre><span class="c">-- SQL: long form, one row per component</span>
+SELECT component, SUM(weight * value) AS c
+FROM ( SELECT component, value, 1 AS weight FROM a
+       UNION ALL
+       SELECT component, value, <span id="sqlk"></span> FROM b ) t
+GROUP BY component;</pre>
+</div>
+<p class="muted" style="margin-top:10px">The length of c is <b class="mono" id="bridgez"></b>, the same as the terminal.</p>
+
+<h2>9 · Common <em>mistakes</em></h2>
+<ul class="tight">
+  <li><b>Using Python lists as vectors.</b> [1, 2] + [3, 4] glues the lists into [1, 2, 3, 4]. Use np.array.</li>
+  <li><b>Thinking the arrow is tied to the origin.</b> An arrow means "this much right, this much up". Sliding it anywhere keeps the same vector, which is why tip to tail works.</li>
+  <li><b>Adding the lengths.</b> |a + b| is usually less than |a| + |b|. Add the components first, then take the length.</li>
+</ul>
+
+<h2>10 · Where this shows up in <em>ML</em></h2>
+<ul class="tight">
+  <li><b>Every data row is a vector.</b> A house with 3 features is an arrow in ℝ³. Models compare and combine these arrows.</li>
+  <li><b>Embeddings</b> turn words, images or users into vectors of 100 to 4,000 numbers, and meaning becomes direction.</li>
+  <li><b>Gradient clipping</b> rescales the gradient vector when its length is too big: g ← g · (max / |g|), a pure scaling.</li>
+</ul>
+
+<h2>11 · Practice <em>problems</em></h2>
+<div id="probs"></div>
+
+<h2>12 · Interview <em>questions</em></h2>
+<details><summary>What is the L2 norm of a vector and where is it used in ML?</summary><div class="ans">It is the length of the vector: the square root of the sum of the squared components. It is used to measure distance between points (k-nearest neighbours, clustering), in the L2 penalty that keeps weights small (weight decay, Lesson 3.5), in gradient clipping to cap the size of an update, and to normalise embeddings to length 1 before comparing them with cosine similarity.</div></details>
+<details><summary>What is the difference between a Python list and a NumPy array when you add or multiply them?</summary><div class="ans">For lists, + joins them end to end and * by an integer repeats them: [1, 2] * 2 is [1, 2, 1, 2]. For NumPy arrays, both work component by component: np.array([1, 2]) * 2 is [2, 4], and adding two arrays of the same length adds matching entries. That is vector arithmetic, and it runs in compiled code instead of a Python loop.</div></details>
+
+<h2>13 · <em>Recap</em></h2>
+<ul class="tight">
+  <li>A vector is a list of numbers and an arrow. Both views always agree.</li>
+  <li>Scaling multiplies every component and stretches the arrow. Adding works per component, and the arrows go tip to tail.</li>
+  <li>Length is √(sum of squares). Next: the dot product, which measures how much two arrows agree.</li>
+</ul>
+
+<nav class="lnav" id="lnav" aria-label="Lesson navigation"></nav>
+</div>
+
+<script src="../roadmap.js"></script>
+<script src="../assets/lab.js"></script>
+<script>
+const { py, show, r1, tok: T } = GA;
+const START = { ax: 2.0, ay: 1.0, k: 1.5, bx: 0.5, by: 2.0 };
+const S = { ...START };
+const CA = '#ffc53d', CB = '#70b8ff', CK = '#71d083', CC = '#d19dff';
+const d2 = v => show(v, 2), d4 = v => show(v, 4);
+const norm = u => Math.sqrt(u[0] * u[0] + u[1] * u[1]);   // np.linalg.norm: sqrt of the dot product with itself
+const pair = u => `(${d2(u[0])}, ${d2(u[1])})`;
+function compute() {
+  const a = [S.ax, S.ay], b = [S.bx, S.by], kb = [S.k * S.bx, S.k * S.by], c = [a[0] + kb[0], a[1] + kb[1]];
+  return { a, b, kb, c, na: norm(a), nb: norm(b), nkb: norm(kb), nc: norm(c), sum: norm(a) + norm(kb) };
+}
+const LAST = 6;
+const kNow = () => (K.live() ? S.step : LAST);
+
+// ---------- the picture ----------
+const svg = document.getElementById('viz');
+const CX = 205, CY = 200, HALF = 182, f1 = v => v.toFixed(1);
+let RG = 4;
+const P = (x, y) => [CX + x / RG * HALF, CY - y / RG * HALF];
+const nice = m => [2, 3, 4, 5, 6, 8, 10].find(r => r >= m * 1.08) || 10;
+function arrow(x0, y0, x1, y1, col, { w = 3.5, op = 1, dash = '', cls = '' } = {}, toP = P) {
+  const [X0, Y0] = toP(x0, y0), [X1, Y1] = toP(x1, y1), dx = X1 - X0, dy = Y1 - Y0, L = Math.hypot(dx, dy);
+  if (L < 3) return `<circle${cls} cx="${f1(X1)}" cy="${f1(Y1)}" r="5" fill="${col}" opacity="${op}"/>`;
+  const ux = dx / L, uy = dy / L, hl = Math.min(15, L * 0.45), hw = hl * 0.5, bx = X1 - ux * hl, by = Y1 - uy * hl;
+  return `<g${cls} opacity="${op}"><line x1="${f1(X0)}" y1="${f1(Y0)}" x2="${f1(bx)}" y2="${f1(by)}" stroke="${col}" stroke-width="${w}" stroke-linecap="round"${dash ? ` stroke-dasharray="${dash}"` : ''}/><polygon points="${f1(X1)},${f1(Y1)} ${f1(bx - uy * hw)},${f1(by + ux * hw)} ${f1(bx + uy * hw)},${f1(by - ux * hw)}" fill="${col}"/></g>`;
+}
+function tipLabel(x, y, x0, y0, text, col, toP = P) {
+  const [X, Y] = toP(x, y), [X0, Y0] = toP(x0, y0), L = Math.hypot(X - X0, Y - Y0) || 1;
+  const tx = X + (X - X0) / L * 18, ty = Y + (Y - Y0) / L * 18 + 5;
+  return `<text class="elab" x="${f1(tx)}" y="${f1(ty)}" text-anchor="middle" style="fill:${col}">${text}</text>`;
+}
+function midLabel(x0, y0, x1, y1, text, col) {   // beside the middle of an arrow, on its left
+  const [X0, Y0] = P(x0, y0), [X1, Y1] = P(x1, y1), L = Math.hypot(X1 - X0, Y1 - Y0) || 1;
+  const nx = (Y1 - Y0) / L, ny = -(X1 - X0) / L;
+  return `<text class="elab" x="${f1((X0 + X1) / 2 + nx * 18)}" y="${f1((Y0 + Y1) / 2 + ny * 18 + 5)}" text-anchor="middle" style="fill:${col}">${text}</text>`;
+}
+const pop = (st, i = 0) => (S.fresh === st ? ` class="pop" style="animation-delay:${i * 90}ms"` : '');
+function draw(R) {
+  const H = S.predicting, s = kNow(), F = S.focus, op = key => (F === null || F === key ? 1 : 0.18);
+  const g = S.ghost && !H && !K.live() && (S.ghost.c[0] !== R.c[0] || S.ghost.c[1] !== R.c[1]) ? S.ghost : null;
+  const m = Math.max(...[R.a, R.b, R.kb, R.c, g ? g.c : [0, 0]].flat().map(Math.abs));
+  RG = nice(Math.max(m, 1.5));
+  const gs = RG <= 5 ? 1 : 2;
+  let h = '';
+  for (let v = -RG; v <= RG + 1e-9; v += gs) {
+    const [x] = P(v, 0), [, y] = P(0, v);
+    h += `<line class="grid" x1="${f1(x)}" x2="${f1(x)}" y1="${CY - HALF}" y2="${CY + HALF}"/><line class="grid" x1="${CX - HALF}" x2="${CX + HALF}" y1="${f1(y)}" y2="${f1(y)}"/>`;
+  }
+  h += `<line class="ax" x1="${CX - HALF}" x2="${CX + HALF}" y1="${CY}" y2="${CY}"/><line class="ax" x1="${CX}" x2="${CX}" y1="${CY - HALF}" y2="${CY + HALF}"/>`;
+  h += `<text class="tk" x="${CX + HALF - 2}" y="${CY + 18}" text-anchor="end">${RG}</text><text class="tk" x="${CX + 8}" y="${CY - HALF + 14}">${RG}</text><text class="tk" x="${CX - HALF + 2}" y="${CY + 18}">−${RG}</text>`;
+  const [a, b, kb, c] = [R.a, R.b, R.kb, R.c];
+  // components of a: the two legs of the right triangle
+  if (s === 1 || s === 2) {
+    const [ox, oy] = P(0, 0), [px] = P(a[0], 0), [, py2] = P(a[0], a[1]);
+    h += `<g${pop(1)}><line x1="${ox}" y1="${oy}" x2="${f1(px)}" y2="${oy}" stroke="${CA}" stroke-width="2.5" stroke-dasharray="5 5"/><line x1="${f1(px)}" y1="${oy}" x2="${f1(px)}" y2="${f1(py2)}" stroke="${CA}" stroke-width="2.5" stroke-dasharray="5 5"/>`;
+    h += `<text class="elab" x="${f1((ox + px) / 2)}" y="${oy + (a[1] >= 0 ? 24 : -12)}" text-anchor="middle" style="fill:${CA}">${d2(a[0])}</text><text class="elab" x="${f1(px + (a[0] >= 0 ? 10 : -10))}" y="${f1((oy + py2) / 2 + 5)}" text-anchor="${a[0] >= 0 ? 'start' : 'end'}" style="fill:${CA}">${d2(a[1])}</text></g>`;
+  }
+  if (s >= 5 && !H) {   // the other order: k·b first, then a (the parallelogram)
+    const [p1x, p1y] = P(kb[0], kb[1]), [p2x, p2y] = P(c[0], c[1]);
+    h += `<line x1="${f1(p1x)}" y1="${f1(p1y)}" x2="${f1(p2x)}" y2="${f1(p2y)}" stroke="${CA}" stroke-width="1.5" stroke-dasharray="4 5" opacity="${0.4 * op('c')}"/>`;
+  }
+  if (g) h += arrow(0, 0, g.c[0], g.c[1], CC, { w: 2.5, op: 0.4, dash: '6 6' });
+  h += arrow(0, 0, b[0], b[1], CB, { op: (s >= 3 ? 0.4 : 1) * op('b') }) + tipLabel(b[0], b[1], 0, 0, 'b', CB);
+  if (s >= 3) h += arrow(0, 0, kb[0], kb[1], CK, { op: (s === 3 ? 1 : 0.3) * op('kb'), dash: s === 3 ? '' : '6 5', cls: pop(3) }) + (s === 3 ? midLabel(0, 0, kb[0], kb[1], 'k·b', CK) : '');
+  h += arrow(0, 0, a[0], a[1], CA, { op: op('a') }) + tipLabel(a[0], a[1], 0, 0, 'a', CA);
+  if (s === 2) { const [mx, my] = P(a[0] / 2, a[1] / 2); h += `<text class="elab" x="${f1(mx - 10)}" y="${f1(my - 10)}" text-anchor="end" style="fill:${CA}">|a| = ${d4(R.na)}</text>`; }
+  if (s >= 4) h += arrow(a[0], a[1], c[0], c[1], CK, { op: op('kb'), cls: pop(4) }) + midLabel(a[0], a[1], c[0], c[1], 'k·b', CK);
+  if (s >= 5 && !H) h += arrow(0, 0, c[0], c[1], CC, { w: 4.5, op: op('c'), cls: pop(5) }) + tipLabel(c[0], c[1], 0, 0, 'c', CC);
+  // the drag handles
+  for (const [u, col] of [[a, CA], [b, CB]]) { const [x, y] = P(u[0], u[1]); h += `<circle cx="${f1(x)}" cy="${f1(y)}" r="8" fill="none" stroke="${col}" stroke-width="1.5" opacity=".55"/>`; }
+  h += drawAxes(R, s, H, op);
+  svg.innerHTML = h;
+  document.getElementById('ro1').textContent = K.hide(2) ? '?' : d4(R.na);
+  document.getElementById('ro2').textContent = K.hide(3) ? '?' : d4(R.nkb);
+  document.getElementById('ro3').textContent = K.hide(5) ? '?' : d4(R.nc);
+  const gEl = document.getElementById('ro3G'), gt = g ? 'was ' + d4(g.nc) : '';
+  gEl.textContent = gt; gEl.classList.remove('ghost-t'); void gEl.offsetWidth; if (gt) gEl.classList.add('ghost-t');
+  renderMath(R); renderTable(R); renderWalk(R); renderLine(); renderProblems(); renderTheory(R);
+  for (const sl of sliders) sl.sync();
+}
+// right half: each axis adds like plain numbers, then the three lengths
+function drawAxes(R, s, H, op) {
+  const L0 = 470, L1 = 800, MID = (L0 + L1) / 2, SC = (L1 - L0) / 2 / RG, NL = v => MID + v * SC;
+  let h = `<text class="lab-t" x="${L0 - 10}" y="26">each axis adds on its own</text>`;
+  [['x', 0, 78], ['y', 1, 172]].forEach(([nm, i, y0]) => {
+    h += `<line class="ax" x1="${L0}" x2="${L1}" y1="${y0 + 34}" y2="${y0 + 34}"/><line class="grid" x1="${MID}" x2="${MID}" y1="${y0 - 6}" y2="${y0 + 40}"/>`;
+    h += `<text class="tk" x="${L0}" y="${y0 + 54}">−${RG}</text><text class="tk" x="${MID}" y="${y0 + 54}" text-anchor="middle">0</text><text class="tk" x="${L1}" y="${y0 + 54}" text-anchor="end">${RG}</text>`;
+    h += `<text class="lab-t" x="${L0 - 10}" y="${y0 + 20}" text-anchor="end">${nm}</text>`;
+    const seg = (v0, v1, yy, col, o) => `<rect x="${f1(Math.min(NL(v0), NL(v1)))}" y="${yy}" width="${f1(Math.max(2, Math.abs(NL(v1) - NL(v0))))}" height="9" rx="2" fill="${col}" opacity="${o}"/>`;
+    if (s >= 1) h += seg(0, R.a[i], y0, CA, op('a'));
+    if (s >= 3) h += `<g${pop(3)}>${seg(R.a[i], R.c[i], y0 + 11, CK, op('kb'))}</g>`;
+    if (s >= 5 && !H) h += `<g${pop(5)}>${seg(0, R.c[i], y0 + 22, CC, op('c'))}</g>`;
+    const txt = s < 1 ? '' : s < 3 ? `${d2(R.a[i])}` : s < 5 || H ? `${d2(R.a[i])} + ${d2(R.kb[i])} = ?` : `${d2(R.a[i])} + ${d2(R.kb[i])} = ${d2(R.c[i])}`;
+    h += `<text class="tk" x="${L1}" y="${y0 - 6}" text-anchor="end">${txt}</text>`;
+  });
+  // lengths: |a| and |k·b| end to end against |c|
+  const top = Math.max(R.sum, 0.01), LS = v => L0 + v / top * (L1 - L0 - 90), y1 = 296, y2 = 346;
+  h += `<text class="lab-t" x="${L0 - 10}" y="262">lengths</text>`;
+  if (s >= 2) h += `<rect x="${L0}" y="${y1}" width="${f1(Math.max(2, LS(R.na) - L0))}" height="14" rx="3" fill="${CA}" opacity="${op('a')}"/>`;
+  if (s >= 3) h += `<rect${pop(3)} x="${f1(LS(R.na))}" y="${y1}" width="${f1(Math.max(2, LS(R.sum) - LS(R.na)))}" height="14" rx="3" fill="${CK}" opacity="${op('kb')}"/>`;
+  if (s >= 2) h += `<text class="tk" x="${f1(LS(s >= 3 ? R.sum : R.na) + 8)}" y="${y1 + 12}">${s >= 3 ? d4(R.sum) : d4(R.na)}</text>`;
+  if (s >= 5 && !H) h += `<rect${pop(5)} x="${L0}" y="${y2}" width="${f1(Math.max(2, LS(R.nc) - L0))}" height="14" rx="3" fill="${CC}" opacity="${op('c')}"/><text class="tk" x="${f1(LS(R.nc) + 8)}" y="${y2 + 12}">${d4(R.nc)}</text>`;
+  h += `<text class="tk" x="${L0}" y="${y1 - 7}">${s >= 3 ? '|a| + |k·b|' : s >= 2 ? '|a|' : ''}</text>`;
+  if (s >= 5) h += `<text class="tk" x="${L0}" y="${y2 - 7}">|c|${s >= 6 && !H ? (R.sum - R.nc < 5e-5 ? '  same: one straight path' : '  shorter: the straight path') : ''}</text>`;
+  return h;
+}
+(function drag() {
+  let on = null;
+  const toXY = e => { const pt = svg.createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY; const q = pt.matrixTransform(svg.getScreenCTM().inverse()); return { x: (q.x - CX) / HALF * RG, y: (CY - q.y) / HALF * RG, sx: q.x }; };
+  const clamp = v => Math.max(-3, Math.min(3, r1(v)));
+  svg.addEventListener('pointerdown', e => {
+    const p = toXY(e); if (p.sx > 430) return;
+    const da = Math.hypot(p.x - S.ax, p.y - S.ay), db = Math.hypot(p.x - S.bx, p.y - S.by);
+    on = da <= db ? 'a' : 'b'; svg.setPointerCapture(e.pointerId); move(e);
+  });
+  function move(e) {
+    const p = toXY(e), x = clamp(p.x), y = clamp(p.y);
+    if (S[on + 'x'] !== x || S[on + 'y'] !== y) { K.markGhost(); S[on + 'x'] = x; S[on + 'y'] = y; K.changed(); }
+  }
+  svg.addEventListener('pointermove', e => { if (on) move(e); });
+  svg.addEventListener('pointerup', () => { on = null; });
+})();
+
+function renderMath(R) {
+  const q = (st, v) => (K.hide(st) ? '?' : v), sq = u => `√(${d2(u[0])}² + ${d2(u[1])}²)`;
+  document.getElementById('math').innerHTML = `<div class="cap"><span>The math · step ${kNow() + 1} of 7</span><span>c = a + k·b</span></div>` +
+    `<div class="row"><span class="tm tap" data-f="a" role="button" tabindex="0" style="color:${CA}">a</span> = ${pair(R.a)},  |a| = ${sq(R.a)} = ${q(2, d4(R.na))}</div>` +
+    `<div class="row"><span class="tm tap" data-f="kb" role="button" tabindex="0" style="color:${CK}">k·b</span> = ${show(S.k, 1)} × <span class="tm tap" data-f="b" role="button" tabindex="0" style="color:${CB}">b</span> ${pair(R.b)} = ${q(3, pair(R.kb))}</div>` +
+    `<div class="row"><span class="tm tap" data-f="c" role="button" tabindex="0" style="color:${CC}">c</span> = (${d2(R.a[0])} + ${d2(R.kb[0])}, ${d2(R.a[1])} + ${d2(R.kb[1])}) = ${q(5, pair(R.c))}</div>` +
+    `<div class="row res">|c| = ${sq(R.c).replace(/[−\d.]+(?=²)/g, v => (K.hide(5) ? '?' : v))} = <span class="tm hl" id="mathz">${q(5, d4(R.nc))}</span></div>`;
+}
+function sentence(R) {
+  const n = v => `<span class="n">${v}</span>`, F = S.focus;
+  if (S.predicting) return `Your turn: a = ${n(pair(R.a))} and k·b = ${n(pair(R.kb))}. How <mark>long</mark> is their sum?`;
+  if (F === 'a') return `<mark>a</mark> = ${n(pair(R.a))}: ${n(d2(R.a[0]))} across and ${n(d2(R.a[1]))} up, ${n(d4(R.na))} long.`;
+  if (F === 'b') return `<mark>b</mark> = ${n(pair(R.b))}, ${n(d4(R.nb))} long. It only sets the direction that k stretches.`;
+  if (F === 'kb') return `<mark>k·b</mark>: k = ${n(show(S.k, 1))} ${S.k < 0 ? 'flips b round and' : S.k === 0 ? 'squashes b to a point.' : ''} ${S.k === 0 ? '' : `scales its length ${n(d4(R.nb))} to ${n(d4(R.nkb))}.`}`;
+  if (F === 'c') return `<mark>c</mark> = a + k·b = ${n(pair(R.c))}: the straight path to where the two arrows end.`;
+  if (K.live()) {
+    const st = S.step;
+    if (st === 0) return `Two arrows from the origin: a = ${n(pair(R.a))} and b = ${n(pair(R.b))}.`;
+    if (st === 1) return `a is ${n(d2(R.a[0]))} along x and ${n(d2(R.a[1]))} along y: its <mark>components</mark>.`;
+    if (st === 2) return `The legs make a right triangle, so <mark>|a|</mark> = √(${d2(R.a[0])}² + ${d2(R.a[1])}²) = ${n(d4(R.na))}.`;
+    if (st === 3) return `k = ${n(show(S.k, 1))} ${S.k < 0 ? '<mark>flips</mark> and scales' : '<mark>scales</mark>'} b: k·b = ${n(pair(R.kb))}.`;
+    if (st === 4) return `Slide k·b so its tail sits on a's <mark>tip</mark>. Same arrow, new place.`;
+    if (st === 5) return `The <mark>sum</mark> c runs from the origin to the last tip: ${n(pair(R.c))}.`;
+  }
+  return `a + ${show(S.k, 1)}·b = ${n(pair(R.c))}, an arrow ${n(d4(R.nc))} long. The two arrows end to end are ${n(d4(R.sum))}: the <mark>straight</mark> path is never longer.`;
+}
+const STEPS = [
+  ['Two arrows', 'a and b start at the origin. Each one is just two numbers.', R => [[`a ${pair(R.a)}`, 'pos'], [`b ${pair(R.b)}`, 'blue']]],
+  ['Components', () => `a is ${d2(S.ax)} to the right and ${d2(S.ay)} up: the dashed legs.`, R => [[`aₓ ${d2(R.a[0])}`, 'pos'], [`a_y ${d2(R.a[1])}`, 'pos']]],
+  ['Length', 'The legs and the arrow make a right triangle: |a| = √(aₓ² + a_y²).', R => [[`|a| ${d4(R.na)}`, 'pos']]],
+  ['Scale', () => `k = ${show(S.k, 1)} multiplies both of b's numbers${S.k < 0 ? ' and flips the arrow' : ''}.`, R => [[`k·b ${pair(R.kb)}`, ''], [`|k·b| ${d4(R.nkb)}`, '']]],
+  ['Tip to tail', 'Slide k·b so its tail sits on a\'s tip. Moving an arrow does not change it.', R => [[`tail at ${pair(R.a)}`, 'pos'], [`tip at ${pair(R.c)}`, '']]],
+  ['Add', 'c = a + k·b: add x to x and y to y. It is the arrow from the origin to the last tip.', R => [[`c ${pair(R.c)}`, 'big'], [`|c| ${d4(R.nc)}`, 'big']]],
+  ['Compare lengths', '|c| is never more than |a| + |k·b|: the straight path is never longer than the detour.', R => [[`|c| ${d4(R.nc)}`, 'big'], [`|a| + |k·b| ${d4(R.sum)}`, 'pos']]],
+];
+
+// ---------- code + terminal ----------
+const num = (v, dg = 1) => T(v < 0 ? 'nu neg' : 'nu', v.toFixed(dg));
+function codeLines() {
+  const pr = (name, expr) => [T('f', 'print'), T('', '('), T('s', `f"{'${name}':<10} = {`), T('', expr), T('s', ':.4f}"'), T('', ')')];
+  return [
+    [T('k', 'import'), T('', ' numpy '), T('k', 'as'), T('', ' np')],
+    [],
+    [T('', 'a = np.'), T('f', 'array'), T('', '(['), num(S.ax), T('', ', '), num(S.ay), T('', '])')],
+    [T('', 'b = np.'), T('f', 'array'), T('', '(['), num(S.bx), T('', ', '), num(S.by), T('', '])')],
+    [T('', 'k = '), num(S.k)],
+    [],
+    [T('k', 'def'), T('f', ' show'), T('', '(name, u):')],
+    [T('', '    '), T('f', 'print'), T('', '('), T('s', 'f"{name:<10} = ({u[0]:.2f}, {u[1]:.2f})"'), T('', ')')],
+    [],
+    [T('f', 'show'), T('', '('), T('s', '"a"'), T('', ', a)')],
+    [T('f', 'show'), T('', '('), T('s', '"b"'), T('', ', b)')],
+    pr('|a|', 'np.linalg.norm(a)'),
+    [T('', 'kb = k * b'), T('c', '  # every component times k')],
+    [T('f', 'show'), T('', '('), T('s', '"k * b"'), T('', ', kb)')],
+    [T('', 'c = a + kb'), T('c', '  # x + x, y + y')],
+    [T('f', 'show'), T('', '('), T('s', '"c = a + kb"'), T('', ', c)')],
+    pr('|c|', 'np.linalg.norm(c)'),
+    pr('|a| + |kb|', 'np.linalg.norm(a) + np.linalg.norm(kb)'),
+  ];
+}
+const line = (name, u) => `${name.padEnd(10)} = (${py(u[0], 2)}, ${py(u[1], 2)})`;
+function output(R) {
+  return [line('a', R.a), line('b', R.b), `${'|a|'.padEnd(10)} = ${py(R.na, 4)}`, line('k * b', R.kb), line('c = a + kb', R.c),
+    `${'|c|'.padEnd(10)} = ${py(R.nc, 4)}`, `${'|a| + |kb|'.padEnd(10)} = ${py(R.sum, 4)}`];
+}
+
+function renderTable(R) {
+  const F = S.focus, rows = [['a', 'a', CA, R.a, R.na, 2, 0], ['b', 'b', CB, R.b, R.nb, 0, 0], ['kb', 'k·b', CK, R.kb, R.nkb, 3, 3], ['c', 'c', CC, R.c, R.nc, 5, 5]];
+  const q = (st, v) => (K.hide(st) ? '?' : v);
+  document.getElementById('tbl').innerHTML = `<tr><th>arrow</th><th>x</th><th>y</th><th>length</th></tr>` +
+    rows.map(([key, name, col, u, L, stL, stV]) => `<tr data-f="${key}"${F === key ? ' class="focus"' : ''} style="cursor:pointer"><td style="color:${col}">${name}</td><td>${q(stV, d2(u[0]))}</td><td>${q(stV, d2(u[1]))}</td><td${key === 'c' ? ' id="tblz"' : ''}>${q(stL, d4(L))}</td></tr>`).join('');
+  document.getElementById('sqlk').textContent = S.k.toFixed(1);
+  document.getElementById('bridgez').textContent = K.hide(5) ? '?' : d4(R.nc);
+}
+function renderWalk(R) {
+  const el = document.getElementById('walk');
+  if (S.predicting) { el.innerHTML = '<li class="muted">Hidden while you predict. Press Reveal in the lab.</li>'; return; }
+  el.innerHTML = `<li>a = <span class="mono">${pair(R.a)}</span>: ${d2(R.a[0])} along x, ${d2(R.a[1])} along y.</li>` +
+    `<li>Its length is <span class="mono">√(${d2(R.a[0])}² + ${d2(R.a[1])}²) = ${d4(R.na)}</span>.</li>` +
+    `<li>k·b = <span class="mono">${show(S.k, 1)} × ${pair(R.b)} = ${pair(R.kb)}</span>, length <span class="mono">${d4(R.nkb)}</span> (that is |k| × |b| = ${show(Math.abs(S.k), 1)} × ${d4(R.nb)}).</li>` +
+    `<li>c = a + k·b = <span class="mono">(${d2(R.a[0])} + ${d2(R.kb[0])}, ${d2(R.a[1])} + ${d2(R.kb[1])}) = ${pair(R.c)}</span>.</li>` +
+    `<li>|c| = <span class="mono">${d4(R.nc)}</span>, against <span class="mono">|a| + |k·b| = ${d4(R.sum)}</span>.</li>`;
+}
+
+// ---------- section 5: a + k·b for every k ----------
+const lv = document.getElementById('line');
+const S2 = { i: 35 };                       // k = -2 + i * 0.1
+const kOf = i => Math.round((-2 + i * 0.1) * 10) / 10 + 0;
+function renderLine() {
+  const a = [S.ax, S.ay], b = [S.bx, S.by], pt = k => [a[0] + k * b[0], a[1] + k * b[1]];
+  const m = Math.max(...[a, pt(-2), pt(2)].flat().map(Math.abs)), R2 = nice(Math.max(m, 1.5));
+  const cx = 200, cy = 160, hf = 148, Q = (x, y) => [cx + x / R2 * hf, cy - y / R2 * hf];
+  let h = `<line class="ax" x1="${cx - hf}" x2="${cx + hf}" y1="${cy}" y2="${cy}"/><line class="ax" x1="${cx}" x2="${cx}" y1="${cy - hf}" y2="${cy + hf}"/>`;
+  h += `<text class="tk" x="${cx + hf}" y="${cy + 14}" text-anchor="end">${R2}</text><text class="tk" x="${cx + 6}" y="${cy - hf + 10}">${R2}</text>`;
+  const [l0x, l0y] = Q(...pt(-2)), [l1x, l1y] = Q(...pt(2));
+  h += `<line x1="${f1(l0x)}" y1="${f1(l0y)}" x2="${f1(l1x)}" y2="${f1(l1y)}" stroke="${CK}" stroke-width="1.5" stroke-dasharray="4 5" opacity=".5"/>`;
+  for (let i = 0; i <= S2.i; i += 5) { const [x, y] = Q(...pt(kOf(i))); h += `<circle cx="${f1(x)}" cy="${f1(y)}" r="3" fill="${CK}" opacity=".7"/>`; }
+  const bb = b[0] * b[0] + b[1] * b[1], ks = bb ? -(a[0] * b[0] + a[1] * b[1]) / bb : 0;
+  if (bb && ks >= -2 && ks <= 2) { const [x, y] = Q(...pt(ks)); h += `<circle cx="${f1(x)}" cy="${f1(y)}" r="7" fill="none" stroke="#edeef0" stroke-width="2"/>`; }
+  const k = kOf(S2.i), c = pt(k);
+  h += arrow(0, 0, a[0], a[1], CA, { w: 3 }, Q) + arrow(a[0], a[1], c[0], c[1], CK, { w: 3 }, Q) + arrow(0, 0, c[0], c[1], CC, { w: 3.5 }, Q);
+  h += tipLabel(a[0], a[1], 0, 0, 'a', CA, Q) + tipLabel(c[0], c[1], 0, 0, 'c', CC, Q);
+  lv.innerHTML = h;
+  const n = v => `<span class="n">${v}</span>`, nc = norm(c), near = bb && Math.abs(k - ks) < 0.05;
+  document.getElementById('lSentence').innerHTML = `k = ${n(show(k, 1))}: c = ${n(pair(c))}, ${n(d4(nc))} long. ${!bb ? 'b is zero, so every k gives the same point.' : near ? 'This is the <mark>closest</mark> point to the origin.' : `The closest point is at k ≈ ${n(show(ks, 2))}.`}`;
+}
+GA.stepper('lPlay', { ms: 6000, steps: 40, frame: t => { S2.i = Math.round(t * 40); renderLine(); }, end: () => {}, note: () => {
+  const k = kOf(S2.i), c = [S.ax + k * S.bx, S.ay + k * S.by];
+  return { title: `k = ${show(k, 1)}`, rows: [['k', k, 1], ['c x', c[0], 2], ['c y', c[1], 2], ['|c|', norm(c), 4, 'mse']],
+    text: `Each step adds 0.1·b = (${d2(0.1 * S.bx)}, ${d2(0.1 * S.by)}): equal steps along one straight line.` };
+} });
+
+// ---------- practice ----------
+function renderProblems() {
+  const probs = document.getElementById('probs');
+  if (probs.dataset.built) return;
+  probs.dataset.built = '1';
+  probs.innerHTML = `
+  <div class="prob"><div class="tag">By hand</div>
+    <p>a = (3, 4) and b = (1, −2). Find |a|, 2b, a + 2b and |a + 2b|.</p>
+    <details><summary>Answer</summary><div class="ans">|a| = √(9 + 16) = 5. 2b = (2, −4). a + 2b = (5, 0). |a + 2b| = 5. The sum lies flat on the x axis because 2b exactly cancels a's 4 up.</div></details></div>
+  <div class="prob"><div class="tag">Slider challenge</div>
+    <p>With a = (2, 1) and b = (0.5, 2), can any k make c = 0? Predict first, then try with the k slider.</p>
+    <details><summary>Answer</summary><div class="ans">No. c = 0 needs k·b = −a, so b would have to point exactly opposite to a. (0.5, 2) is not a multiple of (2, 1). The best k only makes c as short as possible: section 5 shows it at k ≈ ${show(-(2 * 0.5 + 1 * 2) / (0.25 + 4), 2)}.</div></details></div>
+  <div class="prob"><div class="tag">Read the picture</div>
+    <p>In the lab, the x bar for k·b points left while a's points right, but the y bars both point right. What does that say about the arrows?</p>
+    <details><summary>Answer</summary><div class="ans">k·b goes left and up while a goes right and up. Along x they partly cancel, along y they add. So c is shorter than |a| + |k·b|, and mostly vertical.</div></details></div>
+  <div class="prob"><div class="tag">Code reading</div>
+    <p>What do these two lines print?</p>
+    <pre>print([1, 2] * 3)
+print(np.array([1, 2]) * 3)</pre>
+    <details><summary>Answer</summary><div class="ans"><code>[1, 2, 1, 2, 1, 2]</code> and <code>[3 6]</code>. The list is repeated, the array is scaled. Only the second is a vector operation.</div></details></div>
+  <div class="prob"><div class="tag">ML</div>
+    <p>Weights w = (1.0, 2.0), gradient g = (0.5, −1.0), learning rate 0.1. Write the update as a vector sum and give the new weights.</p>
+    <details><summary>Answer</summary><div class="ans">w + (−0.1)·g = (1.0, 2.0) + (−0.05, 0.1) = (0.95, 2.1). The step arrow is the gradient flipped and shrunk to a tenth.</div></details></div>
+  <div class="prob"><div class="tag">GenAI</div>
+    <p>A gradient has length 12 and the clipping limit is 1.0. What does clipping do to it, and what stays the same?</p>
+    <details><summary>Answer</summary><div class="ans">It multiplies the whole vector by 1.0 / 12, so the length becomes 1.0. The direction stays exactly the same, because every component is scaled by the same positive number. LLM training uses this to stop a single bad batch from making a huge step.</div></details></div>`;
+}
+
+function renderTheory(R) {
+  const set = (id, v) => { document.getElementById(id).textContent = v; };
+  set('th-na', d4(R.na)); set('th-nb', d4(R.nb)); set('th-nb2', d4(R.nb)); set('th-k', show(Math.abs(S.k), 1)); set('th-nkb', d4(R.nkb));
+  set('th-tri', `${d4(R.nc)} ≤ ${d4(R.na)} + ${d4(R.nkb)} = ${d4(R.sum)}`);
+}
+
+// ---------- sliders + kit ----------
+const sliders = [];
+const box1 = document.getElementById('sliders'), box2 = document.getElementById('sliders2');
+const mk = (box, id, label, lo, hi, step, k, tint = false) => sliders.push(GA.slider({ box, id, label, min: lo, max: hi, step, tint, get: () => S[k], set: v => { S[k] = v; K.changed(); }, before: () => K.markGhost() }));
+const K = GA.labKit({
+  S, id: '4.1', file: 'vectors.py', nsteps: 7, compute, draw, sentence, steps: STEPS, stepMs: 1500,
+  summary: R => [[`c ${pair(R.c)}`, 'big'], [`|c| ${d4(R.nc)}`, 'big'], [`|a| + |k·b| ${d4(R.sum)}`, 'pos']],
+  codeLines, codeHL: { 0: [2, 3, 9, 10], 1: [2, 9], 2: [11], 3: [4, 12, 13], 4: [12, 13], 5: [14, 15, 16], 6: [16, 17] },
+  focusHL: f => ({ a: [2, 9, 11], b: [3, 10], kb: [4, 12, 13], c: [14, 15, 16] })[f],
+  output, shown: [2, 2, 3, 4, 4, 6, 7],
+  reset: () => { Object.assign(S, START); S2.i = 35; },
+  atStart: () => Object.keys(START).every(k => S[k] === START[k]),
+  ghost: () => { const R = compute(); return { c: R.c, nc: R.nc }; },
+  snap: () => Object.fromEntries(Object.keys(START).map(k => [k, S[k]])), restore: s => { for (const k of Object.keys(START)) S[k] = s[k]; },
+  score: () => [compute().nc, 2, 'length of c', 'Add the components first, then take √(x² + y²).'],
+  tol: [0.005, 0.05, 0.2], focusKey: f => f,
+  compare(out) {
+    const v = out.trim().split('\n')[5].split('=').pop().trim(), bad = [];
+    for (const [k, id] of Object.entries({ formula: 'mathz', table: 'tblz', bridge: 'bridgez', 'read-out': 'ro3' })) { const t = document.getElementById(id).textContent.replace('−', '-'); if (t !== '?' && t !== v) bad.push(`${k} shows ${t}, Python says ${v}`); }
+    return bad;
+  },
+});
+mk(box1, 's-ax', 'a x', -3, 3, 0.1, 'ax', true);
+mk(box1, 's-ay', 'a y', -3, 3, 0.1, 'ay', true);
+mk(box1, 's-k', 'k (scales b)', -2, 2, 0.1, 'k', true);
+mk(box1, 's-bx', 'b x', -3, 3, 0.1, 'bx', true);
+mk(box1, 's-by', 'b y', -3, 3, 0.1, 'by', true);
+mk(box2, 's-bx-2', 'b x', -3, 3, 0.1, 'bx', true);
+mk(box2, 's-by-2', 'b y', -3, 3, 0.1, 'by', true);
+K.nudge(() => {
+  const R = compute(), k2 = S.k + 0.1, c2 = [S.ax + k2 * S.bx, S.ay + k2 * S.by], n2 = norm(c2), ratio = (n2 - R.nc) / 0.1;
+  const exact = R.nc ? (R.c[0] * S.bx + R.c[1] * S.by) / R.nc : 0;
+  return `<div class="nrow"><span>|c| now</span><b>${d4(R.nc)}</b></div>
+    <div class="nrow"><span>with k + 0.1</span><b>${d4(n2)}</b></div>
+    <div class="nrow hl"><span>change ÷ 0.1</span><b>${show(ratio, 4)}</b></div>
+    <p>This is the <b>derivative</b> of the length of c with respect to k. It is close to ${show(exact, 4)}, which is how much of b points along c. ${ratio < 0 ? 'Negative: more k pulls c back toward the origin.' : 'Positive: more k pushes c further out.'} Measuring "how much of one arrow points along another" is the dot product, Lesson 4.2.</p>`;
+});
+K.breakIt('brkZero', () => { S.k = 0; }, (A, B) =>
+  `<b>k = 0.</b> k·b shrinks to the point (0, 0), so c is just a: ${pair(B.c)}, length ${d4(B.nc)}. Scaling by zero throws the arrow's direction away.`);
+K.breakIt('brkCancel', () => { S.k = 1; S.bx = r1(-S.ax); S.by = r1(-S.ay); }, (A, B) =>
+  `<b>b = −a, k = 1.</b> The arrows point exactly opposite, so c = ${pair(B.c)}. The detour is ${d4(B.sum)} long but ends where it started: |c| = ${d4(B.nc)}.`);
+K.breakIt('brkSame', () => { S.k = 1; S.bx = S.ax; S.by = S.ay; }, (A, B) =>
+  `<b>b = a, k = 1.</b> Both arrows point the same way, so the lengths simply add: |c| = ${d4(B.nc)} and |a| + |k·b| = ${d4(B.sum)}. This is the only case where the triangle inequality is an equality.`);
+K.start();
+</script>
+</body>
+</html>
