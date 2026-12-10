@@ -93,7 +93,7 @@ window.ROADMAP = [
     ['7.3', 'Training a tiny CNN in NumPy', 'A CNN against your MLP on the same digits.', 'lessons/7-3-tiny-cnn.html',
       'Draw a digit and watch the filters light up and the network guess, CNN against MLP.'],
     ['7.4', 'Embeddings', 'Words as vectors.', 'lessons/7-4-embeddings.html', 'Words placed in 2D; drag one and watch its nearest neighbours change.'],
-    ['7.5', 'Attention: queries, keys, values', 'How each word decides what to look at.', null,
+    ['7.5', 'Attention: queries, keys, values', 'How each word decides what to look at.', 'lessons/7-5-attention.html',
       'Arrows between the words of a sentence, thicker where attention is stronger, with the weight matrix as a heat-map.'],
     ['7.6', 'Self-attention and multi-head', 'Several heads, several kinds of attention.', null, 'Switch between heads and see each one attend to different words.'],
     ['7.7', 'The transformer block', 'How GPT is these pieces stacked.', null,

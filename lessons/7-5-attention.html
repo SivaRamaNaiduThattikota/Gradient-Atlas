@@ -1,0 +1,521 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>7.5 Attention: queries, keys, values · Gradient Atlas</title>
+<meta name="description" content="Each word asks a question (its query), every word offers a label (its key), and the answers (values) are mixed by how well they match. Watch 'it' find 'cat'.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <a class="brand" href="../index.html">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 5 Q13 34 24 5" fill="none" stroke="#ffc53d" stroke-width="2.2" stroke-linecap="round"/><circle cx="13" cy="15.6" r="3.4" fill="#edeef0"/></svg>
+    Gradient <em>Atlas</em>
+  </a>
+  <a class="crumb" href="../index.html#map">All lessons ›</a>
+</header>
+
+<section class="hero">
+  <div class="kicker">Part 7 · Capstone: CNN and attention</div>
+  <h1>Attention: queries, keys, <em>values</em></h1>
+  <p class="lede">In "the cat sat because it purred", the word "it" means nothing alone: its embedding from 7.4 is the same in every sentence. Attention lets it borrow meaning from the other words. Every word makes a query ("what am I looking for?"), a key ("what do I offer?") and a value ("what do I pass on?"). Each query is compared with every key by a dot product, softmax turns the matches into weights, and the word's new vector is the weighted mix of the values. Here you watch "it" find "cat".</p>
+  <div class="meta">
+    <div><b>Time</b><span>30 min</span></div>
+    <div><b>Level</b><span>After 7.4</span></div>
+    <div class="wide"><b>You will be able to</b><span>compute scaled dot-product attention by hand, read an attention matrix, and explain the scaling and the causal mask</span></div>
+  </div>
+</section>
+
+<h2>1 · <em>Definition</em></h2>
+<div class="card defn">
+  <p>For a sequence of word vectors X (one row per word), three weight matrices make the <b>queries</b> Q = X W_q, <b>keys</b> K = X W_k and <b>values</b> V = X W_v. Word i's <b>attention score</b> on word j is the dot product q_i · k_j, divided by √d where d is the length of the keys.</p>
+  <p>Softmax over each row turns the scores into <b>attention weights</b> that add up to 1, and word i's <b>output</b> is the weighted sum of all the values. In language models a <b>causal mask</b> stops each word from looking at words after it.</p>
+  <p class="muted"><code>Attention(Q, K, V) = softmax(Q Kᵀ / √d) V</code></p>
+</div>
+
+<h2>2 · Prerequisite <em>check</em></h2>
+<details><summary>From 4.2: what does a large positive dot product between two vectors say?</summary><div class="ans">They point in a similar direction. Attention uses exactly that: a query that points like a key gives a big score.</div></details>
+<details><summary>From 5.2: scores (4, 0, 0). What does softmax give, roughly?</summary><div class="ans">e⁴ ≈ 54.6 against 1 and 1, so about 0.96, 0.02, 0.02: almost all the weight on the first. Large score gaps make attention pick one word.</div></details>
+
+<h2>3 · Every <em>symbol</em>, from scratch</h2>
+<div class="symbols">
+  <div class="sym"><div class="glyph">q</div><div><h3>Query</h3><div class="say">say "query"</div><p class="muted" style="margin:4px 0 0">What this word is looking for: x · W_q.</p><div class="bi">the WHERE clause</div></div></div>
+  <div class="sym"><div class="glyph">k</div><div><h3>Key</h3><div class="say">say "key"</div><p class="muted" style="margin:4px 0 0">What a word offers to be matched on: x · W_k.</p><div class="bi">the indexed column</div></div></div>
+  <div class="sym"><div class="glyph">v</div><div><h3>Value</h3><div class="say">say "value"</div><p class="muted" style="margin:4px 0 0">What a word passes on if it is attended to: x · W_v.</p><div class="bi">the selected columns</div></div></div>
+  <div class="sym"><div class="glyph">√d</div><div><h3>Scaling</h3><div class="say">say "root d"</div><p class="muted" style="margin:4px 0 0">Divides the scores so that longer vectors do not give huge scores.</p><div class="bi">normalising a sum</div></div></div>
+  <div class="sym"><div class="glyph">A</div><div><h3>Attention matrix</h3><div class="say">say "attention weights"</div><p class="muted" style="margin:4px 0 0">One row per word, each row a distribution over the words.</p><div class="bi">a weights matrix visual</div></div></div>
+  <div class="sym"><div class="glyph">mask</div><div><h3>Causal mask</h3><div class="say">say "causal mask"</div><p class="muted" style="margin:4px 0 0">Scores for later words set to −∞, so their weight is 0.</p><div class="bi">a filter on earlier dates only</div></div></div>
+</div>
+
+<h2>4 · The <em>lab</em></h2>
+<p class="muted">Six words with hand-made 3-number embeddings (how animal-like, how verb-like, how pronoun-like) and hand-chosen W_q, W_k and W_v, so you can see why the numbers come out as they do. In a real model these matrices are learned. Pick the word that asks with the slider. Top: arrows from it to every word, thicker for more attention. Right: the whole attention matrix. Press › to build it one step at a time.</p>
+
+<div class="lab lab2">
+  <div class="left card">
+    <p class="sentence" id="sentence" aria-live="polite"></p>
+    <div class="stage"><svg class="plot plane viz big" id="viz" style="--voff:480px;--vasp:2.05" viewBox="0 0 820 400" role="img" aria-label="A sentence with arrows from one word to the others weighted by attention, its query and key vectors, and the attention matrix as a heat map"></svg></div>
+    <div class="fpick" id="fpick" role="group" aria-label="Mask"></div>
+    <div class="lossro mini">
+      <div class="mae"><span>looks most at</span><b id="ro1"></b></div>
+      <div class="mae"><span>output vector</span><b id="ro2"></b></div>
+      <div class="mse"><span>weight on "cat"</span><b id="ro3"></b><i id="ro3G"></i></div>
+    </div>
+    <div class="ctrl" style="margin-top:12px">
+      <button class="primary" id="play">Play</button>
+      <button id="prev" aria-label="Previous step">‹</button>
+      <button id="next" aria-label="Next step">›</button>
+      <button id="reset" class="ghost" aria-label="Reset to the starting values">↺ Reset</button>
+      <div class="dots" id="dots"></div>
+    </div>
+    <div class="sliders three" id="sliders" style="margin-top:12px"></div>
+  </div>
+
+  <div class="right"><div class="rin">
+    <div class="math" id="math" aria-label="The selected word's query, scores, weights and output with the current numbers"></div>
+    <div class="stepcard" id="stepCard" aria-live="polite"><div class="sc-h" id="stepHead"></div><div class="sc-b" id="stepBody"></div></div>
+    <details class="allsteps" id="allSteps"><summary>All 8 steps</summary><ol class="steps" id="steps" aria-label="Every step and what it gives"></ol></details>
+    <div class="tools">
+      <div class="tabs" role="tablist">
+        <button role="tab" class="tab-b" data-tab="t-pred" aria-selected="true">Predict</button>
+        <button role="tab" class="tab-b" data-tab="t-nudge" aria-selected="false">Nudge</button>
+        <button role="tab" class="tab-b" data-tab="t-break" aria-selected="false">Break it</button>
+        <button class="i-btn" data-note="n-tools" aria-label="What these tools are for">i</button>
+      </div>
+      <div class="i-note" id="n-tools" hidden>
+        <span class="t">How to use the lab</span>
+        <ul>
+          <li><b>Predict, then reveal:</b> press "Hide the weights and guess", estimate how much of the selected word's attention goes to "cat", then press Reveal.</li>
+          <li><b>Tap to follow:</b> tap a word in the math or the table to light up its arrow, its key and its column of the matrix.</li>
+          <li><b>Nudge:</b> raise the sharpness s by 0.1 and see the top weight grow.</li>
+          <li><b>Break it:</b> "Very sharp", "Flat" and "Causal mask" push the weights to one word, spread them evenly, or forbid looking ahead. Undo restores your values.</li>
+          <li><b>Ghost trail:</b> while you slide, the old weights stay as faint arrows, and "was …" shows the old weight on "cat".</li>
+        </ul>
+      </div>
+      <div class="tab-p" id="t-pred" role="tabpanel">
+        <p class="muted">Pick a word, then hide the weights and estimate its weight on "cat".</p>
+        <div class="tool-row" id="predIdle"><button class="ghost" id="predStart">Hide the weights and guess</button></div>
+        <div class="tool-row" id="predAsk" hidden>
+          <label for="guess" class="muted">weight on "cat"</label>
+          <input class="numin wide" id="guess" type="number" step="0.01" placeholder="0.00">
+          <button class="primary" id="predReveal">Reveal</button>
+        </div>
+        <p class="live" id="predOut" aria-live="polite"></p>
+      </div>
+      <div class="tab-p" id="t-nudge" role="tabpanel" hidden>
+        <p class="muted">Add 0.1 to the sharpness s and measure the change in the largest weight.</p>
+        <div class="tool-row"><button class="primary" id="nudgeGo">Nudge s +0.1</button><button class="ghost" id="nudgeUndo" hidden>↺ Undo nudge</button></div>
+        <div class="nudge-out" id="nudgeOut" aria-live="polite"></div>
+      </div>
+      <div class="tab-p" id="t-break" role="tabpanel" hidden>
+        <p class="muted">Push the attention to an extreme.</p>
+        <div class="tool-row">
+          <button class="ghost brk" id="brkSharp">Very sharp</button>
+          <button class="ghost brk" id="brkFlat">Flat</button>
+          <button class="ghost brk" id="brkMask">Causal mask</button>
+          <button class="ghost" id="brkUndo" hidden>Undo</button>
+        </div>
+        <p class="live" id="brkOut" aria-live="polite"></p>
+      </div>
+    </div>
+    <div class="editor" id="editor">
+      <div class="bar"><span class="tab">attention.py</span><span class="sp"></span><button id="edit">Edit</button><button class="i-btn" data-note="n-code" aria-label="About this code">i</button></div>
+      <div class="i-note" id="n-code" hidden>
+        <span class="t">Reading this code</span>
+        <ul>
+          <li><b>X</b> holds the six word vectors as rows. <b>X @ Wq</b> turns all of them into queries at once, and the same for keys and values.</li>
+          <li><b>Q @ K.T</b> is every query dotted with every key: a 6 × 6 table of scores.</li>
+          <li><b>np.tril</b> keeps the lower triangle: with the causal mask, word i may only look at words 0 to i.</li>
+          <li><b>w @ V</b> mixes the values with the weights: one new vector per word.</li>
+        </ul>
+      </div>
+      <pre id="code"></pre>
+      <textarea id="area" hidden spellcheck="false" autocapitalize="off" aria-label="Edit the Python code"></textarea>
+    </div>
+    <div class="term">
+      <div class="bar"><span>Terminal</span><span class="sp"></span><button id="runpy">Run in real Python</button><button class="i-btn" data-note="n-py" aria-label="How the real Python works">i</button></div>
+      <div class="i-note" id="n-py" hidden>
+        <span class="t">How "Run in real Python" works</span>
+        <ul>
+          <li><b>Pyodide is Python compiled to WebAssembly</b>, running inside the page with NumPy.</li>
+          <li><b>It runs the exact code in the editor</b> and compares the output with the terminal line by line.</li>
+        </ul>
+        <p><b>Checked before publishing too:</b> the build runs this code for the starting values and 30 random settings.</p>
+      </div>
+      <pre id="term"></pre>
+      <div class="check" id="check">Numbers above are computed live. Press "Run in real Python" to check them yourself.</div>
+    </div>
+    <div class="card">
+      <h3 style="display:flex;justify-content:space-between;align-items:center">One row of attention <button class="i-btn" data-note="n-tbl" aria-label="About the table">i</button></h3>
+      <div class="i-note" id="n-tbl" hidden>
+        <span class="t">Why a table?</span>
+        <p>The selected word's row of attention: for every word, its key, the score q · k / √d, and the weight after softmax. The weights add up to 1.</p>
+      </div>
+      <div class="tblwrap"><table id="tbl"></table></div>
+    </div>
+  </div></div>
+</div>
+
+<h2>5 · See the math: from a blur to a <em>pointer</em></h2>
+<p>The sharpness s multiplies every score before softmax, like the inverse of 5.2's temperature. At s = 0 every word gets the same weight, 1/6, and the output is just the average of all values. As s grows, the biggest match takes over until attention points at one word. Real models do not have an s slider: the size of the learned W_q and W_k decides how sharp attention is, and √d keeps it in range. Play sweeps s from 0 to 3.</p>
+<div class="card slope">
+  <p class="sentence" id="cSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="sweep" viewBox="0 0 400 300" role="img" aria-label="The selected word's attention weights on each word as the sharpness grows"></svg>
+  <div class="sliders two" id="sliders2"></div>
+  <div class="vplay-row"><button class="primary vplay" id="cPlay">▶ Play: sharpen</button><button class="vstep" data-for="cPlay" data-dir="-1" aria-label="Step back">‹</button><button class="vstep" data-for="cPlay" data-dir="1" aria-label="Step forward">›</button><button class="ghost reset2" aria-label="Reset to the starting values">↺ Reset</button></div>
+  <div style="margin-top:12px"><button class="i-btn" data-note="n-sweep" aria-label="Why divide by root d">i</button> <span class="muted" style="font-size:calc(14px * var(--ts))">Why divide by √d?</span></div>
+  <div class="i-note" id="n-sweep" hidden>
+    <span class="t">Long vectors make big dot products</span>
+    <p>A dot product adds up d products. With random-looking queries and keys, its typical size grows like √d: about 2 for d = 4, but about 11 for d = 128. Without the division, attention in a big model would always be extremely sharp, softmax would sit in its flat region, and gradients would vanish (5.2). Dividing by √d keeps the scores at a similar size whatever d is.</p>
+  </div>
+</div>
+
+<h2>6 · Theory, in <em>depth</em></h2>
+<p class="muted">Open any card for the full story. Every number in them is computed from your sliders.</p>
+<div class="th-bar"><button class="ghost xall" data-scope="th75">Expand all</button></div>
+<div class="theory" id="th75">
+<details class="th"><summary><b>A soft database lookup</b><span>Query, key, value</span></summary>
+<div class="thb">
+<p>A database lookup compares a query with every key and returns the value of the one that matches. Attention does the same, softly: every key matches a little, softmax turns the matches into weights, and you get a weighted blend of values. Soft means it has a gradient, so W_q, W_k and W_v can be learned.</p>
+</div></details>
+<details class="th"><summary><b>Why "it" finds "cat" here</b><span>The hand-made weights</span></summary>
+<div class="thb">
+<p>W_q turns the pronoun feature into a query (2, 0) for "it", and W_k turns the animal feature into keys, (2, 0.05) for "cat". Their dot product is the biggest, <span class="mono" id="th-best"></span>, so after softmax "it" puts <span class="mono" id="th-wcat"></span> of its weight on "cat", and its output vector becomes animal-like. A trained model finds weights like these by itself.</p>
+</div></details>
+<details class="th"><summary><b>Every word at once</b><span>Matrices, not loops</span></summary>
+<div class="thb">
+<p>Stacking all words as rows of X makes Q, K and V matrices, all scores one product Q Kᵀ (6 × 6 here), and all outputs one product A V. That is why attention runs fast on GPUs, and also why its cost grows with the square of the sequence length: 1,000 words give a million scores.</p>
+</div></details>
+<details class="th"><summary><b>The causal mask</b><span>No peeking ahead</span></summary>
+<div class="thb">
+<p>A language model is trained to predict each next word, so word i must not see words after it. Setting those scores to −∞ before softmax makes their weights exactly 0 (e^−∞ = 0). The matrix becomes lower triangular, and the first word can only look at itself. With the mask on, "it" can still see "cat", which comes earlier.</p>
+</div></details>
+<details class="th"><summary><b>The output is context</b><span>The same word, different vectors</span></summary>
+<div class="thb">
+<p>"it" enters with a pronoun-only embedding and leaves with <span class="mono" id="th-out"></span>, mostly "cat"'s value. In another sentence it would mix other values. That is how a transformer gives a word a meaning that depends on its sentence, which a fixed embedding (7.4) cannot.</p>
+</div></details>
+<details class="th"><summary><b>Gradients flow everywhere</b><span>Training attention</span></summary>
+<div class="thb">
+<p>Every step is differentiable: matrix products, a scaling, softmax, a weighted sum. So backprop (2.8, 6.1) sends gradients into W_q, W_k and W_v, and into the embeddings, and the model learns which words should look at which. Nothing in the architecture says "pronouns look at nouns"; the data does.</p>
+</div></details>
+</div>
+
+<h2>7 · Step by step, in <em>words</em></h2>
+<ol id="walk" class="walk"></ol>
+
+<h2>8 · The Power BI / SQL <em>bridge</em></h2>
+<p>Attention is a join of every query with every key, scored by a dot product, normalised per query, and used to take a weighted average of the values. In SQL that is a cross join with a window function.</p>
+<div class="bridge">
+  <pre><span class="c">-- SQL: attention for one sentence</span>
+WITH s AS (
+  SELECT q.word AS qw, k.word AS kw, k.v0, k.v1,
+         EXP(<span id="sqls"></span> * (q.q0 * k.k0 + q.q1 * k.k1) / SQRT(2)) AS e
+  FROM words q CROSS JOIN words k)
+SELECT qw, SUM(e * v0) / SUM(e) AS out0, SUM(e * v1) / SUM(e) AS out1
+FROM s GROUP BY qw;</pre>
+  <pre><span class="c">-- DAX: one query word's weight on each key word</span>
+Weight = DIVIDE ( [Exp Score], CALCULATE ( [Exp Score], ALL ( Keys[word] ) ) )</pre>
+</div>
+<p class="muted" style="margin-top:10px">The weight on "cat" is <b class="mono" id="bridgez"></b>, the same as the terminal.</p>
+
+<h2>9 · Common <em>mistakes</em></h2>
+<ul class="tight">
+  <li><b>Softmax over the wrong axis</b>: each query's row must add up to 1, not each key's column.</li>
+  <li><b>Masking with 0 instead of −∞</b>: a score of 0 still gets weight after softmax.</li>
+  <li><b>Reading attention weights as explanations.</b> They show where information came from in one layer, not why the model decided something.</li>
+</ul>
+
+<h2>10 · Where this shows up in <em>ML</em></h2>
+<ul class="tight">
+  <li><b>Every transformer</b>: GPT, BERT, vision transformers, speech models.</li>
+  <li><b>Cross-attention</b> in translation and image generation: queries from one sequence, keys and values from another.</li>
+  <li><b>RAG</b> puts retrieved documents in the context, and attention decides which parts each generated word draws on.</li>
+</ul>
+
+<h2>11 · Practice <em>problems</em></h2>
+<div id="probs"></div>
+
+<h2>12 · Interview <em>questions</em></h2>
+<details><summary>Explain scaled dot-product attention.</summary><div class="ans">Each token's vector is projected three ways: a query Q = X W_q, a key K = X W_k and a value V = X W_v. The scores Q Kᵀ compare every query with every key by a dot product; dividing by √d_k keeps their size independent of the dimension, so softmax does not saturate. Softmax over each row turns the scores into weights that add up to 1, optionally after a mask sets forbidden positions to −∞. The output is the weights times V: each token gets a weighted average of the values of the tokens it attends to. The whole thing is a few matrix products, so it parallelises well, but its cost grows with the square of the sequence length.</div></details>
+<details><summary>What is the causal mask for, and how is it applied?</summary><div class="ans">In autoregressive language models, each position is trained to predict the next token, so it must not see later tokens, or training would be trivial copying. Before softmax, the scores for all positions j &gt; i are set to −∞ (in practice a very large negative number), which makes their weights exactly 0. The result is a lower-triangular attention matrix. It also lets the model train on every position of a sequence in parallel, while generation still works one token at a time.</div></details>
+
+<h2>13 · <em>Recap</em></h2>
+<ul class="tight">
+  <li>Queries ask, keys answer, values are passed on: softmax(Q Kᵀ / √d) V.</li>
+  <li>Each output is a weighted mix of values, so a word's vector takes on meaning from its context.</li>
+  <li>The causal mask stops looking ahead. Next: several attention heads, each looking for something different.</li>
+</ul>
+
+<nav class="lnav" id="lnav" aria-label="Lesson navigation"></nav>
+</div>
+
+<script src="../roadmap.js"></script>
+<script src="../assets/lab.js"></script>
+<script>
+const { py, show, r1, tok: T } = GA;
+const TOK = ['the', 'cat', 'sat', 'because', 'it', 'purred'], NTOK = 6;
+const X0 = [[0.1, 0.0, 0.0], [1.0, 0.1, 0.0], [0.0, 1.0, 0.0], [0.0, 0.2, 0.1], [0.2, 0.0, 1.0], [0.3, 1.0, 0.0]];
+const WQ = [[0.0, 0.0], [0.0, 1.0], [2.0, 0.0]], WK = [[2.0, 0.0], [0.0, 0.5], [0.0, 0.0]], WV = [[1.0, 0.0], [0.0, 1.0], [0.0, 0.0]];
+const START = { s: 1.0, i: 4, cat: 1.0, mask: 'none' };
+const S = { ...START };
+const KEYS = Object.keys(START);
+const CA = '#ffc53d', CB = '#70b8ff', CC = '#d19dff', CW = '#edeef0', CR = '#e5484d', CG = '#71d083';
+const d2 = v => show(v, 2), d3 = v => show(v, 3), d4 = v => show(v, 4);
+const seqsum = a => { let r = a[0]; for (let i = 1; i < a.length; i++) r += a[i]; return r; };   // numpy, under 8 items
+const mm = (A, B) => A.map(r => B[0].map((_, j) => { let s = 0; for (let q = 0; q < r.length; q++) s += r[q] * B[q][j]; return s; }));
+function attn(s = S.s, cat = S.cat, mask = S.mask) {
+  const X = X0.map(r => [...r]); X[1][0] = cat;
+  const Q = mm(X, WQ), Kk = mm(X, WK), V = mm(X, WV), r2 = Math.sqrt(2);
+  const sc = Q.map((q, i) => Kk.map((k, j) => (mask === 'causal' && j > i ? -Infinity : s * (0 + q[0] * k[0] + q[1] * k[1]) / r2)));
+  const w = sc.map(row => { let mx = row[0]; for (const v of row) if (v > mx) mx = v; const e = row.map(v => GA.npexp(v - mx)), t = seqsum(e); return e.map(v => v / t); });
+  const out = mm(w, V);
+  return { X, Q, Kk, V, sc, w, out };
+}
+function compute() { const R = attn(), row = R.w[S.i]; let top = 0; row.forEach((v, j) => { if (v > row[top]) top = j; }); return { ...R, row, top }; }
+const LAST = 7;
+const kNow = () => (K.live() ? S.step : LAST);
+
+// ---------- the picture ----------
+const svg = document.getElementById('viz');
+const f1 = v => v.toFixed(1), TX = j => 46 + j * 74, TY = 96;
+const pop = (st, i = 0) => (S.fresh === st ? ` class="pop" style="animation-delay:${i * 70}ms"` : '');
+function arrow(x0, y0, x1, y1, col, w, op, P) {
+  const [X0, Y0] = P(x0, y0), [X1, Y1] = P(x1, y1), L = Math.hypot(X1 - X0, Y1 - Y0) || 1, ux = (X1 - X0) / L, uy = (Y1 - Y0) / L, hl = Math.min(10, L * 0.4), bx = X1 - ux * hl, by = Y1 - uy * hl;
+  return L < 2 ? '' : `<g opacity="${op}"><line x1="${f1(X0)}" y1="${f1(Y0)}" x2="${f1(bx)}" y2="${f1(by)}" stroke="${col}" stroke-width="${w}" stroke-linecap="round"/><polygon points="${f1(X1)},${f1(Y1)} ${f1(bx - uy * hl * 0.5)},${f1(by + ux * hl * 0.5)} ${f1(bx + uy * hl * 0.5)},${f1(by - ux * hl * 0.5)}" fill="${col}"/></g>`;
+}
+function draw(R) {
+  const H = S.predicting, s = kNow(), F = S.focus, fj = F === null ? null : +F, i = S.i;
+  const g = S.ghost && !H && !K.live() && S.ghost.wcat !== R.row[1] ? S.ghost : null;
+  let h = '';
+  // arcs from the asking word to every word
+  if (s >= 5 && !H) R.row.forEach((w, j) => {
+    if (w === 0 && S.mask === 'causal' && j > i) return;
+    const x0 = TX(i), x1 = TX(j), mid = (x0 + x1) / 2, top = TY - 26 - Math.abs(x1 - x0) * 0.32;
+    h += j === i ? `<circle cx="${x0}" cy="${TY - 34}" r="${f1(6 + w * 10)}" fill="none" stroke="${CA}" stroke-width="${f1(1 + w * 10)}" opacity="${fj === null || fj === j ? 0.25 + 0.75 * w : 0.1}"/>`
+      : `<path${pop(5, j)} d="M${x0} ${TY - 18} Q${mid} ${f1(top)} ${x1} ${TY - 18}" fill="none" stroke="${CA}" stroke-width="${f1(1 + w * 14)}" opacity="${fj === null || fj === j ? 0.25 + 0.75 * w : 0.1}" stroke-linecap="round"/>`;
+  });
+  if (g && s >= 5) g.row.forEach((w, j) => { if (j === i) return; const x0 = TX(i), x1 = TX(j), mid = (x0 + x1) / 2, top = TY - 26 - Math.abs(x1 - x0) * 0.32; h += `<path d="M${x0} ${TY - 18} Q${mid} ${f1(top)} ${x1} ${TY - 18}" fill="none" stroke="${CW}" stroke-width="${f1(1 + w * 14)}" opacity=".12"/>`; });
+  TOK.forEach((t, j) => {
+    const asking = j === i, w = R.row[j], masked = S.mask === 'causal' && j > i;
+    h += `<rect x="${TX(j) - 34}" y="${TY - 16}" width="68" height="30" rx="7" fill="${asking ? '#2a2414' : '#161b22'}" stroke="${asking ? CA : fj === j ? CW : '#26292e'}" stroke-width="${asking || fj === j ? 2 : 1}" opacity="${masked ? 0.35 : 1}"/><text x="${TX(j)}" y="${TY + 4}" text-anchor="middle" style="font:600 13px var(--mono);fill:${asking ? CA : CW}">${t}</text>`;
+    if (s >= 5 && !H) h += `<text x="${TX(j)}" y="${TY + 32}" text-anchor="middle" style="font:600 12px var(--mono);fill:${w > 0.3 ? CA : '#8b8d98'}">${masked ? '–' : show(w, 2)}</text>`;
+  });
+  // query and keys as arrows, the dot-product picture
+  const cx = 110, cy = 300, sc = 34, P = (x, y) => [cx + x * sc, cy - y * sc];
+  h += `<text class="tk" x="20" y="166">${s >= 1 ? `q("${TOK[i]}") and keys` : 'queries, keys'}</text><line class="ax" x1="20" x2="210" y1="${cy}" y2="${cy}"/><line class="ax" x1="${cx}" x2="${cx}" y1="186" y2="372"/>`;
+  if (s >= 2) R.Kk.forEach((k, j) => { h += `<g${pop(2, j)}>${arrow(0, 0, k[0], k[1], j === R.top && s >= 5 ? CA : CB, fj === j ? 3 : 1.8, fj === null || fj === j ? 0.85 : 0.2, P)}</g><text x="${f1(P(k[0], k[1])[0] + 5)}" y="${f1(P(k[0], k[1])[1] - 4)}" style="font:600 10px var(--mono);fill:#8b8d98">${TOK[j]}</text>`; });
+  if (s >= 1) h += `<g${pop(1)}>${arrow(0, 0, R.Q[i][0], R.Q[i][1], CA, 3.5, 1, P)}</g><text x="${f1(P(R.Q[i][0], R.Q[i][1])[0] + 6)}" y="${f1(P(R.Q[i][0], R.Q[i][1])[1] + 14)}" style="font:600 11px var(--mono);fill:${CA}">q</text>`;
+  // values and the output
+  const vx = 300, vy = 300, vs = 70, PV = (x, y) => [vx + x * vs, vy - y * vs];
+  h += `<text class="tk" x="250" y="166">values → output</text><line class="ax" x1="236" x2="420" y1="${vy}" y2="${vy}"/><line class="ax" x1="${vx}" x2="${vx}" y1="186" y2="372"/>`;
+  if (s >= 3) R.V.forEach((v, j) => { h += `<circle${pop(3, j)} cx="${f1(PV(v[0], v[1])[0])}" cy="${f1(PV(v[0], v[1])[1])}" r="${f1(3 + (s >= 6 && !H ? R.row[j] * 9 : 2))}" fill="${CG}" opacity="${fj === null || fj === j ? 0.8 : 0.2}"/><text x="${f1(PV(v[0], v[1])[0] + 7)}" y="${f1(PV(v[0], v[1])[1] - 5)}" style="font:600 10px var(--mono);fill:#8b8d98">${TOK[j]}</text>`; });
+  if (s >= 6 && !H) { const o = R.out[i]; h += `<g${pop(6)}>${arrow(0, 0, o[0], o[1], CW, 3, 1, PV)}</g><text x="${f1(PV(o[0], o[1])[0] + 8)}" y="${f1(PV(o[0], o[1])[1] + 14)}" style="font:600 11px var(--mono);fill:${CW}">output</text>`; }
+  // the whole matrix
+  const MX = 540, MY = 170, cs = 36;
+  h += `<text class="lab-t" x="${MX - 66}" y="${MY - 40}">attention matrix</text><text class="tk" x="${MX + 3 * cs}" y="${MY - 22}" text-anchor="middle">looks at →</text>`;
+  TOK.forEach((t, j) => { h += `<text class="tk" x="${MX + j * cs + cs / 2}" y="${MY - 6}" text-anchor="middle" style="font-size:10px">${t.slice(0, 5)}</text><text class="tk" x="${MX - 6}" y="${MY + j * cs + cs / 2 + 4}" text-anchor="end" style="font-size:10px;fill:${j === i ? CA : '#8b8d98'}">${t.slice(0, 7)}</text>`; });
+  for (let a = 0; a < NTOK; a++) for (let b = 0; b < NTOK; b++) {
+    const w = R.w[a][b], show2 = !H && (s >= 7 || (s >= 5 && a === i)), masked = S.mask === 'causal' && b > a;
+    h += `<rect x="${MX + b * cs + 1}" y="${MY + a * cs + 1}" width="${cs - 2}" height="${cs - 2}" rx="3" fill="${masked ? '#0d1520' : show2 ? CA : '#161b22'}" opacity="${masked ? 1 : show2 ? f1(0.08 + 0.92 * w) : 1}" stroke="${a === i ? CA : fj === b ? CW : 'none'}" stroke-width="1.5"/>`;
+    if (show2 && !masked) h += `<text x="${MX + b * cs + cs / 2}" y="${MY + a * cs + cs / 2 + 4}" text-anchor="middle" style="font:600 10px var(--mono);fill:${w > 0.55 ? '#0d1520' : CW}">${show(w, 2)}</text>`;
+  }
+  svg.innerHTML = h;
+  document.getElementById('ro1').textContent = K.hide(5) ? '?' : TOK[R.top];
+  document.getElementById('ro2').textContent = K.hide(6) ? '?' : `(${d2(R.out[i][0])}, ${d2(R.out[i][1])})`;
+  document.getElementById('ro3').textContent = K.hide(5) ? '?' : d3(R.row[1]);
+  const gEl = document.getElementById('ro3G'), gt = g ? 'was ' + d3(g.wcat) : '';
+  gEl.textContent = gt; gEl.classList.remove('ghost-t'); void gEl.offsetWidth; if (gt) gEl.classList.add('ghost-t');
+  for (const b of document.querySelectorAll('#fpick [data-pick]')) b.setAttribute('aria-pressed', String(b.dataset.pick === S.mask));
+  renderMath(R); renderTable(R); renderWalk(R); renderSweep(); renderProblems(); renderTheory(R);
+  for (const sl of sliders) sl.sync();
+}
+
+function renderMath(R) {
+  const q = (st, v) => (K.hide(st) ? '?' : v), i = S.i, qv = R.Q[i], tap = j => `<span class="tm tap" data-f="${j}" role="button" tabindex="0">${TOK[j]}</span>`;
+  document.getElementById('math').innerHTML = `<div class="cap"><span>The math · step ${kNow() + 1} of 8</span><span>softmax(s · Q Kᵀ / √2) V</span></div>` +
+    `<div class="row">q("${TOK[i]}") = x W_q = (${q(1, d2(qv[0]))}, ${q(1, d2(qv[1]))})</div>` +
+    `<div class="row">scores: ${TOK.map((t, j) => `${tap(j)} ${q(4, R.sc[i][j] === -Infinity ? '−∞' : d2(R.sc[i][j]))}`).join(' ')}</div>` +
+    `<div class="row">output = Σ w v = (${q(6, d3(R.out[i][0]))}, ${q(6, d3(R.out[i][1]))})</div>` +
+    `<div class="row res">weight on "cat" = <span class="tm hl" id="mathz">${q(5, d3(R.row[1]))}</span></div>`;
+}
+function sentence(R) {
+  const n = v => `<span class="n">${v}</span>`, F = S.focus, i = S.i, w = TOK[i];
+  if (S.predicting) return `Your turn: how much of ${n(`"${w}"`)}'s attention goes to <mark>"cat"</mark>?`;
+  if (F !== null) { const j = +F; return `<mark>"${TOK[j]}"</mark>: key (${n(d2(R.Kk[j][0]))}, ${n(d2(R.Kk[j][1]))}), score ${n(R.sc[i][j] === -Infinity ? '−∞' : d2(R.sc[i][j]))}, weight ${n(d3(R.row[j]))}.`; }
+  if (K.live()) {
+    const st = S.step;
+    const m = [`Six words, each a vector of three made-up features: animal, verb, pronoun.`, `"${w}" turns its vector into a <mark>query</mark>: what it is looking for, (${n(d2(R.Q[i][0]))}, ${n(d2(R.Q[i][1]))}).`, `Every word turns its vector into a <mark>key</mark>: what it offers.`, `And into a <mark>value</mark>: what it passes on.`, `Dot the query with every key, times s and over √2: the <mark>scores</mark>.`, `<mark>Softmax</mark> over the row: "${w}" puts ${n(d3(R.row[R.top]))} on "${TOK[R.top]}".`, `Mix the values with those weights: the <mark>output</mark> (${n(d2(R.out[i][0]))}, ${n(d2(R.out[i][1]))}).`];
+    if (st <= 6) return m[st];
+  }
+  return `"${w}" looks mostly at ${n(`"${TOK[R.top]}"`)} (${n(d3(R.row[R.top]))}) and comes out as (${n(d2(R.out[i][0]))}, ${n(d2(R.out[i][1]))}): ${R.top === 1 && i === 4 ? '"it" has borrowed "cat"\'s meaning' : 'a mix of the words it attends to'}. Every row of the <mark>matrix</mark> is one word doing the same.`;
+}
+const STEPS = [
+  ['The words', 'Six word vectors, one row each of X.', R => [[`x("${TOK[S.i]}") (${R.X[S.i].map(v => show(v, 1)).join(', ')})`, '']]],
+  ['Query', () => `q = x · W_q for the asking word "${TOK[S.i]}".`, R => [[`q (${d2(R.Q[S.i][0])}, ${d2(R.Q[S.i][1])})`, 'pos']]],
+  ['Keys', 'k = x · W_k for every word.', R => [[`k("cat") (${d2(R.Kk[1][0])}, ${d2(R.Kk[1][1])})`, 'blue']]],
+  ['Values', 'v = x · W_v for every word.', R => [[`v("cat") (${d2(R.V[1][0])}, ${d2(R.V[1][1])})`, '']]],
+  ['Scores', 'q · k for every key, times s, over √d.', R => [[`top score ${d2(Math.max(...R.sc[S.i]))}`, 'pos']]],
+  ['Softmax', 'The scores become weights that add up to 1.', R => [[`"${TOK[R.top]}" ${d3(R.row[R.top])}`, 'big']]],
+  ['Mix the values', 'The output is the weighted sum of the values.', R => [[`out (${d2(R.out[S.i][0])}, ${d2(R.out[S.i][1])})`, 'big']]],
+  ['Every word', 'Each word does the same: one row of the attention matrix each.', R => [[`6 × 6 weights`, '']]],
+];
+
+// ---------- code + terminal ----------
+const num = (v, dg = 1) => T(v < 0 ? 'nu neg' : 'nu', v.toFixed(dg));
+const L = s => [T('', s)];
+const arr = A => `[${A.map(r => `[${r.map(v => v.toFixed(1)).join(', ')}]`).join(', ')}]`;
+function codeLines() {
+  const X = X0.map(r => [...r]); X[1][0] = S.cat;
+  return [
+    [T('k', 'import'), T('', ' numpy '), T('k', 'as'), T('', ' np')],
+    [],
+    [T('', 'words = ['), T('s', TOK.map(t => `"${t}"`).join(', ')), T('', ']')],
+    [T('', `X = np.array(${arr(X)})`), T('c', '  # animal, verb, pronoun')],
+    [T('', `Wq = np.array(${arr(WQ)})`), T('c', '  # pronouns ask for animals')],
+    [T('', `Wk = np.array(${arr(WK)})`), T('c', '  # animals offer themselves')],
+    [T('', `Wv = np.array(${arr(WV)})`)],
+    [T('', 's, causal, i = '), num(S.s), T('', ', '), T('k', S.mask === 'causal' ? 'True' : 'False'), T('', `, ${S.i}`), T('c', `  # i: the word that asks, "${TOK[S.i]}"`)],
+    [],
+    L('Q, K, V = X @ Wq, X @ Wk, X @ Wv'),
+    L('scores = s * (Q @ K.T) / np.sqrt(2)  # every query against every key'),
+    [T('k', 'if'), T('', ' causal: scores = np.where(np.tril(np.ones(('), T('nu', '6'), T('', ', '), T('nu', '6'), T('', '))) == '), T('nu', '1'), T('', ', scores, -np.inf)')],
+    L('w = np.exp(scores - scores.max(axis=1, keepdims=True)); w = w / w.sum(axis=1, keepdims=True)'),
+    L('out = w @ V'),
+    L('print(f"query of {words[i]}: ({Q[i, 0]:.2f}, {Q[i, 1]:.2f})")'),
+    L('print("scores: ", " ".join(f"{words[j]} {scores[i, j]:.4f}" for j in range(6)))'),
+    L('print("weights:", " ".join(f"{words[j]} {w[i, j]:.3f}" for j in range(6)))'),
+    L('print(f"output of {words[i]}: ({out[i, 0]:.3f}, {out[i, 1]:.3f})")'),
+    L('for r in range(6): print(f"{words[r]:<8}", " ".join(f"{v:.2f}" for v in w[r]))'),
+  ];
+}
+const pf = (v, dg) => (v === -Infinity ? '-inf' : py(v, dg));
+function output(R) {
+  const i = S.i;
+  return [`query of ${TOK[i]}: (${py(R.Q[i][0], 2)}, ${py(R.Q[i][1], 2)})`, `scores:  ${TOK.map((t, j) => `${t} ${pf(R.sc[i][j], 4)}`).join(' ')}`,
+    `weights: ${TOK.map((t, j) => `${t} ${py(R.w[i][j], 3)}`).join(' ')}`, `output of ${TOK[i]}: (${py(R.out[i][0], 3)}, ${py(R.out[i][1], 3)})`,
+    ...TOK.map((t, r) => `${t.padEnd(8)} ${R.w[r].map(v => py(v, 2)).join(' ')}`)];
+}
+
+function renderTable(R) {
+  const F = S.focus, q = (st, v) => (K.hide(st) ? '?' : v), i = S.i;
+  document.getElementById('tbl').innerHTML = `<tr><th>word</th><th>key</th><th>score</th><th>weight</th></tr>` +
+    TOK.map((t, j) => `<tr data-f="${j}"${F === String(j) ? ' class="focus"' : ''} style="cursor:pointer"><td>${t}</td><td>(${d2(R.Kk[j][0])}, ${d2(R.Kk[j][1])})</td><td>${q(4, R.sc[i][j] === -Infinity ? '−∞' : d2(R.sc[i][j]))}</td><td${j === 1 ? ' id="tblz"' : ''}>${q(5, d3(R.row[j]))}</td></tr>`).join('') +
+    `<tr><td>total</td><td></td><td></td><td>${q(5, d3(seqsum(R.row)))}</td></tr>`;
+  document.getElementById('sqls').textContent = show(S.s, 1);
+  document.getElementById('bridgez').textContent = K.hide(5) ? '?' : d3(R.row[1]);
+}
+function renderWalk(R) {
+  const el = document.getElementById('walk'), i = S.i;
+  if (S.predicting) { el.innerHTML = '<li class="muted">Hidden while you predict. Press Reveal in the lab.</li>'; return; }
+  el.innerHTML = `<li>"${TOK[i]}" has the vector <span class="mono">(${R.X[i].map(v => show(v, 1)).join(', ')})</span>; its query is <span class="mono">(${d2(R.Q[i][0])}, ${d2(R.Q[i][1])})</span>.</li>` +
+    `<li>Its scores, q · k × ${show(S.s, 1)} / √2: <span class="mono">${TOK.map((t, j) => `${t} ${R.sc[i][j] === -Infinity ? '−∞' : d2(R.sc[i][j])}`).join(', ')}</span>.</li>` +
+    `<li>After softmax: <span class="mono">${TOK.map((t, j) => `${t} ${d3(R.row[j])}`).join(', ')}</span>, adding up to 1.</li>` +
+    `<li>Its output, the weighted mix of the values: <span class="mono">(${d3(R.out[i][0])}, ${d3(R.out[i][1])})</span>.</li>`;
+}
+
+// ---------- section 5: sharpness sweep ----------
+const swv = document.getElementById('sweep');
+const S2 = { k: 30 };
+function renderSweep() {
+  const L0 = 40, R0 = 300, T0 = 20, B0 = 250, X = s => L0 + s / 3 * (R0 - L0), Y = w => B0 - w * (B0 - T0), cols = ['#8b8d98', CA, CB, '#5a6169', CC, CG];
+  const ss = Array.from({ length: 31 }, (_, k) => k / 10), rows = ss.map(s => attn(s).w[S.i]);
+  let h = `<line class="ax" x1="${L0}" x2="${R0}" y1="${B0}" y2="${B0}"/><line class="ax" x1="${L0}" x2="${L0}" y1="${T0}" y2="${B0}"/><text class="tk" x="${L0 - 6}" y="${T0 + 5}" text-anchor="end">1</text><text class="tk" x="${L0 - 6}" y="${B0}" text-anchor="end">0</text><text class="tk" x="${R0}" y="${B0 + 18}" text-anchor="end">sharpness s → 3</text>`;
+  for (let j = 0; j < NTOK; j++) {
+    h += `<path d="${rows.slice(0, S2.k + 1).map((r, k) => `${k ? 'L' : 'M'}${f1(X(ss[k]))} ${f1(Y(r[j]))}`).join('')}" fill="none" stroke="${cols[j]}" stroke-width="2.2"/>`;
+    const r = rows[S2.k]; h += `<circle cx="${f1(X(ss[S2.k]))}" cy="${f1(Y(r[j]))}" r="4" fill="${cols[j]}"/><text class="tk" x="${R0 + 10}" y="${f1(40 + j * 22)}" style="fill:${cols[j]}">${TOK[j]} ${show(r[j], 2)}</text>`;
+  }
+  swv.innerHTML = h;
+  const r = rows[S2.k], top = r.indexOf(Math.max(...r)), n = v => `<span class="n">${v}</span>`;
+  document.getElementById('cSentence').innerHTML = `s = ${n(show(ss[S2.k], 1))}: "${TOK[S.i]}" gives ${n(show(r[top], 2))} to "${TOK[top]}". ${ss[S2.k] === 0 ? 'At s = 0 all weights are <mark>equal</mark>.' : r[top] > 0.9 ? 'Nearly a <mark>pointer</mark> to one word.' : 'A soft <mark>blend</mark>.'}`;
+}
+GA.stepper('cPlay', { ms: 6000, steps: 30, frame: t => { S2.k = Math.round(t * 30); renderSweep(); }, end: () => {}, note: () => {
+  const s = S2.k / 10, r = attn(s).w[S.i], top = r.indexOf(Math.max(...r));
+  return { title: `s = ${show(s, 1)}`, rows: [['s', s, 1], [`weight on "${TOK[top]}"`, r[top], 3, 'mse'], ['even share, 1/6', 1 / 6, 3]],
+    text: 'Each step multiplies every score by a slightly bigger s before softmax.' };
+} });
+
+// ---------- practice ----------
+function renderProblems() {
+  const probs = document.getElementById('probs');
+  if (probs.dataset.built) return;
+  probs.dataset.built = '1';
+  probs.innerHTML = `
+  <div class="prob"><div class="tag">By hand</div>
+    <p>A query q = (1, 0) and keys k₁ = (2, 0), k₂ = (0, 2), with d = 2 and no s. Give the scores, the weights (e^1.414 ≈ 4.11), and the output for values v₁ = (1, 0), v₂ = (0, 1).</p>
+    <details><summary>Answer</summary><div class="ans">Scores 2/√2 ≈ 1.414 and 0. Weights 4.11/5.11 ≈ 0.80 and 0.20. Output 0.80·(1, 0) + 0.20·(0, 1) = (0.80, 0.20).</div></details></div>
+  <div class="prob"><div class="tag">Slider challenge</div>
+    <p>Make "it" look at "purred" more than at "cat", using only the "cat is an animal" slider and s. Predict first.</p>
+    <details><summary>Answer</summary><div class="ans">Lower cat's animal feature: its key shrinks, so the score of "it" on "cat" drops below "purred"'s (purred has a little animal feature too, 0.3). At small s the difference is soft; at large s the winner takes nearly all.</div></details></div>
+  <div class="prob"><div class="tag">Read the picture</div>
+    <p>With the causal mask, the first row of the matrix is a single 1.00. Why?</p>
+    <details><summary>Answer</summary><div class="ans">The first word may only look at itself: every other score in its row is −∞, weight 0, so softmax puts everything on the one allowed position.</div></details></div>
+  <div class="prob"><div class="tag">Code reading</div>
+    <p>What does this print?</p>
+    <pre>s = np.array([1.0, 2.0, -np.inf])
+w = np.exp(s - s.max()); print(w / w.sum())</pre>
+    <details><summary>Answer</summary><div class="ans"><code>[0.26894142 0.73105858 0.        ]</code>: the masked position gets exactly 0, and the other two share the weight as softmax of (1, 2).</div></details></div>
+  <div class="prob"><div class="tag">ML</div>
+    <p>A sequence of 2,048 tokens goes through one attention layer. How many attention scores are computed, and what happens to that number at 8,192 tokens?</p>
+    <details><summary>Answer</summary><div class="ans">2,048² ≈ 4.2 million per head. At 8,192 tokens it is 67 million: 4 times the length, 16 times the scores. This quadratic cost is why long contexts are expensive and why methods such as FlashAttention and sparse attention exist.</div></details></div>
+  <div class="prob"><div class="tag">GenAI</div>
+    <p>A RAG prompt has a 1,500-token retrieved document and a 20-token question. Which tokens' attention lets the answer use the document?</p>
+    <details><summary>Answer</summary><div class="ans">The generated answer tokens: each one's query is scored against the keys of every earlier token, including all 1,500 document tokens, and takes their values in proportion. If the answer is in the document, a well-trained model gives those tokens high weight.</div></details></div>`;
+}
+
+function renderTheory(R) {
+  const set = (id, v) => { document.getElementById(id).textContent = v; }, A = attn(S.s, S.cat, S.mask);
+  set('th-best', `q("it") · k("cat") = ${d2(0 + A.Q[4][0] * A.Kk[1][0] + A.Q[4][1] * A.Kk[1][1])}`); set('th-wcat', d3(A.w[4][1])); set('th-out', `(${d3(A.out[4][0])}, ${d3(A.out[4][1])})`);
+}
+
+// ---------- sliders + kit ----------
+const sliders = [];
+const box1 = document.getElementById('sliders'), box2 = document.getElementById('sliders2');
+const mk = (box, id, label, lo, hi, step, k) => sliders.push(GA.slider({ box, id, label, min: lo, max: hi, step, get: () => S[k], set: v => { S[k] = v; K.changed(); }, before: () => K.markGhost() }));
+const K = GA.labKit({
+  S, id: '7.5', file: 'attention.py', nsteps: 8, compute, draw, sentence, steps: STEPS, stepMs: 1500,
+  summary: R => [[`"${TOK[S.i]}" → "${TOK[R.top]}" ${d3(R.row[R.top])}`, 'big']],
+  codeLines, codeHL: { 0: [3], 1: [4, 9], 2: [5, 9], 3: [6, 9], 4: [10, 11, 15], 5: [12, 16], 6: [13, 17], 7: [18] },
+  focusHL: () => [10, 12],
+  output, shown: [0, 1, 1, 1, 2, 3, 4, 99],
+  reset: () => { Object.assign(S, START); S2.k = 30; },
+  atStart: () => KEYS.every(k => S[k] === START[k]),
+  ghost: () => { const R = compute(); return { wcat: R.row[1], row: R.row }; },
+  snap: () => Object.fromEntries(KEYS.map(k => [k, S[k]])), restore: s => { for (const k of KEYS) S[k] = s[k]; },
+  score: () => [compute().row[1], 2, 'weight on "cat"', 'Score every key with the query, then softmax: exp of each, divided by the total.'],
+  tol: [0.005, 0.03, 0.1], focusKey: f => f,
+  compare(out) {
+    const m = out.match(/weights:.* cat (\S+)/), v = m ? m[1] : '', bad = [];
+    for (const [k, id] of Object.entries({ formula: 'mathz', table: 'tblz', bridge: 'bridgez', 'read-out': 'ro3' })) { const t = document.getElementById(id).textContent.replace('−', '-'); if (t !== '?' && t !== v) bad.push(`${k} shows ${t}, Python says ${v}`); }
+    return bad;
+  },
+});
+mk(box1, 's-s', 'sharpness s', 0, 3, 0.1, 's');
+mk(box1, 's-i', 'asking word', 0, 5, 1, 'i');
+mk(box1, 's-cat', '"cat" is an animal', 0, 1.5, 0.1, 'cat');
+mk(box2, 's-i-2', 'asking word', 0, 5, 1, 'i');
+mk(box2, 's-cat-2', '"cat" is an animal', 0, 1.5, 0.1, 'cat');
+const fpick = document.getElementById('fpick');
+fpick.innerHTML = [['none', 'no mask'], ['causal', 'causal mask']].map(([k, t]) => `<button class="chip-b" data-pick="${k}" aria-pressed="false">${t}</button>`).join('');
+fpick.addEventListener('click', e => { const b = e.target.closest('[data-pick]'); if (!b || b.dataset.pick === S.mask) return; K.markGhost(); S.mask = b.dataset.pick; K.changed(); });
+K.nudge(() => {
+  const R = compute(), r2 = attn(S.s + 0.1).w[S.i], ratio = (r2[R.top] - R.row[R.top]) / 0.1;
+  return `<div class="nrow"><span>weight on "${TOK[R.top]}" now</span><b>${d4(R.row[R.top])}</b></div>
+    <div class="nrow"><span>with s + 0.1</span><b>${d4(r2[R.top])}</b></div>
+    <div class="nrow hl"><span>change ÷ 0.1</span><b>${show(ratio, 4)}</b></div>
+    <p>The <b>derivative</b> of the top weight with respect to the sharpness. It is positive: raising every score by the same factor stretches the gaps, and the winner gains. It is largest in the middle and shrinks to 0 once the weight is nearly 1, where softmax is flat (5.2).</p>`;
+});
+K.breakIt('brkSharp', () => { S.s = 3; }, (A, B) =>
+  `<b>s = 3.</b> The gaps between scores triple, and "${TOK[S.i]}" puts ${d3(B.row[B.top])} on "${TOK[B.top]}": almost a hard pointer to one word. Very sharp attention learns slowly, because softmax is flat there.`);
+K.breakIt('brkFlat', () => { S.s = 0; }, (A, B) =>
+  `<b>s = 0.</b> Every score is 0, so every weight is ${d3(B.row[0])} = 1/6 and the output (${d3(B.out[S.i][0])}, ${d3(B.out[S.i][1])}) is just the average of all values. Attention without a query is a plain average.`);
+K.breakIt('brkMask', () => { S.mask = 'causal'; }, (A, B) =>
+  `<b>Causal mask on.</b> Every word may only look at itself and earlier words, so the matrix is lower triangular. "${TOK[S.i]}" ${S.i >= 1 ? `can still see "cat" (${d3(B.row[1])})` : 'can only see itself'}, but "cat" can no longer look at "purred".`);
+K.start();
+</script>
+</body>
+</html>
