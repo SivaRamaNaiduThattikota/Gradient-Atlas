@@ -1,0 +1,555 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>7.4 Embeddings · Gradient Atlas</title>
+<meta name="description" content="Words become points. Train two numbers per word to predict the next word in a tiny corpus, and words used the same way end up next to each other: cat by dog, king by queen.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <a class="brand" href="../index.html">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 5 Q13 34 24 5" fill="none" stroke="#ffc53d" stroke-width="2.2" stroke-linecap="round"/><circle cx="13" cy="15.6" r="3.4" fill="#edeef0"/></svg>
+    Gradient <em>Atlas</em>
+  </a>
+  <a class="crumb" href="../index.html#map">All lessons ›</a>
+</header>
+
+<section class="hero">
+  <div class="kicker">Part 7 · Capstone: CNN and attention</div>
+  <h1><em>Embeddings</em></h1>
+  <p class="lede">A network cannot multiply the word "cat". It needs numbers, and the useful trick is to give every word a short vector, its embedding, and learn those vectors like any other weights. Here each word of a tiny corpus gets just two numbers, so you can see them as points, and they are trained to predict the next word. Nobody tells the network that cats and dogs are alike. They end up side by side anyway, because they are used the same way.</p>
+  <div class="meta">
+    <div><b>Time</b><span>30 min</span></div>
+    <div><b>Level</b><span>After 7.3</span></div>
+    <div class="wide"><b>You will be able to</b><span>explain an embedding as a lookup table of learned vectors, train one with a next-word task, and find a word's nearest neighbours</span></div>
+  </div>
+</section>
+
+<h2>1 · <em>Definition</em></h2>
+<div class="card defn">
+  <p>An <b>embedding</b> gives each of V words a vector of d numbers: a table E of shape (V, d). Looking a word up, E[word], is the same as multiplying its one-hot vector by E (4.3), so the table is an ordinary weight matrix, trained by gradient descent.</p>
+  <p>Here the task is to <b>predict the next word</b>: score every word with the current word's embedding, z = E[w] · Oᵀ + b, softmax, cross-entropy (Part 5). Words that are followed by the same words need similar embeddings to give similar predictions, so they move close together. That is the <b>distributional hypothesis</b>: a word is known by the company it keeps.</p>
+  <p class="muted"><code>h = E[w]      z = h · Oᵀ + b      p = softmax(z)      loss = −log p[next word]</code></p>
+</div>
+
+<h2>2 · Prerequisite <em>check</em></h2>
+<details><summary>From 4.3: what is the one-hot vector (0, 0, 1, 0) times a 4 × 2 matrix?</summary><div class="ans">Row 2 of the matrix. Multiplying a one-hot vector by a matrix picks out one row, which is all an embedding lookup does, just without the multiplication.</div></details>
+<details><summary>From 5.4: what is the gradient of cross-entropy with respect to the scores?</summary><div class="ans">p − y. Here it flows back through O into the embedding of the word that was looked up, and only that row of E changes.</div></details>
+
+<h2>3 · Every <em>symbol</em>, from scratch</h2>
+<div class="symbols">
+  <div class="sym"><div class="glyph">V</div><div><h3>Vocabulary</h3><div class="say">say "vocabulary size"</div><p class="muted" style="margin:4px 0 0">How many different words, here 19, punctuation included.</p><div class="bi">distinct values of a column</div></div></div>
+  <div class="sym"><div class="glyph">E</div><div><h3>Embedding table</h3><div class="say">say "embedding matrix"</div><p class="muted" style="margin:4px 0 0">(V, d): one learned row per word.</p><div class="bi">a dimension table of features</div></div></div>
+  <div class="sym"><div class="glyph">d</div><div><h3>Dimension</h3><div class="say">say "d"</div><p class="muted" style="margin:4px 0 0">Numbers per word. 2 here to draw it, 768 to 12,288 in LLMs.</p><div class="bi">columns per row</div></div></div>
+  <div class="sym"><div class="glyph">O</div><div><h3>Output table</h3><div class="say">say "output embeddings"</div><p class="muted" style="margin:4px 0 0">(V, d): scores every possible next word against h.</p><div class="bi">a second lookup table</div></div></div>
+  <div class="sym"><div class="glyph">‖a − b‖</div><div><h3>Distance</h3><div class="say">say "distance"</div><p class="muted" style="margin:4px 0 0">How far apart two words' points are. Near means used alike.</p><div class="bi">a similarity score</div></div></div>
+  <div class="sym"><div class="glyph">add.at</div><div><h3>Sparse update</h3><div class="say">say "add at"</div><p class="muted" style="margin:4px 0 0">Only the rows of words that appeared get a gradient.</p><div class="bi">update only the rows touched</div></div></div>
+</div>
+
+<h2>4 · The <em>lab</em></h2>
+<p class="muted">Twenty short sentences, 19 different words. Every word is a point: its 2 embedding numbers. Pick a word with the slider, or <b>drag its point</b> somewhere else, and see its three nearest neighbours. Right: the training loss, and what the selected word's embedding predicts will come next. Press › to train the embeddings one step of the story at a time.</p>
+
+<div class="lab lab2">
+  <div class="left card">
+    <p class="sentence" id="sentence" aria-live="polite"></p>
+    <div class="stage"><svg class="plot plane viz big" id="viz" style="--voff:470px;--vasp:2.05" viewBox="0 0 820 400" role="img" aria-label="The words of a small corpus as points in two dimensions, with the selected word's nearest neighbours, the training loss and the next-word prediction"></svg></div>
+    <div class="lossro mini">
+      <div class="mae"><span>nearest word</span><b id="ro1"></b></div>
+      <div class="mae"><span>loss</span><b id="ro2"></b></div>
+      <div class="mse"><span>distance to it</span><b id="ro3"></b><i id="ro3G"></i></div>
+    </div>
+    <div class="ctrl" style="margin-top:12px">
+      <button class="primary" id="play">Play</button>
+      <button id="prev" aria-label="Previous step">‹</button>
+      <button id="next" aria-label="Next step">›</button>
+      <button id="reset" class="ghost" aria-label="Reset to the starting values">↺ Reset</button>
+      <div class="dots" id="dots"></div>
+    </div>
+    <div class="sliders three" id="sliders" style="margin-top:12px"></div>
+  </div>
+
+  <div class="right"><div class="rin">
+    <div class="math" id="math" aria-label="The selected word's embedding, its distances and its prediction with the current numbers"></div>
+    <div class="stepcard" id="stepCard" aria-live="polite"><div class="sc-h" id="stepHead"></div><div class="sc-b" id="stepBody"></div></div>
+    <details class="allsteps" id="allSteps"><summary>All 8 steps</summary><ol class="steps" id="steps" aria-label="Every step and what it gives"></ol></details>
+    <div class="tools">
+      <div class="tabs" role="tablist">
+        <button role="tab" class="tab-b" data-tab="t-pred" aria-selected="true">Predict</button>
+        <button role="tab" class="tab-b" data-tab="t-nudge" aria-selected="false">Nudge</button>
+        <button role="tab" class="tab-b" data-tab="t-break" aria-selected="false">Break it</button>
+        <button class="i-btn" data-note="n-tools" aria-label="What these tools are for">i</button>
+      </div>
+      <div class="i-note" id="n-tools" hidden>
+        <span class="t">How to use the lab</span>
+        <ul>
+          <li><b>Predict, then reveal:</b> press "Hide the result and guess", estimate the distance from the selected word to its nearest neighbour in the picture, then press Reveal.</li>
+          <li><b>Tap to follow:</b> tap a neighbour in the math or the table to light it up and draw its distance.</li>
+          <li><b>Nudge:</b> move the selected word by 0.1 to the right and see how its distance to the nearest neighbour changes.</li>
+          <li><b>Break it:</b> "Untrained", "Drag it away" and "Tiny steps". Undo restores your values.</li>
+          <li><b>Ghost trail:</b> while you drag or slide, the old position stays as a ring, and "was …" shows the old distance.</li>
+        </ul>
+      </div>
+      <div class="tab-p" id="t-pred" role="tabpanel">
+        <p class="muted">Pick a word, then hide the result and estimate the distance to its nearest neighbour.</p>
+        <div class="tool-row" id="predIdle"><button class="ghost" id="predStart">Hide the result and guess</button></div>
+        <div class="tool-row" id="predAsk" hidden>
+          <label for="guess" class="muted">distance</label>
+          <input class="numin wide" id="guess" type="number" step="0.01" placeholder="0.00">
+          <button class="primary" id="predReveal">Reveal</button>
+        </div>
+        <p class="live" id="predOut" aria-live="polite"></p>
+      </div>
+      <div class="tab-p" id="t-nudge" role="tabpanel" hidden>
+        <p class="muted">Move the selected word 0.1 to the right and measure the change in its distance to the nearest neighbour.</p>
+        <div class="tool-row"><button class="primary" id="nudgeGo">Nudge x +0.1</button><button class="ghost" id="nudgeUndo" hidden>↺ Undo nudge</button></div>
+        <div class="nudge-out" id="nudgeOut" aria-live="polite"></div>
+      </div>
+      <div class="tab-p" id="t-break" role="tabpanel" hidden>
+        <p class="muted">Take the learning away, or overrule it.</p>
+        <div class="tool-row">
+          <button class="ghost brk" id="brkZero">Untrained</button>
+          <button class="ghost brk" id="brkAway">Drag it away</button>
+          <button class="ghost brk" id="brkTiny">Tiny steps</button>
+          <button class="ghost" id="brkUndo" hidden>Undo</button>
+        </div>
+        <p class="live" id="brkOut" aria-live="polite"></p>
+      </div>
+    </div>
+    <div class="editor" id="editor">
+      <div class="bar"><span class="tab">embed.py</span><span class="sp"></span><button id="edit">Edit</button><button class="i-btn" data-note="n-code" aria-label="About this code">i</button></div>
+      <div class="i-note" id="n-code" hidden>
+        <span class="t">Reading this code</span>
+        <ul>
+          <li><b>pairs</b> holds every (word, next word) in the corpus: 79 training examples.</li>
+          <li><b>H = E[X]</b> looks up the embedding of each current word, a (79, 2) array.</li>
+          <li><b>np.add.at(gE, X, dH)</b> adds each example's gradient into its word's row. A word that appears 10 times gets 10 contributions; a word that never appears gets none.</li>
+          <li>The last lines rank every word by its distance from the selected one.</li>
+        </ul>
+      </div>
+      <pre id="code"></pre>
+      <textarea id="area" hidden spellcheck="false" autocapitalize="off" aria-label="Edit the Python code"></textarea>
+    </div>
+    <div class="term">
+      <div class="bar"><span>Terminal</span><span class="sp"></span><button id="runpy">Run in real Python</button><button class="i-btn" data-note="n-py" aria-label="How the real Python works">i</button></div>
+      <div class="i-note" id="n-py" hidden>
+        <span class="t">How "Run in real Python" works</span>
+        <ul>
+          <li><b>Pyodide is Python compiled to WebAssembly</b>, running inside the page with NumPy. It trains the embeddings again.</li>
+          <li><b>It runs the exact code in the editor</b> and compares the output with the terminal line by line.</li>
+        </ul>
+        <p><b>Checked before publishing too:</b> the build runs this code for the starting values and 30 random slider states.</p>
+      </div>
+      <pre id="term"></pre>
+      <div class="check" id="check">Numbers above are computed live. Press "Run in real Python" to check them yourself.</div>
+    </div>
+    <div class="card">
+      <h3 style="display:flex;justify-content:space-between;align-items:center">Nearest neighbours <button class="i-btn" data-note="n-tbl" aria-label="About the table">i</button></h3>
+      <div class="i-note" id="n-tbl" hidden>
+        <span class="t">Why a table?</span>
+        <p>Every word ranked by its distance from the selected one. The top of this list is what a search engine or a recommender returns: the most similar items.</p>
+      </div>
+      <div class="tblwrap"><table id="tbl"></table></div>
+    </div>
+  </div></div>
+</div>
+
+<h2>5 · See the math: meaning comes from <em>context</em></h2>
+<p>At the start every word is a random point. As training goes on, each word is pushed toward places that predict its usual next words well, and words with the same next words end up together: animals that eat and sleep, rulers that rule, people that walk the dog. Play trains from epoch 0 to 800 and leaves a trail behind each word.</p>
+<div class="card slope">
+  <p class="sentence" id="tSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="trail" viewBox="0 0 400 300" role="img" aria-label="The words moving from random positions into clusters as training goes on"></svg>
+  <div class="sliders two" id="sliders2"></div>
+  <div class="vplay-row"><button class="primary vplay" id="tPlay">▶ Play: train 0 → 800</button><button class="vstep" data-for="tPlay" data-dir="-1" aria-label="Step back">‹</button><button class="vstep" data-for="tPlay" data-dir="1" aria-label="Step forward">›</button><button class="ghost reset2" aria-label="Reset to the starting values">↺ Reset</button></div>
+  <div style="margin-top:12px"><button class="i-btn" data-note="n-ctx" aria-label="Why eats sits near a">i</button> <span class="muted" style="font-size:calc(14px * var(--ts))">Why does "eats" end up near "a"?</span></div>
+  <div class="i-note" id="n-ctx" hidden>
+    <span class="t">Same next words, not same meaning</span>
+    <p>The only signal is "what comes next". "eats" is followed by fish and meat, and "a" by cat, dog, man and woman: both are followed by nouns, so with only two numbers per word they share a region. Real embedding models are trained on billions of words with hundreds of dimensions and wider contexts, so they separate such cases. The principle is the same.</p>
+  </div>
+</div>
+
+<h2>6 · Theory, in <em>depth</em></h2>
+<p class="muted">Open any card for the full story. Every number in them is computed from your sliders.</p>
+<div class="th-bar"><button class="ghost xall" data-scope="th74">Expand all</button></div>
+<div class="theory" id="th74">
+<details class="th"><summary><b>A lookup is a matrix product</b><span>One-hot times E</span></summary>
+<div class="thb">
+<p>Write a word as a one-hot vector of length V. Multiplying it by E (V × d) gives one row of E: the word's embedding. Libraries skip the multiplication and just index the row, which is the same thing and much faster. The selected word's row is <span class="mono" id="th-row"></span>.</p>
+</div></details>
+<details class="th"><summary><b>Why similar words move together</b><span>The distributional hypothesis</span></summary>
+<div class="thb">
+<p>The prediction for the next word depends only on the current word's embedding. If two words are followed by the same words, the loss wants the same scores for both, so gradient descent pulls their embeddings toward the same place. "You shall know a word by the company it keeps" (J. R. Firth, 1957) is exactly what the loss enforces.</p>
+</div></details>
+<details class="th"><summary><b>Only used rows learn</b><span>Sparse gradients</span></summary>
+<div class="thb">
+<p>Each training example touches one row of E, so a word's embedding gets a gradient only from the examples where it is the current word, added up with np.add.at. A word seen once barely moves; a word seen often is placed precisely. That is why rare words have poor embeddings, and why LLMs split rare words into common pieces (tokens).</p>
+</div></details>
+<details class="th"><summary><b>Distance or cosine?</b><span>It depends on d</span></summary>
+<div class="thb">
+<p>In 2 dimensions, cosine similarity (4.2) only compares angles, so all words in one direction look alike however far apart they are; the distance works better here. In hundreds of dimensions, embeddings are usually compared by cosine, often after scaling every vector to length 1, when cosine and distance rank the same way.</p>
+</div></details>
+<details class="th"><summary><b>From this to LLMs</b><span>The first layer of every language model</span></summary>
+<div class="thb">
+<p>Every language model starts with an embedding table: GPT-2 has 50,257 tokens × 768 numbers. The same training signal, predict the next token, shapes them. Attention (7.5) then lets each token's vector be changed by the other tokens around it, so "bank" can mean a river bank or a money bank depending on the sentence.</p>
+</div></details>
+<details class="th"><summary><b>The other uses of embeddings</b><span>Search, recommenders, RAG</span></summary>
+<div class="thb">
+<p>Anything with an ID can be embedded: products, users, songs, documents. Train the vectors so that items used together are close, then "nearest neighbours" becomes "you might also like". RAG systems embed text chunks and fetch the nearest ones to a question, which is this lesson's table, at scale.</p>
+</div></details>
+</div>
+
+<h2>7 · Step by step, in <em>words</em></h2>
+<ol id="walk" class="walk"></ol>
+
+<h2>8 · The Power BI / SQL <em>bridge</em></h2>
+<p>An embedding table is a dimension table with a few learned numeric columns per key. Nearest neighbours is a self cross join ranked by distance.</p>
+<div class="bridge">
+  <pre><span class="c">-- SQL: the three nearest words to one word</span>
+SELECT b.word, SQRT(POWER(a.e0 - b.e0, 2) + POWER(a.e1 - b.e1, 2)) AS dist
+FROM embeddings a
+CROSS JOIN embeddings b
+WHERE a.word = '<span id="sqlw"></span>' AND b.word &lt;&gt; a.word
+ORDER BY dist
+FETCH FIRST 3 ROWS ONLY;</pre>
+  <pre><span class="c">-- DAX: distance from the selected word</span>
+Dist = SQRT ( ( SELECTEDVALUE ( Sel[e0] ) - Emb[e0] ) ^ 2 + ( SELECTEDVALUE ( Sel[e1] ) - Emb[e1] ) ^ 2 )</pre>
+</div>
+<p class="muted" style="margin-top:10px">The distance to the nearest word is <b class="mono" id="bridgez"></b>, the same as the terminal.</p>
+
+<h2>9 · Common <em>mistakes</em></h2>
+<ul class="tight">
+  <li><b>Reading a 2D picture of 768-dimensional embeddings</b> as the truth. Projections (PCA, t-SNE) distort distances.</li>
+  <li><b>Comparing embeddings from two different models.</b> Each model has its own coordinate system.</li>
+  <li><b>Expecting meaning the data never showed.</b> Embeddings only know how words are used in the training text.</li>
+</ul>
+
+<h2>10 · Where this shows up in <em>ML</em></h2>
+<ul class="tight">
+  <li><b>The first layer of every LLM</b> is a token embedding table.</li>
+  <li><b>Semantic search and RAG</b> rank documents by embedding similarity.</li>
+  <li><b>Recommenders</b> embed users and items and score them with a dot product.</li>
+</ul>
+
+<h2>11 · Practice <em>problems</em></h2>
+<div id="probs"></div>
+
+<h2>12 · Interview <em>questions</em></h2>
+<details><summary>What is an embedding layer, and how is it trained?</summary><div class="ans">It is a learned table with one vector per token or ID, of shape (vocabulary size, dimension). The forward pass just looks up the rows for the input IDs, which is mathematically a one-hot vector times the table. It is trained by backpropagation like any weight matrix, but each example only produces a gradient for the rows it used, so the update is sparse. The training task defines what "similar" means: next-token prediction puts words with similar contexts close together, while a contrastive task on query–document pairs puts matching texts close together.</div></details>
+<details><summary>Why do language models use embeddings instead of one-hot vectors as input?</summary><div class="ans">One-hot vectors are as long as the vocabulary (tens of thousands), mostly zeros, and every word is equally far from every other, so they carry no similarity. A dense embedding of a few hundred numbers is far smaller, lets similar tokens share statistical strength (what the model learns for "cat" partly transfers to "dog"), and gives the following layers a meaningful geometry to work with. And looking up a row costs nothing compared with multiplying a huge sparse vector.</div></details>
+
+<h2>13 · <em>Recap</em></h2>
+<ul class="tight">
+  <li>An embedding is a learned table: one vector per word, looked up by index.</li>
+  <li>Trained to predict the next word, words used in the same contexts end up close.</li>
+  <li>Nearest neighbours by distance or cosine power search and recommendations. Next: attention, where each word's vector looks at the others.</li>
+</ul>
+
+<nav class="lnav" id="lnav" aria-label="Lesson navigation"></nav>
+</div>
+
+<script src="../roadmap.js"></script>
+<script src="../assets/lab.js"></script>
+<script>
+const { py, show, r1, tok: T } = GA;
+const TEXT = `the cat eats fish . the dog eats meat . a cat drinks milk . a dog drinks water .
+the king rules the land . the queen rules the land . a man walks the dog . a woman walks the dog .
+the cat sleeps . the dog sleeps . the king sleeps . the queen sleeps . a man eats meat . a woman drinks water .
+the king eats fish . the queen drinks milk .`;
+const W = TEXT.split(/\s+/).filter(Boolean), VOC = [...new Set(W)].sort(), IX = Object.fromEntries(VOC.map((v, i) => [v, i])), V = VOC.length;
+const PAIRS = W.slice(0, -1).map((w, i) => [IX[w], IX[W[i + 1]]]), N = PAIRS.length;
+const START = { lr: 2.0, ep: 400, sel: IX.cat, moved: null };
+const S = { ...START };
+const KEYS = Object.keys(START);
+const CA = '#ffc53d', CB = '#70b8ff', CC = '#d19dff', CW = '#edeef0', CR = '#e5484d', CG = '#71d083';
+const d3 = v => show(v, 3), d4 = v => show(v, 4);
+const seqsum = a => {
+  if (a.length < 8) { let r = a[0]; for (let i = 1; i < a.length; i++) r += a[i]; return r; }
+  if (a.length > 128) { let n2 = Math.floor(a.length / 2); n2 -= n2 % 8; return seqsum(a.slice(0, n2)) + seqsum(a.slice(n2)); }
+  const r = a.slice(0, 8), m = a.length - (a.length % 8); let i = 8;
+  for (; i < m; i += 8) for (let j = 0; j < 8; j++) r[j] += a[i + j];
+  let res = ((r[0] + r[1]) + (r[2] + r[3])) + ((r[4] + r[5]) + (r[6] + r[7]));
+  for (; i < a.length; i++) res += a[i];
+  return res;
+};
+const softmax = z => { let mx = z[0]; for (const v of z) if (v > mx) mx = v; const e = z.map(v => GA.npexp(v - mx)), s = seqsum(e); return e.map(v => v / s); };   // GA.npexp: exactly numpy's exp
+const cache = new Map();
+// train once per learning rate, keep the tables every 100 epochs (numpy's order throughout)
+function history(lr = S.lr) {
+  if (cache.has(lr)) return cache.get(lr);
+  let s = 7; const rand = () => { s = s * 48271 % 2147483647; return s / 2147483647; };
+  let E = Array.from({ length: V }, () => [rand() - 0.5, rand() - 0.5]), O = Array.from({ length: V }, () => [rand() - 0.5, rand() - 0.5]), b = Array(V).fill(0);
+  const snaps = [], loss = [];
+  for (let e = 0; e <= 800; e++) {
+    const H = PAIRS.map(([x]) => E[x]), P = H.map(h => softmax(O.map((o, k) => (0 + h[0] * o[0] + h[1] * o[1]) + b[k])));
+    if (e % 100 === 0) { snaps.push({ E: E.map(r => [...r]), O: O.map(r => [...r]), b: [...b] }); loss.push(-seqsum(P.map((p, i) => Math.log(p[PAIRS[i][1]]))) / N); }
+    if (e === 800) break;
+    const dZ = P.map((p, i) => p.map((v, k) => (v - (k === PAIRS[i][1] ? 1 : 0)) / N));
+    const gO = O.map((_, k) => [0, 1].map(d => { let t = 0; for (let i = 0; i < N; i++) t += dZ[i][k] * H[i][d]; return t; }));
+    const gb = b.map((_, k) => { let t = 0; for (let i = 0; i < N; i++) t += dZ[i][k]; return t; });
+    const dH = dZ.map(dz => [0, 1].map(d => { let t = 0; for (let k = 0; k < V; k++) t += dz[k] * O[k][d]; return t; }));
+    const gE = Array.from({ length: V }, () => [0, 0]); PAIRS.forEach(([x], i) => { gE[x][0] += dH[i][0]; gE[x][1] += dH[i][1]; });   // np.add.at, in order
+    E = E.map((r, i) => r.map((v, d) => v - lr * gE[i][d])); O = O.map((r, k) => r.map((v, d) => v - lr * gO[k][d])); b = b.map((v, k) => v - lr * gb[k]);
+  }
+  const res = { snaps, loss }; cache.set(lr, res); return res;
+}
+const nrm = (a, c) => Math.sqrt(0 + (a[0] - c[0]) * (a[0] - c[0]) + (a[1] - c[1]) * (a[1] - c[1]));
+function compute() {
+  const Hs = history(), sn = Hs.snaps[S.ep / 100], E = sn.E.map(r => [...r]);
+  if (S.moved) E[S.sel] = [...S.moved];
+  const me = E[S.sel], dist = E.map(r => nrm(me, r)), order = VOC.map((_, i) => i).filter(i => i !== S.sel).sort((a, c) => dist[a] - dist[c]);
+  const pnext = softmax(sn.O.map((o, k) => (0 + me[0] * o[0] + me[1] * o[1]) + sn.b[k]));
+  return { Hs, E, E0: Hs.snaps[0].E, dist, order, nn: order.slice(0, 3), loss: Hs.loss[S.ep / 100], pnext };
+}
+const LAST = 7;
+const kNow = () => (K.live() ? S.step : LAST);
+
+// ---------- the picture ----------
+const svg = document.getElementById('viz');
+const f1 = v => v.toFixed(1), PL = 20, PR = 440, PT = 20, PB = 390;
+let VIEW = { x0: -3, x1: 3, y0: -3, y1: 3 };
+const PX = x => PL + (x - VIEW.x0) / (VIEW.x1 - VIEW.x0) * (PR - PL), PY = y => PB - (y - VIEW.y0) / (VIEW.y1 - VIEW.y0) * (PB - PT);
+const pop = (st, i = 0) => (S.fresh === st ? ` class="pop" style="animation-delay:${i * 30}ms"` : '');
+// push labels apart so words in a tight cluster stay readable
+function spread(items, gap = 13) { const placed = []; return items.map(it => { let y = it.y; for (let tries = 0; tries < 8; tries++) { if (!placed.some(p => Math.abs(p.x - it.x) < it.w && Math.abs(p.y - y) < gap)) break; y += gap; } placed.push({ x: it.x, y }); return y; }); }
+const GROUP = w => (['cat', 'dog'].includes(w) ? CA : ['king', 'queen'].includes(w) ? CC : ['man', 'woman'].includes(w) ? CB : ['fish', 'meat', 'milk', 'water'].includes(w) ? CG : '#b0b4ba');
+function fitView(pts) {
+  const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]), cx = (Math.max(...xs) + Math.min(...xs)) / 2, cy = (Math.max(...ys) + Math.min(...ys)) / 2;
+  const half = Math.max(Math.max(...xs) - Math.min(...xs), (Math.max(...ys) - Math.min(...ys)) * (PR - PL) / (PB - PT), 0.5) / 2 * 1.15;
+  VIEW = { x0: cx - half, x1: cx + half, y0: cy - half * (PB - PT) / (PR - PL), y1: cy + half * (PB - PT) / (PR - PL) };
+}
+function draw(R) {
+  const H = S.predicting, s = kNow(), F = S.focus, fi = F === null ? null : +F;
+  const g = S.ghost && !H && !K.live() && S.ghost.d !== R.dist[R.nn[0]] ? S.ghost : null;
+  const pts = s <= 2 ? R.E0 : R.E;
+  fitView([...pts, ...(g ? [g.at] : [])]);
+  let h = `<rect x="${PL}" y="${PT}" width="${PR - PL}" height="${PB - PT}" fill="#0d1520" stroke="#26292e"/>`;
+  h += `<text class="tk" x="${PL + 8}" y="${PT + 16}">${s <= 2 ? 'epoch 0: random' : `epoch ${S.ep}`}</text>`;
+  if (s >= 6 && !H) R.nn.forEach((k, j) => { const on = fi === null || fi === k; h += `<line x1="${f1(PX(pts[S.sel][0]))}" y1="${f1(PY(pts[S.sel][1]))}" x2="${f1(PX(pts[k][0]))}" y2="${f1(PY(pts[k][1]))}" stroke="${CW}" stroke-width="${j ? 1.2 : 2.5}" stroke-dasharray="${j ? '4 4' : ''}" opacity="${on ? 0.8 : 0.2}"/>`; });
+  if (g) h += `<circle cx="${f1(PX(g.at[0]))}" cy="${f1(PY(g.at[1]))}" r="9" fill="none" stroke="${CW}" stroke-dasharray="3 3" opacity=".6"/>`;
+  const ly = spread(pts.map((p, i) => ({ x: PX(p[0]) + 9, y: PY(p[1]) - 7, w: VOC[i].length * 7.5 })));
+  pts.forEach((p, i) => {
+    const sel = i === S.sel, near = s >= 6 && R.nn.includes(i), x = PX(p[0]), y = PY(p[1]);
+    h += `<g${s === 3 ? pop(3, i) : ''}><circle cx="${f1(x)}" cy="${f1(y)}" r="${sel ? 8 : 5}" fill="${sel ? CW : GROUP(VOC[i])}" stroke="#0d1520" stroke-width="2" opacity="${fi === null || fi === i || sel ? 1 : 0.4}"/>`;
+    if (Math.abs(ly[i] - (y - 7)) > 1) h += `<line x1="${f1(x)}" y1="${f1(y)}" x2="${f1(x + 8)}" y2="${f1(ly[i] - 4)}" stroke="#3a3f45"/>`;
+    h += `<text x="${f1(x + 9)}" y="${f1(ly[i])}" style="font:600 ${sel || near ? 13 : 11}px var(--mono);fill:${sel ? CW : near ? CW : '#8b8d98'}">${VOC[i]}</text></g>`;
+  });
+  // right: loss and next-word prediction
+  const L0 = 480, L1 = 800, T0 = 40, B0 = 150, X = e => L0 + e / 800 * (L1 - L0), Y = l => B0 - Math.min(l, 3.2) / 3.2 * (B0 - T0);
+  h += `<text class="lab-t" x="${L0 - 10}" y="24">training loss</text><line class="ax" x1="${L0}" x2="${L1}" y1="${B0}" y2="${B0}"/><line class="ax" x1="${L0}" x2="${L0}" y1="${T0}" y2="${B0}"/><text class="tk" x="${L1}" y="${B0 + 16}" text-anchor="end">epoch 800</text>`;
+  if (s >= 3) h += `<path${pop(3)} d="${R.Hs.loss.map((l, i) => `${i ? 'L' : 'M'}${f1(X(i * 100))} ${f1(Y(l))}`).join('')}" fill="none" stroke="${CC}" stroke-width="2.5"/><circle cx="${f1(X(S.ep))}" cy="${f1(Y(R.loss))}" r="5" fill="${CC}"/><text class="tk" x="${f1(Math.min(X(S.ep) + 8, L1 - 50))}" y="${f1(Y(R.loss) - 8)}" style="fill:${CW}">${d3(R.loss)}</text>`;
+  if (s === 2) h += `<text${pop(2)} class="tk" x="${L0}" y="${B0 + 40}" style="fill:${CW}">task: from "${VOC[S.sel]}", predict the next word</text>`;
+  h += `<text class="lab-t" x="${L0 - 10}" y="200">after "${VOC[S.sel]}" comes…</text>`;
+  if (s >= 7 && !H) { const top = R.pnext.map((p, k) => [p, k]).sort((a, c) => c[0] - a[0]).slice(0, 5); top.forEach(([p, k], j) => { const y = 214 + j * 34; h += `<text class="tk" x="${L0}" y="${y + 14}">${VOC[k]}</text><rect${pop(7, j)} x="${L0 + 64}" y="${y}" width="${f1(Math.max(2, p * 230))}" height="20" rx="3" fill="${j ? '#5a6169' : CA}"/><text class="tk" x="${f1(L0 + 70 + p * 230)}" y="${y + 14}">${show(p, 2)}</text>`; }); }
+  svg.innerHTML = h;
+  const nn0 = R.nn[0];
+  document.getElementById('ro1').textContent = K.hide(6) ? '?' : VOC[nn0];
+  document.getElementById('ro2').textContent = K.hide(3) ? '?' : d4(R.loss);
+  document.getElementById('ro3').textContent = K.hide(6) ? '?' : d4(R.dist[nn0]);
+  const gEl = document.getElementById('ro3G'), gt = g ? 'was ' + d4(g.d) : '';
+  gEl.textContent = gt; gEl.classList.remove('ghost-t'); void gEl.offsetWidth; if (gt) gEl.classList.add('ghost-t');
+  renderMath(R); renderTable(R); renderWalk(R); renderTrail(); renderProblems(); renderTheory(R);
+  for (const sl of sliders) sl.sync();
+}
+(function drag() {   // drag the selected word's point
+  let on = false;
+  const at = e => { const pt = svg.createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY; const q = pt.matrixTransform(svg.getScreenCTM().inverse()); return [VIEW.x0 + (q.x - PL) / (PR - PL) * (VIEW.x1 - VIEW.x0), VIEW.y0 + (PB - q.y) / (PB - PT) * (VIEW.y1 - VIEW.y0), q.x]; };
+  svg.addEventListener('pointerdown', e => { const [x, y, sx] = at(e); if (sx > PR || kNow() <= 2) return; const R = compute(), me = R.E[S.sel]; const px = PX(me[0]), py2 = PY(me[1]); const q = svg.createSVGPoint(); q.x = e.clientX; q.y = e.clientY; const p = q.matrixTransform(svg.getScreenCTM().inverse()); if (Math.hypot(p.x - px, p.y - py2) > 24) return; on = true; svg.setPointerCapture(e.pointerId); });
+  svg.addEventListener('pointermove', e => { if (!on) return; const [x, y] = at(e), v = [Math.round(x * 100) / 100 + 0, Math.round(y * 100) / 100 + 0]; if (!S.moved || S.moved[0] !== v[0] || S.moved[1] !== v[1]) { K.markGhost(); S.moved = v; K.changed(); } });
+  svg.addEventListener('pointerup', () => { on = false; });
+})();
+
+function renderMath(R) {
+  const q = (st, v) => (K.hide(st) ? '?' : v), me = R.E[S.sel], tap = k => `<span class="tm tap" data-f="${k}" role="button" tabindex="0">${VOC[k]}</span>`;
+  document.getElementById('math').innerHTML = `<div class="cap"><span>The math · step ${kNow() + 1} of 8</span><span>V = ${V}, d = 2, ${N} pairs</span></div>` +
+    `<div class="row">E["${VOC[S.sel]}"] = (${q(4, d3(me[0]))}, ${q(4, d3(me[1]))})${S.moved ? ' (moved by you)' : ''}</div>` +
+    `<div class="row">nearest: ${R.nn.map(k => `${tap(k)} ${q(6, d3(R.dist[k]))}`).join(', ')}</div>` +
+    `<div class="row">loss after ${S.ep} epochs ${q(3, d4(R.loss))} (chance: log ${V} = ${d3(Math.log(V))})</div>` +
+    `<div class="row res">distance to the nearest word = <span class="tm hl" id="mathz">${q(6, d4(R.dist[R.nn[0]]))}</span></div>`;
+}
+function sentence(R) {
+  const n = v => `<span class="n">${v}</span>`, F = S.focus, w = VOC[S.sel], nn = R.nn.map(k => VOC[k]);
+  if (S.predicting) return `Your turn: how far is ${n(`"${w}"`)} from its <mark>nearest</mark> neighbour?`;
+  if (F !== null) { const k = +F; return `<mark>"${VOC[k]}"</mark> is ${n(d3(R.dist[k]))} away from "${w}", number ${n(R.order.indexOf(k) + 1)} in the ranking.`; }
+  if (K.live()) {
+    const st = S.step, top = R.pnext.indexOf(Math.max(...R.pnext));
+    const m = [`The corpus: 20 short sentences and ${n(V)} different words, "." included.`, `Every word starts as a <mark>random</mark> point: two numbers each.`, `The task: from each word, predict the <mark>next</mark> one. ${n(N)} (word, next word) pairs.`, `After ${n(S.ep)} epochs the loss is ${n(d3(R.loss))} and the words have <mark>moved</mark>.`, `"${w}" is now the point (${n(d3(R.E[S.sel][0]))}, ${n(d3(R.E[S.sel][1]))}).`, `Measure its <mark>distance</mark> to every other word.`, `Its three nearest: ${n(nn.join(', '))}.`];
+    if (st <= 6) return m[st];
+  }
+  return `${S.moved ? 'You moved' : 'After training,'} ${n(`"${w}"`)}${S.moved ? ', and its' : "'s"} nearest neighbours are ${n(nn.join(', '))}. It predicts "${VOC[R.pnext.indexOf(Math.max(...R.pnext))]}" next with p = ${n(show(Math.max(...R.pnext), 2))}: <mark>nearby words predict alike</mark>.`;
+}
+const STEPS = [
+  ['The corpus', '20 sentences, 19 different words.', R => [[`V = ${V}`, '']]],
+  ['Random start', 'Two random numbers per word.', R => [['epoch 0', '']]],
+  ['The task', 'Predict the next word from the current word\'s embedding.', R => [[`${N} pairs`, '']]],
+  ['Train', () => `${S.ep} epochs of gradient descent on all pairs.`, R => [[`loss ${d3(R.loss)}`, 'pos']]],
+  ['One word', () => `"${VOC[S.sel]}" and its two numbers.`, R => [[`(${d3(R.E[S.sel][0])}, ${d3(R.E[S.sel][1])})`, '']]],
+  ['Distances', 'How far is every other word?', R => [[`farthest ${VOC[R.order[R.order.length - 1]]}`, '']]],
+  ['Nearest', 'The three closest words.', R => R.nn.map(k => [`${VOC[k]} ${d3(R.dist[k])}`, 'pos'])],
+  ['What it predicts', 'The next-word probabilities from its embedding.', R => [[`next "${VOC[R.pnext.indexOf(Math.max(...R.pnext))]}"`, 'big']]],
+];
+
+// ---------- code + terminal ----------
+const num = (v, dg = 1) => T(v < 0 ? 'nu neg' : 'nu', v.toFixed(dg));
+const L = s => [T('', s)];
+function codeLines() {
+  return [
+    [T('k', 'import'), T('', ' numpy '), T('k', 'as'), T('', ' np')],
+    [],
+    [T('', 'text = '), T('s', `"""${TEXT}"""`)],
+    L('w = text.split(); vocab = sorted(set(w)); ix = {v: i for i, v in enumerate(vocab)}; V = len(vocab)'),
+    L('pairs = np.array([[ix[a], ix[b]] for a, b in zip(w, w[1:])]); N = len(pairs)  # (word, next word)'),
+    [T('', 'lr, epochs, word = '), num(S.lr), T('', `, ${S.ep}, `), T('s', `"${VOC[S.sel]}"`)],
+    L('seed = 7'),
+    L('def rand():'),
+    L('    global seed; seed = seed * 48271 % 2147483647; return seed / 2147483647'),
+    L('E = np.array([[rand() - 0.5, rand() - 0.5] for _ in range(V)])  # the embeddings: 2 numbers per word'),
+    L('O = np.array([[rand() - 0.5, rand() - 0.5] for _ in range(V)]); b = np.zeros(V)  # scores the next word'),
+    L('X, Yi = pairs[:, 0], pairs[:, 1]; Y = np.eye(V)[Yi]'),
+    L('for e in range(epochs + 1):'),
+    L('    H = E[X]  # look up every current word'),
+    L('    Z = H @ O.T + b; Z = Z - Z.max(axis=1, keepdims=True); P = np.exp(Z); P = P / P.sum(axis=1, keepdims=True)'),
+    L('    if e % 100 == 0: print(f"epoch {e:3d}  loss {-np.log(P[np.arange(N), Yi]).mean():.4f}")'),
+    L('    if e == epochs: break'),
+    L('    dZ = (P - Y) / N; gO, gb, dH = dZ.T @ H, dZ.sum(axis=0), dZ @ O'),
+    L('    gE = np.zeros_like(E); np.add.at(gE, X, dH)  # each pair adds to its word\'s row only'),
+    L('    E, O, b = E - lr * gE, O - lr * gO, b - lr * gb'),
+    ...(S.moved ? [[T('', `E[ix[word]] = [${S.moved[0].toFixed(2)}, ${S.moved[1].toFixed(2)}]`), T('c', '  # where you dragged it')]] : []),
+    L('me = E[ix[word]]'),
+    L('dist = np.array([np.linalg.norm(me - r) for r in E])'),
+    L('near = [i for i in np.argsort(dist, kind="stable") if vocab[i] != word][:3]'),
+    L('print(f"{word}: ({me[0]:.3f}, {me[1]:.3f})")'),
+    L('for i in near: print(f"  {vocab[i]:<6} distance {dist[i]:.4f}")'),
+  ];
+}
+function output(R) {
+  const o = []; for (let e = 0; e <= S.ep; e += 100) o.push(`epoch ${String(e).padStart(3)}  loss ${py(R.Hs.loss[e / 100], 4)}`);
+  const me = R.E[S.sel]; o.push(`${VOC[S.sel]}: (${py(me[0], 3)}, ${py(me[1], 3)})`);
+  R.nn.forEach(k => o.push(`  ${VOC[k].padEnd(6)} distance ${py(R.dist[k], 4)}`));
+  return o;
+}
+
+function renderTable(R) {
+  const F = S.focus, q = (st, v) => (K.hide(st) ? '?' : v);
+  document.getElementById('tbl').innerHTML = `<tr><th>rank</th><th>word</th><th>embedding</th><th>distance</th></tr>` +
+    R.order.slice(0, 8).map((k, j) => `<tr data-f="${k}"${F === String(k) ? ' class="focus"' : ''} style="cursor:pointer"><td>${j + 1}</td><td style="color:${GROUP(VOC[k])}">${VOC[k]}</td><td>(${d3(R.E[k][0])}, ${d3(R.E[k][1])})</td><td${j === 0 ? ' id="tblz"' : ''}>${q(6, d4(R.dist[k]))}</td></tr>`).join('');
+  document.getElementById('sqlw').textContent = VOC[S.sel];
+  document.getElementById('bridgez').textContent = K.hide(6) ? '?' : d4(R.dist[R.nn[0]]);
+}
+function renderWalk(R) {
+  const el = document.getElementById('walk');
+  if (S.predicting) { el.innerHTML = '<li class="muted">Hidden while you predict. Press Reveal in the lab.</li>'; return; }
+  el.innerHTML = `<li>${N} (word, next word) pairs from ${V} different words, each word with 2 random numbers to start.</li>` +
+    `<li>${S.ep} epochs at η = ${show(S.lr, 1)} bring the loss from <span class="mono">${d3(R.Hs.loss[0])}</span> to <span class="mono">${d3(R.loss)}</span> (pure guessing would be log ${V} = ${d3(Math.log(V))}).</li>` +
+    `<li>"${VOC[S.sel]}" sits at <span class="mono">(${d3(R.E[S.sel][0])}, ${d3(R.E[S.sel][1])})</span>${S.moved ? ', where you put it' : ''}.</li>` +
+    `<li>Its nearest words: ${R.nn.map(k => `<span class="mono">${VOC[k]} ${d3(R.dist[k])}</span>`).join(', ')}.</li>`;
+}
+
+// ---------- section 5: trails ----------
+const tv = document.getElementById('trail');
+const S2 = { k: 8 };
+function renderTrail() {
+  const Hs = history(), k = S2.k, all = Hs.snaps.slice(0, k + 1).flatMap(sn => sn.E);
+  const xs = all.map(p => p[0]), ys = all.map(p => p[1]), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), sc = Math.min(360 / (x1 - x0 || 1), 260 / (y1 - y0 || 1));
+  const Q = p => [20 + (p[0] - x0) * sc, 280 - (p[1] - y0) * sc];
+  let h = '';
+  const ends = VOC.map((_, i) => Q(Hs.snaps[k].E[i])), ly = spread(ends.map((p, i) => ({ x: p[0] + 6, y: p[1] - 5, w: VOC[i].length * 6.2 })), 11);
+  for (let i = 0; i < V; i++) {
+    const path = Hs.snaps.slice(0, k + 1).map(sn => Q(sn.E[i]));
+    h += `<path d="${path.map((p, j) => `${j ? 'L' : 'M'}${f1(p[0])} ${f1(p[1])}`).join('')}" fill="none" stroke="${GROUP(VOC[i])}" stroke-width="1.2" opacity=".45"/>`;
+    const [x, y] = path[path.length - 1];
+    h += `<circle cx="${f1(x)}" cy="${f1(y)}" r="${i === S.sel ? 6 : 4}" fill="${i === S.sel ? CW : GROUP(VOC[i])}"/><text x="${f1(x + 6)}" y="${f1(ly[i])}" style="font:600 10px var(--mono);fill:${i === S.sel ? CW : '#8b8d98'}">${VOC[i]}</text>`;
+  }
+  tv.innerHTML = h;
+  const sn = Hs.snaps[k], me = sn.E[S.sel], d = sn.E.map(r => nrm(me, r)), nn = VOC.map((_, i) => i).filter(i => i !== S.sel).sort((a, c) => d[a] - d[c])[0], n = v => `<span class="n">${v}</span>`;
+  document.getElementById('tSentence').innerHTML = `Epoch ${n(k * 100)}: loss ${n(d3(Hs.loss[k]))}. "${VOC[S.sel]}" is nearest to ${n(`"${VOC[nn]}"`)}. ${k === 0 ? 'Random <mark>scatter</mark>.' : k >= 4 ? 'Words used alike have <mark>clustered</mark>.' : 'The clusters are <mark>forming</mark>.'}`;
+}
+GA.stepper('tPlay', { ms: 6000, steps: 8, frame: t => { S2.k = Math.round(t * 8); renderTrail(); }, end: () => {}, note: () => {
+  const Hs = history(), k = S2.k, sn = Hs.snaps[k], me = sn.E[S.sel], d = sn.E.map(r => nrm(me, r)), nn = VOC.map((_, i) => i).filter(i => i !== S.sel).sort((a, c) => d[a] - d[c])[0];
+  return { title: `epoch ${k * 100}: nearest "${VOC[nn]}"`, rows: [['epoch', k * 100, 0], ['loss', Hs.loss[k], 4, 'mse'], ['distance to nearest', d[nn], 3]],
+    text: 'Each step is 100 more epochs of gradient descent on all 79 pairs.' };
+} });
+
+// ---------- practice ----------
+function renderProblems() {
+  const probs = document.getElementById('probs');
+  if (probs.dataset.built) return;
+  probs.dataset.built = '1';
+  probs.innerHTML = `
+  <div class="prob"><div class="tag">By hand</div>
+    <p>Embeddings: cat (1, 2), dog (1.5, 2), king (−2, 0). Which is nearest to cat, and how far is each?</p>
+    <details><summary>Answer</summary><div class="ans">dog: √(0.25 + 0) = 0.5. king: √(9 + 4) ≈ 3.61. dog is nearest.</div></details></div>
+  <div class="prob"><div class="tag">Slider challenge</div>
+    <p>Find the fewest epochs at which "king" has "queen" as its nearest neighbour. Predict first.</p>
+    <details><summary>Answer</summary><div class="ans">Select "king" and step the epochs up from 0. At epoch 0 its neighbour is random; after a few hundred epochs at η = 2.0 queen takes the top spot and keeps it.</div></details></div>
+  <div class="prob"><div class="tag">Read the picture</div>
+    <p>"fish", "meat", "milk" and "water" end up close together, though they mean different things. What do they have in common in this corpus?</p>
+    <details><summary>Answer</summary><div class="ans">All four are followed by ".": they always end a sentence. With next-word prediction as the only signal, that is all the model knows about them.</div></details></div>
+  <div class="prob"><div class="tag">Code reading</div>
+    <p>What does this print?</p>
+    <pre>E = np.array([[1., 2.], [3., 4.], [5., 6.]])
+g = np.zeros_like(E)
+np.add.at(g, [0, 2, 0], np.ones((3, 2)))
+print(g)</pre>
+    <details><summary>Answer</summary><div class="ans"><code>[[2. 2.] [0. 0.] [1. 1.]]</code>. Row 0 appears twice in the index list, so it gets two contributions; row 1 never appears and gets none. (With g[[0, 2, 0]] += … it would get only one.)</div></details></div>
+  <div class="prob"><div class="tag">ML</div>
+    <p>A product recommender embeds 1 million products in 64 dimensions. How big is the table, and which rows change when a user buys 3 products?</p>
+    <details><summary>Answer</summary><div class="ans">64 million numbers, about 256 MB in float32. One training example involving 3 products updates only those 3 rows (and the user's row), which is why embedding tables can be huge and still train efficiently.</div></details></div>
+  <div class="prob"><div class="tag">GenAI</div>
+    <p>In a RAG system, a user asks "how do I reset my password?" and the top retrieved chunk is about resetting a router. In this lesson's terms, why can that happen?</p>
+    <details><summary>Answer</summary><div class="ans">The embedding model places texts by how words are used, and "reset" plus a short instruction pattern puts both near each other. Embeddings capture usage, not your intent. Fixes include better chunking, a domain-tuned embedding model, hybrid search with keywords, and re-ranking the top results.</div></details></div>`;
+}
+
+function renderTheory(R) {
+  document.getElementById('th-row').textContent = `E["${VOC[S.sel]}"] = (${d3(R.E[S.sel][0])}, ${d3(R.E[S.sel][1])}), row ${S.sel} of ${V}`;
+}
+
+// ---------- sliders + kit ----------
+const sliders = [];
+const box1 = document.getElementById('sliders'), box2 = document.getElementById('sliders2');
+const mk = (box, id, label, lo, hi, step, k, extra) => sliders.push(GA.slider({ box, id, label, min: lo, max: hi, step, get: () => S[k], set: v => { S[k] = v; if (extra) extra(); K.changed(); }, before: () => K.markGhost() }));
+const K = GA.labKit({
+  S, id: '7.4', file: 'embed.py', nsteps: 8, compute, draw, sentence, steps: STEPS, stepMs: 1500,
+  summary: R => [[`nearest ${VOC[R.nn[0]]}`, 'big'], [`loss ${d3(R.loss)}`, '']],
+  codeLines, codeHL: { 0: [2, 3], 1: [9, 10], 2: [4, 11], 3: [12, 13, 14, 15, 16, 17, 18, 19], 4: [20, 21], 5: [22], 6: [23, 25], 7: [14] },
+  focusHL: () => [22, 23],
+  output, shown: [0, 0, 0, 99, 99, 99, 99, 99],
+  reset: () => { Object.assign(S, START); S2.k = 8; },
+  atStart: () => KEYS.every(k => S[k] === START[k]),
+  ghost: () => { const R = compute(); return { d: R.dist[R.nn[0]], at: [...R.E[S.sel]] }; },
+  snap: () => ({ ...Object.fromEntries(KEYS.map(k => [k, S[k]])) }), restore: s => { for (const k of KEYS) S[k] = s[k]; },
+  score: () => { const R = compute(); return [R.dist[R.nn[0]], 2, 'distance', 'Find the closest dot to the white one and estimate the gap with the axis scale.']; },
+  tol: [0.01, 0.1, 0.3], focusKey: f => f,
+  compare(out) {
+    const m = out.match(/distance (\S+)/), v = m ? m[1] : '', bad = [];
+    for (const [k, id] of Object.entries({ formula: 'mathz', table: 'tblz', bridge: 'bridgez', 'read-out': 'ro3' })) { const t = document.getElementById(id).textContent.replace('−', '-'); if (t !== '?' && t !== v) bad.push(`${k} shows ${t}, Python says ${v}`); }
+    return bad;
+  },
+});
+mk(box1, 's-lr', 'η (learning rate)', 0.1, 3.0, 0.1, 'lr');
+mk(box1, 's-ep', 'epochs', 0, 800, 100, 'ep');
+mk(box1, 's-sel', 'word', 0, V - 1, 1, 'sel', () => { S.moved = null; });
+mk(box2, 's-lr-2', 'η (learning rate)', 0.1, 3.0, 0.1, 'lr');
+mk(box2, 's-sel-2', 'word', 0, V - 1, 1, 'sel', () => { S.moved = null; });
+K.nudge(() => {
+  const R = compute(), me = R.E[S.sel], nn = R.nn[0], d1 = nrm([me[0] + 0.1, me[1]], R.E[nn]), ratio = (d1 - R.dist[nn]) / 0.1, pred = (me[0] - R.E[nn][0]) / (R.dist[nn] || 1);
+  return `<div class="nrow"><span>distance to "${VOC[nn]}" now</span><b>${d4(R.dist[nn])}</b></div>
+    <div class="nrow"><span>with x + 0.1</span><b>${d4(d1)}</b></div>
+    <div class="nrow hl"><span>change ÷ 0.1</span><b>${show(ratio, 4)}</b></div>
+    <p>The <b>derivative</b> of a distance with respect to one coordinate is the cosine of the angle between that axis and the line to the other point: (x − x_other) / distance = ${show(pred, 4)}. Gradient descent moves embeddings along exactly such slopes.</p>`;
+});
+K.breakIt('brkZero', () => { S.ep = 0; S.moved = null; }, (A, B) =>
+  `<b>Epoch 0.</b> Random points: "${VOC[S.sel]}" is nearest to "${VOC[B.nn[0]]}" by pure chance, and the loss is ${d3(B.loss)}, close to log ${V} = ${d3(Math.log(V))}. All the structure you saw comes from training.`);
+K.breakIt('brkAway', () => { const R = compute(), far = R.order[R.order.length - 1]; S.moved = [Math.round(R.E[far][0] * 100) / 100 + 0, Math.round(R.E[far][1] * 100) / 100 + 0.2]; }, (A, B) =>
+  `<b>"${VOC[S.sel]}" dragged next to "${VOC[A.order[A.order.length - 1]]}".</b> Its neighbours are now ${B.nn.map(k => `"${VOC[k]}"`).join(', ')}, and it predicts "${VOC[B.pnext.indexOf(Math.max(...B.pnext))]}" next. Where a word sits is what it means to the model.`);
+K.breakIt('brkTiny', () => { S.lr = 0.1; S.moved = null; }, (A, B) =>
+  `<b>η = 0.1.</b> After ${S.ep} epochs the loss is only down to ${d3(B.loss)}, and "${VOC[S.sel]}"'s nearest word is "${VOC[B.nn[0]]}". The points have barely left their random start.`);
+K.start();
+</script>
+</body>
+</html>
