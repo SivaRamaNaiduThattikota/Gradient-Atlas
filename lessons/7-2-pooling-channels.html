@@ -1,0 +1,558 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>7.2 Pooling and channels · Gradient Atlas</title>
+<meta name="description" content="Several filters at once make a stack of feature maps called channels. Pooling shrinks each map by keeping the strongest value in every small block, and the result is flattened for a dense layer.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <a class="brand" href="../index.html">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 5 Q13 34 24 5" fill="none" stroke="#ffc53d" stroke-width="2.2" stroke-linecap="round"/><circle cx="13" cy="15.6" r="3.4" fill="#edeef0"/></svg>
+    Gradient <em>Atlas</em>
+  </a>
+  <a class="crumb" href="../index.html#map">All lessons ›</a>
+</header>
+
+<section class="hero">
+  <div class="kicker">Part 7 · Capstone: CNN and attention</div>
+  <h1>Pooling and <em>channels</em></h1>
+  <p class="lede">One filter finds one kind of pattern. A convolutional layer runs several filters over the same image, and their feature maps stack up into channels, one per pattern. Then pooling shrinks each map: in every 2 × 2 block only the strongest response survives. The maps get smaller and the network stops caring whether a stroke sits exactly here or one pixel over. Finally the stack is flattened into one vector for a dense layer, the same kind of layer you trained in 3.7.</p>
+  <div class="meta">
+    <div><b>Time</b><span>25 min</span></div>
+    <div><b>Level</b><span>After 7.1</span></div>
+    <div class="wide"><b>You will be able to</b><span>follow the shapes from an image to channels, pooled maps and a flat vector, compute max and average pooling, and explain why pooling tolerates small shifts</span></div>
+  </div>
+</section>
+
+<h2>1 · <em>Definition</em></h2>
+<div class="card defn">
+  <p>A convolutional layer with C filters turns one image into C feature maps, one per filter. Stacked, they form an array of shape (C, height, width), and each map is a <b>channel</b>.</p>
+  <p><b>Pooling</b> cuts each channel into P × P blocks and replaces every block by one number: its maximum (<b>max pooling</b>) or its mean (<b>average pooling</b>). A 6 × 6 map with P = 2 becomes 3 × 3. <b>Flattening</b> lines up all C channels into a single vector for a dense layer.</p>
+  <p class="muted"><code>(8, 8) → conv, C filters → (C, 6, 6) → pool P → (C, 6/P, 6/P) → flatten → C · (6/P)²</code></p>
+</div>
+
+<h2>2 · Prerequisite <em>check</em></h2>
+<details><summary>From 7.1: an 8 × 8 image and a 3 × 3 filter with stride 1 and no padding. What size is the map?</summary><div class="ans">(8 − 3)/1 + 1 = 6, so 6 × 6. Every filter in a layer gives a map of that size.</div></details>
+<details><summary>From 4.4: what is the shape of np.zeros((4, 3, 3)).ravel()?</summary><div class="ans">(36,): all 4 × 3 × 3 numbers in one row, channel 0 first. That is the flatten step.</div></details>
+
+<h2>3 · Every <em>symbol</em>, from scratch</h2>
+<div class="symbols">
+  <div class="sym"><div class="glyph">C</div><div><h3>Channels</h3><div class="say">say "channels"</div><p class="muted" style="margin:4px 0 0">How many filters, and so how many feature maps.</p><div class="bi">one measure per map</div></div></div>
+  <div class="sym"><div class="glyph">(C, H, W)</div><div><h3>A stack of maps</h3><div class="say">say "C by H by W"</div><p class="muted" style="margin:4px 0 0">Channels first, then rows, then columns, as PyTorch stores them.</p><div class="bi">several matrix visuals</div></div></div>
+  <div class="sym"><div class="glyph">P</div><div><h3>Pool size</h3><div class="say">say "pool size"</div><p class="muted" style="margin:4px 0 0">Each P × P block becomes one number. Usually stride P too.</p><div class="bi">a coarser grain</div></div></div>
+  <div class="sym"><div class="glyph">max</div><div><h3>Max pooling</h3><div class="say">say "max pooling"</div><p class="muted" style="margin:4px 0 0">Keep the strongest response in each block.</p><div class="bi">MAX per group</div></div></div>
+  <div class="sym"><div class="glyph">mean</div><div><h3>Average pooling</h3><div class="say">say "average pooling"</div><p class="muted" style="margin:4px 0 0">Keep the block's average.</p><div class="bi">AVERAGE per group</div></div></div>
+  <div class="sym"><div class="glyph">ravel</div><div><h3>Flatten</h3><div class="say">say "flatten"</div><p class="muted" style="margin:4px 0 0">Line up every number of the stack into one vector.</p><div class="bi">unpivot to one column</div></div></div>
+</div>
+
+<h2>4 · The <em>lab</em></h2>
+<p class="muted">The digit goes through C filters (vertical, horizontal, diagonal and anti-diagonal edges), giving C channels. Each channel is max-pooled or average-pooled with P × P blocks, and the pooled maps are flattened into one column of numbers on the right. Press › to follow the shapes one step at a time.</p>
+
+<div class="lab lab2">
+  <div class="left card">
+    <p class="sentence" id="sentence" aria-live="polite"></p>
+    <div class="stage"><svg class="plot plane viz big" id="viz" style="--voff:480px;--vasp:2.05" viewBox="0 0 820 400" role="img" aria-label="A digit, its feature maps for several filters, the pooled maps and the flattened vector"></svg></div>
+    <div class="fpick" id="fpick" role="group" aria-label="Pooling type"></div>
+    <div class="lossro mini">
+      <div class="mae"><span>shape after pooling</span><b id="ro1"></b></div>
+      <div class="mae"><span>flat length</span><b id="ro2"></b></div>
+      <div class="mse"><span>channel 0 pooled sum</span><b id="ro3"></b><i id="ro3G"></i></div>
+    </div>
+    <div class="ctrl" style="margin-top:12px">
+      <button class="primary" id="play">Play</button>
+      <button id="prev" aria-label="Previous step">‹</button>
+      <button id="next" aria-label="Next step">›</button>
+      <button id="reset" class="ghost" aria-label="Reset to the starting values">↺ Reset</button>
+      <div class="dots" id="dots"></div>
+    </div>
+    <div class="sliders four" id="sliders" style="margin-top:12px"></div>
+  </div>
+
+  <div class="right"><div class="rin">
+    <div class="math" id="math" aria-label="The shapes and the first pooling block with the current numbers"></div>
+    <div class="stepcard" id="stepCard" aria-live="polite"><div class="sc-h" id="stepHead"></div><div class="sc-b" id="stepBody"></div></div>
+    <details class="allsteps" id="allSteps"><summary>All 8 steps</summary><ol class="steps" id="steps" aria-label="Every step and what it gives"></ol></details>
+    <div class="tools">
+      <div class="tabs" role="tablist">
+        <button role="tab" class="tab-b" data-tab="t-pred" aria-selected="true">Predict</button>
+        <button role="tab" class="tab-b" data-tab="t-nudge" aria-selected="false">Nudge</button>
+        <button role="tab" class="tab-b" data-tab="t-break" aria-selected="false">Break it</button>
+        <button class="i-btn" data-note="n-tools" aria-label="What these tools are for">i</button>
+      </div>
+      <div class="i-note" id="n-tools" hidden>
+        <span class="t">How to use the lab</span>
+        <ul>
+          <li><b>Predict, then reveal:</b> press "Hide the result and guess", read the top-left block of channel 0 and say what pooling keeps, then press Reveal.</li>
+          <li><b>Tap to follow:</b> tap a channel in the math or the table to light up its filter, map, pooled map and its part of the flat vector.</li>
+          <li><b>Nudge:</b> add 0.1 to the bias and see how channel 0's pooled sum moves.</li>
+          <li><b>Break it:</b> "Shift one pixel" moves the digit, "Average pooling" swaps the rule, "One channel" keeps a single filter. Undo restores your values.</li>
+          <li><b>Ghost trail:</b> after a change, "was …" shows the old pooled sum.</li>
+        </ul>
+      </div>
+      <div class="tab-p" id="t-pred" role="tabpanel">
+        <p class="muted">Pick a digit, pool size and type, then hide the result and work out the first pooled value of channel 0.</p>
+        <div class="tool-row" id="predIdle"><button class="ghost" id="predStart">Hide the result and guess</button></div>
+        <div class="tool-row" id="predAsk" hidden>
+          <label for="guess" class="muted">pooled[0, 0, 0]</label>
+          <input class="numin wide" id="guess" type="number" step="0.01" placeholder="0.00">
+          <button class="primary" id="predReveal">Reveal</button>
+        </div>
+        <p class="live" id="predOut" aria-live="polite"></p>
+      </div>
+      <div class="tab-p" id="t-nudge" role="tabpanel" hidden>
+        <p class="muted">Add 0.1 to the shared bias and measure the change in channel 0's pooled sum.</p>
+        <div class="tool-row"><button class="primary" id="nudgeGo">Nudge b +0.1</button><button class="ghost" id="nudgeUndo" hidden>↺ Undo nudge</button></div>
+        <div class="nudge-out" id="nudgeOut" aria-live="polite"></div>
+      </div>
+      <div class="tab-p" id="t-break" role="tabpanel" hidden>
+        <p class="muted">Change one thing.</p>
+        <div class="tool-row">
+          <button class="ghost brk" id="brkShift">Shift one pixel</button>
+          <button class="ghost brk" id="brkAvg">Average pooling</button>
+          <button class="ghost brk" id="brkOne">One channel</button>
+          <button class="ghost" id="brkUndo" hidden>Undo</button>
+        </div>
+        <p class="live" id="brkOut" aria-live="polite"></p>
+      </div>
+    </div>
+    <div class="editor" id="editor">
+      <div class="bar"><span class="tab">pool.py</span><span class="sp"></span><button id="edit">Edit</button><button class="i-btn" data-note="n-code" aria-label="About this code">i</button></div>
+      <div class="i-note" id="n-code" hidden>
+        <span class="t">Reading this code</span>
+        <ul>
+          <li><b>ks</b> holds all C filters in one (C, 3, 3) array, and <b>maps</b> one feature map per filter: shape (C, 6, 6).</li>
+          <li><b>reshape(C, n, P, n, P)</b> splits each map into an n × n grid of P × P blocks. <b>.max(axis=(2, 4))</b> takes each block's maximum, .mean its average.</li>
+          <li><b>pooled.ravel()</b> flattens the stack, channel 0 first, then row by row.</li>
+        </ul>
+      </div>
+      <pre id="code"></pre>
+      <textarea id="area" hidden spellcheck="false" autocapitalize="off" aria-label="Edit the Python code"></textarea>
+    </div>
+    <div class="term">
+      <div class="bar"><span>Terminal</span><span class="sp"></span><button id="runpy">Run in real Python</button><button class="i-btn" data-note="n-py" aria-label="How the real Python works">i</button></div>
+      <div class="i-note" id="n-py" hidden>
+        <span class="t">How "Run in real Python" works</span>
+        <ul>
+          <li><b>Pyodide is Python compiled to WebAssembly</b>, running inside the page with NumPy.</li>
+          <li><b>It runs the exact code in the editor</b> and compares the output with the terminal line by line.</li>
+        </ul>
+        <p><b>Checked before publishing too:</b> the build runs this code for the starting values and 30 random settings.</p>
+      </div>
+      <pre id="term"></pre>
+      <div class="check" id="check">Numbers above are computed live. Press "Run in real Python" to check them yourself.</div>
+    </div>
+    <div class="card">
+      <h3 style="display:flex;justify-content:space-between;align-items:center">Channel by channel <button class="i-btn" data-note="n-tbl" aria-label="About the table">i</button></h3>
+      <div class="i-note" id="n-tbl" hidden>
+        <span class="t">Why a table?</span>
+        <p>One row per channel: its filter, its strongest response, and the total of its pooled map. Each channel's numbers end up as one slice of the flat vector.</p>
+      </div>
+      <div class="tblwrap"><table id="tbl"></table></div>
+    </div>
+  </div></div>
+</div>
+
+<h2>5 · See the math: pooling forgives small <em>shifts</em></h2>
+<p>Move the digit a pixel or two to the right. The feature map moves with it, so cell by cell it now looks quite different from before. After max pooling, a stroke that moves inside the same block gives the same maximum, so the pooled map changes much less. The cosine similarity of 4.2 measures it: 1 means the same pattern, lower means more different. Over all 60 digits, a one-pixel shift leaves the maps at a cosine of about 0.52 with their old selves, and the 2 × 2 pooled maps at about 0.80. Play shifts the digit from 0 to 2 pixels.</p>
+<div class="card slope">
+  <p class="sentence" id="sSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="shiftv" viewBox="0 0 400 300" role="img" aria-label="A shifted digit, its feature map and its pooled map, with the unchanged cells marked"></svg>
+  <div class="sliders two" id="sliders2"></div>
+  <div class="vplay-row"><button class="primary vplay" id="sPlay">▶ Play: shift the digit</button><button class="vstep" data-for="sPlay" data-dir="-1" aria-label="Step back">‹</button><button class="vstep" data-for="sPlay" data-dir="1" aria-label="Step forward">›</button><button class="ghost reset2" aria-label="Reset to the starting values">↺ Reset</button></div>
+  <div style="margin-top:12px"><button class="i-btn" data-note="n-shift" aria-label="The price of pooling">i</button> <span class="muted" style="font-size:calc(14px * var(--ts))">What does pooling throw away?</span></div>
+  <div class="i-note" id="n-shift" hidden>
+    <span class="t">Exact position</span>
+    <p>Max pooling keeps "this pattern is somewhere in this block" and drops where exactly. For recognising a digit that is a good trade: small wobbles in handwriting stop mattering. For tasks that need exact positions, such as outlining objects, networks pool less or use strided convolutions and later upsample again.</p>
+  </div>
+</div>
+
+<h2>6 · Theory, in <em>depth</em></h2>
+<p class="muted">Open any card for the full story. Every number in them is computed from your sliders.</p>
+<div class="th-bar"><button class="ghost xall" data-scope="th72">Expand all</button></div>
+<div class="theory" id="th72">
+<details class="th"><summary><b>Channels: one map per pattern</b><span>C filters, C maps</span></summary>
+<div class="thb">
+<p>Each filter answers a different question about every patch: is there a vertical edge, a horizontal edge, a diagonal? Stacking the answers gives an image with C numbers per position instead of one brightness. Here: <span class="mono" id="th-shape"></span>.</p>
+</div></details>
+<details class="th"><summary><b>Filters span all input channels</b><span>The second conv layer</span></summary>
+<div class="thb">
+<p>A colour image already has 3 channels (red, green, blue), and a second conv layer gets the C channels of the first. A filter then has shape (C_in, 3, 3): it looks at a 3 × 3 patch in every input channel and adds all C_in × 9 products. A layer with C_out such filters has C_out × C_in × 9 weights. This is how later layers combine edges into corners, loops and strokes.</p>
+</div></details>
+<details class="th"><summary><b>Max or average</b><span>Two pooling rules</span></summary>
+<div class="thb">
+<p>Max pooling asks "is the pattern anywhere in this block?", and keeps the strongest answer. Average pooling asks "how much of it is in the block?", and smooths. Here the top-left block of channel 0 gives <span class="mono" id="th-blk"></span>. Most image classifiers use max pooling inside and a global average pool at the very end.</p>
+</div></details>
+<details class="th"><summary><b>Pooling has no weights</b><span>And its gradient is simple</span></summary>
+<div class="thb">
+<p>Pooling learns nothing. In backprop, max pooling sends each block's gradient only to the cell that was the maximum, and 0 to the others. Average pooling splits it equally, 1/P² to each cell. So it shrinks the maps for free.</p>
+</div></details>
+<details class="th"><summary><b>Flatten and hand over</b><span>Into the dense layer</span></summary>
+<div class="thb">
+<p>After the last pooling, the (C, n, n) stack is flattened into C · n² numbers, here <span class="mono" id="th-flat"></span>, and a dense layer with softmax (Part 5) turns them into class probabilities. That is a complete small CNN, which 7.3 trains.</p>
+</div></details>
+<details class="th"><summary><b>Why the maps get smaller and deeper</b><span>The usual CNN shape</span></summary>
+<div class="thb">
+<p>Typical CNNs alternate convolution and pooling: each pooling halves the width and height, and each conv block adds channels. A 224 × 224 × 3 photo might end as a 7 × 7 × 512 stack: less "where", much more "what". Each cell of a deep map sees a large region of the original image, its receptive field.</p>
+</div></details>
+</div>
+
+<h2>7 · Step by step, in <em>words</em></h2>
+<ol id="walk" class="walk"></ol>
+
+<h2>8 · The Power BI / SQL <em>bridge</em></h2>
+<p>Pooling is a GROUP BY on a coarser grid: integer-divide the row and column by P and take the MAX or AVG of each group, separately for every channel.</p>
+<div class="bridge">
+  <pre><span class="c">-- SQL: max pooling as a GROUP BY</span>
+SELECT channel, row_idx / <span id="sqlp"></span> AS pi, col_idx / <span id="sqlp2"></span> AS pj,
+       <span id="sqlf"></span>(value) AS pooled
+FROM feature_maps
+GROUP BY channel, row_idx / <span id="sqlp3"></span>, col_idx / <span id="sqlp4"></span>;</pre>
+  <pre><span class="c">-- DAX: the same with a coarser grouping column</span>
+Pooled = CALCULATE ( MAX ( Maps[value] ), ALLEXCEPT ( Maps, Maps[channel], Maps[block] ) )</pre>
+</div>
+<p class="muted" style="margin-top:10px">Channel 0's pooled sum is <b class="mono" id="bridgez"></b>, the same as the terminal.</p>
+
+<h2>9 · Common <em>mistakes</em></h2>
+<ul class="tight">
+  <li><b>Mixing up channel order</b>: PyTorch uses (C, H, W), Keras by default (H, W, C).</li>
+  <li><b>Getting the flat length wrong</b> for the first dense layer. Compute C · H · W after the last pooling.</li>
+  <li><b>Pooling when the map's size is not a multiple of P</b>: the leftover rows and columns are silently dropped.</li>
+</ul>
+
+<h2>10 · Where this shows up in <em>ML</em></h2>
+<ul class="tight">
+  <li><b>Classic CNNs</b> (LeNet, VGG, ResNet) alternate convolutions and pooling.</li>
+  <li><b>Global average pooling</b> turns each final channel into one number before the classifier.</li>
+  <li><b>Embeddings from CNNs</b>: the pooled vector before the classifier is used for image search, just like the embeddings of 4.2.</li>
+</ul>
+
+<h2>11 · Practice <em>problems</em></h2>
+<div id="probs"></div>
+
+<h2>12 · Interview <em>questions</em></h2>
+<details><summary>What does a pooling layer do, and why is it used?</summary><div class="ans">It summarises each small block of a feature map, usually 2 × 2 with stride 2, by its maximum or average, separately per channel. It has no weights. It halves the width and height, which cuts computation and memory in later layers and lets each later cell see a larger region of the input. Max pooling also makes the output tolerant to small shifts of a feature inside a block. The cost is exact positional detail, which is why tasks such as segmentation pool less or recover resolution later.</div></details>
+<details><summary>A conv layer has 32 input channels, 64 filters of size 3 × 3, and biases. How many parameters does it have?</summary><div class="ans">Each filter has 32 × 3 × 3 = 288 weights plus 1 bias, so 289. With 64 filters: 64 × 289 = 18,496. The image size does not matter, because the same weights are used at every position.</div></details>
+
+<h2>13 · <em>Recap</em></h2>
+<ul class="tight">
+  <li>C filters give C channels: a (C, H, W) stack of feature maps.</li>
+  <li>Pooling shrinks each channel block by block (max or mean) and forgives small shifts.</li>
+  <li>Flatten the stack and a dense layer can classify it. Next: train such a CNN on the digits and race it against the MLP.</li>
+</ul>
+
+<nav class="lnav" id="lnav" aria-label="Lesson navigation"></nav>
+</div>
+
+<script src="../roadmap.js"></script>
+<script src="../assets/lab.js"></script>
+<script>
+const PX = "aafnjbaaaanpkpfaadpcaliaaemaaiiaafiaajiaaelabmhaacofkmaaaagnkaaaaaamnfaaaaalqjaaaadpqgaaahpqqcaaaabqqdaaaabqqgaaaabqqgaaaaalqkaaaaaepmaaaadqpoaaaainiqaaaabgplaaabinpbaaajqqfaaaadnqqlfaaaadlqjaaahpnbaaaingpeaaacbnnaaaaacplbaaaaabmmbaaaaabkiaaaiefojaaahnnjaaaaablaaaaaahiaaaaabngccaaahpajiaafqkaqgaaepqnqbaaaadpkaaaaacqeaaaamkaaaaaaoqqoaaaanqpkbaaalqqhaaaaaehqhaaaaaeqjaaafemqeaaajqqkaaaaamnaaaaafqiaaaaanqdaaaaaonaaaaaapmhcaaaanqnqdaaahqlpiaaabjpldaaahinqpbaahhelmaaaaainbaaeiippgaaclppeaaaaaqfaaaaajpbaaaaanfaaaaaajoibaaaamoomaaaajkapeaaadqmocaaaeqqcaaadqikncaabpbdqiaaalqplbaaalmaaaaacqqqnaaadqmkoaaabqbmpaaaanqjpcaaaadajlaaaaajpeaaajmndaaaabjplaaaalqiogaacqkajjaabqeaiiaaeqeaiiaabqfbldaaammkkaaaabkndaaaaaaonbaaaafqqcaaaaoqmaaabkqqmaaadmoqjaaaaafqpaaaaaeqoaaaaabnqbaaafmbaaaaapohaaaaanbmaaaackaoaaaaacaqbaaaaagpaaaaajqpjicaadlinmeacjpojdaaenijqiaaaagopdaaaalocaaaaacplaaaaaacpeaabfgnqgaacmmnlaaaaaipbaaaabonbbaaakpdplaahqhbqiaajqnoqfaabkpqoaaaaabqkaaaaakpeaaafmnqqcaalqpieaaaiolbaaaaiqqoaaaabggqaaaaaafqdaaabfpnaaaaepqcaaaaaaipbaaaaamoaaaaadqhaaaaagqcaaaaahqqnfaaapqjjoaaadojcqcaaahpqlaaabipkaaadnpooaaafkakmaaaadfpkcaaaqqqqmaabimoidaaaaknaaaaaaljaaaaakhnjaaaajkmpcaaaelklaaaabqkbaaaamneaaaaambmaaaabkcoaaaaalofaaaaagoeaaaaalqkaaaaaioqcaaaabmmlaaaaaaaldaaaaaaflaaabeehqcaahqqnlbaadnlhaaaalqqqcaaeqjbocaaeqaaqcaaaqbamiaaapjangaaajojobaaacmneaaaaacqqcaaaaeqqcaabemqmaaahqqqmaaaadkqoaaaaaiqmaaaaagqqcaaaacmpeaaaiqfaaaabnlqaaaaakandaaaadbqbaaaaajmaaaaadpfaaaaaopiidaaahmmmnbabimpoeaadliimmaaaaacnhaaaacpmbaaaaanfaaaaaajnaaaahiopaaaaoplcaaaaaamcaaaaagobaaaaeqhiaaaanjaqgaagqklqaaaafknqaaaaaagqaaaaaamiaaaamiihaaadqqlhaaacobaaaaafofaaaaacpqjaaaaaacqcaaaaeiqeaaaalojaaaaabnodaaaaiqncaaacqqdaaaadqmbaaaafqofaaaadqqqqgaaboqqqmaaadmpohaaaaioocaaaagkplaaaaaaokaacilmqiaaiqqqqhaaaaalpbaaaajqhaaaaamnbaaaakleaaaaakpnnbaaailaoeaaaanpnaaablqqaaaabpdjkaaaaogpkaaaaiohbaaaajnhaaaaamqqcaaaamnqgaaaagqqoaaaaaacqdaaaaaajkaaadhmoqcaahmmmlaaakoldaaaeqngobaaeqcalhaaiqaakfaaiqaaoeaaiqabqbaaeqblpaaaalqmdaaaacniaaaaagqqgaaaafpnlaaaaahqpaaaaaaaodaaaaaahlaaaadeeqcaacpnoncacnqqqlaafqkfebaagqhdaaaajqqqgaaadielpaaaaabmpaaaaenqgaaacqpiaaaagnfiibaaiqqqqgaagqjgeaaagqqpfaaaaefpmaaaaadqjaaabinpdaaaeqpdaaaaaafocaaaabnlaaaaafqcaaaaagpfaaaabpqplbaacnobmjaaaeqhnjaaaafqpdaadpiigaaaeqqqncaadqjcaaaacqqpdaaaahgmjaaaaabokaaaafopcaaabpobaaaaagokcaaaappnpdaacqkanjaabqfamfaaaqdangaabpfgnbaaaqlokaaaahqlbaaaankbaaaafqohaaaaeqioaaaacoqqgaaaabejnbaaaaaangaaafifjoaaannpqnaaahhnqeaaanngmhaaakeklbaaaiqkaaaadoqaaaaaiilfaaaaekjiaaaablqgaaaabjqnhaaahoekmaaagpjqlaaaajlhoaaaaaaapcaaaaaalgaadnifofaaajonkbaaalkmeaaaamnjqbaaahnlqaaaabqoeaaaakqnaaaaaohmhaaaeoemnaaablomeaaaaajpbaaaaeqmaaaaapocldaaeqjeqkaajqlnqcaaajqqoaaaaaiqgaaaaajqcaaaaaamfaaaaacqmaaaabmqlaaacmqqkaaaglfpgaaaaabqjaaaaacqlaaaaadqiaaaaajpmaaaaehhoaaaaaaandaaejiknbaaeqpqqgaaaaaodaaaaajmaaaaaalhaaaaajqqqfaabokiqiaaaaahqdaadilpqlaaiqqpldaaacqhaaaaaiqbaaaaankaaaaaajqngaaaagfqqaaaaaipfaaaaafodaaaaaajpcaaaaaalmaaaeilpmaaalomiaaabpeaaaaacqqqocaagqliidaafqlfaaaaaloobaaaaafqhaaaagqqeaaaaooeaaaaaabljaaaaahqnaaaaeoqjaaakqlqiaaaaadqgaaaaadqiaaaaafqkaaaaacogaaaacpndaaaakplpaaadqgakaaaeqiadiaaiodaeiaadpbadhaaaolgofaaaempgaaaabpnbaaaahqoiaaaimjcncaahjbaggaafjaadjaaapcaimaaajpnqgaaaanoiaaaaafomcaaahpioeaaagcdnbaaaabneaaaabljaaaaiqnaaaaafoqlcaaaaagmndaaaadpkbaaaalkqeaaaambpgaaaadepeaaaagpgaaaepqjaaaaanqpjdaaaaejohaaadmqqgaaaklhqlaaaaacokaaflijqdaajqqqqjaabejqgaaaaaloaaaaaeqfaaaaaeiqfaaaajqilaaaafkancaaaanepcaaaajqiaaaaipofaaaaqfoeaaaagqmbaaaaaboodaaaaklniaaaahaniaaaaahpbaaeimpeaaagqqgaaaaacmmecaaaabnqfaaacopfaaaakqqpbaadqkkqeaafqaaogaafqgamhaabpnengaaalqqpaaaaclneaaaaaamnbaaaaiqpcaaakqqmaaaeqqqnaaaeheqgaaaaabqiaaaaabqiaaaaaammaaaaabjlaaaaanqqaaaaamhoaaaaaaohaaaafmmaaaahqqgaaaaejnqleaaaaajndaaaaknbaaablmhaaaacqmaaaaaeqlaaaaaeqpieaaaeqqnqgaaahqhnoaaaahppfaabkplbaaadiilmaaaaafopbaaaalpcaaaaaepcaaaaaamkaaaadekqbaaanqpkaa";
+const { py, show, r1, tok: T } = GA;
+const FILTERS = [
+  { name: 'vertical edge', k: [[-1, 0, 1], [-1, 0, 1], [-1, 0, 1]] },
+  { name: 'horizontal edge', k: [[-1, -1, -1], [0, 0, 0], [1, 1, 1]] },
+  { name: 'diagonal', k: [[0, 1, 1], [-1, 0, 1], [-1, -1, 0]] },
+  { name: 'anti-diagonal', k: [[1, 1, 0], [1, 0, -1], [0, -1, -1]] },
+];
+const START = { b: -0.5, sel: 0, P: 2, C: 4, pool: 'max', shift: 0 };
+const S = { ...START };
+const KEYS = Object.keys(START);
+const CH = ['#ffc53d', '#70b8ff', '#71d083', '#d19dff'], CW = '#edeef0', CR = '#e5484d';
+const d2 = v => show(v, 2), d4 = v => show(v, 4);
+const seqsum = a => {
+  if (a.length < 8) { let r = a[0]; for (let i = 1; i < a.length; i++) r += a[i]; return r; }
+  const r = a.slice(0, 8), m = a.length - (a.length % 8); let i = 8;
+  for (; i < m; i += 8) for (let j = 0; j < 8; j++) r[j] += a[i + j];
+  let res = ((r[0] + r[1]) + (r[2] + r[3])) + ((r[4] + r[5]) + (r[6] + r[7]));
+  for (; i < a.length; i++) res += a[i];
+  return res;
+};
+function image(sel = S.sel, shift = S.shift) {
+  const base = Array.from({ length: 8 }, (_, i) => Array.from({ length: 8 }, (_, j) => (PX.charCodeAt(sel * 64 + i * 8 + j) - 97) / 16));
+  return base.map(r => r.map((_, j) => (j - shift >= 0 ? r[j - shift] : 0)));   // shifted right, zeros come in on the left
+}
+function run(img, P = S.P, C = S.C, pool = S.pool, b = S.b) {
+  const maps = FILTERS.slice(0, C).map(f => Array.from({ length: 6 }, (_, i) => Array.from({ length: 6 }, (_, j) => {
+    const a = []; for (let u = 0; u < 3; u++) for (let v = 0; v < 3; v++) a.push(img[i + u][j + v] * f.k[u][v]);
+    return Math.max(0, seqsum(a) + b);
+  })));
+  const n = Math.floor(6 / P);
+  const pooled = maps.map(m => Array.from({ length: n }, (_, i) => Array.from({ length: n }, (_, j) => {
+    if (pool === 'max') { let mx = -Infinity; for (let a = 0; a < P; a++) for (let c = 0; c < P; c++) mx = Math.max(mx, m[i * P + a][j * P + c]); return mx; }
+    let r = 0; for (let a = 0; a < P; a++) { let t = m[i * P + a][j * P]; for (let c = 1; c < P; c++) t += m[i * P + a][j * P + c]; r = a ? r + t : t; }   // numpy: each row of the block, then the rows
+    return r / (P * P);
+  })));
+  return { maps, pooled, n, flat: pooled.flat(2) };
+}
+function compute() {
+  const img = image(), R = run(img);
+  return { img, ...R, sums: R.pooled.map(p => seqsum(p.flat())), maxs: R.maps.map(m => Math.max(...m.flat())) };
+}
+const LAST = 7;
+const kNow = () => (K.live() ? S.step : LAST);
+
+// ---------- the picture ----------
+const svg = document.getElementById('viz');
+const f1 = v => v.toFixed(1);
+const pop = (st, i = 0) => (S.fresh === st ? ` class="pop" style="animation-delay:${i * 80}ms"` : '');
+const gray = v => `rgb(${Math.round(13 + v * 224)},${Math.round(21 + v * 217)},${Math.round(32 + v * 208)})`;
+function grid(m, x0, y0, cs, col, mx, op = 1) {
+  let h = ''; m.forEach((r, i) => r.forEach((v, j) => { h += `<rect x="${f1(x0 + j * cs)}" y="${f1(y0 + i * cs)}" width="${f1(cs - 1)}" height="${f1(cs - 1)}" fill="${v > 0 ? col : '#161b22'}" opacity="${f1(op * (v > 0 ? 0.15 + 0.85 * Math.min(1, v / mx) : 1))}"/>`; }));
+  return h;
+}
+function draw(R) {
+  const H = S.predicting, s = kNow(), F = S.focus, fi = F === null ? null : +F, C = S.C, n = R.n;
+  const g = S.ghost && !H && !K.live() && S.ghost.sum !== R.sums[0] ? S.ghost : null;
+  const mx = Math.max(1e-9, ...R.maxs), on = c => fi === null || fi === c;
+  let h = `<text class="lab-t" x="12" y="24">image${S.shift ? ' (shifted 1 px)' : ''}</text>`;
+  R.img.forEach((r, i) => r.forEach((v, j) => { h += `<rect x="${12 + j * 20}" y="${40 + i * 20}" width="19" height="19" fill="${gray(v)}"/>`; }));
+  h += `<text class="tk" x="12" y="${40 + 8 * 20 + 18}">(8, 8)</text>`;
+  // filters
+  if (s >= 1) FILTERS.slice(0, C).forEach((f, c) => { const x0 = 12 + c * 44, y0 = 236; h += `<g${pop(1, c)} opacity="${on(c) ? 1 : 0.3}">`; f.k.forEach((r, u) => r.forEach((v, w) => { h += `<rect x="${x0 + w * 12}" y="${y0 + u * 12}" width="11" height="11" fill="${v > 0 ? CH[c] : v < 0 ? '#3a3f45' : '#161b22'}"/>`; })); h += `</g>`; });
+  if (s >= 1) h += `<text class="tk" x="12" y="290">${C} filter${C > 1 ? 's' : ''}, 3 × 3</text>`;
+  // channel maps, stacked in a 2 × 2 grid
+  const MX0 = 210, cs = 13;
+  h += `<text class="lab-t" x="${MX0}" y="24">${s >= 2 ? `${C} channel${C > 1 ? 's' : ''}` : 'channels'}</text>`;
+  for (let c = 0; c < C; c++) {
+    const x0 = MX0 + (c % 2) * 92, y0 = 40 + Math.floor(c / 2) * 100;
+    h += `<text class="tk" x="${x0}" y="${y0 + 90}" style="fill:${CH[c]}" opacity="${on(c) ? 1 : 0.3}">${FILTERS[c].name.split(' ')[0]}</text>`;
+    if (s >= 2) h += `<g${pop(2, c)}>${grid(R.maps[c], x0, y0, cs, CH[c], mx, on(c) ? 1 : 0.3)}</g>`;
+    else h += `<rect x="${x0}" y="${y0}" width="${6 * cs}" height="${6 * cs}" fill="none" stroke="#26292e" stroke-dasharray="3 4"/>`;
+  }
+  if (s >= 3) h += `<text${pop(3)} class="tk" x="${MX0}" y="${40 + 2 * 100 + 6}" style="fill:${CW}">stack: (${C}, 6, 6)</text>`;
+  if (s === 4 || (s >= 4 && fi !== null)) { const P = S.P; h += `<rect x="${MX0 - 1.5}" y="${40 - 1.5}" width="${P * cs + 2}" height="${P * cs + 2}" fill="none" stroke="${CW}" stroke-width="2.5"/>`; }
+  // pooled maps
+  const PX0 = 430, ps = Math.min(22, 60 / n);
+  h += `<text class="lab-t" x="${PX0}" y="24">${S.pool} pool ${S.P}×${S.P}</text>`;
+  for (let c = 0; c < C; c++) {
+    const x0 = PX0 + (c % 2) * 80, y0 = 40 + Math.floor(c / 2) * 100;
+    if (s >= 5 && !H) h += `<g${pop(5, c)}>${grid(R.pooled[c], x0, y0, ps, CH[c], mx, on(c) ? 1 : 0.3)}</g>`;
+    else if (s === 4 && c === 0 && !H) h += `<rect${pop(4)} x="${x0}" y="${y0}" width="${ps - 1}" height="${ps - 1}" fill="${CH[0]}" opacity="${0.15 + 0.85 * Math.min(1, R.pooled[0][0][0] / mx)}"/><text class="elab" x="${x0 + ps + 8}" y="${y0 + 15}" style="fill:${CW}">${d2(R.pooled[0][0][0])}</text>`;
+    else h += `<rect x="${x0}" y="${y0}" width="${n * ps}" height="${n * ps}" fill="none" stroke="#26292e" stroke-dasharray="3 4"/>`;
+  }
+  if (s >= 5) h += `<text class="tk" x="${PX0}" y="${40 + 2 * 100 + 6}" style="fill:${CW}">(${C}, ${n}, ${n})</text>`;
+  // the flat vector
+  const FX = 660, L = R.flat.length, fh = Math.min(10, 330 / L);
+  h += `<text class="lab-t" x="${FX - 10}" y="24">flat</text>`;
+  if (s >= 6 && !H) {
+    R.flat.forEach((v, q) => { const c = Math.floor(q / (n * n)); h += `<rect${pop(6)} x="${FX}" y="${f1(40 + q * fh)}" width="40" height="${f1(Math.max(1, fh - 1))}" fill="${v > 0 ? CH[c] : '#161b22'}" opacity="${f1((on(c) ? 1 : 0.3) * (v > 0 ? 0.2 + 0.8 * Math.min(1, v / mx) : 1))}"/>`; });
+    h += `<text class="tk" x="${FX + 48}" y="${40 + L * fh / 2}">${L} numbers</text><text class="tk" x="${FX + 48}" y="${40 + L * fh / 2 + 18}">→ dense layer</text>`;
+  }
+  if (s === 7 && !H) h += `<text${pop(7)} class="tk" x="210" y="380" style="fill:${CW}">(8, 8) → (${C}, 6, 6) → (${C}, ${n}, ${n}) → (${L},)</text>`;
+  svg.innerHTML = h;
+  document.getElementById('ro1').textContent = `(${C}, ${n}, ${n})`;
+  document.getElementById('ro2').textContent = String(L);
+  document.getElementById('ro3').textContent = K.hide(5) ? '?' : d4(R.sums[0]);
+  const gEl = document.getElementById('ro3G'), gt = g ? 'was ' + d4(g.sum) : '';
+  gEl.textContent = gt; gEl.classList.remove('ghost-t'); void gEl.offsetWidth; if (gt) gEl.classList.add('ghost-t');
+  for (const btn of document.querySelectorAll('#fpick [data-pick]')) btn.setAttribute('aria-pressed', String(btn.dataset.pick === S.pool));
+  renderMath(R); renderTable(R); renderWalk(R); renderShift(); renderProblems(); renderTheory(R);
+  for (const sl of sliders) sl.sync();
+}
+
+function renderMath(R) {
+  const q = (st, v) => (K.hide(st) ? '?' : v), P = S.P, blk = []; for (let a = 0; a < P; a++) for (let c = 0; c < P; c++) blk.push(d2(R.maps[0][a][c]));
+  const tap = c => `<span class="tm tap" data-f="${c}" role="button" tabindex="0" style="color:${CH[c]}">${FILTERS[c].name.split(' ')[0]}</span>`;
+  document.getElementById('math').innerHTML = `<div class="cap"><span>The math · step ${kNow() + 1} of 8</span><span>(${S.C}, 6, 6) → (${S.C}, ${R.n}, ${R.n})</span></div>` +
+    `<div class="row">channels: ${FILTERS.slice(0, S.C).map((_, c) => tap(c)).join(', ')}</div>` +
+    `<div class="row">channel 0, top-left block: ${q(2, blk.join(', '))}</div>` +
+    `<div class="row">${S.pool} of the block → ${q(4, d4(R.pooled[0][0][0]))},  flat length ${S.C} × ${R.n} × ${R.n} = ${R.flat.length}</div>` +
+    `<div class="row res">channel 0 pooled sum = <span class="tm hl" id="mathz">${q(5, d4(R.sums[0]))}</span></div>`;
+}
+function sentence(R) {
+  const n = v => `<span class="n">${v}</span>`, F = S.focus;
+  if (S.predicting) return `Your turn: channel 0's top-left ${n(`${S.P} × ${S.P}`)} block, ${n(S.pool)} pooling. What is <mark>pooled[0, 0, 0]</mark>?`;
+  if (F !== null) { const c = +F; return `<mark>Channel ${c}</mark>, ${FILTERS[c].name}: strongest response ${n(d4(R.maxs[c]))}, pooled map adds up to ${n(d4(R.sums[c]))}.`; }
+  if (K.live()) {
+    const st = S.step;
+    const m = [`One digit, 8 × 8 pixels.`, `${n(S.C)} different <mark>filters</mark>, each looking for its own kind of edge.`, `Each filter makes its own feature map: ${n(S.C)} <mark>channels</mark>.`, `Stacked, they form one array of shape ${n(`(${S.C}, 6, 6)`)}.`, `<mark>Pooling</mark>: the top-left ${S.P} × ${S.P} block of channel 0 becomes its ${S.pool}, ${n(d4(R.pooled[0][0][0]))}.`, `Every block of every channel: ${n(`(${S.C}, ${R.n}, ${R.n})`)}, ${S.P * S.P} times fewer numbers.`, `<mark>Flatten</mark>: ${n(R.flat.length)} numbers in one vector, ready for a dense layer.`];
+    if (st <= 6) return m[st];
+  }
+  return `(8, 8) → (${S.C}, 6, 6) → (${S.C}, ${R.n}, ${R.n}) → ${n(R.flat.length)} numbers. The ${S.C} channels keep ${S.C} kinds of <mark>evidence</mark>, the pooling keeps where only roughly.`;
+}
+const STEPS = [
+  ['The image', 'One 8 × 8 digit.', R => [['(8, 8)', '']]],
+  ['The filters', () => `${S.C} filters of 3 × 3.`, R => FILTERS.slice(0, S.C).map((f, c) => [f.name.split(' ')[0], ''])],
+  ['Channels', 'Each filter makes a 6 × 6 feature map, as in 7.1.', R => [[`ch 0 max ${d4(R.maxs[0])}`, 'pos']]],
+  ['Stack', 'One array with a channel axis first.', R => [[`(${S.C}, 6, 6)`, 'big']]],
+  ['Pool one block', () => `The top-left ${S.P} × ${S.P} block of channel 0 becomes its ${S.pool}.`, R => [[`${d4(R.pooled[0][0][0])}`, 'big']]],
+  ['Pool everything', 'Every block of every channel.', R => [[`(${S.C}, ${R.n}, ${R.n})`, 'big'], [`ch 0 sum ${d4(R.sums[0])}`, 'pos']]],
+  ['Flatten', 'Line up all channels, channel 0 first.', R => [[`${R.flat.length} numbers`, 'big']]],
+  ['The shapes', 'From an image to a vector a dense layer can use.', R => [[`(8,8) → (${S.C},6,6) → (${S.C},${R.n},${R.n}) → ${R.flat.length}`, 'big']]],
+];
+
+// ---------- code + terminal ----------
+const num = (v, dg = 1) => T(v < 0 ? 'nu neg' : 'nu', v.toFixed(dg));
+function codeLines() {
+  const ints = Array.from({ length: 64 }, (_, j) => PX.charCodeAt(S.sel * 64 + j) - 97), rows = Array.from({ length: 8 }, (_, i) => ints.slice(i * 8, i * 8 + 8).map(v => String(v).padStart(2)).join(', '));
+  const fl = FILTERS.map(f => `[${f.k.map(r => `[${r.join(', ')}]`).join(', ')}]`);
+  return [
+    [T('k', 'import'), T('', ' numpy '), T('k', 'as'), T('', ' np')],
+    [],
+    [T('', 'img = np.'), T('f', 'array'), T('', '([')],
+    ...rows.map(r => [T('', `    [${r}],`)]),
+    [T('', ']) / '), T('nu', '16')],
+    ...(S.shift ? [[T('', 'img = np.pad(img, (('), T('nu', '0'), T('', ', '), T('nu', '0'), T('', '), ('), T('nu', '1'), T('', ', '), T('nu', '0'), T('', ')))[:, :'), T('nu', '8'), T('', ']'), T('c', '  # every pixel one to the right')]] : []),
+    [T('', 'ks = np.'), T('f', 'array'), T('', '([')],
+    ...fl.map((f, c) => [T('', `    ${f},`), T('c', `  # ${FILTERS[c].name}`)]),
+    [T('', '])[:'), T('nu', String(S.C)), T('', ']'), T('c', `  # the first ${S.C} filters: shape (${S.C}, 3, 3)`)],
+    [T('', 'b, P, C = '), num(S.b), T('', ', '), T('nu', String(S.P)), T('', ', '), T('nu', String(S.C))],
+    [],
+    [T('', 'maps = np.zeros((C, '), T('nu', '6'), T('', ', '), T('nu', '6'), T('', '))')],
+    [T('k', 'for'), T('', ' c '), T('k', 'in'), T('f', ' range'), T('', '(C):'), T('c', '  # one feature map per filter')],
+    [T('', '    '), T('k', 'for'), T('', ' i '), T('k', 'in'), T('f', ' range'), T('', '('), T('nu', '6'), T('', '):')],
+    [T('', '        '), T('k', 'for'), T('', ' j '), T('k', 'in'), T('f', ' range'), T('', '('), T('nu', '6'), T('', '):')],
+    [T('', '            maps[c, i, j] = (img[i:i + '), T('nu', '3'), T('', ', j:j + '), T('nu', '3'), T('', '] * ks[c]).sum() + b')],
+    [T('', 'maps = np.maximum('), T('nu', '0'), T('', ', maps)')],
+    [T('', 'n = '), T('nu', '6'), T('', ' // P')],
+    [T('', 'blocks = maps[:, :n * P, :n * P].reshape(C, n, P, n, P)'), T('c', '  # n x n blocks of P x P')],
+    [T('', `pooled = blocks.${S.pool === 'max' ? 'max' : 'mean'}(axis=(`), T('nu', '2'), T('', ', '), T('nu', '4'), T('', '))'), T('c', `  # ${S.pool} pooling`)],
+    [T('', 'flat = pooled.ravel()')],
+    [T('f', 'print'), T('', '('), T('s', 'f"image {img.shape} -> maps {maps.shape} -> pooled {pooled.shape} -> flat {flat.shape}"'), T('', ')')],
+    [T('k', 'for'), T('', ' c '), T('k', 'in'), T('f', ' range'), T('', '(C):')],
+    [T('', '    '), T('f', 'print'), T('', '('), T('s', 'f"channel {c}: map max {maps[c].max():.4f}, pooled sum {pooled[c].sum():.4f}"'), T('', ')')],
+    [T('f', 'print'), T('', '('), T('s', '"pooled channel 0:"'), T('', ')')],
+    [T('k', 'for'), T('', ' row '), T('k', 'in'), T('', ' pooled['), T('nu', '0'), T('', ']: '), T('f', 'print'), T('', '('), T('s', '" ".join'), T('', '('), T('s', 'f"{v:6.2f}"'), T('k', ' for'), T('', ' v '), T('k', 'in'), T('', ' row))')],
+    [T('f', 'print'), T('', '('), T('s', '"flat[:6]:"'), T('', ', '), T('s', '" ".join'), T('', '('), T('s', 'f"{v:.4f}"'), T('k', ' for'), T('', ' v '), T('k', 'in'), T('', ' flat['), T('', ':'), T('nu', '6'), T('', ']))')],
+  ];
+}
+function output(R) {
+  const n = R.n, C = S.C;
+  return [`image (8, 8) -> maps (${C}, 6, 6) -> pooled (${C}, ${n}, ${n}) -> flat (${R.flat.length},)`,
+    ...R.maxs.map((m, c) => `channel ${c}: map max ${py(m, 4)}, pooled sum ${py(R.sums[c], 4)}`), 'pooled channel 0:',
+    ...R.pooled[0].map(r => r.map(v => py(v, 2).padStart(6)).join(' ')), `flat[:6]: ${R.flat.slice(0, 6).map(v => py(v, 4)).join(' ')}`];
+}
+
+function renderTable(R) {
+  const F = S.focus, q = (st, v) => (K.hide(st) ? '?' : v);
+  document.getElementById('tbl').innerHTML = `<tr><th>channel</th><th>filter</th><th>map max</th><th>pooled sum</th></tr>` +
+    R.maxs.map((m, c) => `<tr data-f="${c}"${F === String(c) ? ' class="focus"' : ''} style="cursor:pointer"><td style="color:${CH[c]}">${c}</td><td>${FILTERS[c].name}</td><td>${q(2, d4(m))}</td><td${c === 0 ? ' id="tblz"' : ''}>${q(5, d4(R.sums[c]))}</td></tr>`).join('');
+  for (const id of ['sqlp', 'sqlp2', 'sqlp3', 'sqlp4']) document.getElementById(id).textContent = S.P;
+  document.getElementById('sqlf').textContent = S.pool === 'max' ? 'MAX' : 'AVG';
+  document.getElementById('bridgez').textContent = K.hide(5) ? '?' : d4(R.sums[0]);
+}
+function renderWalk(R) {
+  const el = document.getElementById('walk');
+  if (S.predicting) { el.innerHTML = '<li class="muted">Hidden while you predict. Press Reveal in the lab.</li>'; return; }
+  el.innerHTML = `<li>${S.C} filters over the 8 × 8 digit give ${S.C} feature maps of 6 × 6: shape <span class="mono">(${S.C}, 6, 6)</span>.</li>` +
+    `<li>${S.pool === 'max' ? 'Max' : 'Average'} pooling with ${S.P} × ${S.P} blocks keeps one number per block: <span class="mono">(${S.C}, ${R.n}, ${R.n})</span>${6 % S.P ? '' : ''}.</li>` +
+    `<li>Channel 0's top-left block becomes <span class="mono">${d4(R.pooled[0][0][0])}</span>, and its pooled map adds up to <span class="mono">${d4(R.sums[0])}</span>.</li>` +
+    `<li>Flattened: <span class="mono">${S.C} × ${R.n} × ${R.n} = ${R.flat.length}</span> numbers for the dense layer.</li>`;
+}
+
+// ---------- section 5: shifts ----------
+const shv = document.getElementById('shiftv');
+const cosv = (a, b) => { let d = 0, x = 0, y = 0; a.forEach((v, i) => { d += v * b[i]; x += v * v; y += b[i] * b[i]; }); return x && y ? d / Math.sqrt(x * y) : 1; };
+const S2 = { k: 1 };
+function renderShift() {
+  const k = S2.k, A = run(image(S.sel, 0)), B = run(image(S.sel, k)), n = A.n, mx = Math.max(1e-9, ...A.maps[0].flat(), ...B.maps[0].flat());
+  const cM = cosv(A.maps[0].flat(), B.maps[0].flat()), cP = cosv(A.pooled[0].flat(), B.pooled[0].flat());
+  let h = `<text class="tk" x="10" y="20">digit shifted ${k} px</text>`;
+  image(S.sel, k).forEach((r, i) => r.forEach((v, j) => { h += `<rect x="${10 + j * 14}" y="${30 + i * 14}" width="13" height="13" fill="${gray(v)}"/>`; }));
+  h += `<text class="tk" x="140" y="20">channel 0 map</text>` + grid(B.maps[0], 140, 30, 16, CH[0], mx);
+  B.maps[0].forEach((r, i) => r.forEach((v, j) => { if (v !== A.maps[0][i][j]) h += `<rect x="${140 + j * 16}" y="${30 + i * 16}" width="15" height="15" fill="none" stroke="${CR}" stroke-width="1.2"/>`; }));
+  const ps = Math.min(36, 96 / n);
+  h += `<text class="tk" x="270" y="20">pooled</text>` + grid(B.pooled[0], 270, 30, ps, CH[0], mx);
+  B.pooled[0].forEach((r, i) => r.forEach((v, j) => { if (v !== A.pooled[0][i][j]) h += `<rect x="${f1(270 + j * ps)}" y="${f1(30 + i * ps)}" width="${f1(ps - 1)}" height="${f1(ps - 1)}" fill="none" stroke="${CR}" stroke-width="2"/>`; }));
+  h += `<text class="tk" x="10" y="200">red outline: changed by the shift</text><text class="tk" x="140" y="230" style="fill:${CW}">map vs unshifted: cosine ${show(cM, 2)}</text><text class="tk" x="140" y="252" style="fill:${CW}">pooled vs unshifted: cosine ${show(cP, 2)}</text>`;
+  shv.innerHTML = h;
+  const nn = v => `<span class="n">${v}</span>`;
+  document.getElementById('sSentence').innerHTML = k === 0 ? `No shift: every map matches itself, cosine 1.` : `Shifted ${nn(k)} px: the map keeps a cosine of ${nn(show(cM, 2))} with the unshifted one, the <mark>pooled</mark> map ${nn(show(cP, 2))}.${cP > cM ? '' : ' For this digit and shift, pooling did not help: the stroke crossed a block border.'}`;
+}
+GA.stepper('sPlay', { ms: 4000, steps: 2, frame: t => { S2.k = Math.round(t * 2); renderShift(); }, end: () => {}, note: () => {
+  const k = S2.k, A = run(image(S.sel, 0)), B = run(image(S.sel, k)), cM = cosv(A.maps[0].flat(), B.maps[0].flat()), cP = cosv(A.pooled[0].flat(), B.pooled[0].flat());
+  return { title: `shift ${k} px`, rows: [['shift', k, 0], ['cosine, map', cM, 3], ['cosine, pooled', cP, 3, 'mse']],
+    text: 'A stroke that moves inside the same block keeps the block\'s maximum.' };
+} });
+
+// ---------- practice ----------
+function renderProblems() {
+  const probs = document.getElementById('probs');
+  if (probs.dataset.built) return;
+  probs.dataset.built = '1';
+  probs.innerHTML = `
+  <div class="prob"><div class="tag">By hand</div>
+    <p>Max-pool and average-pool this 4 × 4 map with 2 × 2 blocks: [[1, 0, 2, 3], [0, 0, 1, 1], [5, 1, 0, 0], [2, 0, 0, 4]].</p>
+    <details><summary>Answer</summary><div class="ans">Max: [[1, 3], [5, 4]]. Average: [[0.25, 1.75], [2, 1]]. Max keeps the strongest, average spreads it.</div></details></div>
+  <div class="prob"><div class="tag">Slider challenge</div>
+    <p>Find the pool size and number of channels that give a flat vector of exactly 16 numbers. Predict first.</p>
+    <details><summary>Answer</summary><div class="ans">P = 3 makes each map 2 × 2, so 4 numbers per channel, and 4 channels give 16. With P = 2 each channel gives 9, and no number of channels gives 16.</div></details></div>
+  <div class="prob"><div class="tag">Read the picture</div>
+    <p>The horizontal-edge channel of a "1" is almost empty while the vertical one is bright. Why?</p>
+    <details><summary>Answer</summary><div class="ans">A 1 is mostly a vertical stroke: brightness changes from left to right across it, which the vertical-edge filter detects, but hardly from top to bottom. Different digits light up different channels, which is exactly the evidence the dense layer uses.</div></details></div>
+  <div class="prob"><div class="tag">Code reading</div>
+    <p>What shape is <code>m.reshape(3, 2, 2, 2, 2).max(axis=(2, 4))</code> for m of shape (3, 4, 4)?</p>
+    <details><summary>Answer</summary><div class="ans"><code>(3, 2, 2)</code>: 3 channels, each 4 × 4 map split into 2 × 2 blocks of 2 × 2, and the maximum taken over the two within-block axes.</div></details></div>
+  <div class="prob"><div class="tag">ML</div>
+    <p>A CNN for 28 × 28 digits has: conv 3 × 3 (8 filters, no padding), max-pool 2, conv 3 × 3 (16 filters), max-pool 2, flatten. What is the flat length?</p>
+    <details><summary>Answer</summary><div class="ans">28 → 26 (conv) → 13 (pool) → 11 (conv) → 5 (pool, the odd row dropped). 16 channels × 5 × 5 = 400.</div></details></div>
+  <div class="prob"><div class="tag">GenAI</div>
+    <p>A vision model turns a photo into a (512, 7, 7) stack and then uses global average pooling. What comes out, and how could it be used for image search?</p>
+    <details><summary>Answer</summary><div class="ans">One number per channel: a vector of 512. Similar images give similar vectors, so you can store these as embeddings and rank by cosine similarity (4.2), exactly like text embeddings in RAG.</div></details></div>`;
+}
+
+function renderTheory(R) {
+  const set = (id, v) => { document.getElementById(id).textContent = v; };
+  set('th-shape', `(${S.C}, 6, 6) from ${S.C} filter${S.C > 1 ? 's' : ''}`);
+  const blk = []; for (let a = 0; a < S.P; a++) for (let c = 0; c < S.P; c++) blk.push(R.maps[0][a][c]);
+  set('th-blk', `max ${d4(Math.max(...blk))}, mean ${d4(blk.reduce((x, y) => x + y, 0) / blk.length)}`);
+  set('th-flat', `${S.C} × ${R.n} × ${R.n} = ${R.flat.length}`);
+}
+
+// ---------- sliders + kit ----------
+const sliders = [];
+const box1 = document.getElementById('sliders'), box2 = document.getElementById('sliders2');
+const mk = (box, id, label, lo, hi, step, k) => sliders.push(GA.slider({ box, id, label, min: lo, max: hi, step, get: () => S[k], set: v => { S[k] = v; K.changed(); }, before: () => K.markGhost() }));
+const K = GA.labKit({
+  S, id: '7.2', file: 'pool.py', nsteps: 8, compute, draw, sentence, steps: STEPS, stepMs: 1400,
+  summary: R => [[`(${S.C}, ${R.n}, ${R.n})`, ''], [`${R.flat.length} numbers`, 'big']],
+  codeLines, codeHL: {}, focusHL: () => [],
+  output, shown: [1, 1, 1, 1, 1, 99, 99, 99],
+  reset: () => { Object.assign(S, START); S2.k = 1; },
+  atStart: () => KEYS.every(k => S[k] === START[k]),
+  ghost: () => ({ sum: compute().sums[0] }),
+  snap: () => Object.fromEntries(KEYS.map(k => [k, S[k]])), restore: s => { for (const k of KEYS) S[k] = s[k]; },
+  score: () => [compute().pooled[0][0][0], 2, 'pooled[0, 0, 0]', 'Find channel 0\'s top-left block and take its maximum (or its mean).'],
+  tol: [0.005, 0.05, 0.2], focusKey: f => f,
+  compare(out) {
+    const m = out.match(/channel 0: map max \S+, pooled sum (\S+)/), v = m ? m[1] : '', bad = [];
+    for (const [k, id] of Object.entries({ formula: 'mathz', table: 'tblz', bridge: 'bridgez', 'read-out': 'ro3' })) { const t = document.getElementById(id).textContent.replace('−', '-'); if (t !== '?' && t !== v) bad.push(`${k} shows ${t}, Python says ${v}`); }
+    return bad;
+  },
+});
+mk(box1, 's-b', 'bias b', -2, 1, 0.1, 'b');
+mk(box1, 's-sel', 'digit', 0, 59, 1, 'sel');
+mk(box1, 's-P', 'pool size P', 2, 3, 1, 'P');
+mk(box1, 's-C', 'channels C', 1, 4, 1, 'C');
+mk(box2, 's-P-2', 'pool size P', 2, 3, 1, 'P');
+mk(box2, 's-sel-2', 'digit', 0, 59, 1, 'sel');
+const fpick = document.getElementById('fpick');
+fpick.innerHTML = [['max', 'max pooling'], ['avg', 'average pooling']].map(([k, t]) => `<button class="chip-b" data-pick="${k}" aria-pressed="false">${t}</button>`).join('');
+fpick.addEventListener('click', e => { const btn = e.target.closest('[data-pick]'); if (!btn || btn.dataset.pick === S.pool) return; K.markGhost(); S.pool = btn.dataset.pick; K.changed(); });
+K.nudge(() => {
+  const R = compute(), R2 = run(R.img, S.P, S.C, S.pool, S.b + 0.1), s2 = seqsum(R2.pooled[0].flat()), ratio = (s2 - R.sums[0]) / 0.1;
+  return `<div class="nrow"><span>channel 0 pooled sum now</span><b>${d4(R.sums[0])}</b></div>
+    <div class="nrow"><span>with b + 0.1</span><b>${d4(s2)}</b></div>
+    <div class="nrow hl"><span>change ÷ 0.1</span><b>${show(ratio, 4)}</b></div>
+    <p>The <b>derivative</b> of the pooled sum with respect to the shared bias. ${S.pool === 'max' ? 'With max pooling it is about the number of pooled cells whose maximum is above 0: each passes the bias through exactly once.' : 'With average pooling it is about the number of live map cells divided by P², since each block averages its cells.'} Pooling itself has no weights to nudge.</p>`;
+});
+K.breakIt('brkShift', () => { S.shift = 1; }, (A, B) => {
+  const cM = cosv(A.maps[0].flat(), B.maps[0].flat()), cP = cosv(A.pooled[0].flat(), B.pooled[0].flat());
+  return `<b>The digit moved one pixel right.</b> Channel 0's map now has a cosine similarity of ${show(cM, 2)} with the old one, its pooled map ${show(cP, 2)}. Pooling keeps "the edge is somewhere in this block", so it changes less when the stroke moves a little.`;
+});
+K.breakIt('brkAvg', () => { S.pool = 'avg'; }, (A, B) =>
+  `<b>Average instead of max.</b> Each block now reports how much edge it holds, not the strongest edge: channel 0's pooled sum drops from ${d4(A.sums[0])} to ${d4(B.sums[0])}, and weak responses dilute strong ones.`);
+K.breakIt('brkOne', () => { S.C = 1; }, (A, B) =>
+  `<b>One channel.</b> Only the vertical-edge filter is left, so the flat vector shrinks from ${A.flat.length} to ${B.flat.length} numbers, and a digit like 0, which has horizontal strokes too, loses half its evidence.`);
+K.start();
+</script>
+</body>
+</html>

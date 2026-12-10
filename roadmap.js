@@ -89,7 +89,7 @@ window.ROADMAP = [
   { part: 7, title: 'Capstone: CNN and', accent: 'attention', blurb: 'The two ideas behind modern vision and language models.', lessons: [
     ['7.1', 'Convolution', 'A small filter slid across an image.', 'lessons/7-1-convolution.html',
       'Draw a digit with your finger and watch a filter slide over it as the feature map fills in.'],
-    ['7.2', 'Pooling and channels', 'Shrinking and stacking feature maps.', null, 'Feature maps shrink through pooling and stack into channels.'],
+    ['7.2', 'Pooling and channels', 'Shrinking and stacking feature maps.', 'lessons/7-2-pooling-channels.html', 'Feature maps shrink through pooling and stack into channels.'],
     ['7.3', 'Training a tiny CNN in NumPy', 'A CNN against your MLP on the same digits.', null,
       'Draw a digit and watch the filters light up and the network guess, CNN against MLP.'],
     ['7.4', 'Embeddings', 'Words as vectors.', null, 'Words placed in 2D; drag one and watch its nearest neighbours change.'],
