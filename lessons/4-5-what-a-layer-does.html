@@ -1,0 +1,619 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>4.5 What a layer really does · Gradient Atlas</title>
+<meta name="description" content="Two tangled spirals pass through a trained network. Each layer moves space with a matrix and folds it with ReLU, until one straight cut separates them.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <a class="brand" href="../index.html">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 5 Q13 34 24 5" fill="none" stroke="#ffc53d" stroke-width="2.2" stroke-linecap="round"/><circle cx="13" cy="15.6" r="3.4" fill="#edeef0"/></svg>
+    Gradient <em>Atlas</em>
+  </a>
+  <a class="crumb" href="../index.html#map">All lessons ›</a>
+</header>
+
+<section class="hero">
+  <div class="kicker">Part 4 · Vectors and matrices, visually</div>
+  <h1>What a layer really <em>does</em></h1>
+  <p class="lede">No straight line can separate two spirals wound into each other. A network does not draw a curvy line. It moves the points instead: every layer applies a matrix, which only stretches and turns space (4.3), then a ReLU, which folds it. Layer by layer the spirals come apart, until at the end one straight cut is enough. You train the network here and follow the points through it.</p>
+  <div class="meta">
+    <div><b>Time</b><span>30 min</span></div>
+    <div><b>Level</b><span>After 4.4</span></div>
+    <div class="wide"><b>You will be able to</b><span>explain what the matrix and the activation each do to space, why a network without activations cannot separate the spirals, and how width and depth add folds</span></div>
+  </div>
+</section>
+
+<h2>1 · <em>Definition</em></h2>
+<div class="card defn">
+  <p>A <b>dense layer</b> computes h = ReLU(W·x + b). The <b>affine part</b> W·x + b moves the points: it stretches, turns, shears and shifts, but straight lines stay straight. <b>ReLU</b> replaces every negative coordinate with 0, which folds space along creases.</p>
+  <p>A <b>representation</b> is where a layer puts the points. Training chooses W and b so that, after the last hidden layer, the two classes sit on opposite sides of a flat cut, which the output layer then makes.</p>
+  <p class="muted"><code>h₁ = ReLU(X W₁ + b₁)    h₂ = ReLU(h₁ W₂ + b₂)    score = h₂ · w₃ + b₃</code></p>
+</div>
+
+<h2>2 · Prerequisite <em>check</em></h2>
+<details><summary>From 4.3: does a matrix keep straight lines straight?</summary><div class="ans">Yes. A matrix (and adding a bias) keeps lines straight and parallel lines parallel. So it can never turn a spiral into two separate blobs by itself.</div></details>
+<details><summary>From 1.2: what is ReLU(−0.7) and ReLU(1.3)?</summary><div class="ans">0 and 1.3. ReLU keeps positive numbers and sets negative ones to 0.</div></details>
+
+<h2>3 · Every <em>symbol</em>, from scratch</h2>
+<div class="symbols">
+  <div class="sym"><div class="glyph">W, b</div><div><h3>Affine map</h3><div class="say">say "W x plus b"</div><p class="muted" style="margin:4px 0 0">Moves space without bending it: stretch, turn, shear, shift.</p><div class="bi">weighted sum columns</div></div></div>
+  <div class="sym"><div class="glyph">ReLU</div><div><h3>The fold</h3><div class="say">say "rel-you"</div><p class="muted" style="margin:4px 0 0">max(0, z) on every coordinate. Negative values are flattened onto 0.</p><div class="bi">MAX(0, value)</div></div></div>
+  <div class="sym"><div class="glyph">H</div><div><h3>Width</h3><div class="say">say "H neurons"</div><p class="muted" style="margin:4px 0 0">Neurons per hidden layer: how many directions a layer can fold along.</p><div class="bi">columns in the new table</div></div></div>
+  <div class="sym"><div class="glyph">h₁, h₂</div><div><h3>Hidden layers</h3><div class="say">say "h one, h two"</div><p class="muted" style="margin:4px 0 0">The points after layer 1 and layer 2, each a vector of H numbers.</p><div class="bi">intermediate calculated tables</div></div></div>
+  <div class="sym"><div class="glyph">cut</div><div><h3>Straight cut</h3><div class="say">say "linear separator"</div><p class="muted" style="margin:4px 0 0">A flat boundary: a line in 2D, a plane or hyperplane in more.</p><div class="bi">one threshold on one measure</div></div></div>
+  <div class="sym"><div class="glyph">probe</div><div><h3>Linear probe</h3><div class="say">say "linear probe"</div><p class="muted" style="margin:4px 0 0">The best straight cut fitted on one layer's points. Its accuracy says how untangled they are.</p><div class="bi">a quick regression check</div></div></div>
+</div>
+
+<h2>4 · The <em>lab</em></h2>
+<p class="muted">80 points on two spirals, amber and blue, go through a 2 → H → H → 1 ReLU network trained for the chosen number of epochs. Press › to follow the points through each stage. Each view is turned so that the best straight cut for that stage is the vertical dashed line. Right: how well that cut does at every stage, and the training loss.</p>
+
+<div class="lab lab2">
+  <div class="left card">
+    <p class="sentence" id="sentence" aria-live="polite"></p>
+    <div class="stage"><svg class="plot plane viz big" id="viz" style="--voff:480px;--vasp:2.05" viewBox="0 0 820 400" role="img" aria-label="The spiral points at one stage of the network, turned so the best straight cut is vertical, next to the straight-cut accuracy at every stage and the training loss"></svg></div>
+    <div class="fpick" id="fpick" role="group" aria-label="Activation function"></div>
+    <div class="lossro mini">
+      <div class="mae"><span>loss</span><b id="ro1"></b></div>
+      <div class="mae"><span>cut at this stage</span><b id="ro2"></b></div>
+      <div class="mse"><span>accuracy</span><b id="ro3"></b><i id="ro3G"></i></div>
+    </div>
+    <div class="ctrl" style="margin-top:12px">
+      <button class="primary" id="play">Play</button>
+      <button id="prev" aria-label="Previous step">‹</button>
+      <button id="next" aria-label="Next step">›</button>
+      <button id="reset" class="ghost" aria-label="Reset to the starting values">↺ Reset</button>
+      <div class="dots" id="dots"></div>
+    </div>
+    <div class="sliders four" id="sliders" style="margin-top:12px"></div>
+  </div>
+
+  <div class="right"><div class="rin">
+    <div class="math" id="math" aria-label="The three layers with their shapes and the accuracy after training"></div>
+    <div class="stepcard" id="stepCard" aria-live="polite"><div class="sc-h" id="stepHead"></div><div class="sc-b" id="stepBody"></div></div>
+    <details class="allsteps" id="allSteps"><summary>All 7 steps</summary><ol class="steps" id="steps" aria-label="Every step and what it gives"></ol></details>
+    <div class="tools">
+      <div class="tabs" role="tablist">
+        <button role="tab" class="tab-b" data-tab="t-pred" aria-selected="true">Predict</button>
+        <button role="tab" class="tab-b" data-tab="t-nudge" aria-selected="false">Nudge</button>
+        <button role="tab" class="tab-b" data-tab="t-break" aria-selected="false">Break it</button>
+        <button class="i-btn" data-note="n-tools" aria-label="What these tools are for">i</button>
+      </div>
+      <div class="i-note" id="n-tools" hidden>
+        <span class="t">How to use the lab</span>
+        <ul>
+          <li><b>Predict, then reveal:</b> set the sliders, press "Hide the result and guess", and say what fraction of the 80 points the trained network gets right. Then press Reveal.</li>
+          <li><b>Tap to follow:</b> tap a layer in the math or the table to jump the picture to that stage.</li>
+          <li><b>Nudge:</b> add 0.01 to the learning rate and see how much the final loss moves.</li>
+          <li><b>Break it:</b> "No activation", "Two neurons" and "Untrained" each take away one thing the network needs. Undo restores your values.</li>
+          <li><b>Ghost trail:</b> after a change, "was …" shows the old accuracy, and the old loss curve stays dashed.</li>
+        </ul>
+      </div>
+      <div class="tab-p" id="t-pred" role="tabpanel">
+        <p class="muted">Set the sizes, then hide the result and guess the training accuracy.</p>
+        <div class="tool-row" id="predIdle"><button class="ghost" id="predStart">Hide the result and guess</button></div>
+        <div class="tool-row" id="predAsk" hidden>
+          <label for="guess" class="muted">accuracy</label>
+          <input class="numin wide" id="guess" type="number" step="0.01" placeholder="0.00">
+          <button class="primary" id="predReveal">Reveal</button>
+        </div>
+        <p class="live" id="predOut" aria-live="polite"></p>
+      </div>
+      <div class="tab-p" id="t-nudge" role="tabpanel" hidden>
+        <p class="muted">Add 0.01 to η and measure the effect on the loss after training.</p>
+        <div class="tool-row"><button class="primary" id="nudgeGo">Nudge η +0.01</button><button class="ghost" id="nudgeUndo" hidden>↺ Undo nudge</button></div>
+        <div class="nudge-out" id="nudgeOut" aria-live="polite"></div>
+      </div>
+      <div class="tab-p" id="t-break" role="tabpanel" hidden>
+        <p class="muted">Take one ingredient away.</p>
+        <div class="tool-row">
+          <button class="ghost brk" id="brkLin">No activation</button>
+          <button class="ghost brk" id="brkTwo">Two neurons</button>
+          <button class="ghost brk" id="brkZero">Untrained</button>
+          <button class="ghost" id="brkUndo" hidden>Undo</button>
+        </div>
+        <p class="live" id="brkOut" aria-live="polite"></p>
+      </div>
+    </div>
+    <div class="editor" id="editor">
+      <div class="bar"><span class="tab">spirals.py</span><span class="sp"></span><button id="edit">Edit</button><button class="i-btn" data-note="n-code" aria-label="About this code">i</button></div>
+      <div class="i-note" id="n-code" hidden>
+        <span class="t">Reading this code</span>
+        <ul>
+          <li><b>P</b> holds the 80 points as text, "x,y" pairs split by ";". It is cut short on screen but runs in full.</li>
+          <li><b>rnd</b> is a tiny random number generator, so the page and Python start from the same weights.</li>
+          <li><b>np.maximum(0, Z1)</b> is ReLU. With <b>relu = False</b> the layers stay purely affine.</li>
+          <li>The backward pass is 2.8's, one layer deeper: <b>(Z2 &gt; 0)</b> lets the gradient through only where ReLU was not flat.</li>
+        </ul>
+      </div>
+      <pre id="code"></pre>
+      <textarea id="area" hidden spellcheck="false" autocapitalize="off" aria-label="Edit the Python code"></textarea>
+    </div>
+    <div class="term">
+      <div class="bar"><span>Terminal</span><span class="sp"></span><button id="runpy">Run in real Python</button><button class="i-btn" data-note="n-py" aria-label="How the real Python works">i</button></div>
+      <div class="i-note" id="n-py" hidden>
+        <span class="t">How "Run in real Python" works</span>
+        <ul>
+          <li><b>Pyodide is Python compiled to WebAssembly</b>, running inside the page with NumPy.</li>
+          <li><b>It runs the exact code in the editor</b> and compares the output with the terminal line by line.</li>
+        </ul>
+        <p><b>Checked before publishing too:</b> the build runs this code for the starting values and 30 random slider states. The page trains with the same additions in the same order as NumPy, so the numbers match to the last digit.</p>
+      </div>
+      <pre id="term"></pre>
+      <div class="check" id="check">Numbers above are computed live. Press "Run in real Python" to check them yourself.</div>
+    </div>
+    <div class="card">
+      <h3 style="display:flex;justify-content:space-between;align-items:center">Stage by stage <button class="i-btn" data-note="n-tbl" aria-label="About the table">i</button></h3>
+      <div class="i-note" id="n-tbl" hidden>
+        <span class="t">Why a table?</span>
+        <p>Each row is one stage of the forward pass: the shape of the points there and how well the best straight cut separates them. This kind of check on a trained network's layers is called a linear probe. The last row is the network's own answer.</p>
+      </div>
+      <div class="tblwrap"><table id="tbl"></table></div>
+    </div>
+  </div></div>
+</div>
+
+<h2>5 · See the math: the boundary while it <em>learns</em></h2>
+<p>Back in the original plane, colour every spot by the network's answer. That boundary is the straight cut of the last layer, unfolded back through all the folds, so it bends. Play trains from epoch 0 to 800 and you watch the creases appear and wrap around the spirals. Try a narrow network with the width slider.</p>
+<div class="card slope">
+  <p class="sentence" id="bSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="bound" viewBox="0 0 400 320" role="img" aria-label="The input plane coloured by the network's answer, with the spiral points, as training goes on"></svg>
+  <div class="sliders two" id="sliders2"></div>
+  <div class="vplay-row"><button class="primary vplay" id="bPlay">▶ Play: train 0 → 800</button><button class="vstep" data-for="bPlay" data-dir="-1" aria-label="Step back">‹</button><button class="vstep" data-for="bPlay" data-dir="1" aria-label="Step forward">›</button><button class="ghost reset2" aria-label="Reset to the starting values">↺ Reset</button></div>
+  <div style="margin-top:12px"><button class="i-btn" data-note="n-bound" aria-label="Why the boundary is made of straight pieces">i</button> <span class="muted" style="font-size:calc(14px * var(--ts))">Why is the boundary made of straight pieces?</span></div>
+  <div class="i-note" id="n-bound" hidden>
+    <span class="t">Folds make corners</span>
+    <p>Between the creases, every neuron is either fully on (a plain affine map) or flat at 0. So inside each region the whole network is one affine map, and the boundary there is a straight segment. A ReLU network's boundary is always a chain of straight pieces. More neurons and more layers give more creases, so more and shorter pieces, which can follow a curve as closely as you like.</p>
+  </div>
+</div>
+
+<h2>6 · Theory, in <em>depth</em></h2>
+<p class="muted">Open any card for the full story. Every number in them is computed from your sliders.</p>
+<div class="th-bar"><button class="ghost xall" data-scope="th45">Expand all</button></div>
+<div class="theory" id="th45">
+<details class="th"><summary><b>Matrix moves, ReLU folds</b><span>Two jobs in every layer</span></summary>
+<div class="thb">
+<p>W·x + b is an affine map from 4.3: it can stretch and turn the spirals but never pull them apart, since straight lines stay straight. ReLU then takes every coordinate below 0 and flattens it onto 0. Picture folding a sheet of paper along a crease: points on one side are pressed onto the crease. Folds can bring far-apart points together and separate neighbours, which is exactly what untangling needs.</p>
+</div></details>
+<details class="th"><summary><b>Without activations, depth is useless</b><span>Affine of affine is affine</span></summary>
+<div class="thb">
+<p>Two affine maps in a row are one affine map: W₂(W₁x + b₁) + b₂ = (W₂W₁)x + (W₂b₁ + b₂). So a deep network without activations is a single straight cut in the original plane, and no amount of training gets past what one line can do. On these spirals that is <span class="mono" id="th-lin"></span> of the points, which "No activation" shows.</p>
+</div></details>
+<details class="th"><summary><b>Width: how many creases per layer</b><span>H neurons, H folds</span></summary>
+<div class="thb">
+<p>Each neuron folds along one line (where its W·x + b crosses 0). With H neurons, a layer makes up to H creases. Two neurons are not enough for a full turn of spiral each, which "Two neurons" shows. With your width H = <span class="mono" id="th-h"></span>, the network has <span class="mono" id="th-params"></span> weights and biases.</p>
+</div></details>
+<details class="th"><summary><b>Depth: folds on folds</b><span>Why deep beats wide</span></summary>
+<div class="thb">
+<p>The second layer folds space that is already folded, so each of its creases can cut through many of the first layer's pieces at once. The number of straight pieces can grow roughly like a product across layers, while adding width only adds to it. That is one reason deep networks can draw complicated boundaries with fewer weights than a single wide layer.</p>
+</div></details>
+<details class="th"><summary><b>The last layer is a straight cut</b><span>Representation learning</span></summary>
+<div class="thb">
+<p>The output layer is one neuron: score = h₂ · w₃ + b₃, a dot product (4.2), so its boundary in h₂ space is flat. Everything before it exists to move the points until that flat cut works. The vectors h₂ are a learned representation. Embeddings in 4.2 are the same idea: a network's last hidden layer, used for something else.</p>
+</div></details>
+<details class="th"><summary><b>How the views are drawn</b><span>And what they cannot show</span></summary>
+<div class="thb">
+<p>Hidden layers have H dimensions, more than a screen has. Each view uses two directions: across, the best straight cut found by least squares (the probe), and up, the direction in which the points spread most apart from that (principal component analysis). The probe's accuracy is computed from all H numbers, so it is honest, but the picture is a shadow of the full space, and some overlap in the view is only in the shadow.</p>
+</div></details>
+</div>
+
+<h2>7 · Step by step, in <em>words</em></h2>
+<ol id="walk" class="walk"></ol>
+
+<h2>8 · The Power BI / SQL <em>bridge</em></h2>
+<p>A hidden layer is a set of calculated columns: each new column is a weighted sum of the old ones plus a constant, clipped at zero. In a report you would invent features like these by hand. A network learns the weights itself.</p>
+<div class="bridge">
+  <pre><span class="c">-- DAX: one neuron of layer 1 as a calculated column</span>
+h1_1 = MAX ( 0, <span id="dw1"></span> * Points[x] + <span id="dw2"></span> * Points[y] + <span id="db1"></span> )</pre>
+  <pre><span class="c">-- SQL: the same neuron</span>
+SELECT x, y,
+       GREATEST(0, <span id="sw1"></span> * x + <span id="sw2"></span> * y + <span id="sb1"></span>) AS h1_1
+FROM points;</pre>
+</div>
+<p class="muted" style="margin-top:10px">The trained network gets <b class="mono" id="bridgez"></b> of the points right, the same as the terminal. The weights above are its first neuron after training.</p>
+
+<h2>9 · Common <em>mistakes</em></h2>
+<ul class="tight">
+  <li><b>Stacking Linear layers without an activation</b> and expecting more power. It collapses to one layer.</li>
+  <li><b>Reading a 2D picture of a hidden layer as the whole truth.</b> It is a projection. Check with a probe's accuracy.</li>
+  <li><b>Thinking the network draws a curve directly.</b> Every layer is straight pieces. The curve comes from folding.</li>
+</ul>
+
+<h2>10 · Where this shows up in <em>ML</em></h2>
+<ul class="tight">
+  <li><b>Every MLP block</b>, including the feed-forward part of each transformer layer, is matrix, activation, matrix.</li>
+  <li><b>Linear probes</b> are a standard tool to ask what a pretrained model's layers know: train a straight cut on one layer's vectors.</li>
+  <li><b>Transfer learning</b> keeps the learned layers and retrains only the last straight cut for a new task.</li>
+</ul>
+
+<h2>11 · Practice <em>problems</em></h2>
+<div id="probs"></div>
+
+<h2>12 · Interview <em>questions</em></h2>
+<details><summary>Why do neural networks need non-linear activation functions?</summary><div class="ans">Without them every layer is affine, and a chain of affine maps is a single affine map, so the whole network can only draw one flat boundary, no matter how many layers it has. The activation lets each layer fold or bend space, and only then can later layers separate classes that no straight cut separates in the input, like two spirals or XOR. Which activation matters less than having one: ReLU, GELU and tanh all work, with different trade-offs in gradient flow.</div></details>
+<details><summary>What does it mean that hidden layers learn representations, and how would you check what a layer has learned?</summary><div class="ans">Each layer maps the inputs to new vectors, and training shapes those vectors so the task becomes easy for the next layer, ideally linearly separable at the end. To check a layer, freeze the network, collect that layer's vectors for labelled examples, and train a simple linear classifier on them (a linear probe). High probe accuracy means the information is there in an easy-to-read form. You can also project the vectors to 2D with PCA or t-SNE to look at them, remembering that a projection can hide or invent overlap.</div></details>
+
+<h2>13 · <em>Recap</em></h2>
+<ul class="tight">
+  <li>A layer is an affine map (moves space) followed by ReLU (folds it).</li>
+  <li>Without activations the layers collapse into one, and the spirals stay tangled. Width adds creases, depth folds the folds.</li>
+  <li>Training moves the points until one straight cut separates them. Next, Part 5: turning that final score into a probability.</li>
+</ul>
+
+<nav class="lnav" id="lnav" aria-label="Lesson navigation"></nav>
+</div>
+
+<script src="../roadmap.js"></script>
+<script src="../assets/lab.js"></script>
+<script>
+const { py, show, r1, tok: T } = GA;
+const PSTR = '0.18,0.24;0.16,0.30;0.13,0.36;0.09,0.42;0.04,0.47;-0.03,0.52;-0.11,0.55;-0.20,0.57;-0.29,0.58;-0.39,0.57;-0.50,0.54;-0.60,0.50;-0.70,0.43;-0.79,0.35;-0.87,0.25;-0.94,0.14;-1.00,0.01;-1.03,-0.13;-1.05,-0.28;-1.04,-0.44;-1.01,-0.60;-0.95,-0.76;-0.86,-0.91;-0.76,-1.06;-0.63,-1.19;-0.47,-1.31;-0.30,-1.40;-0.11,-1.47;0.10,-1.52;0.31,-1.53;0.53,-1.52;0.76,-1.47;0.97,-1.39;1.18,-1.27;1.38,-1.13;1.56,-0.95;1.71,-0.75;1.84,-0.52;1.94,-0.27;2.00,-0.00;-0.18,-0.24;-0.16,-0.30;-0.13,-0.36;-0.09,-0.42;-0.04,-0.47;0.03,-0.52;0.11,-0.55;0.20,-0.57;0.29,-0.58;0.39,-0.57;0.50,-0.54;0.60,-0.50;0.70,-0.43;0.79,-0.35;0.87,-0.25;0.94,-0.14;1.00,-0.01;1.03,0.13;1.05,0.28;1.04,0.44;1.01,0.60;0.95,0.76;0.86,0.91;0.76,1.06;0.63,1.19;0.47,1.31;0.30,1.40;0.11,1.47;-0.10,1.52;-0.31,1.53;-0.53,1.52;-0.76,1.47;-0.97,1.39;-1.18,1.27;-1.38,1.13;-1.56,0.95;-1.71,0.75;-1.84,0.52;-1.94,0.27;-2.00,0.00';
+const PTS = PSTR.split(';').map(p => p.split(',').map(parseFloat)), NP = PTS.length, Y = PTS.map((_, i) => (i < NP / 2 ? -1.0 : 1.0));
+const START = { sig: 1.0, lr: 0.05, H: 8, E: 400, act: 'relu' };
+const S = { ...START };
+const KEYS = Object.keys(START), EMAX = 800;
+const CA = '#ffc53d', CB = '#70b8ff', CC = '#d19dff', CW = '#edeef0', CR = '#e5484d';
+const d2 = v => show(v, 2), d4 = v => show(v, 4);
+const pf = (v, dg) => (Number.isNaN(v) ? 'nan' : v === Infinity ? 'inf' : v === -Infinity ? '-inf' : py(v, dg));   // Python's f"{v:.4f}"
+// numpy's 1-D .sum() / .mean(): left to right below 8 items, eight running sums from 8 to 128
+const seqsum = a => {
+  if (a.length < 8) { let r = a[0]; for (let i = 1; i < a.length; i++) r += a[i]; return r; }
+  const r = a.slice(0, 8), m = a.length - (a.length % 8); let i = 8;
+  for (; i < m; i += 8) for (let j = 0; j < 8; j++) r[j] += a[i + j];
+  let res = ((r[0] + r[1]) + (r[2] + r[3])) + ((r[4] + r[5]) + (r[6] + r[7]));
+  for (; i < a.length; i++) res += a[i];
+  return res;
+};
+// small dense helpers that add in numpy's order: matmul and sum(axis=0) start from +0 and go left to right
+const mm = (A, B) => A.map(row => B[0].map((_, j) => { let s = 0; for (let q = 0; q < row.length; q++) s += row[q] * B[q][j]; return s; }));
+const mmT = (A, B) => { const n = A[0].length, m = B[0].length, out = []; for (let i = 0; i < n; i++) { const r = []; for (let j = 0; j < m; j++) { let s = 0; for (let q = 0; q < A.length; q++) s += A[q][i] * B[q][j]; r.push(s); } out.push(r); } return out; };   // A.T @ B
+const mmBT = (A, B) => A.map(row => B.map(brow => { let s = 0; for (let q = 0; q < row.length; q++) s += row[q] * brow[q]; return s; }));    // A @ B.T
+const mv = (A, v) => A.map(row => { let s = 0; for (let q = 0; q < row.length; q++) s += row[q] * v[q]; return s; });
+const mTv = (A, v) => A[0].map((_, j) => { let s = 0; for (let q = 0; q < A.length; q++) s += A[q][j] * v[q]; return s; });               // A.T @ v
+const colsum = A => A[0].map((_, j) => { let s = 0; for (let q = 0; q < A.length; q++) s += A[q][j]; return s; });
+const relu = z => Math.max(0, z);
+function makeRnd() { let seed = 7; return n => { const out = []; for (let i = 0; i < n; i++) { seed = seed * 48271 % 2147483647; out.push(seed / 2147483647 - 0.5); } return out; }; }
+const reshape = (a, r, c) => Array.from({ length: r }, (_, i) => a.slice(i * c, i * c + c));
+const clone = A => A.map(r => [...r]);
+
+// train once per setting and keep a snapshot every 50 epochs
+const cache = new Map();
+function train(sig = S.sig, lr = S.lr, H = S.H, act = S.act) {
+  const key = `${sig}|${lr}|${H}|${act}`;
+  if (cache.has(key)) return cache.get(key);
+  const on = act === 'relu', rnd = makeRnd();
+  let W1 = rnd(2 * H).map(v => sig * 2 * v); W1 = reshape(W1, 2, H); let b1 = Array(H).fill(0);
+  const s2 = sig * 4 / Math.sqrt(H);
+  let W2 = reshape(rnd(H * H).map(v => s2 * v), H, H), b2 = Array(H).fill(0), w3 = rnd(H).map(v => s2 * v), b3 = 0.0;
+  const log = [], snaps = [];
+  for (let e = 0; e <= EMAX; e++) {
+    const Z1 = mm(PTS, W1).map(r => r.map((v, j) => v + b1[j])), H1 = on ? Z1.map(r => r.map(relu)) : Z1;
+    const Z2 = mm(H1, W2).map(r => r.map((v, j) => v + b2[j])), H2 = on ? Z2.map(r => r.map(relu)) : Z2;
+    const out = mv(H2, w3).map(v => v + b3);
+    if (e % 50 === 0) {
+      const sq = out.map((o, i) => { const d = o - Y[i]; return d * d; });
+      log.push({ e, loss: seqsum(sq) / NP, acc: seqsum(out.map((o, i) => ((o > 0) === (Y[i] > 0) ? 1 : 0))) / NP });
+      snaps.push({ W1: clone(W1), b1: [...b1], W2: clone(W2), b2: [...b2], w3: [...w3], b3 });
+    }
+    if (e === EMAX) break;
+    const d = out.map((o, i) => 2 * (o - Y[i]) / NP);
+    const dZ2 = d.map((di, i) => w3.map((w, j) => di * w * (on ? (Z2[i][j] > 0 ? 1 : 0) : 1)));
+    const dZ1p = mmBT(dZ2, W2), dZ1 = dZ1p.map((r, i) => r.map((v, j) => v * (on ? (Z1[i][j] > 0 ? 1 : 0) : 1)));
+    const gw3 = mTv(H2, d), gb3 = seqsum(d), gW2 = mmT(H1, dZ2), gb2 = colsum(dZ2), gW1 = mmT(PTS, dZ1), gb1 = colsum(dZ1);
+    w3 = w3.map((v, j) => v - lr * gw3[j]); b3 = b3 - lr * gb3;
+    W2 = W2.map((r, i) => r.map((v, j) => v - lr * gW2[i][j])); b2 = b2.map((v, j) => v - lr * gb2[j]);
+    W1 = W1.map((r, i) => r.map((v, j) => v - lr * gW1[i][j])); b1 = b1.map((v, j) => v - lr * gb1[j]);
+  }
+  const res = { log, snaps };
+  cache.set(key, res);
+  return res;
+}
+// the forward pass with saved weights, keeping every stage
+function stages(P, pts = PTS) {
+  const on = S.act === 'relu';
+  const Z1 = mm(pts, P.W1).map(r => r.map((v, j) => v + P.b1[j])), H1 = on ? Z1.map(r => r.map(relu)) : Z1;
+  const Z2 = mm(H1, P.W2).map(r => r.map((v, j) => v + P.b2[j])), H2 = on ? Z2.map(r => r.map(relu)) : Z2;
+  const out = mv(H2, P.w3).map(v => v + P.b3);
+  return [pts, Z1, H1, Z2, H2, out.map(v => [v])];
+}
+// a probe: the least-squares straight cut on one stage's points, and a 2D view of them (display only)
+function probe(F) {
+  const n = F.length, D = F[0].length, A = F.map(r => [...r, 1]), M = Array.from({ length: D + 1 }, (_, i) => Array.from({ length: D + 1 }, (_, j) => { let s = 0; for (const r of A) s += r[i] * r[j]; return s + (i === j && i < D ? 1e-6 : 0); }));
+  const rhs = Array.from({ length: D + 1 }, (_, i) => { let s = 0; A.forEach((r, q) => { s += r[i] * Y[q]; }); return s; });
+  for (let c = 0; c <= D; c++) {   // Gaussian elimination with partial pivoting
+    let p = c; for (let r = c + 1; r <= D; r++) if (Math.abs(M[r][c]) > Math.abs(M[p][c])) p = r;
+    [M[c], M[p]] = [M[p], M[c]]; [rhs[c], rhs[p]] = [rhs[p], rhs[c]];
+    const piv = M[c][c] || 1e-12;
+    for (let r = 0; r <= D; r++) if (r !== c) { const fct = M[r][c] / piv; if (fct) { for (let k = c; k <= D; k++) M[r][k] -= fct * M[c][k]; rhs[r] -= fct * rhs[c]; } }
+  }
+  const beta = rhs.map((v, i) => v / (M[i][i] || 1e-12)), score = A.map(r => r.reduce((s, v, i) => s + v * beta[i], 0));
+  const acc = score.filter((s, i) => (s > 0) === (Y[i] > 0)).length / n;
+  let up = score.map(() => 0);
+  if (D > 1) {
+    const mean = Array.from({ length: D }, (_, j) => F.reduce((s, r) => s + r[j], 0) / n), w = beta.slice(0, D), wn = Math.hypot(...w) || 1, u = w.map(v => v / wn);
+    const C = F.map(r => { const c = r.map((v, j) => v - mean[j]), t = c.reduce((s, v, j) => s + v * u[j], 0); return c.map((v, j) => v - t * u[j]); });
+    let v = Array.from({ length: D }, (_, j) => 1 + j * 0.37);
+    for (let it = 0; it < 60; it++) { const cv = C.map(r => r.reduce((s, x, j) => s + x * v[j], 0)), nv = Array.from({ length: D }, (_, j) => C.reduce((s, r, q) => s + r[j] * cv[q], 0)), nn = Math.hypot(...nv) || 1; v = nv.map(x => x / nn); }
+    up = C.map(r => r.reduce((s, x, j) => s + x * v[j], 0));
+  } else up = Y.map((y, i) => (y > 0 ? 1 : -1) * (0.6 + ((i % 40) / 40) * 0.8));
+  return { score, up, acc };
+}
+function compute() {
+  const T0 = train(), i = S.E / 50, P = T0.snaps[i], L = T0.log[i];
+  const views = stages(P).map(probe);
+  return { T: T0, P, loss: L.loss, acc: L.acc, views, lin: S.act === 'relu' ? null : views[0].acc };
+}
+const LAST = 6;
+const kNow = () => (K.live() ? S.step : S.focus !== null ? +S.focus : LAST);
+const NAMES = ['input', 'W₁x + b₁', 'ReLU 1', 'W₂h + b₂', 'ReLU 2', 'output score'];
+
+// ---------- the picture ----------
+const svg = document.getElementById('viz');
+const CX = 205, CY = 200, HALF = 182, f1 = v => v.toFixed(1);
+const pop = (st, i = 0) => (S.fresh === st ? ` class="pop" style="animation-delay:${i * 90}ms"` : '');
+function regions(P, cx, cy, hf, R0, n = 36) {   // colour the input plane by the network's answer
+  const pts = []; for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) pts.push([-R0 + (j + 0.5) / n * 2 * R0, R0 - (i + 0.5) / n * 2 * R0]);
+  const out = stages(P, pts)[5], c = 2 * hf / n;
+  let h = ''; pts.forEach((p, k) => { const o = out[k][0], x = cx - hf + (k % n) * c, y = cy - hf + Math.floor(k / n) * c; h += `<rect x="${f1(x)}" y="${f1(y)}" width="${f1(c + 0.8)}" height="${f1(c + 0.8)}" fill="${o > 0 ? '#1c3a5c' : '#4a3a12'}"/>`; });
+  return h;
+}
+function dots(xs, ys, toP, r = 4.6) { let h = ''; xs.forEach((x, i) => { if (!Number.isFinite(x) || !Number.isFinite(ys[i])) return; const [X, Yp] = toP(x, ys[i]); h += `<circle cx="${f1(X)}" cy="${f1(Yp)}" r="${r}" fill="${Y[i] > 0 ? CB : CA}" stroke="#0d1520" stroke-width="1.2"/>`; }); return h; }
+function draw(R) {
+  const H = S.predicting, s = kNow();
+  let h = `<rect x="${CX - HALF}" y="${CY - HALF}" width="${2 * HALF}" height="${2 * HALF}" fill="#0d1520" stroke="#26292e"/>`;
+  if (s === 6) {
+    const R0 = 2.2, Q = (x, y) => [CX + x / R0 * HALF, CY - y / R0 * HALF];
+    if (!H) h += `<g${pop(6)}>${regions(R.P, CX, CY, HALF, R0)}</g>`;
+    h += dots(PTS.map(p => p[0]), PTS.map(p => p[1]), Q);
+    h += `<text class="tk" x="${CX - HALF + 8}" y="${CY - HALF + 20}">the input plane, coloured by the answer</text>`;
+  } else {
+    const v = R.views[s], fin = a => a.filter(Number.isFinite).map(Math.abs), mx = Math.max(...fin(v.score), 1e-9), my = Math.max(...fin(v.up), 1e-9);
+    const Q = (x, y) => [CX + x / mx * HALF * 0.9, CY - y / my * HALF * 0.85];
+    const [cx0] = Q(0, 0);
+    h += `<line x1="${f1(cx0)}" x2="${f1(cx0)}" y1="${CY - HALF}" y2="${CY + HALF}" stroke="${CW}" stroke-width="1.5" stroke-dasharray="6 6" opacity=".7"/>`;
+    h += `<g${pop(s)}>${dots(v.score, v.up, Q)}</g>`;
+    h += `<text class="tk" x="${CX - HALF + 8}" y="${CY - HALF + 20}">${NAMES[s]}${s ? ` · ${s === 5 ? 1 : S.H} numbers per point` : ' · 2 numbers per point'}</text>`;
+    h += `<text class="tk" x="${CX + HALF - 8}" y="${CY + HALF - 10}" text-anchor="end" style="fill:${CW}">straight cut: ${show(v.acc * 100, 0)}%</text>`;
+  }
+  h += drawRight(R, s, H);
+  svg.innerHTML = h;
+  document.getElementById('ro1').textContent = H ? '?' : pf(R.loss, 4);
+  document.getElementById('ro2').textContent = s === 6 ? '-' : show(R.views[s].acc * 100, 0) + '%';
+  document.getElementById('ro3').textContent = H ? '?' : pf(R.acc, 3);
+  const g = S.ghost && !H && !K.live() && S.ghost.acc !== R.acc ? S.ghost : null, gEl = document.getElementById('ro3G'), gt = g ? 'was ' + pf(g.acc, 3) : '';
+  gEl.textContent = gt; gEl.classList.remove('ghost-t'); void gEl.offsetWidth; if (gt) gEl.classList.add('ghost-t');
+  for (const b of document.querySelectorAll('#fpick [data-pick]')) b.setAttribute('aria-pressed', String(b.dataset.pick === S.act));
+  renderMath(R); renderTable(R); renderWalk(R); renderBound(); renderProblems(); renderTheory(R);
+  for (const sl of sliders) sl.sync();
+}
+// right half: the probe at every stage, then the loss while training
+function drawRight(R, s, H) {
+  const L0 = 470, L1 = 800, BT = 46, BB = 200, bw = (L1 - L0) / 6, AY = a => BB - (a - 0.4) / 0.6 * (BB - BT);
+  let h = `<text class="lab-t" x="${L0 - 10}" y="24">best straight cut, stage by stage</text>`;
+  h += `<line x1="${L0}" x2="${L1}" y1="${AY(0.5)}" y2="${AY(0.5)}" stroke="#5a6169" stroke-dasharray="3 4"/><text class="tk" x="${L0 - 4}" y="${AY(0.5) + 5}" text-anchor="end">50%</text>`;
+  h += `<line x1="${L0}" x2="${L1}" y1="${AY(1)}" y2="${AY(1)}" stroke="#26292e"/><text class="tk" x="${L0 - 4}" y="${AY(1) + 5}" text-anchor="end">100%</text>`;
+  R.views.forEach((v, i) => {
+    const x = L0 + i * bw + 6, on = i === s, reached = !K.live() || i <= S.step;
+    if (reached) h += `<rect${on ? pop(i) : ''} x="${f1(x)}" y="${f1(AY(Math.max(0.4, v.acc)))}" width="${f1(bw - 12)}" height="${f1(BB - AY(Math.max(0.4, v.acc)))}" rx="3" fill="${on ? CC : i % 2 ? '#5a6169' : '#3a3f45'}" opacity="${on ? 1 : 0.9}"/><text class="tk" x="${f1(x + (bw - 12) / 2)}" y="${f1(AY(Math.max(0.4, v.acc)) - 6)}" text-anchor="middle" style="fill:${on ? CW : '#b0b4ba'}">${show(v.acc * 100, 0)}</text>`;
+    h += `<text class="tk" x="${f1(x + (bw - 12) / 2)}" y="${BB + 18}" text-anchor="middle" style="fill:${on ? CW : '#8b8d98'};font-size:12px">${['in', 'W₁', 'ReLU', 'W₂', 'ReLU', 'out'][i]}</text>`;
+  });
+  // loss over training
+  const T0 = 262, B0 = 372, top = Math.max(...R.T.log.map(l => (Number.isFinite(l.loss) ? l.loss : 0)), 1.2), EX = e => L0 + e / EMAX * (L1 - L0), LY = l => B0 - Math.min(l, top) / top * (B0 - T0);
+  h += `<text class="lab-t" x="${L0 - 10}" y="248">training loss</text><line class="ax" x1="${L0}" x2="${L1}" y1="${B0}" y2="${B0}"/>`;
+  for (const e of [0, 400, 800]) h += `<text class="tk" x="${EX(e)}" y="${B0 + 18}" text-anchor="${e ? e === 800 ? 'end' : 'middle' : 'start'}">${e}</text>`;
+  const g = S.ghost && !K.live() && S.ghost.log ? S.ghost.log : null;
+  if (g && g !== R.T.log) h += `<path d="${g.map((l, i) => `${i ? 'L' : 'M'}${f1(EX(l.e))} ${f1(LY(Number.isFinite(l.loss) ? l.loss : top))}`).join('')}" fill="none" stroke="${CC}" stroke-width="1.5" stroke-dasharray="5 5" opacity=".5"/>`;
+  if (!H) {
+    h += `<path d="${R.T.log.map((l, i) => `${i ? 'L' : 'M'}${f1(EX(l.e))} ${f1(LY(Number.isFinite(l.loss) ? l.loss : top))}`).join('')}" fill="none" stroke="${CC}" stroke-width="2.5"/>`;
+    h += `<line x1="${f1(EX(S.E))}" x2="${f1(EX(S.E))}" y1="${T0}" y2="${B0}" stroke="${CW}" stroke-dasharray="3 4" opacity=".6"/><circle cx="${f1(EX(S.E))}" cy="${f1(LY(Number.isFinite(R.loss) ? R.loss : top))}" r="6" fill="${CC}" stroke="#0d1520" stroke-width="2"/>`;
+  }
+  return h;
+}
+
+function renderMath(R) {
+  const q = v => (S.predicting ? '?' : v), H = S.H, act = S.act === 'relu' ? 'ReLU' : '(no activation)';
+  const tap = (f, txt) => `<span class="tm tap" data-f="${f}" role="button" tabindex="0">${txt}</span>`;
+  document.getElementById('math').innerHTML = `<div class="cap"><span>The math · stage ${Math.min(kNow(), 5) + 1} of 6</span><span>2 → ${H} → ${H} → 1</span></div>` +
+    `<div class="row">${tap('1', `h₁ = ${act}(X W₁ + b₁)`)}: (80, 2) @ (2, ${H}) → (80, ${H})</div>` +
+    `<div class="row">${tap('3', `h₂ = ${act}(h₁ W₂ + b₂)`)}: (80, ${H}) @ (${H}, ${H}) → (80, ${H})</div>` +
+    `<div class="row">${tap('5', 'score = h₂ · w₃ + b₃')}: (80, ${H}) @ (${H},) → (80,)</div>` +
+    `<div class="row res">after ${S.E} epochs: loss ${q(pf(R.loss, 4))}, accuracy <span class="tm hl" id="mathz">${q(pf(R.acc, 3))}</span></div>`;
+}
+function sentence(R) {
+  const n = v => `<span class="n">${v}</span>`, s = kNow(), v = R.views[Math.min(s, 5)], pc = a => n(show(a * 100, 0) + '%');
+  if (!S.predicting && !Number.isFinite(R.loss)) return `Training <mark class="neg">blew up</mark>: the loss is ${n(pf(R.loss, 4))}. Steps of η = ${n(show(S.lr, 2))} from weights of size σ = ${n(show(S.sig, 1))} overshoot. Lower one of them.`;
+  if (S.predicting) return `Your turn: width ${n(S.H)}, ${n(S.E)} epochs, η = ${n(show(S.lr, 2))}${S.act === 'relu' ? '' : ', no activation'}. What fraction does it get <mark>right</mark>?`;
+  if (s === 0) return `The two spirals as they come in: the best straight cut gets only ${pc(v.acc)} right. They are <mark>tangled</mark>.`;
+  if (s === 1) return `After W₁x + b₁: moved and stretched, but a straight cut still gets ${pc(v.acc)}. A matrix <mark>cannot untangle</mark>.`;
+  if (s === 2) return S.act === 'relu' ? `After the first <mark>ReLU</mark>: space is folded, and a straight cut now gets ${pc(v.acc)}.` : `No ReLU, so nothing folds: still ${pc(v.acc)}.`;
+  if (s === 3) return `After W₂: another straight move, so the cut stays at ${pc(v.acc)}.`;
+  if (s === 4) return S.act === 'relu' ? `After the second <mark>ReLU</mark>: folds on folds. The cut gets ${pc(v.acc)}.` : `Still no fold: ${pc(v.acc)}.`;
+  if (s === 5) return `The output is one number per point: the network's own cut at 0 gets ${n(pf(R.acc, 3))} right.`;
+  return `After ${n(S.E)} epochs the network gets ${n(pf(R.acc, 3))} of the points right. Unfolded back onto the input plane, its one straight cut has become a <mark>bent</mark> boundary.`;
+}
+const STEPS = [
+  ['The input', 'Two spirals, wound into each other. The dashed line is the best straight cut.', R => [[`straight cut ${show(R.views[0].acc * 100, 0)}%`, '']]],
+  ['Layer 1: matrix', 'W₁x + b₁ moves the points into H dimensions, but straight lines stay straight.', R => [[`straight cut ${show(R.views[1].acc * 100, 0)}%`, '']]],
+  ['Layer 1: ReLU', () => (S.act === 'relu' ? 'Every negative coordinate becomes 0: space is folded.' : 'No activation: nothing happens here.'), R => [[`straight cut ${show(R.views[2].acc * 100, 0)}%`, 'pos']]],
+  ['Layer 2: matrix', 'Another affine move of the folded points.', R => [[`straight cut ${show(R.views[3].acc * 100, 0)}%`, '']]],
+  ['Layer 2: ReLU', () => (S.act === 'relu' ? 'A second fold, on top of the first.' : 'No activation again.'), R => [[`straight cut ${show(R.views[4].acc * 100, 0)}%`, 'pos']]],
+  ['The output', 'score = h₂ · w₃ + b₃: one number per point, cut at 0.', R => [[`accuracy ${pf(R.acc, 3)}`, 'big']]],
+  ['Back in the input plane', 'Colour the plane by the answer: the last straight cut, unfolded, is a bent boundary.', R => [[`accuracy ${pf(R.acc, 3)}`, 'big'], [`loss ${pf(R.loss, 4)}`, '']]],
+];
+
+// ---------- code + terminal ----------
+const num = (v, dg = 1) => T(v < 0 ? 'nu neg' : 'nu', v.toFixed(dg));
+const it = v => T('nu', String(v));
+function codeLines() {
+  return [
+    [T('k', 'import'), T('', ' numpy '), T('k', 'as'), T('', ' np')],
+    [],
+    [T('', 'P = '), T('s data', `"${PSTR}"`)],
+    [T('', 'X = np.'), T('f', 'array'), T('', '([['), T('f', 'float'), T('', '(v) '), T('k', 'for'), T('', ' v '), T('k', 'in'), T('', ' p.split('), T('s', '","'), T('', ')] '), T('k', 'for'), T('', ' p '), T('k', 'in'), T('', ' P.split('), T('s', '";"'), T('', ')])')],
+    [T('', 'y = np.'), T('f', 'array'), T('', '(['), T('nu', '-1.0'), T('', '] * '), T('nu', '40'), T('', ' + ['), T('nu', '1.0'), T('', '] * '), T('nu', '40'), T('', ')'), T('c', '  # amber, then blue')],
+    [T('', 'H, sig, lr, relu, E = '), it(S.H), T('', ', '), num(S.sig), T('', ', '), num(S.lr, 2), T('', ', '), T('k', S.act === 'relu' ? 'True' : 'False'), T('', ', '), it(S.E)],
+    [],
+    [T('', 'seed = '), T('nu', '7')],
+    [T('k', 'def'), T('f', ' rnd'), T('', '(n):'), T('c', '  # the same random numbers as the page')],
+    [T('', '    '), T('k', 'global'), T('', ' seed')],
+    [T('', '    out = []')],
+    [T('', '    '), T('k', 'for'), T('', ' _ '), T('k', 'in'), T('f', ' range'), T('', '(n):')],
+    [T('', '        seed = seed * '), T('nu', '48271'), T('', ' % '), T('nu', '2147483647')],
+    [T('', '        out.append(seed / '), T('nu', '2147483647'), T('', ' - '), T('nu', '0.5'), T('', ')')],
+    [T('', '    '), T('k', 'return'), T('', ' np.'), T('f', 'array'), T('', '(out)')],
+    [],
+    [T('', 'W1 = sig * '), T('nu', '2'), T('', ' * rnd('), T('nu', '2'), T('', ' * H).reshape('), T('nu', '2'), T('', ', H); b1 = np.zeros(H)')],
+    [T('', 's2 = sig * '), T('nu', '4'), T('', ' / np.sqrt(H)')],
+    [T('', 'W2 = s2 * rnd(H * H).reshape(H, H); b2 = np.zeros(H)')],
+    [T('', 'w3 = s2 * rnd(H); b3 = '), T('nu', '0.0')],
+    [],
+    [T('k', 'for'), T('', ' e '), T('k', 'in'), T('f', ' range'), T('', '(E + '), T('nu', '1'), T('', '):')],
+    [T('', '    Z1 = X @ W1 + b1')],
+    [T('', '    H1 = np.maximum('), T('nu', '0'), T('', ', Z1) '), T('k', 'if'), T('', ' relu '), T('k', 'else'), T('', ' Z1'), T('c', '  # the fold')],
+    [T('', '    Z2 = H1 @ W2 + b2')],
+    [T('', '    H2 = np.maximum('), T('nu', '0'), T('', ', Z2) '), T('k', 'if'), T('', ' relu '), T('k', 'else'), T('', ' Z2')],
+    [T('', '    out = H2 @ w3 + b3')],
+    [T('', '    '), T('k', 'if'), T('', ' e % '), T('nu', '100'), T('', ' == '), T('nu', '0'), T('k', ' or'), T('', ' e == E:')],
+    [T('', '        loss = ((out - y) ** '), T('nu', '2'), T('', ').mean()')],
+    [T('', '        acc = ((out > '), T('nu', '0'), T('', ') == (y > '), T('nu', '0'), T('', ')).mean()')],
+    [T('', '        '), T('f', 'print'), T('', '('), T('s', 'f"epoch {e:3d}  loss {loss:.4f}  accuracy {acc:.3f}"'), T('', ')')],
+    [T('', '    '), T('k', 'if'), T('', ' e == E:')],
+    [T('', '        '), T('k', 'break')],
+    [T('', '    d = '), T('nu', '2'), T('', ' * (out - y) / '), T('f', 'len'), T('', '(y)')],
+    [T('', '    dZ2 = np.outer(d, w3) * (Z2 > '), T('nu', '0'), T('k', ' if'), T('', ' relu '), T('k', 'else'), T('nu', ' 1'), T('', ')')],
+    [T('', '    dZ1 = (dZ2 @ W2.T) * (Z1 > '), T('nu', '0'), T('k', ' if'), T('', ' relu '), T('k', 'else'), T('nu', ' 1'), T('', ')')],
+    [T('', '    w3 -= lr * (H2.T @ d); b3 -= lr * d.sum()')],
+    [T('', '    W2 -= lr * (H1.T @ dZ2); b2 -= lr * dZ2.sum(axis='), T('nu', '0'), T('', ')')],
+    [T('', '    W1 -= lr * (X.T @ dZ1); b1 -= lr * dZ1.sum(axis='), T('nu', '0'), T('', ')')],
+  ];
+}
+function output(R) {
+  return R.T.log.filter(l => l.e <= S.E && (l.e % 100 === 0 || l.e === S.E)).map(l => `epoch ${String(l.e).padStart(3)}  loss ${pf(l.loss, 4)}  accuracy ${pf(l.acc, 3)}`);
+}
+
+function renderTable(R) {
+  const F = S.focus, s = kNow(), q = v => (S.predicting ? '?' : v), H = S.H;
+  const shapes = ['(80, 2)', `(80, ${H})`, `(80, ${H})`, `(80, ${H})`, `(80, ${H})`, '(80,)'];
+  document.getElementById('tbl').innerHTML = `<tr><th>stage</th><th>shape</th><th>straight cut</th></tr>` +
+    R.views.map((v, i) => `<tr data-f="${i}"${(F !== null && +F === i) || (F === null && K.live() && s === i) ? ' class="focus"' : ''} style="cursor:pointer"><td>${NAMES[i]}</td><td>${shapes[i]}</td><td>${show(v.acc * 100, 0)}%</td></tr>`).join('') +
+    `<tr><td>network's answer</td><td>(80,)</td><td id="tblz">${q(pf(R.acc, 3))}</td></tr>`;
+  const P = R.P, w = [P.W1[0][0], P.W1[1][0], P.b1[0]].map(v => pf(v, 2));
+  ['dw1', 'dw2', 'db1'].forEach((id, i) => { document.getElementById(id).textContent = w[i]; });
+  ['sw1', 'sw2', 'sb1'].forEach((id, i) => { document.getElementById(id).textContent = w[i]; });
+  document.getElementById('bridgez').textContent = q(pf(R.acc, 3));
+}
+function renderWalk(R) {
+  const el = document.getElementById('walk');
+  if (S.predicting) { el.innerHTML = '<li class="muted">Hidden while you predict. Press Reveal in the lab.</li>'; return; }
+  const pc = a => `<span class="mono">${show(a * 100, 0)}%</span>`;
+  el.innerHTML = `<li>In the input plane the best straight cut gets ${pc(R.views[0].acc)} of the 80 points right.</li>` +
+    `<li>Layer 1's matrix leaves that at ${pc(R.views[1].acc)}; its ${S.act === 'relu' ? 'ReLU' : 'missing activation'} gives ${pc(R.views[2].acc)}.</li>` +
+    `<li>Layer 2's matrix: ${pc(R.views[3].acc)}; its ${S.act === 'relu' ? 'ReLU' : 'missing activation'}: ${pc(R.views[4].acc)}.</li>` +
+    `<li>The network's own cut on the output score: <span class="mono">${pf(R.acc, 3)}</span>, with loss <span class="mono">${pf(R.loss, 4)}</span> after ${S.E} epochs.</li>`;
+}
+
+// ---------- section 5: the boundary during training ----------
+const bv = document.getElementById('bound');
+const S2 = { i: 8 };
+function renderBound() {
+  const T0 = train(), P = T0.snaps[S2.i], L = T0.log[S2.i], cx = 200, cy = 160, hf = 148, R0 = 2.2, Q = (x, y) => [cx + x / R0 * hf, cy - y / R0 * hf];
+  bv.innerHTML = `<rect x="${cx - hf}" y="${cy - hf}" width="${2 * hf}" height="${2 * hf}" fill="#0d1520"/>` + regions(P, cx, cy, hf, R0, 40) + dots(PTS.map(p => p[0]), PTS.map(p => p[1]), Q, 3.6);
+  const n = v => `<span class="n">${v}</span>`;
+  document.getElementById('bSentence').innerHTML = `Epoch ${n(L.e)}: ${n(pf(L.acc, 3))} right, loss ${n(pf(L.loss, 4))}. ${L.acc === 1 ? 'Every point is on its own side of the <mark>bent</mark> boundary.' : L.e === 0 ? 'Before training the boundary is just a few random <mark>creases</mark>.' : 'The creases are still <mark>moving</mark>.'}`;
+}
+GA.stepper('bPlay', { ms: 6400, steps: 16, frame: t => { S2.i = Math.round(t * 16); renderBound(); }, end: () => {}, note: () => {
+  const L = train().log[S2.i];
+  return { title: `epoch ${L.e}`, rows: [['epoch', L.e, 0], ['loss', Number.isFinite(L.loss) ? L.loss : 0, 4, 'mse'], ['accuracy', L.acc, 3]],
+    text: 'Each step is 50 more epochs of gradient descent on all 80 points.' };
+} });
+
+// ---------- practice ----------
+function renderProblems() {
+  const probs = document.getElementById('probs');
+  if (probs.dataset.built) return;
+  probs.dataset.built = '1';
+  probs.innerHTML = `
+  <div class="prob"><div class="tag">By hand</div>
+    <p>A layer has W = [[1, −1], [1, 1]] (columns are neurons), b = (0, −1) and ReLU. Push the points (1, 0), (0, 1) and (−1, 0) through it.</p>
+    <details><summary>Answer</summary><div class="ans">x W + b gives (1, 0), (−1, 0) and (−1, −2). After ReLU: (1, 0), (0, 0) and (0, 0). The last two points were different and are now the same: ReLU folded them together.</div></details></div>
+  <div class="prob"><div class="tag">Slider challenge</div>
+    <p>Find the smallest width that reaches accuracy 1.000 within 800 epochs at η = 0.05 and σ = 1.0. Predict first.</p>
+    <details><summary>Answer</summary><div class="ans">Try 2, 4, 6 and 8 in turn. Width 2 gets stuck well below 1, because two creases per layer cannot follow a full turn of spiral. The exact smallest width depends on the starting weights, which is why it is a challenge to try rather than a formula.</div></details></div>
+  <div class="prob"><div class="tag">Read the picture</div>
+    <p>With "No activation", the bars for every stage are the same height. Why exactly the same?</p>
+    <details><summary>Answer</summary><div class="ans">Every stage is then an affine map of the input, so the set of straight cuts available at each stage is the same as in the input plane. The best straight cut, and its accuracy, cannot change.</div></details></div>
+  <div class="prob"><div class="tag">Code reading</div>
+    <p>What does this print?</p>
+    <pre>Z = np.array([[-1.0, 2.0], [3.0, -4.0]])
+print(np.maximum(0, Z))
+print((Z > 0) * 5)</pre>
+    <details><summary>Answer</summary><div class="ans"><code>[[0. 2.] [3. 0.]]</code> and <code>[[0 5] [5 0]]</code>. The second is the ReLU mask used in backprop, times a gradient of 5: it passes where Z was positive.</div></details></div>
+  <div class="prob"><div class="tag">ML</div>
+    <p>A colleague builds a model as Linear(100, 256) → Linear(256, 256) → Linear(256, 1) with no activations and says the extra layers made it more powerful. What do you tell them?</p>
+    <details><summary>Answer</summary><div class="ans">It is equivalent to a single Linear(100, 1): the product of the three matrices. The extra layers add parameters and training cost but no power. Put an activation between the layers.</div></details></div>
+  <div class="prob"><div class="tag">GenAI</div>
+    <p>Each transformer block has a feed-forward part: 768 → 3072 → 768 with GELU in between. In this lesson's language, why widen to 3072 and come back?</p>
+    <details><summary>Answer</summary><div class="ans">The wide middle layer gives 3072 folding directions, many more creases per block, and the second matrix brings the folded result back to the model's width so the next block can use it. Without the GELU in the middle the two matrices would collapse into one 768 × 768 map.</div></details></div>`;
+}
+
+function renderTheory(R) {
+  const set = (id, v) => { document.getElementById(id).textContent = v; }, H = S.H;
+  set('th-lin', `${show(probe(PTS).acc * 100, 0)}%`); set('th-h', String(H)); set('th-params', String(2 * H + H + H * H + H + H + 1));
+}
+
+// ---------- sliders + kit ----------
+const sliders = [];
+const box1 = document.getElementById('sliders'), box2 = document.getElementById('sliders2');
+const mk = (box, id, label, lo, hi, step, k, tint = false) => sliders.push(GA.slider({ box, id, label, min: lo, max: hi, step, tint, get: () => S[k], set: v => { S[k] = v; K.changed(); }, before: () => K.markGhost() }));
+const K = GA.labKit({
+  S, id: '4.5', file: 'spirals.py', nsteps: 7, compute, draw, sentence, steps: STEPS, stepMs: 1700,
+  summary: R => [[`accuracy ${pf(R.acc, 3)}`, 'big'], [`input cut ${show(R.views[0].acc * 100, 0)}%`, ''], [`last ReLU cut ${show(R.views[4].acc * 100, 0)}%`, 'pos']],
+  codeLines, codeHL: { 0: [2, 3, 4], 1: [22], 2: [23], 3: [24], 4: [25], 5: [26], 6: [27, 28, 29, 30] },
+  focusHL: f => ({ 1: [22, 23], 3: [24, 25], 5: [26] })[f] || [22],
+  output, shown: [99, 99, 99, 99, 99, 99, 99],
+  reset: () => { Object.assign(S, START); S2.i = 8; },
+  atStart: () => KEYS.every(k => S[k] === START[k]),
+  ghost: () => { const R = compute(); return { acc: R.acc, log: R.T.log }; },
+  snap: () => Object.fromEntries(KEYS.map(k => [k, S[k]])), restore: s => { for (const k of KEYS) S[k] = s[k]; },
+  score: () => [compute().acc, 3, 'accuracy', 'Look at the boundary in section 5, or try one setting and reason from there.'],
+  tol: [0.0125, 0.05, 0.12], focusKey: f => f,
+  compare(out) {
+    const L = out.trim().split('\n'), v = L[L.length - 1].trim().split(/\s+/).pop(), bad = [];
+    for (const [k, id] of Object.entries({ formula: 'mathz', table: 'tblz', bridge: 'bridgez', 'read-out': 'ro3' })) { const t = document.getElementById(id).textContent.replace('−', '-'); if (t !== '?' && t !== v) bad.push(`${k} shows ${t}, Python says ${v}`); }
+    return bad;
+  },
+});
+mk(box1, 's-sig', 'σ (starting size)', 0.2, 1.5, 0.1, 'sig');
+mk(box1, 's-lr', 'η (learning rate)', 0.01, 0.15, 0.01, 'lr');
+mk(box1, 's-H', 'width H', 2, 16, 2, 'H');
+mk(box1, 's-E', 'epochs', 0, 800, 50, 'E');
+mk(box2, 's-H-2', 'width H', 2, 16, 2, 'H');
+mk(box2, 's-sig-2', 'σ (starting size)', 0.2, 1.5, 0.1, 'sig');
+const fpick = document.getElementById('fpick');
+fpick.innerHTML = [['relu', 'ReLU'], ['none', 'no activation']].map(([k, t]) => `<button class="chip-b" data-pick="${k}" aria-pressed="false">${t}</button>`).join('');
+fpick.addEventListener('click', e => { const b = e.target.closest('[data-pick]'); if (!b || b.dataset.pick === S.act) return; K.markGhost(); S.act = b.dataset.pick; K.changed(); });
+K.nudge(() => {
+  const R = compute(), L1 = train(S.sig, Math.round((S.lr + 0.01) * 100) / 100, S.H, S.act).log[S.E / 50].loss, ratio = (L1 - R.loss) / 0.01;
+  return `<div class="nrow"><span>loss after ${S.E} epochs</span><b>${pf(R.loss, 4)}</b></div>
+    <div class="nrow"><span>with η + 0.01</span><b>${pf(L1, 4)}</b></div>
+    <div class="nrow hl"><span>change ÷ 0.01</span><b>${Number.isFinite(ratio) ? show(ratio, 3) : 'n/a'}</b></div>
+    <p>A <b>derivative</b> of the whole training run with respect to one setting. ${ratio < 0 ? 'Negative: a slightly bigger step would have helped.' : 'Positive: a bigger step would hurt here.'} With many epochs and folds it is far from smooth: try the nudge at a few learning rates and the numbers jump around, which is why learning rates are searched, not solved for.</p>`;
+});
+K.breakIt('brkLin', () => { S.act = 'none'; }, (A, B) =>
+  `<b>No activation.</b> Every layer is now affine, so the whole network is one straight cut in the input plane. Accuracy ${pf(B.acc, 3)}, and every stage's straight cut stays at ${show(B.views[0].acc * 100, 0)}%. Two extra layers, zero extra power.`);
+K.breakIt('brkTwo', () => { S.H = 2; }, (A, B) =>
+  `<b>Width 2.</b> Each layer can fold along only two creases. After ${S.E} epochs the accuracy is ${pf(B.acc, 3)}, against ${pf(A.acc, 3)} before. Not enough folds to follow the spirals.`);
+K.breakIt('brkZero', () => { S.E = 0; }, (A, B) =>
+  `<b>Epoch 0.</b> Random weights still fold space, but in random places: accuracy ${pf(B.acc, 3)} and loss ${pf(B.loss, 4)}. The folds only become useful once gradient descent moves them.`);
+K.start();
+</script>
+</body>
+</html>

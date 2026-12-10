@@ -62,7 +62,7 @@ window.ROADMAP = [
       'A grid warps live as you edit a 2×2 matrix.'],
     ['4.4', 'Shapes, batches and broadcasting', 'Why shapes must line up.', 'lessons/4-4-shapes-broadcasting.html',
       'A shape checker: (batch, features) @ (features, units) snaps together or shows exactly where it fails.'],
-    ['4.5', 'What a layer really does', 'Layers bend space until classes separate.', null,
+    ['4.5', 'What a layer really does', 'Layers bend space until classes separate.', 'lessons/4-5-what-a-layer-does.html',
       'Two tangled spirals get untangled step by step as they pass through each layer.'],
   ]},
   { part: 5, title: 'Probability for', accent: 'classification', blurb: 'From scores to probabilities to the loss that trains them.', lessons: [
