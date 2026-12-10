@@ -1,0 +1,509 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>8.6 Sampling · Gradient Atlas</title>
+<meta name="description" content="A model gives probabilities; something still has to pick a token. Temperature reshapes the distribution, top-k and top-p cut its tail, and a random number does the rest.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <a class="brand" href="../index.html">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 5 Q13 34 24 5" fill="none" stroke="#ffc53d" stroke-width="2.2" stroke-linecap="round"/><circle cx="13" cy="15.6" r="3.4" fill="#edeef0"/></svg>
+    Gradient <em>Atlas</em>
+  </a>
+  <a class="crumb" href="../index.html#map">All lessons ›</a>
+</header>
+
+<section class="hero">
+  <div class="kicker">Part 8 · A tiny GPT from scratch</div>
+  <h1><em>Sampling</em></h1>
+  <p class="lede">After "the cat sat on the", a model gives every token in its vocabulary a probability. It does not say which one to write. Always taking the top token, as 8.5 did, gives dull text that loops. Picking at random from the raw probabilities sometimes picks "banana". The three knobs every LLM API exposes sit in between: temperature reshapes the probabilities, top-k keeps only the k most likely tokens, top-p keeps the smallest set that covers a share p of the probability. Then one random number picks the token.</p>
+  <div class="meta">
+    <div><b>Time</b><span>25 min</span></div>
+    <div><b>Level</b><span>After 8.5</span></div>
+    <div class="wide"><b>You will be able to</b><span>apply temperature, top-k and top-p to a distribution by hand, sample from it with a uniform random number, and choose settings for a task</span></div>
+  </div>
+</section>
+
+<h2>1 · <em>Definition</em></h2>
+<div class="card defn">
+  <p><b>Temperature</b> τ divides the logits before softmax: p = softmax(z / τ). Below 1 it sharpens the distribution, above 1 it flattens it, and as τ goes to 0 it becomes greedy argmax.</p>
+  <p><b>Top-k</b> keeps the k most likely tokens and sets the rest to 0. <b>Top-p</b>, also called nucleus sampling, sorts the tokens from most to least likely and keeps them until their probabilities add up to p. The kept probabilities are divided by their total so they add up to 1 again, and a <b>sample</b> is drawn: a uniform random number u between 0 and 1 picks the first token whose running total reaches u.</p>
+  <p class="muted"><code>p = softmax(z / τ) → keep top-k and top-p → q = p / Σ kept p → token = first i with q₀ + … + qᵢ ≥ u</code></p>
+</div>
+
+<h2>2 · Prerequisite <em>check</em></h2>
+<details><summary>From 5.2: logits (2, 0). What does softmax give, and what if you double them to (4, 0)?</summary><div class="ans">About (0.88, 0.12), then (0.98, 0.02). Scaling logits up sharpens softmax. Dividing by a temperature below 1 does exactly that.</div></details>
+<details><summary>From 5.1: probabilities (0.5, 0.3, 0.2) and u = 0.65. Which outcome does "first running total ≥ u" pick?</summary><div class="ans">Running totals 0.5, 0.8, 1.0. The first that reaches 0.65 is 0.8, so the second outcome. Each outcome is picked with exactly its probability when u is uniform.</div></details>
+
+<h2>3 · Every <em>symbol</em>, from scratch</h2>
+<div class="symbols">
+  <div class="sym"><div class="glyph">z</div><div><h3>Logits</h3><div class="say">say "logits"</div><p class="muted" style="margin:4px 0 0">The model's raw scores for each token.</p><div class="bi">a raw score column</div></div></div>
+  <div class="sym"><div class="glyph">τ</div><div><h3>Temperature</h3><div class="say">say "tau"</div><p class="muted" style="margin:4px 0 0">Divides the logits. Low: safe. High: adventurous.</p><div class="bi">a contrast knob</div></div></div>
+  <div class="sym"><div class="glyph">k</div><div><h3>Top-k</h3><div class="say">say "top k"</div><p class="muted" style="margin:4px 0 0">Keep only the k most likely tokens.</p><div class="bi">TOPN(k)</div></div></div>
+  <div class="sym"><div class="glyph">p</div><div><h3>Top-p</h3><div class="say">say "top p"</div><p class="muted" style="margin:4px 0 0">Keep the most likely tokens until they cover a share p.</p><div class="bi">a Pareto cut-off</div></div></div>
+  <div class="sym"><div class="glyph">q</div><div><h3>Final distribution</h3><div class="say">say "q"</div><p class="muted" style="margin:4px 0 0">The kept probabilities, rescaled to add up to 1.</p><div class="bi">% of filtered total</div></div></div>
+  <div class="sym"><div class="glyph">u</div><div><h3>Uniform number</h3><div class="say">say "u"</div><p class="muted" style="margin:4px 0 0">A random number in [0, 1) that picks the token.</p><div class="bi">RAND()</div></div></div>
+</div>
+
+<h2>4 · The <em>lab</em></h2>
+<p class="muted">Seven candidates for the word after "the cat sat on the", with made-up logits. Left: the logits. Middle: softmax(z / τ). Right: what survives top-k and top-p, rescaled. Bottom: 20 tokens drawn with the same 20 random numbers every time, so you can see how the settings change the picks. Press › to build the pipeline one step at a time.</p>
+
+<div class="lab lab2">
+  <div class="left card">
+    <p class="sentence" id="sentence" aria-live="polite"></p>
+    <div class="stage"><svg class="plot plane viz big" id="viz" style="--voff:450px;--vasp:2.05" viewBox="0 0 820 400" role="img" aria-label="Seven candidate tokens with their logits, their probabilities after temperature, what top-k and top-p keep, and 20 sampled tokens"></svg></div>
+    <div class="lossro mini">
+      <div class="mae"><span>p("mat")</span><b id="ro1"></b></div>
+      <div class="mae"><span>tokens kept</span><b id="ro2"></b></div>
+      <div class="mse"><span>different words in 20 draws</span><b id="ro3"></b><i id="ro3G"></i></div>
+    </div>
+    <div class="ctrl" style="margin-top:12px">
+      <button class="primary" id="play">Play</button>
+      <button id="prev" aria-label="Previous step">‹</button>
+      <button id="next" aria-label="Next step">›</button>
+      <button id="reset" class="ghost" aria-label="Reset to the starting values">↺ Reset</button>
+      <div class="dots" id="dots"></div>
+    </div>
+    <div class="sliders three" id="sliders" style="margin-top:12px"></div>
+  </div>
+
+  <div class="right"><div class="rin">
+    <div class="math" id="math" aria-label="The probabilities after temperature and filtering with the current numbers"></div>
+    <div class="stepcard" id="stepCard" aria-live="polite"><div class="sc-h" id="stepHead"></div><div class="sc-b" id="stepBody"></div></div>
+    <details class="allsteps" id="allSteps"><summary>All 8 steps</summary><ol class="steps" id="steps" aria-label="Every step and what it gives"></ol></details>
+    <div class="tools">
+      <div class="tabs" role="tablist">
+        <button role="tab" class="tab-b" data-tab="t-pred" aria-selected="true">Predict</button>
+        <button role="tab" class="tab-b" data-tab="t-nudge" aria-selected="false">Nudge</button>
+        <button role="tab" class="tab-b" data-tab="t-break" aria-selected="false">Break it</button>
+        <button class="i-btn" data-note="n-tools" aria-label="What these tools are for">i</button>
+      </div>
+      <div class="i-note" id="n-tools" hidden>
+        <span class="t">How to use the lab</span>
+        <ul>
+          <li><b>Predict, then reveal:</b> press "Hide the probabilities and guess", estimate the final probability of "mat", then press Reveal.</li>
+          <li><b>Tap to follow:</b> tap a word in the math or a row of the table to light up its bars and its draws.</li>
+          <li><b>Nudge:</b> add 0.1 to the temperature and see how much "mat" loses.</li>
+          <li><b>Break it:</b> "Ice cold", "Red hot" and "Hot, with top-p" show greedy text, nonsense, and how top-p rescues a high temperature. Undo restores your values.</li>
+          <li><b>Ghost trail:</b> while you slide, the old final bars stay as outlines, and "was …" shows the old count of different words.</li>
+        </ul>
+      </div>
+      <div class="tab-p" id="t-pred" role="tabpanel">
+        <p class="muted">Set τ, k and p, then hide the probabilities and estimate the final probability of "mat".</p>
+        <div class="tool-row" id="predIdle"><button class="ghost" id="predStart">Hide the probabilities and guess</button></div>
+        <div class="tool-row" id="predAsk" hidden>
+          <label for="guess" class="muted">p("mat")</label>
+          <input class="numin wide" id="guess" type="number" step="0.01" placeholder="0.00">
+          <button class="primary" id="predReveal">Reveal</button>
+        </div>
+        <p class="live" id="predOut" aria-live="polite"></p>
+      </div>
+      <div class="tab-p" id="t-nudge" role="tabpanel" hidden>
+        <p class="muted">Add 0.1 to τ and measure the change in p("mat").</p>
+        <div class="tool-row"><button class="primary" id="nudgeGo">Nudge τ +0.1</button><button class="ghost" id="nudgeUndo" hidden>↺ Undo nudge</button></div>
+        <div class="nudge-out" id="nudgeOut" aria-live="polite"></div>
+      </div>
+      <div class="tab-p" id="t-break" role="tabpanel" hidden>
+        <p class="muted">Push the sampler to an extreme.</p>
+        <div class="tool-row">
+          <button class="ghost brk" id="brkCold">Ice cold</button>
+          <button class="ghost brk" id="brkHot">Red hot</button>
+          <button class="ghost brk" id="brkNuc">Hot, with top-p</button>
+          <button class="ghost" id="brkUndo" hidden>Undo</button>
+        </div>
+        <p class="live" id="brkOut" aria-live="polite"></p>
+      </div>
+    </div>
+    <div class="editor" id="editor">
+      <div class="bar"><span class="tab">sampling.py</span><span class="sp"></span><button id="edit">Edit</button><button class="i-btn" data-note="n-code" aria-label="About this code">i</button></div>
+      <div class="i-note" id="n-code" hidden>
+        <span class="t">Reading this code</span>
+        <ul>
+          <li><b>np.argsort(-p, kind="stable")</b> lists the token numbers from most to least likely, keeping the original order on ties.</li>
+          <li><b>before</b> is the probability of all more likely tokens. Top-p drops a token once the tokens before it already cover p, so the first token is always kept.</li>
+          <li><b>seed</b> is a simple random number generator, written out so the page and real Python draw the same numbers. Real code uses <b>np.random.default_rng</b>.</li>
+          <li><b>np.searchsorted(np.cumsum(q), u)</b> finds the first running total that reaches u: the drawn token.</li>
+        </ul>
+      </div>
+      <pre id="code"></pre>
+      <textarea id="area" hidden spellcheck="false" autocapitalize="off" aria-label="Edit the Python code"></textarea>
+    </div>
+    <div class="term">
+      <div class="bar"><span>Terminal</span><span class="sp"></span><button id="runpy">Run in real Python</button><button class="i-btn" data-note="n-py" aria-label="How the real Python works">i</button></div>
+      <div class="i-note" id="n-py" hidden>
+        <span class="t">How "Run in real Python" works</span>
+        <ul>
+          <li><b>Pyodide is Python compiled to WebAssembly</b>, running inside the page with NumPy.</li>
+          <li><b>It runs the exact code in the editor</b> and compares the output with the terminal line by line.</li>
+        </ul>
+        <p><b>Checked before publishing too:</b> the build runs this code for the starting values and 30 random settings.</p>
+      </div>
+      <pre id="term"></pre>
+      <div class="check" id="check">Numbers above are computed live. Press "Run in real Python" to check them yourself.</div>
+    </div>
+    <div class="card">
+      <h3 style="display:flex;justify-content:space-between;align-items:center">Every candidate <button class="i-btn" data-note="n-tbl" aria-label="About the table">i</button></h3>
+      <div class="i-note" id="n-tbl" hidden>
+        <span class="t">Why a table?</span>
+        <p>Each candidate's logit, its probability after temperature, whether top-k and top-p keep it, its final probability, and how often it was drawn in the 20 draws.</p>
+      </div>
+      <div class="tblwrap"><table id="tbl"></table></div>
+    </div>
+  </div></div>
+</div>
+
+<h2>5 · See the math: the temperature <em>dial</em></h2>
+<p>Each line is one candidate's probability after temperature, from τ = 0.1 on the left to τ = 3 on the right. At the cold end "mat" takes almost everything; at the hot end the lines squeeze together towards 1/7 each, and "banana" climbs from about 1% to about 6%. Top-k and top-p from the sliders below cut lines to 0 where they apply. Play turns the dial.</p>
+<div class="card slope">
+  <p class="sentence" id="cSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="dial" viewBox="0 0 400 300" role="img" aria-label="Each candidate's probability as the temperature rises"></svg>
+  <div class="sliders two" id="sliders2"></div>
+  <div class="vplay-row"><button class="primary vplay" id="cPlay">▶ Play: warm up</button><button class="vstep" data-for="cPlay" data-dir="-1" aria-label="Step back">‹</button><button class="vstep" data-for="cPlay" data-dir="1" aria-label="Step forward">›</button><button class="ghost reset2" aria-label="Reset to the starting values">↺ Reset</button></div>
+  <div style="margin-top:12px"><button class="i-btn" data-note="n-dial" aria-label="What temperature does to the gaps">i</button> <span class="muted" style="font-size:calc(14px * var(--ts))">Why do the lines squeeze together?</span></div>
+  <div class="i-note" id="n-dial" hidden>
+    <span class="t">Temperature scales the gaps</span>
+    <p>The ratio of two probabilities after softmax is e^((z₁ − z₂) / τ). "mat" and "banana" differ by 4.4 in logits, so at τ = 1 "mat" is e^4.4 ≈ 81 times as likely, at τ = 3 only e^1.47 ≈ 4.3 times, and at τ = 0.5 about 6,600 times. Temperature never changes the order of the tokens, only how far apart they are.</p>
+  </div>
+</div>
+
+<h2>6 · Theory, in <em>depth</em></h2>
+<p class="muted">Open any card for the full story. Every number in them is computed from your sliders.</p>
+<div class="th-bar"><button class="ghost xall" data-scope="th86">Expand all</button></div>
+<div class="theory" id="th86">
+<details class="th"><summary><b>Temperature</b><span>One division, big effect</span></summary>
+<div class="thb">
+<p>Dividing every logit by τ multiplies every gap between them by 1/τ. With your τ, "mat" gets <span class="mono" id="th-t"></span> before any cut. As τ approaches 0 the top token takes everything, which is greedy decoding; τ = 1 is the model's own distribution; τ above 1 makes it more random than the model really believes.</p>
+</div></details>
+<details class="th"><summary><b>Top-k</b><span>A fixed number of candidates</span></summary>
+<div class="thb">
+<p>Top-k throws away everything outside the k most likely tokens. That removes the long tail of nonsense, but k is the same for every step: after "the cat sat on the" a few words make sense, after "My favourite food is" hundreds do. A k that is right for one step is too strict or too loose for the next.</p>
+</div></details>
+<details class="th"><summary><b>Top-p, the nucleus</b><span>A fixed share of probability</span></summary>
+<div class="thb">
+<p>Top-p adapts: it keeps as many tokens as it takes to cover a share p of the probability. When the model is sure, that is one or two tokens; when it is unsure, many. With your settings it keeps <span class="mono" id="th-k"></span>. It was introduced in 2019 because sampling from the full distribution kept producing rare, incoherent words.</p>
+</div></details>
+<details class="th"><summary><b>The order matters</b><span>Temperature first, then the cuts</span></summary>
+<div class="thb">
+<p>Temperature is applied to the logits first, then top-k and top-p cut the resulting distribution, which is the order used by common libraries such as Hugging Face transformers. Because temperature changes the probabilities, it also changes how many tokens top-p keeps: a hotter distribution is flatter, so the nucleus holds more tokens.</p>
+</div></details>
+<details class="th"><summary><b>A random number picks</b><span>The inverse of the running total</span></summary>
+<div class="thb">
+<p>Lay the final probabilities end to end on a line from 0 to 1, and drop a uniform random number u on it: the token whose segment it lands in is drawn. Each token is drawn exactly as often as its probability. The first u here is <span class="mono" id="th-u"></span>, which picks "<span class="mono" id="th-w"></span>". With the same seed you get the same text, which is how an API's seed parameter makes outputs repeatable.</p>
+</div></details>
+<details class="th"><summary><b>Choosing settings</b><span>What the task needs</span></summary>
+<div class="thb">
+<p>Extracting facts, writing SQL or code, and classification want low temperature, often 0, since there is one right answer. Brainstorming and stories want τ around 0.7 to 1 with top-p around 0.9, so the text varies without falling apart. Raising τ never makes a model know more; it only spreads its bets wider.</p>
+</div></details>
+</div>
+
+<h2>7 · Step by step, in <em>words</em></h2>
+<ol id="walk" class="walk"></ol>
+
+<h2>8 · The Power BI / SQL <em>bridge</em></h2>
+<p>Top-k is TOP N. Top-p is a running total with a cut-off, the same query as "which products make up 90% of sales". The renormalisation is a share of the filtered total.</p>
+<div class="bridge">
+  <pre><span class="c">-- SQL: top-p on a table of candidates</span>
+SELECT word, p / SUM(p) OVER () AS q
+FROM (SELECT word, p,
+             SUM(p) OVER (ORDER BY p DESC ROWS UNBOUNDED PRECEDING) - p AS before
+      FROM candidates) c
+WHERE before &lt; <span id="sqlp"></span>;</pre>
+  <pre><span class="c">-- DAX: top-k, then each kept word's share</span>
+Kept = TOPN ( <span id="sqlk"></span>, Candidates, Candidates[p], DESC )
+Q = DIVIDE ( [P], CALCULATE ( [P], Kept ) )</pre>
+</div>
+<p class="muted" style="margin-top:10px">The final probability of "mat" is <b class="mono" id="bridgez"></b>, the same as the terminal.</p>
+
+<h2>9 · Common <em>mistakes</em></h2>
+<ul class="tight">
+  <li><b>Thinking temperature 0 is "more accurate".</b> It is deterministic, not smarter, and on open-ended text it loops.</li>
+  <li><b>Setting both top-k and top-p very low.</b> The two cuts stack, and the text becomes greedy without you noticing.</li>
+  <li><b>Expecting the same output twice at τ &gt; 0</b> without fixing the seed.</li>
+</ul>
+
+<h2>10 · Where this shows up in <em>ML</em></h2>
+<ul class="tight">
+  <li><b>Every LLM API</b> exposes temperature and top-p, and many expose top-k and a seed.</li>
+  <li><b>Self-consistency</b> samples several answers at a moderate temperature and takes the majority vote, which beats one greedy answer on reasoning tasks.</li>
+  <li><b>Synthetic data generation</b> uses higher temperatures to get varied examples, then filters them.</li>
+</ul>
+
+<h2>11 · Practice <em>problems</em></h2>
+<div id="probs"></div>
+
+<h2>12 · Interview <em>questions</em></h2>
+<details><summary>Explain temperature, top-k and top-p sampling.</summary><div class="ans">The model outputs logits for every token. Temperature divides them by τ before softmax: τ below 1 sharpens the distribution towards the top token, τ above 1 flattens it, and τ → 0 is greedy decoding. Top-k then keeps only the k highest-probability tokens. Top-p keeps the smallest set of top tokens whose probabilities add up to at least p, so the number of candidates adapts to how confident the model is. The kept probabilities are renormalised to sum to 1 and a token is sampled from them. Together they trade off quality against diversity: cutting the tail avoids rare incoherent tokens, while sampling instead of argmax avoids repetitive text.</div></details>
+<details><summary>A RAG assistant sometimes answers with facts that are not in the documents. Would you change the sampling settings, and what else would you do?</summary><div class="ans">Lowering the temperature, even to 0, and using a tighter top-p reduces random departures from the most likely continuation, which helps for factual answering, so it is a reasonable first step. But it does not fix the cause: if the model's most likely answer is wrong, greedy decoding produces it every time. The bigger levers are retrieval quality, a prompt that tells the model to answer only from the context and to say when it does not know, citations that can be checked, and evaluation of answers against the sources.</div></details>
+
+<h2>13 · <em>Recap</em></h2>
+<ul class="tight">
+  <li>Temperature divides the logits: low is safe and repetitive, high is varied and risky. It never changes the order.</li>
+  <li>Top-k keeps a fixed number of tokens, top-p a fixed share of probability. The kept ones are rescaled, and a uniform random number picks one.</li>
+  <li>Next: changing what the model knows, cheaply, with a low-rank update.</li>
+</ul>
+
+<nav class="lnav" id="lnav" aria-label="Lesson navigation"></nav>
+</div>
+
+<script src="../roadmap.js"></script>
+<script src="../assets/lab.js"></script>
+<script>
+const { py, show, tok: T } = GA;
+const WORDS = ['mat', 'floor', 'sofa', 'roof', 'moon', 'piano', 'banana'], Z = [3.2, 2.5, 2.1, 1.4, 0.3, -0.5, -1.2], NV = 7, ND = 20;
+const START = { t: 1.0, k: 7, p: 1.0 };
+const S = { ...START };
+const KEYS = Object.keys(START);
+const CA = '#ffc53d', CB = '#70b8ff', CC = '#d19dff', CW = '#edeef0', CR = '#e5484d', CG = '#71d083';
+const COLS = [CA, CB, CC, CG, '#ff8b3e', '#5a6169', '#e5484d'];
+const d2 = v => show(v, 2), d3 = v => show(v, 3), d4 = v => show(v, 4);
+const seqsum = a => { let r = a[0]; for (let i = 1; i < a.length; i++) r += a[i]; return r; };   // numpy, under 8 items
+const cumsum = a => { const o = []; let s = 0; a.forEach((v, i) => { s = i ? s + v : v; o.push(s); }); return o; };
+const U = (() => { let s = 7; return Array.from({ length: ND }, () => { s = (s * 48271) % 2147483647; return s / 2147483647; }); })();
+// the sampler in the editor, line for line
+function pipe(t = S.t, k = S.k, top = S.p) {
+  const z = Z.map(v => v / t); let mx = z[0]; for (const v of z) if (v > mx) mx = v;
+  const e = z.map(v => GA.npexp(v - mx)), tot = seqsum(e), p = e.map(v => v / tot);
+  const order = [...p.keys()].sort((a, b) => p[b] - p[a] || a - b);
+  const keepK = Array(NV).fill(false); order.slice(0, k).forEach(i => { keepK[i] = true; });
+  const ps = order.map(i => p[i]), cs = cumsum(ps), before = cs.map((c, j) => c - ps[j]);
+  const keep = [...keepK], cutP = Array(NV).fill(false); order.forEach((i, j) => { if (before[j] >= top) { keep[i] = false; cutP[i] = true; } });
+  const q0 = p.map((v, i) => (keep[i] ? v : 0)), qt = seqsum(q0), q = q0.map(v => v / qt), cq = cumsum(q);
+  const draws = U.map(u => { let i = 0; while (i < NV && cq[i] < u) i++; return Math.min(i, NV - 1); });
+  return { z, p, order, keepK, cutP, keep, q, draws, before };
+}
+function compute() {
+  const R = pipe(), counts = WORDS.map((_, i) => R.draws.filter(d => d === i).length);
+  return { ...R, counts, kept: R.keep.filter(Boolean).length, distinct: counts.filter(c => c > 0).length };
+}
+const LAST = 7;
+const kNow = () => (K.live() ? S.step : LAST);
+
+// ---------- the picture ----------
+const svg = document.getElementById('viz');
+const f1 = v => v.toFixed(1), RY = i => 44 + i * 30;
+const pop = (st, i = 0) => (S.fresh === st ? ` class="pop" style="animation-delay:${i * 40}ms"` : '');
+function draw(R) {
+  const H = S.predicting, s = kNow(), F = S.focus, fi = F === null ? null : +F;
+  const g = S.ghost && !H && !K.live() && S.ghost.distinct + S.ghost.q.join() !== R.distinct + R.q.join() ? S.ghost : null;
+  const ZX = 150, zs = 22, PX = 330, pw = 190, QX = 590, qw = 190;
+  let h = `<text class="lab-t" x="80" y="24">logit z</text><text class="lab-t" x="${PX}" y="24">${s >= 1 ? `softmax(z / ${show(S.t, 1)})` : 'softmax(z)'}</text><text class="lab-t" x="${QX}" y="24">after top-k, top-p</text>`;
+  h += `<line x1="${ZX}" x2="${ZX}" y1="32" y2="${RY(6) + 22}" stroke="#3a3f47"/>`;
+  WORDS.forEach((w, i) => {
+    const y = RY(i), lit = fi === i, op = fi === null || lit ? 1 : 0.35, zv = s >= 1 ? R.z[i] : Z[i], zw = Math.max(-3.2, Math.min(5.5, zv)) * zs;
+    h += `<text x="76" y="${y + 15}" text-anchor="end" style="font:600 12px var(--mono);fill:${lit ? CA : CW}">${w}</text>`;
+    h += `<g opacity="${op}"><rect${pop(s <= 1 ? s : -9, i)} x="${f1(Math.min(ZX, ZX + zw))}" y="${y + 3}" width="${f1(Math.abs(zw))}" height="16" rx="3" fill="${zv >= 0 ? '#5a6169' : '#3a2a2e'}"/><text x="${f1(zv >= 0 ? ZX + zw + 4 : ZX + 4)}" y="${y + 15}" style="font:600 10px var(--mono);fill:#8b8d98">${show(zv, 1)}</text></g>`;
+    if (s >= 2 && !H) h += `<g opacity="${op}"><rect${pop(2, i)} x="${PX}" y="${y + 3}" width="${f1(Math.max(1, R.p[i] * pw))}" height="16" rx="3" fill="${COLS[i]}" opacity=".85"/><text x="${f1(PX + R.p[i] * pw + 5)}" y="${y + 15}" style="font:600 10px var(--mono);fill:#8b8d98">${d3(R.p[i])}</text></g>`;
+    if (s >= 3) {
+      const outK = s >= 3 && !R.keepK[i], outP = s >= 4 && R.cutP[i] && R.keepK[i];
+      if (outK || outP) h += `<text${pop(outK ? 3 : 4, i)} x="${QX}" y="${y + 15}" style="font:600 10px var(--mono);fill:${CR}">cut by top-${outK ? 'k' : 'p'}</text>`;
+      else if (s >= 5 && !H) h += `<g opacity="${op}"><rect${pop(5, i)} x="${QX}" y="${y + 3}" width="${f1(Math.max(1, R.q[i] * qw))}" height="16" rx="3" fill="${COLS[i]}"/><text x="${f1(QX + R.q[i] * qw + 5)}" y="${y + 15}" style="font:600 10px var(--mono);fill:${CW}">${d3(R.q[i])}</text></g>`;
+      else h += `<text x="${QX}" y="${y + 15}" style="font:600 10px var(--mono);fill:${CG}">kept</text>`;
+      if (g && s >= 5 && g.q[i] > 0) h += `<rect x="${QX}" y="${y + 3}" width="${f1(g.q[i] * qw)}" height="16" rx="3" fill="none" stroke="${CW}" stroke-dasharray="3 2" opacity=".5"/>`;
+    }
+  });
+  // the 20 draws
+  h += `<line class="ax" x1="14" x2="806" y1="268" y2="268"/><text class="lab-t" x="14" y="290">20 draws, same random numbers every time</text>`;
+  if (s >= 6 && !H) {
+    R.draws.forEach((d, j) => {
+      const x = 14 + j * 39.6, lit = fi === d;
+      h += `<g${pop(6, j)}><rect x="${f1(x)}" y="302" width="36" height="34" rx="5" fill="#161b22" stroke="${lit ? CW : COLS[d]}" stroke-width="${lit ? 2 : 1.2}"/><text x="${f1(x + 18)}" y="316" text-anchor="middle" style="font:600 9px var(--mono);fill:${COLS[d]}">${WORDS[d].slice(0, 5)}</text><text x="${f1(x + 18)}" y="330" text-anchor="middle" style="font:600 8px var(--mono);fill:#5a6169">${U[j].toFixed(2)}</text></g>`;
+    });
+    if (s >= 7) h += `<text${pop(7)} class="tk" x="14" y="364" style="fill:${CW}">${R.counts.map((c, i) => (c ? `${WORDS[i]} ×${c}` : '')).filter(Boolean).join('   ')}</text>${g ? `<text class="tk" x="14" y="384">was: ${g.counts.map((c, i) => (c ? `${WORDS[i]} ×${c}` : '')).filter(Boolean).join('   ')}</text>` : ''}`;
+  } else if (H) h += `<text class="tk" x="14" y="320" style="fill:${CA}">what is p("mat") after temperature and the cuts?</text>`;
+  svg.innerHTML = h;
+  document.getElementById('ro1').textContent = K.hide(5) ? '?' : d4(R.q[0]);
+  document.getElementById('ro2').textContent = K.hide(4) ? '?' : `${R.kept} of 7`;
+  document.getElementById('ro3').textContent = K.hide(7) ? '?' : R.distinct;
+  const gEl = document.getElementById('ro3G'), gt = g ? 'was ' + g.distinct : '';
+  gEl.textContent = gt; gEl.classList.remove('ghost-t'); void gEl.offsetWidth; if (gt) gEl.classList.add('ghost-t');
+  renderMath(R); renderTable(R); renderWalk(R); renderDial(); renderProblems(); renderTheory(R);
+  for (const sl of sliders) sl.sync();
+}
+
+function renderMath(R) {
+  const q = (st, v) => (K.hide(st) ? '?' : v), tap = i => `<span class="tm tap" data-f="${i}" role="button" tabindex="0">${WORDS[i]}</span>`;
+  document.getElementById('math').innerHTML = `<div class="cap"><span>The math · step ${kNow() + 1} of 8</span><span>q ∝ softmax(z / τ), cut</span></div>` +
+    `<div class="row">p: ${WORDS.map((_, i) => `${tap(i)} ${q(2, d2(R.p[i]))}`).join(' ')}</div>` +
+    `<div class="row">τ ${show(S.t, 1)} · top-k ${S.k} · top-p ${show(S.p, 1)} → kept ${q(4, R.kept)}</div>` +
+    `<div class="row">kept total = ${q(5, d4(seqsum(R.p.map((v, i) => (R.keep[i] ? v : 0)))))}</div>` +
+    `<div class="row res">p("mat") = <span class="tm hl" id="mathz">${q(5, d4(R.q[0]))}</span></div>`;
+}
+function sentence(R) {
+  const n = v => `<span class="n">${v}</span>`, F = S.focus;
+  if (S.predicting) return `Your turn: τ ${n(show(S.t, 1))}, top-k ${n(S.k)}, top-p ${n(show(S.p, 1))}. What is <mark>p("mat")</mark> at the end?`;
+  if (F !== null) { const i = +F; return `<mark>"${WORDS[i]}"</mark>: logit ${n(show(Z[i], 1))}, ${n(d3(R.p[i]))} after temperature, ${R.keep[i] ? `${n(d3(R.q[i]))} after the cuts, drawn ${n(R.counts[i])} times` : 'cut'}.`; }
+  if (K.live()) {
+    const st = S.step;
+    const m = [`The model's <mark>logits</mark> for 7 candidates after "the cat sat on the".`, `Divide by the <mark>temperature</mark> τ = ${n(show(S.t, 1))}: the gaps ${S.t < 1 ? 'grow' : S.t > 1 ? 'shrink' : 'stay as they are'}.`, `<mark>Softmax</mark>: "mat" gets ${n(d3(R.p[0]))}, "banana" ${n(d3(R.p[6]))}.`, `<mark>Top-k</mark> = ${n(S.k)}: ${S.k >= 7 ? 'everything stays' : `only the ${S.k} most likely stay`}.`, `<mark>Top-p</mark> = ${n(show(S.p, 1))}: keep the most likely until they cover ${n(show(S.p, 1))}. ${n(R.kept)} left.`, `<mark>Rescale</mark> the kept ones to add up to 1: "mat" is now ${n(d3(R.q[0]))}.`, `Draw 20 tokens with 20 <mark>random numbers</mark> u: each lands in one token's share of the line.`];
+    if (st <= 6) return m[st];
+  }
+  return `${n(R.kept)} token${R.kept > 1 ? 's' : ''} kept, "mat" at ${n(d3(R.q[0]))}. The 20 draws use ${n(R.distinct)} different word${R.distinct > 1 ? 's' : ''}: ${R.distinct === 1 ? 'as <mark>repetitive</mark> as greedy decoding.' : R.keep[6] && R.counts[6] ? 'varied, and <mark>"banana"</mark> got in.' : '<mark>varied</mark>, with no nonsense.'}`;
+}
+const STEPS = [
+  ['Logits', 'The model\'s raw scores for 7 candidates.', R => [['z mat 3.2', '']]],
+  ['Temperature', 'Divide every logit by τ.', R => [[`z/τ mat ${d2(R.z[0])}`, '']]],
+  ['Softmax', 'Turn the scaled logits into probabilities.', R => [[`p mat ${d3(R.p[0])}`, 'pos']]],
+  ['Top-k', () => `Keep the ${S.k} most likely.`, R => [[`${R.keepK.filter(Boolean).length} kept`, '']]],
+  ['Top-p', () => `Keep the most likely until they cover ${show(S.p, 1)}.`, R => [[`${R.kept} kept`, 'pos']]],
+  ['Rescale', 'Divide the kept probabilities by their total.', R => [[`q mat ${d3(R.q[0])}`, 'big']]],
+  ['Draw', 'A uniform u picks the first token whose running total reaches it.', R => [[`first: ${WORDS[R.draws[0]]}`, '']]],
+  ['20 draws', 'Count what came out.', R => [[`${R.distinct} different words`, 'big']]],
+];
+
+// ---------- code + terminal ----------
+const num = (v, dg = 1) => T(v < 0 ? 'nu neg' : 'nu', v.toFixed(dg));
+const L = s => [T('', s)];
+const K_ = w => T('k', w);
+function codeLines() {
+  return [
+    [K_('import'), T('', ' numpy '), K_('as'), T('', ' np')],
+    [],
+    [T('', 'words = ['), T('s', WORDS.map(w => `"${w}"`).join(', ')), T('', ']')],
+    [T('', `logits = np.array([${Z.map(v => v.toFixed(1)).join(', ')}])`), T('c', '  # after "the cat sat on the"')],
+    [T('', 'temp, top_k, top_p = '), num(S.t), T('', `, ${S.k}, `), num(S.p)],
+    [],
+    L('z = logits / temp'),
+    L('p = np.exp(z - z.max()); p = p / p.sum()'),
+    [T('', 'order = np.argsort(-p, kind='), T('s', '"stable"'), T('', ')'), T('c', '  # most likely first')],
+    [T('', 'keep = np.zeros(len(p), dtype=bool); keep[order[:top_k]] = '), K_('True'), T('c', '  # top-k')],
+    [T('', 'before = np.cumsum(p[order]) - p[order]'), T('c', '  # probability of the more likely tokens')],
+    [T('', 'keep[order[before >= top_p]] = '), K_('False'), T('c', '  # top-p')],
+    L('q = np.where(keep, p, 0.0); q = q / q.sum()'),
+    [T('', 'print('), T('s', '"after temperature:"'), T('', ', '), T('s', '" "'), T('', '.join(f'), T('s', '"{v:.3f}"'), T('', ' '), K_('for'), T('', ' v '), K_('in'), T('', ' p))')],
+    [T('', 'print('), T('s', '"final:            "'), T('', ', '), T('s', '" "'), T('', '.join(f'), T('s', '"{v:.3f}"'), T('', ' '), K_('for'), T('', ' v '), K_('in'), T('', ' q))')],
+    [T('', 'print(f'), T('s', '"kept {keep.sum()} tokens, p(mat) = {q[0]:.4f}"'), T('', ')')],
+    [],
+    [T('', 'seed, draws = '), T('nu', '7'), T('', ', []')],
+    [K_('for'), T('', ' _ '), K_('in'), T('', ' range(20):')],
+    [T('', '    seed = seed * 48271 % 2147483647; u = seed / 2147483647'), T('c', '  # a uniform number in [0, 1)')],
+    L('    draws.append(min(int(np.searchsorted(np.cumsum(q), u)), len(q) - 1))'),
+    [T('', 'print('), T('s', '"draws:"'), T('', ', '), T('s', '" "'), T('', '.join(words[i] '), K_('for'), T('', ' i '), K_('in'), T('', ' draws))')],
+  ];
+}
+function output(R) {
+  return [`after temperature: ${R.p.map(v => py(v, 3)).join(' ')}`, `final:             ${R.q.map(v => py(v, 3)).join(' ')}`, `kept ${R.kept} tokens, p(mat) = ${py(R.q[0], 4)}`, `draws: ${R.draws.map(i => WORDS[i]).join(' ')}`];
+}
+
+function renderTable(R) {
+  const F = S.focus, q = (st, v) => (K.hide(st) ? '?' : v);
+  document.getElementById('tbl').innerHTML = `<tr><th>word</th><th>z</th><th>p</th><th>kept</th><th>q</th><th>drawn</th></tr>` +
+    WORDS.map((w, i) => `<tr data-f="${i}"${F === String(i) ? ' class="focus"' : ''} style="cursor:pointer"><td>${w}</td><td>${show(Z[i], 1)}</td><td>${q(2, d3(R.p[i]))}</td><td>${q(4, R.keep[i] ? 'yes' : 'no')}</td><td${i === 0 ? ' id="tblz"' : ''}>${q(5, i === 0 ? d4(R.q[0]) : d3(R.q[i]))}</td><td>${q(7, R.counts[i])}</td></tr>`).join('');
+  document.getElementById('sqlp').textContent = show(S.p, 1); document.getElementById('sqlk').textContent = S.k;
+  document.getElementById('bridgez').textContent = K.hide(5) ? '?' : d4(R.q[0]);
+}
+function renderWalk(R) {
+  const el = document.getElementById('walk');
+  if (S.predicting) { el.innerHTML = '<li class="muted">Hidden while you predict. Press Reveal in the lab.</li>'; return; }
+  el.innerHTML = `<li>Divided by τ = ${show(S.t, 1)}, the logits become <span class="mono">${R.z.map(d2).join(', ')}</span>.</li>` +
+    `<li>Softmax gives <span class="mono">${R.p.map(d3).join(', ')}</span>.</li>` +
+    `<li>Top-k = ${S.k} and top-p = ${show(S.p, 1)} keep <span class="mono">${WORDS.filter((_, i) => R.keep[i]).join(', ')}</span>; rescaled, "mat" has <span class="mono">${d4(R.q[0])}</span>.</li>` +
+    `<li>The 20 draws: <span class="mono">${R.draws.map(i => WORDS[i]).join(' ')}</span>.</li>`;
+}
+
+// ---------- section 5: the temperature dial ----------
+const dv = document.getElementById('dial');
+const S2 = { k: 9 };
+function renderDial() {
+  const ts = Array.from({ length: 30 }, (_, k) => (k + 1) / 10), rows = ts.map(t => pipe(t).q);
+  const L0 = 40, R0 = 300, T0 = 20, B0 = 250, X = t => L0 + (t - 0.1) / 2.9 * (R0 - L0), Y = v => B0 - v * (B0 - T0);
+  let h = `<line class="ax" x1="${L0}" x2="${R0}" y1="${B0}" y2="${B0}"/><line class="ax" x1="${L0}" x2="${L0}" y1="${T0}" y2="${B0}"/><text class="tk" x="${L0 - 6}" y="${T0 + 5}" text-anchor="end">1</text><text class="tk" x="${L0 - 6}" y="${B0}" text-anchor="end">0</text><text class="tk" x="${R0}" y="${B0 + 18}" text-anchor="end">temperature → 3</text><text class="tk" x="${L0}" y="${B0 + 18}">0.1</text>`;
+  h += `<line x1="${f1(X(ts[S2.k]))}" x2="${f1(X(ts[S2.k]))}" y1="${T0}" y2="${B0}" stroke="${CW}" stroke-opacity=".25"/>`;
+  WORDS.forEach((w, i) => {
+    h += `<path d="${rows.map((r, k) => `${k ? 'L' : 'M'}${f1(X(ts[k]))} ${f1(Y(r[i]))}`).join('')}" fill="none" stroke="${COLS[i]}" stroke-width="2"/>`;
+    const r = rows[S2.k]; h += `<circle cx="${f1(X(ts[S2.k]))}" cy="${f1(Y(r[i]))}" r="4" fill="${COLS[i]}"/><text class="tk" x="${R0 + 10}" y="${f1(36 + i * 22)}" style="fill:${COLS[i]}">${w} ${show(r[i], 2)}</text>`;
+  });
+  dv.innerHTML = h;
+  const r = rows[S2.k], n = v => `<span class="n">${v}</span>`, t = ts[S2.k];
+  document.getElementById('cSentence').innerHTML = `τ = ${n(show(t, 1))}: "mat" ${n(show(r[0], 2))}, "banana" ${n(show(r[6], 2))}. ${r[0] > 0.9 ? 'Practically <mark>greedy</mark>.' : r[6] > 0.05 ? 'Hot enough for <mark>nonsense</mark>.' : 'A <mark>sensible</mark> spread.'}`;
+}
+GA.stepper('cPlay', { ms: 6000, steps: 29, frame: t => { S2.k = Math.round(t * 29); renderDial(); }, end: () => {}, note: () => {
+  const t = (S2.k + 1) / 10, q = pipe(t).q;
+  return { title: `τ = ${show(t, 1)}`, rows: [['τ', t, 1], ['p("mat")', q[0], 3, 'mse'], ['p("banana")', q[6], 3]],
+    text: 'Each step raises the temperature by 0.1. The order of the lines never changes, only the gaps.' };
+} });
+
+// ---------- practice ----------
+function renderProblems() {
+  const probs = document.getElementById('probs');
+  if (probs.dataset.built) return;
+  probs.dataset.built = '1';
+  probs.innerHTML = `
+  <div class="prob"><div class="tag">By hand</div>
+    <p>Probabilities (0.5, 0.25, 0.15, 0.1). Apply top-p = 0.8 and rescale.</p>
+    <details><summary>Answer</summary><div class="ans">The probability before each token is 0, 0.5, 0.75 and 0.9. The last one is already past 0.8, so it is cut; the first three stay. Their total is 0.9, so q = (0.556, 0.278, 0.167, 0).</div></details></div>
+  <div class="prob"><div class="tag">Slider challenge</div>
+    <p>With τ = 2, find the top-p that keeps "banana" out while keeping at least 4 words. Predict first.</p>
+    <details><summary>Answer</summary><div class="ans">At τ = 2 the distribution is flatter, so the four most likely words cover less than at τ = 1. Watch the "tokens kept" read-out as you lower top-p from 1.0: around 0.8 to 0.9 the tail, "banana" included, is cut while 4 or 5 words stay.</div></details></div>
+  <div class="prob"><div class="tag">Read the picture</div>
+    <p>With top-k = 7 and top-p = 1.0, raising τ from 1 to 3 changes the 20 draws even though the random numbers are the same. Why?</p>
+    <details><summary>Answer</summary><div class="ans">The random numbers stay, but the line they land on is cut up differently: the shares of the likely words shrink and the rare words' shares grow, so the same u now falls into a different word's segment.</div></details></div>
+  <div class="prob"><div class="tag">Code reading</div>
+    <p>What does this print?</p>
+    <pre>q = np.array([0.6, 0.3, 0.1])
+print(np.searchsorted(np.cumsum(q), 0.75))</pre>
+    <details><summary>Answer</summary><div class="ans"><code>1</code>: the running totals are 0.6, 0.9 and 1.0, and 0.9 is the first to reach 0.75, so token 1 is drawn.</div></details></div>
+  <div class="prob"><div class="tag">ML</div>
+    <p>You generate 5 answers to a maths question at τ = 0.8 and take the most common one. Why can this beat one answer at τ = 0?</p>
+    <details><summary>Answer</summary><div class="ans">Greedy decoding commits to one line of reasoning, and one early mistake carries through. Sampling explores several lines; wrong ones tend to disagree with each other while right ones agree, so the majority answer is more often correct. This is called self-consistency.</div></details></div>
+  <div class="prob"><div class="tag">GenAI</div>
+    <p>A team sets temperature 1.3 and top-p 1.0 for a customer-support bot to sound "less robotic". What risk does that add, and what would you suggest?</p>
+    <details><summary>Answer</summary><div class="ans">Above 1 the distribution is flatter than the model believes, and with no top-p cut rare tokens get through, so answers drift off topic or invent details. A temperature around 0.5 to 0.8 with top-p around 0.9 keeps the variety while cutting the tail, and tone is better set in the prompt than through randomness.</div></details></div>`;
+}
+
+function renderTheory(R) {
+  const set = (id, v) => { document.getElementById(id).textContent = v; };
+  set('th-t', d3(R.p[0])); set('th-k', `${R.kept} of 7`); set('th-u', U[0].toFixed(4)); set('th-w', WORDS[R.draws[0]]);
+}
+
+// ---------- sliders + kit ----------
+const sliders = [];
+const box1 = document.getElementById('sliders'), box2 = document.getElementById('sliders2');
+const mk = (box, id, label, lo, hi, step, k) => sliders.push(GA.slider({ box, id, label, min: lo, max: hi, step, get: () => S[k], set: v => { S[k] = v; K.changed(); }, before: () => K.markGhost() }));
+const K = GA.labKit({
+  S, id: '8.6', file: 'sampling.py', nsteps: 8, compute, draw, sentence, steps: STEPS, stepMs: 1500,
+  summary: R => [[`p("mat") ${d4(R.q[0])} · ${R.distinct} words`, 'big']],
+  codeLines, codeHL: { 0: [3], 1: [4, 6], 2: [7, 13], 3: [8, 9], 4: [10, 11], 5: [12, 14, 15], 6: [17, 18, 19, 20], 7: [21] },
+  focusHL: () => [12, 14],
+  output, shown: [0, 0, 1, 1, 1, 3, 3, 99],
+  reset: () => { Object.assign(S, START); S2.k = 9; },
+  atStart: () => KEYS.every(k => S[k] === START[k]),
+  ghost: () => { const R = compute(); return { distinct: R.distinct, q: R.q, counts: R.counts }; },
+  snap: () => Object.fromEntries(KEYS.map(k => [k, S[k]])), restore: s => { for (const k of KEYS) S[k] = s[k]; },
+  score: () => [compute().q[0], 3, 'p("mat")', 'Divide the logits by τ, softmax, cut with top-k and top-p, then divide by the kept total.'],
+  tol: [0.005, 0.03, 0.1], focusKey: f => f,
+  compare(out) {
+    const m = out.match(/p\(mat\) = (\S+)/), v = m ? m[1] : '', bad = [];
+    for (const [k, id] of Object.entries({ formula: 'mathz', table: 'tblz', bridge: 'bridgez', 'read-out': 'ro1' })) { const t = document.getElementById(id).textContent; if (t !== '?' && t !== v) bad.push(`${k} shows ${t}, Python says ${v}`); }
+    return bad;
+  },
+});
+mk(box1, 's-t', 'temperature τ', 0.1, 3, 0.1, 't');
+mk(box1, 's-k', 'top-k', 1, 7, 1, 'k');
+mk(box1, 's-p', 'top-p', 0.1, 1, 0.1, 'p');
+mk(box2, 's-k-2', 'top-k', 1, 7, 1, 'k');
+mk(box2, 's-p-2', 'top-p', 0.1, 1, 0.1, 'p');
+K.nudge(() => {
+  const R = compute(), R2 = pipe(S.t + 0.1), ratio = (R2.q[0] - R.q[0]) / 0.1;
+  return `<div class="nrow"><span>p("mat") now</span><b>${d4(R.q[0])}</b></div>
+    <div class="nrow"><span>with τ + 0.1</span><b>${d4(R2.q[0])}</b></div>
+    <div class="nrow hl"><span>change ÷ 0.1</span><b>${show(ratio, 4)}</b></div>
+    <p>The <b>derivative</b> of the top token's probability with respect to the temperature. ${Math.abs(ratio) < 1e-6 ? 'It is 0 here: only "mat" is kept, so it always gets everything.' : 'It is negative: heat flattens the distribution and the favourite loses share.'} ${R.kept < 7 ? 'The cuts change the picture: tokens that are cut give their share to the kept ones.' : ''}</p>`;
+});
+K.breakIt('brkCold', () => { S.t = 0.1; }, (A, B) =>
+  `<b>τ = 0.1.</b> The gaps between logits are multiplied by 10, "mat" gets ${d4(B.q[0])} and all 20 draws are "${WORDS[B.draws[0]]}". Practically greedy decoding: safe, and repetitive.`);
+K.breakIt('brkHot', () => { S.t = 3; S.k = 7; S.p = 1; }, (A, B) =>
+  `<b>τ = 3, no cuts.</b> "mat" falls to ${d3(B.q[0])} and "banana" rises to ${d3(B.q[6])}. The 20 draws use ${B.distinct} different words, ${B.counts[6] ? `"banana" ${B.counts[6]} time${B.counts[6] > 1 ? 's' : ''} among them` : 'and the tail gets real chances'}. This is how high temperatures produce nonsense.`);
+K.breakIt('brkNuc', () => { S.t = 3; S.k = 7; S.p = 0.6; }, (A, B) =>
+  `<b>τ = 3 with top-p = 0.6.</b> Still hot, but only ${B.kept} words survive the cut, so the variety stays inside sensible choices: ${WORDS.filter((_, i) => B.keep[i]).join(', ')}. This combination is why top-p exists.`);
+K.start();
+</script>
+</body>
+</html>

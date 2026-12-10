@@ -106,7 +106,7 @@ window.ROADMAP = [
     ['8.3', 'Next-token prediction and the mask', 'One sentence, many training examples, no peeking.', 'lessons/8-3-next-token-mask.html', 'Every position predicting the next token, with the mask switched on and off.'],
     ['8.4', 'LayerNorm and residuals', 'What keeps a deep stack of blocks trainable.', 'lessons/8-4-layernorm-residuals.html', 'A vector rescaled by LayerNorm, and its size through 12 layers with and without residuals.'],
     ['8.5', 'Training a tiny GPT', 'A character-level GPT trained in NumPy.', 'lessons/8-5-tiny-gpt.html', 'The loss falling while the model\'s own sample text turns from noise into words.'],
-    ['8.6', 'Sampling', 'Temperature, top-k and top-p.', null, 'The next-token distribution reshaped by temperature and cut by top-k and top-p.'],
+    ['8.6', 'Sampling', 'Temperature, top-k and top-p.', 'lessons/8-6-sampling.html', 'The next-token distribution reshaped by temperature and cut by top-k and top-p.'],
     ['8.7', 'Fine-tuning and LoRA', 'A low-rank update you can see.', null, 'A frozen layer bent by a rank-1 update, with the parameter count next to a full update.'],
   ]},
 ];
