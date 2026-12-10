@@ -1,0 +1,531 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>5.2 Softmax · Gradient Atlas</title>
+<meta name="description" content="Softmax turns any scores into probabilities. A temperature slider shows how a language model goes from always picking the top word to picking almost at random.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <a class="brand" href="../index.html">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 5 Q13 34 24 5" fill="none" stroke="#ffc53d" stroke-width="2.2" stroke-linecap="round"/><circle cx="13" cy="15.6" r="3.4" fill="#edeef0"/></svg>
+    Gradient <em>Atlas</em>
+  </a>
+  <a class="crumb" href="../index.html#map">All lessons ›</a>
+</header>
+
+<section class="hero">
+  <div class="kicker">Part 5 · Probability for classification</div>
+  <h1><em>Softmax</em></h1>
+  <p class="lede">A network's last layer gives raw scores, one per class or one per word in the vocabulary. They can be negative and need not add up to anything. Softmax turns them into a probability distribution in three moves: exponentiate, add up, divide. One extra knob, the temperature, decides how sharp that distribution is, and it is the same knob you set when you call a language model.</p>
+  <div class="meta">
+    <div><b>Time</b><span>25 min</span></div>
+    <div><b>Level</b><span>After 5.1</span></div>
+    <div class="wide"><b>You will be able to</b><span>compute softmax by hand and stably in NumPy, predict what temperature does, and explain greedy versus sampled decoding in an LLM</span></div>
+  </div>
+</section>
+
+<h2>1 · <em>Definition</em></h2>
+<div class="card defn">
+  <p><b>Softmax</b> maps scores z₁ … zₖ (called <b>logits</b>) to probabilities: pᵢ = e^(zᵢ/T) / Σⱼ e^(zⱼ/T). The exponential makes every value positive and keeps the order, and dividing by the sum makes them add up to 1.</p>
+  <p>The <b>temperature</b> T scales the scores first. Small T exaggerates the gaps, so the top score takes almost everything. Large T shrinks the gaps, so the distribution flattens toward uniform. Subtracting the largest score before exponentiating changes nothing in the answer and keeps e^z from overflowing.</p>
+  <p class="muted"><code>p = exp((z − max z) / T) / Σ exp((z − max z) / T)</code></p>
+</div>
+
+<h2>2 · Prerequisite <em>check</em></h2>
+<details><summary>From 5.1: you have weights 2, 6 and 2. What distribution do they give?</summary><div class="ans">Divide by the total 10: 0.2, 0.6, 0.2. Softmax does the same, but first turns the scores into positive weights with e^z, so negative scores are fine.</div></details>
+<details><summary>What is e⁰, and is e^z ever negative?</summary><div class="ans">e⁰ = 1. e^z is always positive: tiny for very negative z, huge for large z. That is why softmax uses it.</div></details>
+
+<h2>3 · Every <em>symbol</em>, from scratch</h2>
+<div class="symbols">
+  <div class="sym"><div class="glyph">z</div><div><h3>Logits</h3><div class="say">say "logits" or "scores"</div><p class="muted" style="margin:4px 0 0">The raw outputs of the last layer, any real numbers.</p><div class="bi">an unscaled score column</div></div></div>
+  <div class="sym"><div class="glyph">e^z</div><div><h3>Exponential</h3><div class="say">say "e to the z"</div><p class="muted" style="margin:4px 0 0">Always positive. Adding 1 to z multiplies e^z by about 2.72.</p><div class="bi">EXP() in DAX or SQL</div></div></div>
+  <div class="sym"><div class="glyph">T</div><div><h3>Temperature</h3><div class="say">say "temperature"</div><p class="muted" style="margin:4px 0 0">Divides the scores. Below 1 sharpens, above 1 flattens.</p><div class="bi">a contrast setting</div></div></div>
+  <div class="sym"><div class="glyph">Σ</div><div><h3>Normaliser</h3><div class="say">say "the sum"</div><p class="muted" style="margin:4px 0 0">The total of all the exponentials. Dividing by it makes the result add up to 1.</p><div class="bi">the grand total</div></div></div>
+  <div class="sym"><div class="glyph">argmax</div><div><h3>Top choice</h3><div class="say">say "arg max"</div><p class="muted" style="margin:4px 0 0">The position of the largest value: the class a classifier predicts.</p><div class="bi">TOPN 1</div></div></div>
+  <div class="sym"><div class="glyph">max z</div><div><h3>The shift</h3><div class="say">say "minus the max"</div><p class="muted" style="margin:4px 0 0">Subtract the largest score from all of them. Same probabilities, no overflow.</p><div class="bi">indexing to the top row</div></div></div>
+</div>
+
+<h2>4 · The <em>lab</em></h2>
+<p class="muted">A language model has read "The cat sat on the" and scores six possible next words. Set the scores and the temperature T. Left: the numbers at each stage of softmax. Right: how each word's probability would change across all temperatures, with yours marked. Press › to build it one step at a time.</p>
+
+<div class="lab lab2">
+  <div class="left card">
+    <p class="sentence" id="sentence" aria-live="polite"></p>
+    <div class="stage"><svg class="plot plane viz big" id="viz" style="--voff:480px;--vasp:2.05" viewBox="0 0 820 400" role="img" aria-label="Six word scores going through softmax stage by stage, next to each word's probability across temperatures"></svg></div>
+    <div class="lossro mini">
+      <div class="mae"><span>top word</span><b id="ro1"></b></div>
+      <div class="mae"><span>sum of e^z</span><b id="ro2"></b></div>
+      <div class="mse"><span>p("mat")</span><b id="ro3"></b><i id="ro3G"></i></div>
+    </div>
+    <div class="ctrl" style="margin-top:12px">
+      <button class="primary" id="play">Play</button>
+      <button id="prev" aria-label="Previous step">‹</button>
+      <button id="next" aria-label="Next step">›</button>
+      <button id="reset" class="ghost" aria-label="Reset to the starting values">↺ Reset</button>
+      <div class="dots" id="dots"></div>
+    </div>
+    <div class="sliders four" id="sliders" style="margin-top:12px"></div>
+  </div>
+
+  <div class="right"><div class="rin">
+    <div class="math" id="math" aria-label="Softmax for the current scores and temperature"></div>
+    <div class="stepcard" id="stepCard" aria-live="polite"><div class="sc-h" id="stepHead"></div><div class="sc-b" id="stepBody"></div></div>
+    <details class="allsteps" id="allSteps"><summary>All 7 steps</summary><ol class="steps" id="steps" aria-label="Every step and what it gives"></ol></details>
+    <div class="tools">
+      <div class="tabs" role="tablist">
+        <button role="tab" class="tab-b" data-tab="t-pred" aria-selected="true">Predict</button>
+        <button role="tab" class="tab-b" data-tab="t-nudge" aria-selected="false">Nudge</button>
+        <button role="tab" class="tab-b" data-tab="t-break" aria-selected="false">Break it</button>
+        <button class="i-btn" data-note="n-tools" aria-label="What these tools are for">i</button>
+      </div>
+      <div class="i-note" id="n-tools" hidden>
+        <span class="t">How to use the lab</span>
+        <ul>
+          <li><b>Predict, then reveal:</b> press "Hide the probabilities and guess", estimate p("mat") from the scores and T, then press Reveal.</li>
+          <li><b>Tap to follow:</b> tap a word in the math or the table to light up its bar, its temperature curve and its draws.</li>
+          <li><b>Nudge:</b> add 0.1 to the score of "mat" and see how much its probability moves.</li>
+          <li><b>Break it:</b> "Ice cold", "Red hot" and "All equal" show the two temperature extremes and a tie. Undo restores your values.</li>
+          <li><b>Ghost trail:</b> while you slide, the old probabilities stay as dashed outlines, and "was …" shows the old p("mat").</li>
+        </ul>
+      </div>
+      <div class="tab-p" id="t-pred" role="tabpanel">
+        <p class="muted">Set the scores and T, then hide the probabilities and estimate p("mat").</p>
+        <div class="tool-row" id="predIdle"><button class="ghost" id="predStart">Hide the probabilities and guess</button></div>
+        <div class="tool-row" id="predAsk" hidden>
+          <label for="guess" class="muted">p("mat")</label>
+          <input class="numin wide" id="guess" type="number" step="0.01" placeholder="0.00">
+          <button class="primary" id="predReveal">Reveal</button>
+        </div>
+        <p class="live" id="predOut" aria-live="polite"></p>
+      </div>
+      <div class="tab-p" id="t-nudge" role="tabpanel" hidden>
+        <p class="muted">Add 0.1 to the score of "mat" and measure the change in its probability.</p>
+        <div class="tool-row"><button class="primary" id="nudgeGo">Nudge z("mat") +0.1</button><button class="ghost" id="nudgeUndo" hidden>↺ Undo nudge</button></div>
+        <div class="nudge-out" id="nudgeOut" aria-live="polite"></div>
+      </div>
+      <div class="tab-p" id="t-break" role="tabpanel" hidden>
+        <p class="muted">Push the temperature or the scores to an extreme.</p>
+        <div class="tool-row">
+          <button class="ghost brk" id="brkCold">Ice cold</button>
+          <button class="ghost brk" id="brkHot">Red hot</button>
+          <button class="ghost brk" id="brkEqual">All equal</button>
+          <button class="ghost" id="brkUndo" hidden>Undo</button>
+        </div>
+        <p class="live" id="brkOut" aria-live="polite"></p>
+      </div>
+    </div>
+    <div class="editor" id="editor">
+      <div class="bar"><span class="tab">softmax.py</span><span class="sp"></span><button id="edit">Edit</button><button class="i-btn" data-note="n-code" aria-label="About this code">i</button></div>
+      <div class="i-note" id="n-code" hidden>
+        <span class="t">Reading this code</span>
+        <ul>
+          <li><b>s - s.max()</b> shifts every score so the largest is 0. Every e^s is then at most 1, so nothing overflows, and the probabilities are unchanged.</li>
+          <li><b>np.exp(s)</b> works on the whole array at once.</li>
+          <li><b>p.argmax()</b> is the position of the biggest probability: what greedy decoding would pick.</li>
+          <li>The draws use 5.1's running-total trick on p: sampling, which is what a model does at temperature T.</li>
+        </ul>
+      </div>
+      <pre id="code"></pre>
+      <textarea id="area" hidden spellcheck="false" autocapitalize="off" aria-label="Edit the Python code"></textarea>
+    </div>
+    <div class="term">
+      <div class="bar"><span>Terminal</span><span class="sp"></span><button id="runpy">Run in real Python</button><button class="i-btn" data-note="n-py" aria-label="How the real Python works">i</button></div>
+      <div class="i-note" id="n-py" hidden>
+        <span class="t">How "Run in real Python" works</span>
+        <ul>
+          <li><b>Pyodide is Python compiled to WebAssembly</b>, running inside the page with NumPy.</li>
+          <li><b>It runs the exact code in the editor</b> and compares the output with the terminal line by line.</li>
+        </ul>
+        <p><b>Checked before publishing too:</b> the build runs this code for the starting values and 30 random slider states.</p>
+      </div>
+      <pre id="term"></pre>
+      <div class="check" id="check">Numbers above are computed live. Press "Run in real Python" to check them yourself.</div>
+    </div>
+    <div class="card">
+      <h3 style="display:flex;justify-content:space-between;align-items:center">Softmax as a table <button class="i-btn" data-note="n-tbl" aria-label="About the table">i</button></h3>
+      <div class="i-note" id="n-tbl" hidden>
+        <span class="t">Why a table?</span>
+        <p>One row per word: score, the exponential, the probability, and how often it was drawn. The p column is the exponential column as a percent of its total, like 5.1's counts.</p>
+      </div>
+      <div class="tblwrap"><table id="tbl"></table></div>
+    </div>
+  </div></div>
+</div>
+
+<h2>5 · See the math: a tiny model <em>writes</em></h2>
+<p>Here is a whole, very small language model: a table of scores for which word follows which (any pair not in the table scores −4). Starting from "the", it runs softmax on the scores for the last word and draws the next word, again and again. At low temperature it writes the same safe sentence every time. Turn T up and it gets adventurous, then nonsensical. Change the seed to roll different dice. Play writes 12 words.</p>
+<div class="card slope">
+  <p class="sentence" id="gSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="gen" viewBox="0 0 400 300" role="img" aria-label="The words written so far and the probabilities for the next word"></svg>
+  <div class="sliders two" id="sliders2"></div>
+  <div class="vplay-row"><button class="primary vplay" id="gPlay">▶ Play: write 12 words</button><button class="vstep" data-for="gPlay" data-dir="-1" aria-label="Step back">‹</button><button class="vstep" data-for="gPlay" data-dir="1" aria-label="Step forward">›</button><button class="ghost reset2" aria-label="Reset to the starting values">↺ Reset</button></div>
+  <div style="margin-top:12px"><button class="i-btn" data-note="n-gen" aria-label="How real models decode">i</button> <span class="muted" style="font-size:calc(14px * var(--ts))">How do real models choose?</span></div>
+  <div class="i-note" id="n-gen" hidden>
+    <span class="t">Greedy, temperature, top-k, top-p</span>
+    <p><b>Greedy</b> decoding always takes the argmax, which is like T close to 0: repeatable but dull, and prone to loops. <b>Sampling</b> at temperature T draws from the softmax, as here. <b>Top-k</b> first keeps only the k highest scores, and <b>top-p</b> keeps the smallest set of words whose probabilities add up to p, then samples among them. Both stop rare, silly words from ever being drawn while keeping variety. A real LLM does exactly this, over a vocabulary of about 100,000 tokens.</p>
+  </div>
+</div>
+
+<h2>6 · Theory, in <em>depth</em></h2>
+<p class="muted">Open any card for the full story. Every number in them is computed from your sliders.</p>
+<div class="th-bar"><button class="ghost xall" data-scope="th52">Expand all</button></div>
+<div class="theory" id="th52">
+<details class="th"><summary><b>Differences become ratios</b><span>Why the exponential</span></summary>
+<div class="thb">
+<p>p_i / p_j = e^((zᵢ − zⱼ)/T): only differences between scores matter, and each unit of difference (at T = 1) multiplies the odds by e ≈ 2.72. "mat" against "floor" here: <span class="mono" id="th-ratio"></span>.</p>
+</div></details>
+<details class="th"><summary><b>Why subtracting the max is safe</b><span>And why it is needed</span></summary>
+<div class="thb">
+<p>Adding the same number c to every score multiplies every e^z by e^c, top and bottom, so the probabilities do not change. Choosing c = −max z makes the largest exponent 0. Without it, a score of 1000 gives e^1000, which overflows to inf, and inf / inf is nan. Here the shift is <span class="mono" id="th-max"></span>.</p>
+</div></details>
+<details class="th"><summary><b>Temperature, in the limits</b><span>T → 0 and T → ∞</span></summary>
+<div class="thb">
+<p>As T shrinks, the gap to the top score is divided by a tiny number, so every other e^z vanishes and the top word gets probability 1. As T grows, all scores divided by T approach 0, every e^z approaches 1, and the distribution becomes uniform: 1/6 each here. At your T = <span class="mono" id="th-t"></span>, the top word has <span class="mono" id="th-top"></span>.</p>
+</div></details>
+<details class="th"><summary><b>Two classes: softmax is the sigmoid</b><span>A link back to 1.2</span></summary>
+<div class="thb">
+<p>With two scores, p₁ = e^z₁ / (e^z₁ + e^z₂) = 1 / (1 + e^−(z₁ − z₂)), the sigmoid of the difference. A binary classifier with one sigmoid output is a two-class softmax in disguise.</p>
+</div></details>
+<details class="th"><summary><b>The gradient of softmax</b><span>∂pᵢ/∂zᵢ = pᵢ(1 − pᵢ)/T</span></summary>
+<div class="thb">
+<p>Raising one score raises its own probability by about pᵢ(1 − pᵢ)/T per unit and takes the same amount away from the others in total. The effect is biggest at p = 0.5 and vanishes near 0 or 1: a very confident softmax barely responds. For "mat" now: <span class="mono" id="th-grad"></span>. The Nudge measures it. 5.4 shows how cross-entropy turns this into the simple gradient p − y.</p>
+</div></details>
+<details class="th"><summary><b>Logits and log-probabilities</b><span>Towards 5.3</span></summary>
+<div class="thb">
+<p>Taking the log of softmax gives log pᵢ = zᵢ/T − log Σ e^(zⱼ/T): the score minus one shared number. That is why the raw scores are called logits, and why libraries compute log-softmax directly. It is the quantity the loss in 5.4 needs.</p>
+</div></details>
+</div>
+
+<h2>7 · Step by step, in <em>words</em></h2>
+<ol id="walk" class="walk"></ol>
+
+<h2>8 · The Power BI / SQL <em>bridge</em></h2>
+<p>Softmax is "percent of grand total" applied to EXP of the score. In a report it is a handy way to turn any score, such as a lead score, into shares that add up to 100%.</p>
+<div class="bridge">
+  <pre><span class="c">-- DAX: softmax over a Words table, T from a what-if parameter</span>
+P = DIVIDE ( EXP ( SELECTEDVALUE ( Words[score] ) / [T Value] ),
+             SUMX ( ALL ( Words ), EXP ( Words[score] / [T Value] ) ) )</pre>
+  <pre><span class="c">-- SQL: subtract the max first, as NumPy does</span>
+SELECT word,
+       EXP((score - MAX(score) OVER ()) / <span id="sqlt"></span>)
+     / SUM(EXP((score - MAX(score) OVER ()) / <span id="sqlt2"></span>)) OVER () AS p
+FROM next_words;</pre>
+</div>
+<p class="muted" style="margin-top:10px">p("mat") is <b class="mono" id="bridgez"></b>, the same as the terminal.</p>
+
+<h2>9 · Common <em>mistakes</em></h2>
+<ul class="tight">
+  <li><b>Exponentiating without subtracting the max.</b> Fine for small scores, inf and nan for large ones.</li>
+  <li><b>Applying softmax twice</b>, for example in the model and again in the loss. The result is squashed toward uniform and training slows.</li>
+  <li><b>Reading softmax probabilities as calibrated confidence.</b> A model can be 99% sure and wrong. Calibration needs checking.</li>
+</ul>
+
+<h2>10 · Where this shows up in <em>ML</em></h2>
+<ul class="tight">
+  <li><b>Every multi-class classifier</b> ends in a softmax, including the digits network in 5.5.</li>
+  <li><b>Attention</b> runs softmax over the scores q · k / √d to decide how much each token looks at every other.</li>
+  <li><b>LLM decoding</b>: the temperature parameter in an API call is exactly this T.</li>
+</ul>
+
+<h2>11 · Practice <em>problems</em></h2>
+<div id="probs"></div>
+
+<h2>12 · Interview <em>questions</em></h2>
+<details><summary>How would you implement softmax so it never overflows, and why does your trick not change the answer?</summary><div class="ans">Subtract the maximum score from every score before exponentiating: exp(z − max z) / sum(exp(z − max z)). The largest exponent becomes 0, so every exponential is between 0 and 1 and cannot overflow (very negative ones underflow to 0, which is harmless). It does not change the answer because subtracting c multiplies every exponential by e^(−c), numerator and denominator alike, and the factor cancels. For the loss you go one step further and compute log-softmax directly as z − max z − log sum exp(z − max z).</div></details>
+<details><summary>What does temperature do in LLM sampling, and what would you set for a code assistant versus a brainstorming tool?</summary><div class="ans">The logits are divided by T before softmax. T below 1 sharpens the distribution toward the most likely tokens, T above 1 flattens it so less likely tokens are drawn more often, and T near 0 is effectively greedy decoding. For a code assistant you want correct, repeatable output, so a low temperature (0 to 0.3). For brainstorming you want variety, so something like 0.8 to 1.2, usually combined with top-p so very unlikely tokens are still excluded.</div></details>
+
+<h2>13 · <em>Recap</em></h2>
+<ul class="tight">
+  <li>Softmax: exponentiate, add up, divide. Any scores in, a distribution out.</li>
+  <li>Only differences between scores matter, so subtract the max for safety. Temperature sharpens (T &lt; 1) or flattens (T &gt; 1).</li>
+  <li>Language models sample each word from a softmax. Next: why the logs of these probabilities are what training works with.</li>
+</ul>
+
+<nav class="lnav" id="lnav" aria-label="Lesson navigation"></nav>
+</div>
+
+<script src="../roadmap.js"></script>
+<script src="../assets/lab.js"></script>
+<script>
+const { py, show, r1, tok: T } = GA;
+const WORDS = ['mat', 'floor', 'sofa', 'roof', 'moon', 'piano'];
+const START = { T: 1.0, z1: 2.0, z2: 1.2, z3: 0.8, z4: 0.0, z5: -1.0, z6: -2.0, n: 100 };
+const S = { ...START };
+const KEYS = Object.keys(START), ZK = ['z1', 'z2', 'z3', 'z4', 'z5', 'z6'];
+const COLS = ['#ffc53d', '#71d083', '#70b8ff', '#d19dff', '#ff9592', '#b0b4ba'], CW = '#edeef0';
+const d3 = v => show(v, 3), d4 = v => show(v, 4);
+const seqsum = a => { let r = a[0]; for (let i = 1; i < a.length; i++) r += a[i]; return r; };
+const UMAX = 1000, U = (() => { let s = 7; return Array.from({ length: UMAX }, () => { s = s * 48271 % 2147483647; return s / 2147483647; }); })();
+function softmax(z, t) { const s0 = z.map(v => v / t), m = Math.max(...s0), s = s0.map(v => v - m), e = s.map(Math.exp), tot = seqsum(e); return { s0, m, s, e, tot, p: e.map(v => v / tot) }; }
+function sample(p, n, u = U) {
+  const cdf = []; let run = 0; p.forEach((v, i) => { run = i ? run + v : v; cdf.push(run); });
+  const k = p.map(() => 0); for (let j = 0; j < n; j++) { let i = 0; while (i < p.length && cdf[i] <= u[j]) i++; k[Math.min(i, p.length - 1)]++; }
+  return k;
+}
+const argmax = a => a.reduce((b, v, i) => (v > a[b] ? i : b), 0);
+function compute() {
+  const z = ZK.map(k => S[k]), sm = softmax(z, S.T);
+  return { z, ...sm, top: argmax(sm.p), k: sample(sm.p, S.n) };
+}
+const LAST = 6;
+const kNow = () => (K.live() ? S.step : LAST);
+const STAGE = ['scores z', 'z / T', 'z / T − max', 'e^(z/T − max)', 'e^… and their sum', 'p = e^… / sum', `${''}draws`];
+
+// ---------- the picture ----------
+const svg = document.getElementById('viz');
+const PL = 40, PR = 420, f1 = v => v.toFixed(1), BW = (PR - PL) / 6;
+const pop = (st, i = 0) => (S.fresh === st ? ` class="pop" style="animation-delay:${i * 70}ms"` : '');
+function draw(R) {
+  const H = S.predicting, s = kNow(), F = S.focus, fi = F === null ? null : +F;
+  const g = S.ghost && !H && !K.live() && S.ghost.p0 !== R.p[0] ? S.ghost : null;
+  const vals = s === 0 ? R.z : s === 1 ? R.s0 : s === 2 ? R.s : s <= 4 ? R.e : R.p;
+  const signed = s <= 2, lo = signed ? Math.min(0, ...vals) : 0, hi = Math.max(signed ? 0.5 : 0.05, ...vals), PT = 62, PB = 300;
+  const Y = v => PB - (v - lo) / (hi - lo || 1) * (PB - PT), Z0 = Y(0);
+  let h = `<text class="lab-t" x="${PL}" y="24">${STAGE[Math.min(s, 5)]}</text><line class="ax" x1="${PL}" x2="${PR}" y1="${f1(Z0)}" y2="${f1(Z0)}"/>`;
+  if (g && s >= 5) g.p.forEach((v, i) => { h += `<rect x="${PL + i * BW + 6}" y="${f1(Y(v))}" width="${BW - 12}" height="${f1(Z0 - Y(v))}" fill="none" stroke="${CW}" stroke-dasharray="5 5" opacity=".5"/>`; });
+  vals.forEach((v, i) => {
+    const hide = H && s >= 5, x = PL + i * BW + 6, y0 = Math.min(Y(v), Z0), hh = Math.max(1, Math.abs(Z0 - Y(v))), on = fi === null || fi === i;
+    if (!hide) h += `<rect${pop(s, i)} x="${f1(x)}" y="${f1(y0)}" width="${BW - 12}" height="${f1(hh)}" rx="4" fill="${COLS[i]}" opacity="${on ? 0.9 : 0.2}"/><text class="tk" x="${f1(x + (BW - 12) / 2)}" y="${f1(v >= 0 ? y0 - 8 : y0 + hh + 18)}" text-anchor="middle" style="fill:${CW}" opacity="${on ? 1 : 0.3}">${show(v, s >= 3 ? 3 : 2)}</text>`;
+    h += `<text class="tk" x="${f1(x + (BW - 12) / 2)}" y="${PB + 28}" text-anchor="middle" style="fill:${COLS[i]}">${WORDS[i]}</text>`;
+  });
+  if (s === 4) h += `<text${pop(4)} class="elab" x="${PR}" y="24" text-anchor="end" style="fill:${CW}">sum ${d4(R.tot)}</text>`;
+  if (s === 6 && !H) h += `<text${pop(6)} class="tk" x="${PL}" y="${PB + 52}" style="fill:${CW}">${S.n} draws: ${R.k.map((c, i) => `${WORDS[i]} ${c}`).join(' · ')}</text>`;
+  if (s >= 5 && !H) h += `<text class="tk" x="${PR}" y="24" text-anchor="end">greedy picks "${WORDS[R.top]}"</text>`;
+  h += drawCurves(R, s, H, fi);
+  svg.innerHTML = h;
+  document.getElementById('ro1').textContent = K.hide(5) ? '?' : WORDS[R.top];
+  document.getElementById('ro2').textContent = K.hide(4) ? '?' : d4(R.tot);
+  document.getElementById('ro3').textContent = K.hide(5) ? '?' : d3(R.p[0]);
+  const gEl = document.getElementById('ro3G'), gt = g ? 'was ' + d3(g.p0) : '';
+  gEl.textContent = gt; gEl.classList.remove('ghost-t'); void gEl.offsetWidth; if (gt) gEl.classList.add('ghost-t');
+  renderMath(R); renderTable(R); renderWalk(R); renderGen(); renderProblems(); renderTheory(R);
+  for (const sl of sliders) sl.sync();
+}
+// right half: every word's probability across temperatures (log axis), yours marked
+function drawCurves(R, s, H, fi) {
+  const L0 = 480, L1 = 800, T0 = 40, B0 = 300, TX = t => L0 + Math.log(t / 0.1) / Math.log(30) * (L1 - L0), PY = p => B0 - p * (B0 - T0);
+  let h = `<text class="lab-t" x="${L0 - 10}" y="24">p for every temperature</text><line class="ax" x1="${L0}" x2="${L1}" y1="${B0}" y2="${B0}"/><line class="ax" x1="${L0}" x2="${L0}" y1="${T0}" y2="${B0}"/>`;
+  for (const t of [0.1, 0.3, 1, 3]) h += `<text class="tk" x="${f1(TX(t))}" y="${B0 + 18}" text-anchor="middle">${t}</text>`;
+  h += `<text class="tk" x="${L0 - 6}" y="${T0 + 5}" text-anchor="end">1</text><text class="tk" x="${L0 - 6}" y="${B0}" text-anchor="end">0</text><text class="tk" x="${L1}" y="${B0 + 38}" text-anchor="end">temperature T (log)</text>`;
+  h += `<line x1="${L0}" x2="${L1}" y1="${f1(PY(1 / 6))}" y2="${f1(PY(1 / 6))}" stroke="#5a6169" stroke-dasharray="3 4"/><text class="tk" x="${L0 + 6}" y="${f1(PY(1 / 6) - 5)}">1/6</text>`;
+  if (s >= 5 || !K.live()) {
+    const ts = Array.from({ length: 61 }, (_, i) => 0.1 * Math.pow(30, i / 60)), curves = ts.map(t => softmax(R.z, t).p);
+    for (let i = 0; i < 6; i++) h += `<path d="${curves.map((p, j) => `${j ? 'L' : 'M'}${f1(TX(ts[j]))} ${f1(PY(p[i]))}`).join('')}" fill="none" stroke="${COLS[i]}" stroke-width="${fi === i ? 3.5 : 2}" opacity="${fi === null || fi === i ? 0.9 : 0.15}"/>`;
+    h += `<line x1="${f1(TX(S.T))}" x2="${f1(TX(S.T))}" y1="${T0}" y2="${B0}" stroke="${CW}" stroke-dasharray="4 4" opacity=".7"/>`;
+    if (!H) R.p.forEach((p, i) => { h += `<circle cx="${f1(TX(S.T))}" cy="${f1(PY(p))}" r="5" fill="${COLS[i]}" stroke="#0d1520" stroke-width="2" opacity="${fi === null || fi === i ? 1 : 0.2}"/>`; });
+  } else h += `<text class="tk" x="${(L0 + L1) / 2}" y="${(T0 + B0) / 2}" text-anchor="middle">appears once p is computed</text>`;
+  return h;
+}
+
+function renderMath(R) {
+  const q = (st, v) => (K.hide(st) ? '?' : v), tap = (i, txt) => `<span class="tm tap" data-f="${i}" role="button" tabindex="0" style="color:${COLS[i]}">${txt}</span>`;
+  document.getElementById('math').innerHTML = `<div class="cap"><span>The math · step ${kNow() + 1} of 7</span><span>T = ${show(S.T, 1)}</span></div>` +
+    `<div class="row">z / T − max = ${R.s.map(v => q(2, show(v, 2))).join(', ')}</div>` +
+    `<div class="row">e^… = ${R.e.map((v, i) => tap(i, q(3, d3(v)))).join(', ')}</div>` +
+    `<div class="row">sum = ${q(4, d4(R.tot))},  p = e^… / sum</div>` +
+    `<div class="row res">p("mat") = ${q(3, d3(R.e[0]))} / ${q(4, d4(R.tot))} = <span class="tm hl" id="mathz">${q(5, d3(R.p[0]))}</span></div>`;
+}
+function sentence(R) {
+  const n = v => `<span class="n">${v}</span>`, F = S.focus;
+  if (S.predicting) return `Your turn: scores ${n(R.z.map(v => show(v, 1)).join(', '))} at T = ${n(show(S.T, 1))}. What is <mark>p("mat")</mark>?`;
+  if (F !== null) { const i = +F; return `<mark>"${WORDS[i]}"</mark>: score ${n(show(R.z[i], 1))}, e^… = ${n(d3(R.e[i]))}, so p = ${n(d3(R.p[i]))}. Drawn ${n(R.k[i])} times in ${n(S.n)}.`; }
+  if (K.live()) {
+    const st = S.step;
+    if (st === 0) return `The model's raw <mark>scores</mark> for the next word. Some are negative, and they add up to ${n(show(seqsum(R.z), 1))}.`;
+    if (st === 1) return `Divide by the <mark>temperature</mark> T = ${n(show(S.T, 1))}: ${S.T < 1 ? 'the gaps grow' : S.T > 1 ? 'the gaps shrink' : 'no change at T = 1'}.`;
+    if (st === 2) return `Subtract the largest, ${n(show(R.m, 2))}: now the top score is <mark>0</mark> and the rest are negative.`;
+    if (st === 3) return `Exponentiate: every value is now <mark>positive</mark>, at most 1, in the same order.`;
+    if (st === 4) return `Add them up: the <mark>normaliser</mark> is ${n(d4(R.tot))}.`;
+    if (st === 5) return `Divide by it: <mark>probabilities</mark> that add up to 1. "mat" gets ${n(d3(R.p[0]))}.`;
+  }
+  return `At T = ${n(show(S.T, 1))}, "${WORDS[R.top]}" gets ${n(d3(R.p[R.top]))}. Sampling ${n(S.n)} times picked it ${n(R.k[R.top])} times: the others still get their <mark>chance</mark>.`;
+}
+const STEPS = [
+  ['Scores', 'Raw logits from the last layer, one per word. Any sign, any size.', R => [[`z("mat") ${show(R.z[0], 1)}`, 'pos']]],
+  ['Divide by T', () => `T = ${show(S.T, 1)}. ${S.T < 1 ? 'Below 1: the gaps between scores grow.' : S.T > 1 ? 'Above 1: the gaps shrink.' : 'T = 1 changes nothing.'}`, R => [[`z/T("mat") ${show(R.s0[0], 2)}`, '']]],
+  ['Subtract the max', 'Shift so the top score is 0. The answer will not change, but nothing can overflow.', R => [[`max ${show(R.m, 2)}`, ''], [`"mat" ${show(R.s[0], 2)}`, '']]],
+  ['Exponentiate', 'e^s: every value positive, the top one exactly 1.', R => [[`e("mat") ${d3(R.e[0])}`, 'pos']]],
+  ['Add up', 'The sum of all six exponentials: the normaliser.', R => [[`sum ${d4(R.tot)}`, 'pos']]],
+  ['Divide', 'Each exponential over the sum: a probability distribution.', R => [[`p("mat") ${d3(R.p[0])}`, 'big'], [`top "${WORDS[R.top]}"`, '']]],
+  ['Sample', () => `Draw ${S.n} next words from p, as a model does at temperature T.`, R => [[`draws ${R.k.join(' ')}`, 'blue']]],
+];
+
+// ---------- code + terminal ----------
+const num = (v, dg = 1) => T(v < 0 ? 'nu neg' : 'nu', v.toFixed(dg));
+function codeLines() {
+  const zl = [T('', 'z = np.'), T('f', 'array'), T('', '([')]; ZK.forEach((k, i) => { if (i) zl.push(T('', ', ')); zl.push(num(S[k])); }); zl.push(T('', '])'), T('c', '  # the model\'s scores'));
+  const pr = name => [T('f', 'show'), T('', '('), T('s', `"${name}"`)];
+  return [
+    [T('k', 'import'), T('', ' numpy '), T('k', 'as'), T('', ' np')],
+    [],
+    [T('', 'words = ['), T('s', WORDS.map(w => `"${w}"`).join(', ')), T('', ']')],
+    zl,
+    [T('', 'T, n = '), num(S.T), T('', ', '), T('nu', String(S.n))],
+    [],
+    [T('', 's = z / T')],
+    [T('', 's = s - s.max()'), T('c', '  # same answer, no overflow')],
+    [T('', 'e = np.exp(s)')],
+    [T('', 'p = e / e.sum()')],
+    [T('', 'show = '), T('k', 'lambda'), T('', ' name, v: '), T('f', 'print'), T('', '('), T('s', 'f"{name:<8}"'), T('', ', '), T('s', '" ".join'), T('', '('), T('s', 'f"{x:6.3f}"'), T('k', ' for'), T('', ' x '), T('k', 'in'), T('', ' v))')],
+    [...pr('scores'), T('', ', z)')],
+    [...pr('z / T'), T('', ', z / T)')],
+    [...pr('- max'), T('', ', s)')],
+    [...pr('exp'), T('', ', e)')],
+    [T('f', 'print'), T('', '('), T('s', 'f"{\'sum\':<8} {e.sum():.4f}"'), T('', ')')],
+    [...pr('p'), T('', ', p)')],
+    [T('f', 'print'), T('', '('), T('s', 'f"{\'argmax\':<8} {words[p.argmax()]}"'), T('', ')')],
+    [],
+    [T('', 'seed, u = '), T('nu', '7'), T('', ', []'), T('c', '  # the same random numbers as the page')],
+    [T('k', 'for'), T('', ' _ '), T('k', 'in'), T('f', ' range'), T('', '(n):')],
+    [T('', '    seed = seed * '), T('nu', '48271'), T('', ' % '), T('nu', '2147483647')],
+    [T('', '    u.append(seed / '), T('nu', '2147483647'), T('', ')')],
+    [T('', 'draws = np.minimum(np.searchsorted(np.cumsum(p), u, side='), T('s', '"right"'), T('', '), '), T('nu', '5'), T('', ')')],
+    [T('f', 'print'), T('', '('), T('s', 'f"{\'draws\':<8}"'), T('', ', '), T('s', '" ".join'), T('', '('), T('s', 'f"{x:6d}"'), T('k', ' for'), T('', ' x '), T('k', 'in'), T('', ' np.bincount(draws, minlength='), T('nu', '6'), T('', ')))')],
+  ];
+}
+const line = (name, v) => `${name.padEnd(8)} ${v.map(x => py(x, 3).padStart(6)).join(' ')}`;
+function output(R) {
+  return [line('scores', R.z), line('z / T', R.s0), line('- max', R.s), line('exp', R.e), `${'sum'.padEnd(8)} ${py(R.tot, 4)}`, line('p', R.p), `${'argmax'.padEnd(8)} ${WORDS[R.top]}`,
+    `${'draws'.padEnd(8)} ${R.k.map(x => String(x).padStart(6)).join(' ')}`];
+}
+
+function renderTable(R) {
+  const F = S.focus, q = (st, v) => (K.hide(st) ? '?' : v);
+  document.getElementById('tbl').innerHTML = `<tr><th>word</th><th>z</th><th>e^…</th><th>p</th><th>draws</th></tr>` +
+    R.z.map((v, i) => `<tr data-f="${i}"${F === String(i) ? ' class="focus"' : ''} style="cursor:pointer"><td style="color:${COLS[i]}">${WORDS[i]}</td><td>${show(v, 1)}</td><td>${q(3, d3(R.e[i]))}</td><td${i === 0 ? ' id="tblz"' : ''}>${q(5, d3(R.p[i]))}</td><td>${q(6, R.k[i])}</td></tr>`).join('') +
+    `<tr><td>total</td><td></td><td>${q(4, d4(R.tot))}</td><td>${q(5, d3(seqsum(R.p)))}</td><td>${q(6, S.n)}</td></tr>`;
+  document.getElementById('sqlt').textContent = S.T.toFixed(1); document.getElementById('sqlt2').textContent = S.T.toFixed(1);
+  document.getElementById('bridgez').textContent = K.hide(5) ? '?' : d3(R.p[0]);
+}
+function renderWalk(R) {
+  const el = document.getElementById('walk');
+  if (S.predicting) { el.innerHTML = '<li class="muted">Hidden while you predict. Press Reveal in the lab.</li>'; return; }
+  el.innerHTML = `<li>Scores divided by T = ${show(S.T, 1)}: <span class="mono">${R.s0.map(v => show(v, 2)).join(', ')}</span>.</li>` +
+    `<li>Minus the max ${show(R.m, 2)}: <span class="mono">${R.s.map(v => show(v, 2)).join(', ')}</span>.</li>` +
+    `<li>Exponentials: <span class="mono">${R.e.map(v => d3(v)).join(', ')}</span>, adding up to <span class="mono">${d4(R.tot)}</span>.</li>` +
+    `<li>Probabilities: <span class="mono">${R.p.map(v => d3(v)).join(', ')}</span>. Greedy decoding picks "${WORDS[R.top]}".</li>`;
+}
+
+// ---------- section 5: a tiny bigram model writes ----------
+const VOC = ['the', 'cat', 'dog', 'sat', 'ran', 'on', 'mat', 'far', 'away', '.'];
+const BIG = { the: { cat: 2.0, dog: 1.8, mat: 1.2 }, cat: { sat: 2.2, ran: 1.2, '.': 0.2 }, dog: { ran: 2.2, sat: 1.0, '.': 0.2 }, sat: { on: 2.6, '.': 0.6 }, ran: { far: 1.6, on: 1.2, away: 1.0, '.': 0.4 }, on: { the: 2.8 }, mat: { '.': 2.2, on: 0.4 }, far: { away: 2.0, '.': 1.0 }, away: { '.': 2.6 }, '.': { the: 2.4 } };
+const S2 = { seed: 3, i: 12 };
+function generate(t = S.T, seed = S2.seed, steps = 12) {
+  let s = seed * 104729 + 12345; const rnd = () => { s = s * 48271 % 2147483647; return s / 2147483647; };
+  for (let w = 0; w < 5; w++) rnd();   // small seeds start with small numbers: skip a few
+  const out = ['the'], dists = [];
+  for (let j = 0; j < steps; j++) {
+    const prev = out[out.length - 1], z = VOC.map(w => (BIG[prev][w] ?? -4)), p = softmax(z, t).p, u = rnd();
+    let acc = 0, pick = VOC.length - 1; for (let i = 0; i < VOC.length; i++) { acc += p[i]; if (u < acc) { pick = i; break; } }
+    dists.push({ p, pick }); out.push(VOC[pick]);
+  }
+  return { out, dists };
+}
+const gv = document.getElementById('gen');
+function renderGen() {
+  const G = generate(), i = S2.i, words = G.out.slice(0, i + 1), d = G.dists[Math.min(i, 11)];
+  let h = `<text class="tk" x="20" y="22">next-word probabilities after "${G.out[Math.min(i, 11)]}"</text>`;
+  const order = d.p.map((p, j) => [p, j]).sort((a, b) => b[0] - a[0]).slice(0, 6);
+  order.forEach(([p, j], r) => { const y = 36 + r * 28, w = p * 230; h += `<text class="tk" x="20" y="${y + 13}" style="fill:${j === d.pick && i < 12 ? '#ffc53d' : '#b0b4ba'}">${VOC[j]}</text><rect x="80" y="${y}" width="${f1(Math.max(2, w))}" height="16" rx="3" fill="${j === d.pick && i < 12 ? '#ffc53d' : '#5a6169'}"/><text class="tk" x="${f1(86 + w)}" y="${y + 13}">${show(p, 2)}</text>`; });
+  let line = "", y = 248, x = 20; h += `<text class="tk" x="20" y="${y - 22}">written so far</text>`;
+  words.forEach((w, j) => { const t = (j ? ' ' : '') + w; if (x + t.length * 9 > 390) { y += 24; x = 20; } h += `<text class="elab" x="${x}" y="${y}" style="fill:${j === words.length - 1 && j ? '#ffc53d' : CW}">${w}</text>`; x += (w.length + 1) * 9.6; line += t; });
+  gv.innerHTML = h;
+  const n = v => `<span class="n">${v}</span>`;
+  document.getElementById('gSentence').innerHTML = `T = ${n(show(S.T, 1))}, seed ${n(S2.seed)}: "${G.out.slice(0, 13).join(' ')}". ${S.T <= 0.4 ? 'Cold: the <mark>safest</mark> word every time.' : S.T >= 2 ? 'Hot: <mark class="neg">anything goes</mark>.' : 'Warm: sensible, with some <mark>variety</mark>.'}`;
+}
+GA.stepper('gPlay', { ms: 6000, steps: 12, frame: t => { S2.i = Math.round(t * 12); renderGen(); }, end: () => {}, note: () => {
+  const G = generate(), j = Math.min(S2.i, 11), d = G.dists[j];
+  return { title: `word ${S2.i}`, rows: [['words written', S2.i, 0], ['p of the word drawn', d.p[d.pick], 3, 'mse'], ['p of the top word', Math.max(...d.p), 3]],
+    text: `After "${G.out[j]}" it drew "${VOC[d.pick]}". At higher T the drawn word is more often not the top one.` };
+} });
+
+// ---------- practice ----------
+function renderProblems() {
+  const probs = document.getElementById('probs');
+  if (probs.dataset.built) return;
+  probs.dataset.built = '1';
+  probs.innerHTML = `
+  <div class="prob"><div class="tag">By hand</div>
+    <p>Scores (2, 0, 0) at T = 1. Use e² ≈ 7.39. Give the probabilities. Then do it at T = 2 (e¹ ≈ 2.72).</p>
+    <details><summary>Answer</summary><div class="ans">T = 1: exponentials 7.39, 1, 1, sum 9.39, so p ≈ 0.787, 0.106, 0.106. T = 2: scores become (1, 0, 0), exponentials 2.72, 1, 1, sum 4.72, so p ≈ 0.576, 0.212, 0.212. Doubling T flattened it.</div></details></div>
+  <div class="prob"><div class="tag">Slider challenge</div>
+    <p>Without touching T, make "mat" and "floor" exactly equally likely, and predict their probability before you look.</p>
+    <details><summary>Answer</summary><div class="ans">Give them the same score. Their exponentials are then equal, so their probabilities are too, and the exact value depends on the other four scores.</div></details></div>
+  <div class="prob"><div class="tag">Read the picture</div>
+    <p>On the right-hand curves, all six lines meet at one height on the far right. Which height, and why?</p>
+    <details><summary>Answer</summary><div class="ans">1/6 ≈ 0.167. At a very high temperature every score divided by T is almost 0, so every exponential is almost 1 and every word gets the same share.</div></details></div>
+  <div class="prob"><div class="tag">Code reading</div>
+    <p>What does this print, and why?</p>
+    <pre>z = np.array([1000.0, 999.0])
+print(np.exp(z) / np.exp(z).sum())
+s = z - z.max()
+print(np.exp(s) / np.exp(s).sum())</pre>
+    <details><summary>Answer</summary><div class="ans"><code>[nan nan]</code> (with an overflow warning): e^1000 is inf, and inf / inf is nan. Then <code>[0.73105858 0.26894142]</code>: after the shift the scores are 0 and −1, which is safe, and the answer is the true one.</div></details></div>
+  <div class="prob"><div class="tag">ML</div>
+    <p>A 3-class model outputs logits (4.0, 1.0, 1.0). The library's loss expects logits, but your code applies softmax first and passes the probabilities. What goes wrong?</p>
+    <details><summary>Answer</summary><div class="ans">The loss applies softmax again. The probabilities (about 0.91, 0.05, 0.05) become the new "scores", and their softmax is close to uniform (about 0.48, 0.26, 0.26). The model looks far less confident than it is, the gradients get small, and training is slow or stuck.</div></details></div>
+  <div class="prob"><div class="tag">GenAI</div>
+    <p>At temperature 0, an API returns the same answer every time. At temperature 1 with top-p = 0.9, it varies. What is happening to the softmax in each case?</p>
+    <details><summary>Answer</summary><div class="ans">Temperature 0 is treated as greedy: always the argmax token, so the output is repeatable. At T = 1 the model samples from the plain softmax, but top-p first keeps only the most likely tokens whose probabilities add up to 0.9, rescales them to add up to 1, and samples among those. So answers vary, but rare odd tokens are never picked.</div></details></div>`;
+}
+
+function renderTheory(R) {
+  const set = (id, v) => { document.getElementById(id).textContent = v; };
+  set('th-ratio', `p("mat") / p("floor") = e^((${show(R.z[0], 1)} − ${show(R.z[1], 1)}) / ${show(S.T, 1)}) = ${show(R.p[0] / R.p[1], 3)}`);
+  set('th-max', `max z / T = ${show(R.m, 2)}`); set('th-t', show(S.T, 1)); set('th-top', `p = ${d3(R.p[R.top])} ("${WORDS[R.top]}")`);
+  set('th-grad', `${d3(R.p[0])} × ${d3(1 - R.p[0])} / ${show(S.T, 1)} = ${show(R.p[0] * (1 - R.p[0]) / S.T, 4)}`);
+}
+
+// ---------- sliders + kit ----------
+const sliders = [];
+const box1 = document.getElementById('sliders'), box2 = document.getElementById('sliders2');
+const mk = (box, id, label, lo, hi, step, k, tint = false) => sliders.push(GA.slider({ box, id, label, min: lo, max: hi, step, tint, get: () => S[k], set: v => { S[k] = v; K.changed(); }, before: () => K.markGhost() }));
+const K = GA.labKit({
+  S, id: '5.2', file: 'softmax.py', nsteps: 7, compute, draw, sentence, steps: STEPS, stepMs: 1500,
+  summary: R => [[`p("mat") ${d3(R.p[0])}`, 'big'], [`top "${WORDS[R.top]}"`, ''], [`sum ${d4(R.tot)}`, '']],
+  codeLines, codeHL: { 0: [3, 11], 1: [6, 12], 2: [7, 13], 3: [8, 14], 4: [15], 5: [9, 16, 17], 6: [19, 20, 21, 22, 23, 24] },
+  focusHL: () => [8, 9, 16],
+  output, shown: [1, 2, 3, 4, 5, 7, 8],
+  reset: () => { Object.assign(S, START); S2.i = 12; S2.seed = 3; },
+  atStart: () => KEYS.every(k => S[k] === START[k]),
+  ghost: () => { const R = compute(); return { p0: R.p[0], p: R.p }; },
+  snap: () => Object.fromEntries(KEYS.map(k => [k, S[k]])), restore: s => { for (const k of KEYS) S[k] = s[k]; },
+  score: () => [compute().p[0], 3, 'p("mat")', 'Exponentiate the shifted scores, add them up, and divide the first by the sum.'],
+  tol: [0.005, 0.03, 0.08], focusKey: f => f,
+  compare(out) {
+    const v = out.trim().split('\n')[5].trim().split(/\s+/)[1], bad = [];
+    for (const [k, id] of Object.entries({ formula: 'mathz', table: 'tblz', bridge: 'bridgez', 'read-out': 'ro3' })) { const t = document.getElementById(id).textContent.replace('−', '-'); if (t !== '?' && t !== v) bad.push(`${k} shows ${t}, Python says ${v}`); }
+    return bad;
+  },
+});
+mk(box1, 's-T', 'temperature T', 0.1, 3, 0.1, 'T');
+WORDS.forEach((w, i) => mk(box1, `s-z${i + 1}`, `z("${w}")`, -3, 5, 0.1, ZK[i], true));
+mk(box1, 's-n', 'draws n', 10, 1000, 10, 'n');
+mk(box2, 's-T-2', 'temperature T', 0.1, 3, 0.1, 'T');
+sliders.push(GA.slider({ box: box2, id: 's-seed-2', label: 'seed', min: 1, max: 20, step: 1, get: () => S2.seed, set: v => { S2.seed = v; renderGen(); } }));
+K.nudge(() => {
+  const R = compute(), z = [...R.z]; z[0] = z[0] + 0.1;
+  const p2 = softmax(z, S.T).p[0], ratio = (p2 - R.p[0]) / 0.1;
+  return `<div class="nrow"><span>p("mat") now</span><b>${d4(R.p[0])}</b></div>
+    <div class="nrow"><span>with z("mat") + 0.1</span><b>${d4(p2)}</b></div>
+    <div class="nrow hl"><span>change ÷ 0.1</span><b>${show(ratio, 4)}</b></div>
+    <p>The <b>derivative</b> of p("mat") with respect to its own score is p(1 − p)/T = ${show(R.p[0] * (1 - R.p[0]) / S.T, 4)}. It is largest near p = 0.5 and tiny when the model is already sure, which is why a confident softmax learns slowly unless the loss makes up for it (5.4).</p>`;
+});
+K.breakIt('brkCold', () => { S.T = 0.1; }, (A, B) =>
+  `<b>T = 0.1.</b> The gaps between scores are multiplied by 10, so "${WORDS[B.top]}" takes p = ${d3(B.p[B.top])} and drawing is almost the same as always taking the top word: ${B.k[B.top]} of ${S.n} draws.`);
+K.breakIt('brkHot', () => { S.T = 3; }, (A, B) =>
+  `<b>T = 3.</b> The gaps shrink to a third, and the probabilities flatten: ${B.p.map(v => d3(v)).join(', ')}. Even "piano" is drawn ${B.k[5]} times in ${S.n}.`);
+K.breakIt('brkEqual', () => { ZK.forEach(k => { S[k] = 1; }); }, (A, B) =>
+  `<b>All six scores equal.</b> Every exponential is the same, so every p is ${d3(B.p[0])}, whatever T is. Temperature can only stretch differences, and there are none.`);
+K.start();
+</script>
+</body>
+</html>
