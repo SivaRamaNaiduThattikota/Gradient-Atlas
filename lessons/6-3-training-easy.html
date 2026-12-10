@@ -1,0 +1,668 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>6.3 Training the easy way · Gradient Atlas</title>
+<meta name="description" content="Keras model.fit against a PyTorch nn.Module with an optimizer: the same digits network with layers, a loss object and an optimizer, and still the same numbers as NumPy.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <a class="brand" href="../index.html">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 5 Q13 34 24 5" fill="none" stroke="#ffc53d" stroke-width="2.2" stroke-linecap="round"/><circle cx="13" cy="15.6" r="3.4" fill="#edeef0"/></svg>
+    Gradient <em>Atlas</em>
+  </a>
+  <a class="crumb" href="../index.html#map">All lessons ›</a>
+</header>
+
+<section class="hero">
+  <div class="kicker">Part 6 · From NumPy to frameworks</div>
+  <h1>Training the <em>easy</em> way</h1>
+  <p class="lede">In 6.2 the frameworks did the gradients, but you still held the weights in a list and wrote the update by hand. Real code goes one level higher. You stack layers into a model, pick a loss object and an optimizer, and then either call Keras's model.fit, which runs the whole loop for you, or write PyTorch's short, standard four-line step. Underneath, it is still the 3.7 network, and it still prints NumPy's numbers.</p>
+  <div class="meta">
+    <div><b>Time</b><span>30 min</span></div>
+    <div><b>Level</b><span>After 6.2</span></div>
+    <div class="wide"><b>You will be able to</b><span>build the network from layers in Keras and in PyTorch, load your own weights into them, train with an optimizer, and say what model.fit does on every step</span></div>
+  </div>
+</section>
+
+<h2>1 · <em>Definition</em></h2>
+<div class="card defn">
+  <p>A <b>layer</b> owns its weights and computes one step of the forward pass: Keras's <b>Dense</b> and PyTorch's <b>Linear</b> are W·x + b. A <b>model</b> is a stack of layers. An <b>optimizer</b> owns the update rule, here plain SGD: w ← w − η·g.</p>
+  <p>In Keras you <b>compile</b> the model with a loss and an optimizer and call <b>fit</b>, which loops over the data: forward, loss, gradients, update, logging. In PyTorch you write that loop yourself, and every step is the same four calls: forward and loss, <b>zero_grad()</b>, <b>backward()</b>, <b>step()</b>.</p>
+  <p class="muted"><code>Keras: model.compile(optimizer, loss); model.fit(X, y, epochs)      PyTorch: opt.zero_grad(); loss.backward(); opt.step()</code></p>
+</div>
+
+<h2>2 · Prerequisite <em>check</em></h2>
+<details><summary>From 6.2: in the hand-written PyTorch loop, which line did zero_grad replace?</summary><div class="ans">p.grad.zero_() for every parameter. opt.zero_grad() does it for all the parameters the optimizer was given.</div></details>
+<details><summary>From 4.4: X has shape (200, 64). Which shape must a weight matrix have for X @ W to work?</summary><div class="ans">(64, something): 64 rows. That is how Keras stores a Dense kernel, (inputs, units). PyTorch stores (units, inputs) and computes X @ W.T, like the W1 of 3.7.</div></details>
+
+<h2>3 · Every <em>symbol</em>, from scratch</h2>
+<div class="symbols">
+  <div class="sym"><div class="glyph">Dense</div><div><h3>Keras layer</h3><div class="say">say "dense"</div><p class="muted" style="margin:4px 0 0">x @ kernel + bias, then an optional activation. kernel is (in, out).</p><div class="bi">a calculated-column step</div></div></div>
+  <div class="sym"><div class="glyph">Linear</div><div><h3>PyTorch layer</h3><div class="say">say "linear"</div><p class="muted" style="margin:4px 0 0">x @ weight.T + bias. weight is (out, in).</p><div class="bi">the same step, stored transposed</div></div></div>
+  <div class="sym"><div class="glyph">compile</div><div><h3>Keras setup</h3><div class="say">say "compile"</div><p class="muted" style="margin:4px 0 0">Attach a loss and an optimizer to the model before fit.</p><div class="bi">choosing the refresh settings</div></div></div>
+  <div class="sym"><div class="glyph">fit</div><div><h3>The loop, done for you</h3><div class="say">say "fit"</div><p class="muted" style="margin:4px 0 0">Runs epochs × batches of forward, loss, gradient and update, and logs the loss.</p><div class="bi">a scheduled refresh</div></div></div>
+  <div class="sym"><div class="glyph">opt</div><div><h3>Optimizer</h3><div class="say">say "optimizer"</div><p class="muted" style="margin:4px 0 0">Holds the parameters and the rule to update them: SGD, Adam (3.6).</p><div class="bi">the write-back rule</div></div></div>
+  <div class="sym"><div class="glyph">step()</div><div><h3>Apply the update</h3><div class="say">say "step"</div><p class="muted" style="margin:4px 0 0">PyTorch: use each parameter's .grad to update it.</p><div class="bi">commit the changes</div></div></div>
+</div>
+
+<h2>4 · The <em>lab</em></h2>
+<p class="muted">The same network built from layers. The picture lines up the NumPy version against Keras or PyTorch, which you pick with the toggle. The NumPy code runs live in your browser. The Keras and PyTorch code ran for every slider setting on a real install when this page was built, and its saved output sits underneath. Press › to walk through the translation one row at a time.</p>
+
+<div class="lab lab2">
+  <div class="left card">
+    <p class="sentence" id="sentence" aria-live="polite"></p>
+    <div class="stage"><svg class="plot plane viz big" id="viz" style="--voff:470px;--vasp:2.05" viewBox="0 0 820 400" role="img" aria-label="The jobs of the NumPy training code lined up with the Keras or PyTorch way of doing each"></svg></div>
+    <div class="fpick" id="fpick" role="group" aria-label="Framework"></div>
+    <div class="lossro mini">
+      <div class="mae"><span>NumPy loss</span><b id="ro1"></b></div>
+      <div class="mae"><span id="ro2l">Keras loss</span><b id="ro2"></b></div>
+      <div class="mse"><span>validation accuracy</span><b id="ro3"></b><i id="ro3G"></i></div>
+    </div>
+    <div class="ctrl" style="margin-top:12px">
+      <button class="primary" id="play">Play</button>
+      <button id="prev" aria-label="Previous step">‹</button>
+      <button id="next" aria-label="Next step">›</button>
+      <button id="reset" class="ghost" aria-label="Reset to the starting values">↺ Reset</button>
+      <div class="dots" id="dots"></div>
+    </div>
+    <div class="sliders two" id="sliders" style="margin-top:12px"></div>
+  </div>
+
+  <div class="right"><div class="rin">
+    <div class="math" id="math" aria-label="The translation of the current row and the matching numbers"></div>
+    <div class="stepcard" id="stepCard" aria-live="polite"><div class="sc-h" id="stepHead"></div><div class="sc-b" id="stepBody"></div></div>
+    <details class="allsteps" id="allSteps"><summary>All 8 steps</summary><ol class="steps" id="steps" aria-label="Every step and what it gives"></ol></details>
+    <div class="tools">
+      <div class="tabs" role="tablist">
+        <button role="tab" class="tab-b" data-tab="t-pred" aria-selected="true">Predict</button>
+        <button role="tab" class="tab-b" data-tab="t-nudge" aria-selected="false">Nudge</button>
+        <button role="tab" class="tab-b" data-tab="t-break" aria-selected="false">Break it</button>
+        <button class="i-btn" data-note="n-tools" aria-label="What these tools are for">i</button>
+      </div>
+      <div class="i-note" id="n-tools" hidden>
+        <span class="t">How to use the lab</span>
+        <ul>
+          <li><b>Predict, then reveal:</b> press "Hide the result and guess", estimate the validation accuracy, then press Reveal.</li>
+          <li><b>Tap to follow:</b> tap a row in the picture, the math or the table to light up its lines in the NumPy and framework code.</li>
+          <li><b>Nudge:</b> add 0.1 to the learning rate and see how the final loss responds.</li>
+          <li><b>Break it:</b> "Softmax twice" adds a softmax to the last layer while the loss still expects logits: watch PyTorch train on the bug and Keras catch it. "Untrained" and "Big steps" show the ends of the sliders. Undo restores your values.</li>
+          <li><b>Ghost trail:</b> after a change, "was …" shows the old validation accuracy.</li>
+        </ul>
+      </div>
+      <div class="tab-p" id="t-pred" role="tabpanel">
+        <p class="muted">Set the learning rate and epochs, then hide the result and guess the validation accuracy.</p>
+        <div class="tool-row" id="predIdle"><button class="ghost" id="predStart">Hide the result and guess</button></div>
+        <div class="tool-row" id="predAsk" hidden>
+          <label for="guess" class="muted">validation accuracy</label>
+          <input class="numin wide" id="guess" type="number" step="0.01" placeholder="0.00">
+          <button class="primary" id="predReveal">Reveal</button>
+        </div>
+        <p class="live" id="predOut" aria-live="polite"></p>
+      </div>
+      <div class="tab-p" id="t-nudge" role="tabpanel" hidden>
+        <p class="muted">Add 0.1 to the learning rate and measure the change in the final loss.</p>
+        <div class="tool-row"><button class="primary" id="nudgeGo">Nudge η +0.1</button><button class="ghost" id="nudgeUndo" hidden>↺ Undo nudge</button></div>
+        <div class="nudge-out" id="nudgeOut" aria-live="polite"></div>
+      </div>
+      <div class="tab-p" id="t-break" role="tabpanel" hidden>
+        <p class="muted">Change one thing in all three versions.</p>
+        <div class="tool-row">
+          <button class="ghost brk" id="brkSoft">Softmax twice</button>
+          <button class="ghost brk" id="brkUntrained">Untrained</button>
+          <button class="ghost brk" id="brkBig">Big steps</button>
+          <button class="ghost" id="brkUndo" hidden>Undo</button>
+        </div>
+        <p class="live" id="brkOut" aria-live="polite"></p>
+      </div>
+    </div>
+    <div class="editor" id="editor">
+      <div class="bar"><span class="tab">mlp_numpy.py</span><span class="sp"></span><button id="edit">Edit</button><button class="i-btn" data-note="n-code" aria-label="About this code">i</button></div>
+      <div class="i-note" id="n-code" hidden>
+        <span class="t">Reading this code</span>
+        <ul>
+          <li>The reference: 3.7's network with cross-entropy, printing the loss every 10 epochs, as in 6.2.</li>
+          <li>With "Softmax twice" it applies softmax to the scores, then the loss applies it again, and the backward pass goes through both: the same mistake, written out by hand.</li>
+        </ul>
+      </div>
+      <pre id="code"></pre>
+      <textarea id="area" hidden spellcheck="false" autocapitalize="off" aria-label="Edit the Python code"></textarea>
+    </div>
+    <div class="term">
+      <div class="bar"><span>Terminal</span><span class="sp"></span><button id="runpy">Run in real Python</button><button class="i-btn" data-note="n-py" aria-label="How the real Python works">i</button></div>
+      <div class="i-note" id="n-py" hidden>
+        <span class="t">How "Run in real Python" works</span>
+        <ul>
+          <li><b>Pyodide is Python compiled to WebAssembly</b>, running inside the page with NumPy. It has no Keras or PyTorch, so only the NumPy version runs here.</li>
+          <li><b>It runs the exact code in the editor</b> and compares the output with the terminal line by line.</li>
+        </ul>
+        <p><b>Checked before publishing too:</b> the build runs this code for the starting values and 30 random slider states, and checks the saved Keras and PyTorch output for each of them, line by line.</p>
+      </div>
+      <pre id="term"></pre>
+      <div class="check" id="check">Numbers above are computed live. Press "Run in real Python" to check them yourself.</div>
+    </div>
+    <div class="editor" id="fwbox">
+      <div class="bar"><span class="tab" id="fwtab">mlp_keras.py</span><span class="sp"></span><span class="muted" style="font-size:12px" id="fwver"></span><button class="i-btn" data-note="n-fw" aria-label="Where this output comes from">i</button></div>
+      <div class="i-note" id="n-fw" hidden>
+        <span class="t">Where this output comes from</span>
+        <p>Your browser cannot run Keras or PyTorch. When this page was built, a script ran this exact code on a real install (Keras 3.16 on TensorFlow 2.22, and PyTorch 2.13) for every setting the sliders allow and saved what it printed. The publish check compares it with the NumPy output line by line, and refuses the page if the code changed since the run.</p>
+      </div>
+      <pre id="fwcode"></pre>
+      <pre class="fwout" id="fwout"></pre>
+      <div class="check" id="fwcheck"></div>
+    </div>
+    <div class="card">
+      <h3 style="display:flex;justify-content:space-between;align-items:center">The translation table <button class="i-btn" data-note="n-tbl" aria-label="About the table">i</button></h3>
+      <div class="i-note" id="n-tbl" hidden>
+        <span class="t">Why a table?</span>
+        <p>One row per job, and how each version does it. The two framework columns are what most real training code looks like.</p>
+      </div>
+      <div class="tblwrap"><table id="tbl"></table></div>
+    </div>
+  </div></div>
+</div>
+
+<h2>5 · See the math: what fit() does every <em>epoch</em></h2>
+<p>model.fit hides a loop, and every turn of it does the same five jobs. PyTorch makes you write them, which is why its four-line step looks the same in almost every project. Pick an epoch, then play through one turn of the loop: what Keras does inside fit, the PyTorch line that does it, and the number it produces at that epoch.</p>
+<div class="card slope">
+  <p class="sentence" id="cSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="loop" viewBox="0 0 400 300" role="img" aria-label="The five jobs of one training step in a loop, with the PyTorch line for each"></svg>
+  <div class="sliders two" id="sliders2"></div>
+  <div class="vplay-row"><button class="primary vplay" id="cPlay">▶ Play: one turn of the loop</button><button class="vstep" data-for="cPlay" data-dir="-1" aria-label="Step back">‹</button><button class="vstep" data-for="cPlay" data-dir="1" aria-label="Step forward">›</button><button class="ghost reset2" aria-label="Reset to the starting values">↺ Reset</button></div>
+  <div style="margin-top:12px"><button class="i-btn" data-note="n-loop" aria-label="What else fit does">i</button> <span class="muted" style="font-size:calc(14px * var(--ts))">What else does fit() do?</span></div>
+  <div class="i-note" id="n-loop" hidden>
+    <span class="t">Batches, metrics, callbacks</span>
+    <p>Here there is one batch of all 200 digits per epoch, so one step per epoch. With batch_size=32, fit would cut the data into batches (and shuffle them, unless shuffle=False) and take a step per batch, as in 3.3. It also averages the loss over the epoch for the log, computes any metrics you asked for, evaluates validation_data, and calls callbacks such as early stopping or checkpointing. In PyTorch those are lines you add to your own loop, or a library such as Lightning adds for you.</p>
+  </div>
+</div>
+
+<h2>6 · Theory, in <em>depth</em></h2>
+<p class="muted">Open any card for the full story. Every number in them is computed from your sliders.</p>
+<div class="th-bar"><button class="ghost xall" data-scope="th63">Expand all</button></div>
+<div class="theory" id="th63">
+<details class="th"><summary><b>Layers own their weights</b><span>And store them differently</span></summary>
+<div class="thb">
+<p>Keras's Dense(16) creates a kernel of shape (64, 16) and computes x @ kernel, so 3.7's W1 goes in transposed: set_weights([W1.T, b1]). PyTorch's Linear(64, 16) creates a weight of shape (16, 64) and computes x @ weight.T, the same layout as W1, so it is copied as it is. Same layer, same numbers, two storage conventions.</p>
+</div></details>
+<details class="th"><summary><b>compile and fit</b><span>Keras's training loop</span></summary>
+<div class="thb">
+<p>compile attaches the loss and the optimizer. fit then runs the loop of section 5 for the given epochs and batch size and returns a history with the loss after each epoch. Here, after <span class="mono" id="th-ep"></span> epochs, it reports <span class="mono" id="th-loss"></span>, the same as NumPy.</p>
+</div></details>
+<details class="th"><summary><b>The PyTorch step</b><span>zero_grad, backward, step</span></summary>
+<div class="thb">
+<p>opt.zero_grad() clears every parameter's .grad, loss.backward() fills them (6.1, 6.2), and opt.step() applies the update rule to every parameter the optimizer holds. Change SGD to torch.optim.Adam and nothing else in the loop changes: the optimizer owns the rule.</p>
+</div></details>
+<details class="th"><summary><b>Keras guards against softmax twice</b><span>PyTorch does not</span></summary>
+<div class="thb">
+<p>If the last Dense layer has activation="softmax" while the loss says from_logits=True, Keras notices that the output came from a softmax, warns ("received from_logits=True, but the output argument was produced by a Softmax activation"), and uses the scores from before the softmax. PyTorch's CrossEntropyLoss just takes what it gets, so an nn.Softmax at the end really is applied twice, and training crawls. "Softmax twice" shows both.</p>
+</div></details>
+<details class="th"><summary><b>Swap the optimizer, keep the code</b><span>From SGD to Adam</span></summary>
+<div class="thb">
+<p>keras.optimizers.Adam(learning_rate=0.001) or torch.optim.Adam(model.parameters(), lr=0.001) replaces the update rule of 3.6 everywhere at once. That is the real point of the optimizer object: the loop never says how to update, only when.</p>
+</div></details>
+<details class="th"><summary><b>Keras 3 runs on PyTorch too</b><span>One API, three backends</span></summary>
+<div class="thb">
+<p>Keras 3 is a front end: the same model code runs on TensorFlow, JAX or PyTorch, chosen by the KERAS_BACKEND setting. Here it runs on TensorFlow 2.22. So knowing Keras is not tied to TensorFlow any more, and Keras models can sit inside PyTorch projects.</p>
+</div></details>
+</div>
+
+<h2>7 · Step by step, in <em>words</em></h2>
+<ol id="walk" class="walk"></ol>
+
+<h2>8 · The Power BI / SQL <em>bridge</em></h2>
+<p>model.fit is like a scheduled refresh: you configure what to compute and how often, and the service runs the steps and keeps a log. The PyTorch loop is like writing the refresh pipeline yourself: more control, more lines.</p>
+<div class="bridge">
+  <pre><span class="c">-- SQL: the training log fit() returns, as a table</span>
+SELECT epoch, loss
+FROM training_history
+WHERE epoch % 10 = 0
+ORDER BY epoch;           <span class="c">-- loss at the last epoch here: <span id="sqll"></span></span></pre>
+  <pre><span class="c">-- DAX: did the refresh improve things?</span>
+Loss Drop = FIRSTNONBLANK ( History[loss], 1 ) - LASTNONBLANK ( History[loss], 1 )</pre>
+</div>
+<p class="muted" style="margin-top:10px">The validation accuracy is <b class="mono" id="bridgez"></b>, the same as the terminal.</p>
+
+<h2>9 · Common <em>mistakes</em></h2>
+<ul class="tight">
+  <li><b>A softmax output layer with a loss that expects logits</b>: Keras warns, PyTorch silently trains badly.</li>
+  <li><b>Loading weights without transposing</b> between Keras (in, out) and PyTorch (out, in). Square layers make this a silent bug.</li>
+  <li><b>Forgetting model.eval()</b> in PyTorch before testing, when the model has dropout or batch normalisation.</li>
+</ul>
+
+<h2>10 · Where this shows up in <em>ML</em></h2>
+<ul class="tight">
+  <li><b>Almost all training code</b> looks like one of these two: model.fit, or the four-line PyTorch step inside two loops.</li>
+  <li><b>Fine-tuning libraries</b> such as Hugging Face's Trainer and PyTorch Lightning are a fit() for PyTorch.</li>
+  <li><b>Transfer learning</b> loads pretrained weights into layers exactly as set_weights and copy_ do here.</li>
+</ul>
+
+<h2>11 · Practice <em>problems</em></h2>
+<div id="probs"></div>
+
+<h2>12 · Interview <em>questions</em></h2>
+<details><summary>Walk through what happens in one iteration of a PyTorch training loop.</summary><div class="ans">Take a batch, run the model to get the outputs, and compute the loss with the loss function. Call optimizer.zero_grad() to clear the gradients left from the previous step, then loss.backward() to fill each parameter's .grad by autograd, then optimizer.step() to update every parameter with its update rule. Around it you switch model.train() and model.eval() for dropout and batch norm, move data to the device, log the loss, and periodically evaluate under torch.no_grad(). Keras's fit runs the same steps for you.</div></details>
+<details><summary>Your PyTorch classifier trains very slowly and its loss stays near log(10). The model ends with nn.Softmax and you use nn.CrossEntropyLoss. What is wrong?</summary><div class="ans">CrossEntropyLoss expects raw logits and applies log-softmax itself, so softmax is applied twice. The model's outputs are probabilities between 0 and 1, so the second softmax sees small, similar numbers and returns an almost uniform distribution, hence a loss near log(10), and the gradients through two softmaxes are small. Remove the nn.Softmax layer (apply softmax only when you need probabilities at inference), or use NLLLoss on log_softmax outputs. Keras would have warned and corrected this case.</div></details>
+
+<h2>13 · <em>Recap</em></h2>
+<ul class="tight">
+  <li>Layers own the weights, a loss object computes the loss, and an optimizer owns the update.</li>
+  <li>Keras: compile then fit. PyTorch: zero_grad, backward, step, inside your own loop.</li>
+  <li>Same weights and float64 still give NumPy's numbers. Next: line up the actual gradients from all three.</li>
+</ul>
+
+<nav class="lnav" id="lnav" aria-label="Lesson navigation"></nav>
+</div>
+
+<script src="../roadmap.js"></script>
+<script src="../assets/lab.js"></script>
+<script src="data/6-3-training-easy.fw.js"></script>
+<script>
+const PX = "aafnjbaaaanpkpfaadpcaliaaemaaiiaafiaajiaaelabmhaacofkmaaaagnkaaaaaamnfaaaaalqjaaaadpqgaaahpqqcaaaabqqdaaaabqqgaaaabqqgaaaaalqkaaaaaepmaaaadqpoaaaainiqaaaabgplaaabinpbaaajqqfaaaadnqqlfaaaadlqjaaahpnbaaaingpeaaacbnnaaaaacplbaaaaabmmbaaaaabkiaaaiefojaaahnnjaaaaablaaaaaahiaaaaabngccaaahpajiaafqkaqgaaepqnqbaaaadpkaaaaacqeaaaamkaaaaaaoqqoaaaanqpkbaaalqqhaaaaaehqhaaaaaeqjaaafemqeaaajqqkaaaaamnaaaaafqiaaaaanqdaaaaaonaaaaaapmhcaaaanqnqdaaahqlpiaaabjpldaaahinqpbaahhelmaaaaainbaaeiippgaaclppeaaaaaqfaaaaajpbaaaaanfaaaaaajoibaaaamoomaaaajkapeaaadqmocaaaeqqcaaadqikncaabpbdqiaaalqplbaaalmaaaaacqqqnaaadqmkoaaabqbmpaaaanqjpcaaaadajlaaaaajpeaaajmndaaaabjplaaaalqiogaacqkajjaabqeaiiaaeqeaiiaabqfbldaaammkkaaaabkndaaaaaaonbaaaafqqcaaaaoqmaaabkqqmaaadmoqjaaaaafqpaaaaaeqoaaaaabnqbaaafmbaaaaapohaaaaanbmaaaackaoaaaaacaqbaaaaagpaaaaajqpjicaadlinmeacjpojdaaenijqiaaaagopdaaaalocaaaaacplaaaaaacpeaabfgnqgaacmmnlaaaaaipbaaaabonbbaaakpdplaahqhbqiaajqnoqfaabkpqoaaaaabqkaaaaakpeaaafmnqqcaalqpieaaaiolbaaaaiqqoaaaabggqaaaaaafqdaaabfpnaaaaepqcaaaaaaipbaaaaamoaaaaadqhaaaaagqcaaaaahqqnfaaapqjjoaaadojcqcaaahpqlaaabipkaaadnpooaaafkakmaaaadfpkcaaaqqqqmaabimoidaaaaknaaaaaaljaaaaakhnjaaaajkmpcaaaelklaaaabqkbaaaamneaaaaambmaaaabkcoaaaaalofaaaaagoeaaaaalqkaaaaaioqcaaaabmmlaaaaaaaldaaaaaaflaaabeehqcaahqqnlbaadnlhaaaalqqqcaaeqjbocaaeqaaqcaaaqbamiaaapjangaaajojobaaacmneaaaaacqqcaaaaeqqcaabemqmaaahqqqmaaaadkqoaaaaaiqmaaaaagqqcaaaacmpeaaaiqfaaaabnlqaaaaakandaaaadbqbaaaaajmaaaaadpfaaaaaopiidaaahmmmnbabimpoeaadliimmaaaaacnhaaaacpmbaaaaanfaaaaaajnaaaahiopaaaaoplcaaaaaamcaaaaagobaaaaeqhiaaaanjaqgaagqklqaaaafknqaaaaaagqaaaaaamiaaaamiihaaadqqlhaaacobaaaaafofaaaaacpqjaaaaaacqcaaaaeiqeaaaalojaaaaabnodaaaaiqncaaacqqdaaaadqmbaaaafqofaaaadqqqqgaaboqqqmaaadmpohaaaaioocaaaagkplaaaaaaokaacilmqiaaiqqqqhaaaaalpbaaaajqhaaaaamnbaaaakleaaaaakpnnbaaailaoeaaaanpnaaablqqaaaabpdjkaaaaogpkaaaaiohbaaaajnhaaaaamqqcaaaamnqgaaaagqqoaaaaaacqdaaaaaajkaaadhmoqcaahmmmlaaakoldaaaeqngobaaeqcalhaaiqaakfaaiqaaoeaaiqabqbaaeqblpaaaalqmdaaaacniaaaaagqqgaaaafpnlaaaaahqpaaaaaaaodaaaaaahlaaaadeeqcaacpnoncacnqqqlaafqkfebaagqhdaaaajqqqgaaadielpaaaaabmpaaaaenqgaaacqpiaaaagnfiibaaiqqqqgaagqjgeaaagqqpfaaaaefpmaaaaadqjaaabinpdaaaeqpdaaaaaafocaaaabnlaaaaafqcaaaaagpfaaaabpqplbaacnobmjaaaeqhnjaaaafqpdaadpiigaaaeqqqncaadqjcaaaacqqpdaaaahgmjaaaaabokaaaafopcaaabpobaaaaagokcaaaappnpdaacqkanjaabqfamfaaaqdangaabpfgnbaaaqlokaaaahqlbaaaankbaaaafqohaaaaeqioaaaacoqqgaaaabejnbaaaaaangaaafifjoaaannpqnaaahhnqeaaanngmhaaakeklbaaaiqkaaaadoqaaaaaiilfaaaaekjiaaaablqgaaaabjqnhaaahoekmaaagpjqlaaaajlhoaaaaaaapcaaaaaalgaadnifofaaajonkbaaalkmeaaaamnjqbaaahnlqaaaabqoeaaaakqnaaaaaohmhaaaeoemnaaablomeaaaaajpbaaaaeqmaaaaapocldaaeqjeqkaajqlnqcaaajqqoaaaaaiqgaaaaajqcaaaaaamfaaaaacqmaaaabmqlaaacmqqkaaaglfpgaaaaabqjaaaaacqlaaaaadqiaaaaajpmaaaaehhoaaaaaaandaaejiknbaaeqpqqgaaaaaodaaaaajmaaaaaalhaaaaajqqqfaabokiqiaaaaahqdaadilpqlaaiqqpldaaacqhaaaaaiqbaaaaankaaaaaajqngaaaagfqqaaaaaipfaaaaafodaaaaaajpcaaaaaalmaaaeilpmaaalomiaaabpeaaaaacqqqocaagqliidaafqlfaaaaaloobaaaaafqhaaaagqqeaaaaooeaaaaaabljaaaaahqnaaaaeoqjaaakqlqiaaaaadqgaaaaadqiaaaaafqkaaaaacogaaaacpndaaaakplpaaadqgakaaaeqiadiaaiodaeiaadpbadhaaaolgofaaaempgaaaabpnbaaaahqoiaaaimjcncaahjbaggaafjaadjaaapcaimaaajpnqgaaaanoiaaaaafomcaaahpioeaaagcdnbaaaabneaaaabljaaaaiqnaaaaafoqlcaaaaagmndaaaadpkbaaaalkqeaaaambpgaaaadepeaaaagpgaaaepqjaaaaanqpjdaaaaejohaaadmqqgaaaklhqlaaaaacokaaflijqdaajqqqqjaabejqgaaaaaloaaaaaeqfaaaaaeiqfaaaajqilaaaafkancaaaanepcaaaajqiaaaaipofaaaaqfoeaaaagqmbaaaaaboodaaaaklniaaaahaniaaaaahpbaaeimpeaaagqqgaaaaacmmecaaaabnqfaaacopfaaaakqqpbaadqkkqeaafqaaogaafqgamhaabpnengaaalqqpaaaaclneaaaaaamnbaaaaiqpcaaakqqmaaaeqqqnaaaeheqgaaaaabqiaaaaabqiaaaaaammaaaaabjlaaaaanqqaaaaamhoaaaaaaohaaaafmmaaaahqqgaaaaejnqleaaaaajndaaaaknbaaablmhaaaacqmaaaaaeqlaaaaaeqpieaaaeqqnqgaaahqhnoaaaahppfaabkplbaaadiilmaaaaafopbaaaalpcaaaaaepcaaaaaamkaaaadekqbaaanqpkaaaakpoeaaaaegnqcaaaadqjaaaaabqgaaaaaakmaaaaaabqeaabjfgqhaaaomplcaaagnqgaaadqopqbaaafaiqcaaaaaiqdaadpqqqjaafnoqldaaaampbaaaaeqhaaaaaoqogaaaahkqqdaaaafqqbaaaacqiaaaaaamnbaaaaaeqhaaafjoqhaaanqqkbaadqqohbaabjjpqeaaaahqmbaaaajqcaaaaadphaaaaaajpaaabkkqqdaacnqmfaaaaagqeaaaabnpbaaablqfaaaaiqkakgaamqijqmaacpqqqhaaaaeqlaaaaahqdaaaaajkaaaaahqhaaaaannbaaaaaphaaaaaeqpmhaaacqmelkaaaiofjoaaaagmojaaaaklaaaaajqgaaaaapnaaaaaaokaaaaabpmicaaaamqqqkbaahqmmqeaaajpmfaaafoaaaaaamjaaaaaapdaaaaabqaaaaaabqcheaaadqqqqjaaappekqaaaeoqmhaaaajjaaaaadqjaaaadokacaaakqfhpbaaclpqnbaaaahqdaaaaagpaaaaaaeqfaaaagmngaaagqjmqcaahqjpnaaaalpqeaaaaamkaaaaadqeaaaaabqcaaaaaglaaaaaaaaohaaaaanqjaaaakqqhaaahqiqcaaabfgqgaaaaaeqgaaaaacqgaaaaaamlaaabnpmmfaaeqiigaaahnaaaaaaipnphaaabgfimaaaaaamlaaaacnobaaadokbaaaaabnkaaaahqqqhaaaiqnkpaaaiqccpdaafpcamhaabpgcqdaaalpnqaaaabpoiaaabmneaaaaeqqqdaaaeqqqkaaaagqoqaaaaaaaqeaaaaaanhaabcdhokaacmqomdaaannicaaafqqqmaaabpmaaaaaamnhbaaaaiqqmaaaaaejqdaaabfopbaaakqqgaaaaaajnaaaaacqqbaaaafjpaaaaaafoaaaaadphaaahqqlaaaaaloqhdaaaaajpjaadfongaaajqmkmaaagqdmlaaabnkqgaaaakqkaaaabpqkaaaaaqmqaaaaadpqfaaaaaalpeaaaadqqmaaaaioqmaaaafkqgaabhlqnaaajqqobaaadioqjaaaaablqmaaakmkaaaadqqqeaaahpdinaaaimaaobaaimaahiaafnaaeiaaaoiakiaaahmnmeaaaeolaaaadppqjaaainadpbaaimaaigaaimaaiiaafnbaiiaacpompgaaafqpiaaaaabonbaaaabqqdaaflpqqaaaepqqpaaaaaiqhaaaaakqdaaaaaiqgaaaaacnpcaaadoqoaaaannnqcaaabajpaaaajmpqkaaeqqqldaaaejocaaaacpjaaaaaenbaaaaaakpdaaaahqlaaaaanpbaaaaaplaaaaaaqnibaaaapqqpgaaakqoqocaabjpqlaacnpkeaaaafenpcaaaaalqeaaaaaqmaaaaaanlaaaaaainaaabgiomaaacmolbaaabnpcaaaagppjaaaajiknaaaafdmmaaaaadqgaaaafppbaaaagqpmmlaablnqqmaaaabqfaaaaafqlaaaaamqlaaahmqqhaaaeimqeaaaaajqcaaaaakqcaaaaadnfaaaachpnbaaaomjoiaaacaamiaaaaaangaafqqqqfaacfhnocaaaabpfaaaaaljaaaaaajqeaaabjqncaaaoqoiaaabppfqjaaafqqqiaaaacnqbaaaaalnaaaaaalnaaaaaaklaaaaadqkaaaaaiqaaaaaamoaaaaaaoqpgaaaamqmpgaaahqknoaaaajnlgaaanqpeaaaajinqdaaaaanqhaaaabqmaaaaaapkaaaaaaipaaaadgpqhaaapqqlbaaaabmibaaaaeqqbaaabnqlaaablqqmaaacmiqkaaaaaapiaaaaaeqeaaaaadneaaaeoqqmbaacmhoqgaaaafqkaaaaaeqhaaaaaeqgaaaaabplaaabikqkaaafqqpbaaaajnofaaaeqknqaaaanpoqbaaaadhqdaaaaaeqaaaaaabqdaabpfiqcaaahpqjaaaaalqfaaaaakqfaaaaeqqfaaalqqqdaaafioqcaaaaaoqcaaaaalqcaaaaaiqiaaaadmqkaaacommmaaafkaklaaaaabojcaaaiqqqkaaagqnhaaaaaqfaaaaafnaaaaaaalqiaaaagqndaaaaiqiaaaaanqcaaaaapqfaaaacqqqfaaabkqqoaaaaamqpaaabjqpkaaagqihqdaaaloqlbaabnqgaaaaipqdaaaafoklaaaaaphqdaaaalqiaaaaaadobaaaaanmbaaaahqfdaaadplfqcaafqllqgaaagmqndaaaabphaaaaacqhaaacpqqncaabkioqiaaaaaqpbaaaaaqiaaaaaaooaaaaaalqbaaconqqdaacpqofaaaabpnaaaaabqqfaaaahqqaaaaanqnaaaahqqnaaaablqnaaaaacqqaaaaaboqdaaaaacnaaaaaaipaaaaafqfcaaaapmbqeaaeqcjqiaaakoqqeaaaaaniaaaaaangaaaabmfaaaaajqodaaacqolnaaacqkaoeaaeqaameaaeqdalkaaanmiogaaadkqmbaaamqqiaaadqnifaaacqdaaaaaaqnjaaaaakqqhaaaaabknaaaaclqkaaaalqmaaaaenqqmdaadhenqgaaaaipfaaaaamiaaaaaahmaaaaaaemaaaabhmlaaaadpmcaaaaaaioeaaaahqhaaaaaokaaaaabqgaaaaadqqkaaaacqmogaaaamplkaaaaakniaaaajpfaaaaanonhaaaagoknbaaaajmpfaaaaaakkaaaaaahoaaadijppaaafmmjbaaaaflbaaaaaoocaaaafqfaaaaaipcaaaaaknaaaaaaoqqiaaaagqjpgaaaagoqiaaaaagkaaaaaaopaaaaakqqaaaahqqpaaadphpkaaaaaanlaaaaaapjaaaaaaipaaaaclqeaaaamjlpbaaacaeqaaaaacipbaaeqqqphaadgeqdaaaaaglaaaaaamhaaaaapqqmcaacqpmmdaaeqiaaaaaiqmeaaaaamqqaaaaaadqiaaacgjqiaaabpqpdaaaaakpaaaaalpdaaaahpeaaaaamlbdicaaemppqjaaaaiqicaaaakmaaaaaamjaaaaabkjaaaaajpeaaaabqfaaaaaeqbeoeaaeqmoqfaaabhqjaaaaacqeaaaaaknaaaaadlqnaaadppnqaaagicjoaaaaehpofaaeqqqogaabinmaaaaabqeaaaaadpbaaaaacqnbaaaagpqhaaaadgqiaaaaadqgaaaabnnaaaagoqeaaaajqqnkdaaaelpqkaaaejnfaaabqqmlaaaalifqaaaahknkaaaaeqnaaaaanpmaaaaaljofaaaaakqiaaaaaipiaaaadqmqeaaackbqeaaaaaioaaaaajpdaaadqoeaaaaepohbaaaaajmoeaaabkqiaaaalnkqaaaambeqbaaabanhaaaaajmaaaacnpbaaaaepoheaaaablopfaacpqqocaadqojkbaahqgaaaaadopgaaaaabnmaaaaaaiqaaaaajqlaaaadqnbaaaaajmppcaabpolqhaaacacqeaaacekpcaaanqqqjaaanqkbaaaagqbaaaaaljaaaaaaamobaaaajqkfaaaainfoaaaacoqqeaaaaaekkaaaaaaeqaaacgejqaaablqphaaagncaaaaeqqqlaaaamlbgbaaamokcaaaabimmaaaaaajoaaaaejqfaaaajoeaaaaaamnaaaaafqkaaaagqnlmcaamqkpqjaaeoqqmeaaaaonaaaaaaomaaaaaalnaaaaadgofaaaahppnaaaadonmaaaaaqnbaaaacqiaaaaakjoaaaaamepcaaaaepoaaaaafopeaaaaiqqoaaaafqqjaaaaapqbaaaabqnaaaaalpofaaaammipbaaafqqqcaaaaioaaaaafqlaaaabpobgaaahqfdqiaaiqioqcaaagoqlaaaaagqeaaaaakpaaaaamqhaaaacqfmdaaaaogdqcaaacoqmaaaaaakkaaaaaakiaaaaicnhaaaalqqdaaaadmkbaaabqqqkaaafqngqbaafqhandaafqeanhaabqiaohaaanonqdaaacnpgaaaafejkaaaakilqcaaaimoobaaafphaaaaaomaaaaabondaaaaamnfaaaaahqfaaaaablpiaaaamokqfaaaqhnqeaaajpnqeaaaaabpeaaaaaaqeaaiqojqeaaackppcaaahnpfaaaaiqqmaaaahqpdaaaagqfaaaaafqcaaaaaiqgaaaaammnaaaaafnkaaaaacmjaaaaalpmfaaaapfaoaaacpbajhaaekaahiaaamaaikaacpfkqbaaafomeaaaaaafpiaaaacpqjaaadpqqkaahqkiqhaaabaiqeaaaaalqbaaaaajqbaaaaaioaaacpqgaaaafqpoaaaafnkoaaaaaammaaaaabqhaaaaakpcaaaadqkigbaacpqqqhaadqqmmgaaaeefoiaaaaallaaaaaeqdaaaaaamlaaaaaajoaaaadhpeaaadqoeaaaaaadqdaaaaamqcaaaaiqqeaaahqpqmlaaiqqqndaaaahobaaaaagqaaaaaaeoaaaaeqqqkdaamqjimdaakqcaaaaadqmaaaaaahqjaaaaaamqbaaadkppbaaaeqndaaaaacpeaaaaalnaaaaaaqgaaaaadqhaaaaaeqqpfaaaeqfdnhaabojainaaacnqqiaaacppdaaaaioqlaaaaaaloaaaaaalodaaaemqqhaaalqmbaaaabogaaaaaembaaaaafmncaaadqoqnbaaeqjqmbaabjqpbaaabnqqfaaadqfmqaaadphomaaaagqndaaaafpfaaaaamlniaaaaljkqaaaadpqqbaaaaaaogaaaaaaniaaagdaogaaacnqpdaaamjmbaaaaoqqiaaadqjdpcaaeqbaqfaafmaaqfaadobeqeaaapmooaaaahmmcaaaaaahnfaaaaapqiaaabnqqdaaamqqqaaaiqdqnaaacdaqmaaaaaaqnaaaaaaimaaaanoibaaabqqqgaaaadfqiaaaaajqcaaaabqjaaaabqnaaaaafqleeaaabnommaaagqqphaaaclmqqfaaaaaopcaaaabqlaaaaaaooaaaaaafqjaaadhmqhaadqqplbaaaafoaaaaabpnaaaaajqnaaaafqpnaaaaiqqqpjaaaekoifaaaaimaaaaaahkaaaaepqqqeaaeqpjhbaaapobaaaaafqjaaaaaaoqaaaaaajqfaaadknqeaaafqqmaaaaaagobaaaacqkaaaaalpcaaaaannifaaacqomqdaabqlafmaaalpfmmaaaajpogaaadpobaaaanqqgaaaaeeqiaaaaabqkbaaahqqqiaaampqgaaaaaolaaaaaembaaaaadnndaaacommlaaaeqifpdaabnoqhaaaalqnbaaabqmnobaaannjqhaaadnqkbaaagnkeaaaeqpnnaaaeqoqqbaackqqqfaaaaadqfaaaaaaqiaaaaciqiaaahqojbaaacmeaaaabmqqdaaahqgenaaaiqganfaabqfahjaaaqiaimaaanooqkaaaeophaaaaaafodaaaaajqiaaaajqqfaabnpmqbaaemdkpaaaaaalmaaaaaaimaaaaaafneaaagnkdaaafplqlaaacgaqmaaaaaaqmaaaaahqgaaaafpkaaaaalqieaaaaionmeaablmogaaabgeiqhaaaaadqfaaaacojaaaaaeqhaaaaabonaaaaabmoaaafmpjbaaaaadqdaaaaakqlaaaaeqqiaaacomqfaaakqoqqlaafmnqidaaaacpdaaaaaemaaaacoqqnfaahqniibaakpaaaaaakqaaaaaahqgaaaaabmqiaaaabiqkaaaadqpbaaaaaaqhaaaaagqeaaaaalpaaaaaammaaaaaapqqiaaaamqnpiaaamqhnpaaablqpjaaakqobaaaaoqqhaaaabfqhaaaackqlgaahqqpmhaalkpkaaaaagqcaaaaanjaaaaaacnnbaaaaiqoeaaaafqkieaaabqqkcaacpnmaaaafmdpbaaaaodneaaaadpnbaaaafneaaaaapoofaaaamhiqbaaaenqqbaaaaaapcaaaaaaogaaachiqeaaagmnkaaaafokhaaaaqqqqdaadqkcqhaahqdamiaaiqbamiaahqfcqeaacqponaaaahpncaaaacngaaaaaeqpfaaaabpmpaaaaakqqbaaaaacqcaaaaaapfaaaeegqdaaacoqkaaafqqqlbaaeqpkibaaeqmaaaaabnqfaaaaagqnaaaaaakqeaaaaenqcaaacpqjaaaagqqqpkaajqnigfaamqbaaaaakqhaaaaadppdaaaaadqnaaaabfqjaaaajqlaaaaaafnbaaaaamnaaaaaaqiaaaaafqcaaaaaeqipjbaaeqqmplaabpoeolaaafookbaacpqqncaahqniidaaeqeaaaaaaqlaaaaaamqdaaaaacnlaaaadipiaaaacppbaaaaafqpbaaabpjkmaaadqbaqeaagqaalgaadqbaliaaeqedpeaabnnnobaaaenobaaaacnigaaaahooqaaaahjdqeaaafopqeaaaadcnfaaadaamgaabmgalhaaadmqqbaaagpndaaaanopmaaaaolnpfaaajqpiaaacqqqcaaaiqcokaaafqjolaaaaioncaaaagpgaaaaaolneaaaalhhnaaaafqqqbaaaaaaohaaaaaaknaaaclalmaaafqojeaaacneaaaaaiolaaaaakgofcaaacomoaaaabpncaaaalnobaaaanikeaaaaclqhaaaaainaaaaabqqaaaaahqqaaaabpqqaaaagqpqjcaagpqqqlaaaalqaaaaaakoaaaaaaaoqhaaaafqqiaaabmqqiaafoqqqfaabehqqiaaaacqqhaaaacqqdaaaaaqqaaaahqqqnaaaijippaaaaaeqhaaaeimqfaadqqqohaaadiqdaaaaapnaaaaahqdaaaaabikplaacopnqhaaagagocaaaadlmcaaacqqpiaaadnpcaaaaankaaaaabqfaaaabkqqlaaafkimqeaaaabkoaaaaagqeaaaaahqfaaaaabmqeaaacejqeaabpoleaaahqqqlcaafqmigbaajqbaaaaacqpdaaaaafqobaaaaacqkaaabhnqdaaaepqgaaaaaaamlbaaaabqqhaaaboqqhaaboqoqiaafmdiqhaaaaaiqeaaaaaiqbaaaaalmaaaagppdaaadqoonaaagpcbofaaiocajiaaiqeaiiaafqgaljaabqqoqjaaafopkbaaaakpbaaaafqqkaaaaoggpaaaeqeapdaafpfalfaaamlanfaaaiqqqdaaabiniaaaahppeaaaiqqqeaaaipiqeaaaaakpaaaaabpjaaaaagqcaaaaaiqiljaaajqqmdaabmokaaaafqqqeaaaaaeqeaaaaahpbaaaacpjaaaaajpcaaaaaqoiidaaakpnjeaaafqmcaaaaelqkaaaaaaolaaaaceoocaaanqqkeaaadkoaaaaaapfaaaaaglaaaaaafpndaaaampmoaaaammooaaaadqodaaaajopdaaabpfimbaaaqeeqeaaafqqmcaaalmaaaaahqqfaaaafnqiaaaaabqiaaaaahqfaaaaajpbaaaaaqpjhcaaamonmfaaacpnaaaaanqqjaaafqjgqeaafqdbohaagqeaqiaadqmgqmaaaoqqqeaaacnpiaaaaablofaaaajqqfaaakqqqbaafqqqqaaabflqqaaaaafqqaaaaaalqaaaaaalkaaaajqfaaaagqqpaaaahqoqcaaadgmqaaaaaapmaaaaahqgbdaaajqnpiaaahqqibaaaeogaaaaakpcaaaaaqlaaaaaanlaaaaadqmidaaacqoimjaaaqnemmaaagpqmbaaemnngaaagoinqaaaaaalqcaaaaaqpaaaaaamqdaaaaaeqjaaabemqiaacnqmgaaacppgaaaaaknqfaaaaacqjaaaaadqlaaaaaanobaaaaahqfaabegnpbaadpolcaaaappcaaaaaiplaaaaaamoaaaaahmqnjaahqqqkfaabfqoaaaaajpdaaaacqeaaaaabkpqndaafoffpiaaaaacpgaaaaajqaaaaaajqaaaaaaeqgaaacdnmaaaapnhaaaacoqoeaaaelfnmaaaaacphaaaaaeqeaaaaabnnbaaaaacqeaaabdlpcaabmqjcaaaaaalfaaaaaiqcaaaaepqdaaaamgqdaaafpapfdaagqqqleaaaaaoaaaaaaamcaaaaagodaaaacqlaaaaalpcaaaabpncaaaadqqqhaaaeqoinhaaamqfmkaaaaionfaaabogaaaaahqbaaaaankaaaaaaohaaaaadqkidaaaaqnmohaaaojelnaaacmqmeaaacolaaaaakqbaaaabqjaaaaaeqfaaaaafqmmlbaaeqokolaacpkgqkaaadpqkbaaaacpeaaaaaipbaaaabomaaaaagqmaaaaanqpecaajqqqqlaadiiqdaaaaadpaaaaagpfaaaabpppdaaacqgloaaaapopqbaaadikqfaaaaadqiaaaaekqiaaahmnmbaaaaalmaaaaadpoaaaaalqlaaaajqqkaaaeqmqmaaadkdqlaaaaaaqoaaaaaallaaacqqqofaajqlgidaajqcaaaaadqnbaaaaaiqmaaaaaamqeaaaablqgaaaeqqiaaaaaeplbaaacooqiaaaipcdnaaaeqaamhaahqaamiaadqgbojaaapqqqcaaaenogaaaakphaaaaeqnllaaakqmpqeaadmmoqeaaaaakqeaaaaajqeaaaeeppaaabmpmdaaaeqqqqfaalqifidaakqcaaaaadqgaaaaaaqjaaaaaamqcaaaaagqlaaaaeqmbaaaaadnmcaaaaonplaaaahaipaaaaaangaaaaadqeaaaaanlaaaaadqmibaaadqliaaaaknaaaaaaoplaaaaamjqicaaafoqlbaaadqkaaaaamlqaaaabqhqfaaaalqnbaaaafolaaaaapqpaaaaakiqbaaaaagoaaaaaamjaaaaabqdaaaaaiqmlaaaahqmhaaaacmmcaaaakqqjaaadqqipdaagqganiaaiqeapiaafqimqgaaapqqpcaaadnmdaaaaaohaaaabjqqdaaaeqillaaadqheqeaaiqeaqiaafqkanlaaanqqqjaaackngaaaaaahohaaaadqqjaaagpqqgaafqqqqcaaeiiqqaaaaadqqdaaaabnqaaaaaaipaaaaiqnaaaaahoqeaaaabmqnmbaalqqojaaakqobaaaaaojaaaaadqbaaaaamjaaaaaadodaaaaannaaaaaaqhaaaaafqdaaaaadqhecaaaeqqqqhaabopelpaaafoqmgaacoqmgaaabkioqbaaaaakpcaaaacqmaaaaadqmaaaaaalqcaaahkppcaadnlhcaaaakqjaaaaeqqqaaaacmjpaaaaaallaaaaabqhaaaaajqcaaaaapqifaaaalqqqcaaaaahpbaaaaalqaaaaaaqoaaaaakqpaaaamqqlaaafqgpmaaaabamqaaaaaaepeaaajqdaaaaalqobaaaaalqeaaaaaiqkbaabmqqqjaablqleaaaagqeaaaaallaaaaaapqldaaaaekppdaaaaaoqfaaaafqmaaaaadqlbaaaacnqjaaagpqmdaaapohbaaaaaadpgaaaaalqhaaaajqqeaaakqqqeaaeqhiqeaabeakqcaaaaahqbaaaaadqbaabmmnibaaaijpqcaaaadqkaaaaahqgaaaaafqkaaaaaahqhaaadipncaacoqkbaaaalqiaaaagqlnjaaahqajqaaacpmqqdaaafhhqeaaaaafqfaaadhqlaaaanqlbaaaaaeoofaaaajqqhaaafpqpdaaepqqmaaafqqqmaaaaamqnbaaaaiqqhaaaaeopgaaaepqqfaaagjlqlaaaaadqfaaaadoqkaaahqqldaaaipnaaaaafqhaaaaahocaaaaaaimbaaaabpmbaaaagqdaaaaahqbaaaabqqofaaabmqgojaaacqgkpaaaagqqlaaaakmdaaaaiqpoaaaafqkqbaaafqqkbaabqmqiaaabqdeqeaaamleqjaaackoneaaaahpbaaaaapqbaaaajqqcaaacqqqaaaakqqqqiaaippoifaaaalmaaaaaagpbaaaclqqibaacmjjqkaaaaaeqjaaaacpqaaaaadqoaaaaaanqdaaaelqiaaadpmeaaaaaabqlaaaaabqqeaaaaiqqaaaakqqqbaagqoqpaaabdfqmaaaaaeqmaaaaacpmaaaaacpiaaaaalqeaaaajqqaaaadpqqaaaamqqqogaagmoqmfaaaainaaaaaacobaaaaemkbaaadqnpkaaafqcbodaainaakiaaimaaiiaaioaaliaadqonqcaaaiqnfaaadpnmibaaeqommcaaaqeaaaaaamjaaaaaahqdaaaaaaoiaaaaafpkaaaacpqcaaaaaflqqiaaapoimpaaaaacojaaaaalmbaaaabqfaaaaabojaaaabepjaaaahqlcaaaaaloaaaaakqeaaaabplaaaaadqmicaaahqqmodaaeqiakjaabmpjokaaacknlbaaafphaaaaaoqqfaaaanoopaaaadloqdaaaaagqcaaaaaeqhaaaablqgaaaepqkaaaadpeaaaaamqcaaaabqhbaaaadqbgbaaadpimndaacqcahmaaanjejpaaadnqpfaaaaaknhaaaafqqlaaaeoqqhaadoqqqeaahqqqqeaaacnqqdaaaalqqaaaaacnqbaaajpqfaaaaqqqnaaaaadqlaaaachqnkaacpqqmeaadnqkaaaaahqcaaaaamnaaaaaanqmhaaaeqpmmdaaeqfaaaaadqjaaaaaapqcaaaaaeqoaaaabjoqaaaabnqkaaaaaadnbaaaaaiqdaaaabpqeaaaaiqqbaaacqoqfbaalqqqqkaafilqebaaaacqcaaaaaapjaaaaaiqfaaaabqqfaaaalqqbbaagqqqpjaahpqqkbaaabhqbaaaaabpfaaaahpgaaaaacopcaaaaafqgaaaaafqjcaafoqpleaafhmlaaaaaepbaaaaaklaaaaacpnaaaaamqqdaaaafnqeaaaaaiqeaaaaaiqeaaaaamqaaaaaaqqqogaabqqqmhaaacmmaaaaahqpjbaaagonpdaaabqqeaaaahqoaaaabpjqfaaacnnqkaaaablmfaaacppfaaaafqqlaaaajpqmaaaaaeqgaaaaaiqcaaaabonaaaaaeqooqfaacoqnjbaaaeoqeaaadqqqgaaaiqmqhaaadfmpaaaaaapmaaaaagqcaaaaaiqmfbaaaeqqpeaadlpmhbaaeqnljgaaepaaaaaadqiaaaaaalqiaaaaaanmaaaabhqdaaaafngaaaaaenjidaaafqommgaaiqbaaaaadqlbaaaaaiqjaaaaaakqaaaabbmoaaaaeoodaaaaaaanlaaaaaiqfaaaadpqeaaaaipqkbaaeqoqqlaahqnpodaaaaaqlaaaaaamlaaaadonbaaaajqqjaaaaiqlpbaaacoqpcaaagqqgaaaaplkmaaabqllpaaaafnphaaaacqkbaaaahqqmaaaadqqpaaaacqoaaaaaipqgaaaanijnaaaamkhqaaaadnpkaaaaafqdaaaabpqeaaaakqqbaaadqqpecaakqqqqmaabhongfaaaalmaaaaaaekaaaaahqlbaaabpmmmaaacqcgqcaabqggqgaaahqpqjaaaaaamlaaaddgqfaaaiqogaaaaconaaaaakppiaaacqhepaaaeqeanhaaeqbakiaaeqfbmlaabponqdaaadmnfaaaaampgaaaafqnpaaaacqqmbaaaalqobaaahqpkaaabqicofaaamkemhaaaclqndaaadmfaaaabpoqgaaagqagqgaafqloqeaaaikmqaaaabbhpbaaaikkqcaaacnohaaaafopcaaaanojkaaaapicpdaaalmjocaaahqocaaaanoqeaaadpiokaaaagqqiaaaaelpiaaaanqlnhaadqmaeiaagqfaeiaahjaajhaaekacpcaabqmokaaaaeoobaaaaanpiaaaabqqkaaaabqqiaaaaeqqcaaaalqoaaaacqqkaaaaanqpcaaaabnqeaaaagoiaaaagqkoeaaalfaleaaaegcqcaaaaanhaaaaahoaaaaaamkiieaaahooonaaakqkbaaagogqdaaafefpaaaaaamobaaaaadlpbaaaaaakiaaajiipgaaajppjaa";
+const LAB = "01234567890123456789012345678909556509898417735100227820126337334666491509528200176321746313917684314053696175447282257954884908980123456789012345678901234567890955650989841773510022782012633733466649150952820017632173139176843140536961754472822554884908980123";
+const { py, show, r1, tok: T } = GA;
+const NT = 200, NV = 60, NE = 60;
+const IMG = Array.from({ length: NT + NV }, (_, i) => Array.from({ length: 64 }, (_, j) => (PX.charCodeAt(i * 64 + j) - 97) / 16));
+const LABS = Array.from(LAB, c => +c);
+const START = { lr: 0.5, ep: 30, fw: 'tf', bug: null };
+const S = { ...START };
+const KEYS = Object.keys(START);
+const FWN = { tf: 'Keras', torch: 'PyTorch' }, FWV = { tf: 'Keras 3.16 on TensorFlow 2.22', torch: 'PyTorch 2.13' };
+const CA = '#ffc53d', CB = '#70b8ff', CC = '#d19dff', CW = '#edeef0', CR = '#e5484d', CG = '#71d083', CO = '#f76b15';
+const d3 = v => show(v, 3), d4 = v => show(v, 4);
+const seqsum = a => {
+  if (a.length < 8) { let r = a[0]; for (let i = 1; i < a.length; i++) r += a[i]; return r; }
+  if (a.length > 128) { let n2 = Math.floor(a.length / 2); n2 -= n2 % 8; return seqsum(a.slice(0, n2)) + seqsum(a.slice(n2)); }
+  const r = a.slice(0, 8), m = a.length - (a.length % 8); let i = 8;
+  for (; i < m; i += 8) for (let j = 0; j < 8; j++) r[j] += a[i + j];
+  let res = ((r[0] + r[1]) + (r[2] + r[3])) + ((r[4] + r[5]) + (r[6] + r[7]));
+  for (; i < a.length; i++) res += a[i];
+  return res;
+};
+const pf = (v, dg) => (Number.isNaN(v) ? 'nan' : v === Infinity ? 'inf' : v === -Infinity ? '-inf' : py(v, dg));
+const dot = (a, b) => { let s = 0; for (let k = 0; k < a.length; k++) s += a[k] * b[k]; return s; };
+function initW() {
+  let seed = 12345; const rand = () => { seed = seed * 48271 % 2147483647; return seed / 2147483647; };
+  const a1 = Math.sqrt(3 / 64), a2 = Math.sqrt(3 / 16);
+  const W1 = Array.from({ length: 16 }, () => Array.from({ length: 64 }, () => (2 * rand() - 1) * a1));
+  const W2 = Array.from({ length: 10 }, () => Array.from({ length: 16 }, () => (2 * rand() - 1) * a2));
+  return { W1, b1: Array(16).fill(0), W2, b2: Array(10).fill(0) };
+}
+function forward(P, xs) {
+  const H = xs.map(x => P.W1.map((w, j) => Math.tanh(dot(x, w) + P.b1[j])));
+  const Pr = H.map(h => { const z = P.W2.map((w, k) => dot(h, w) + P.b2[k]); let mx = z[0]; for (const v of z) if (v > mx) mx = v; const e = z.map(v => Math.exp(v - mx)), s = seqsum(e); return e.map(v => v / s); });
+  return { H, Pr };
+}
+const argmax = p => { let k = 0; for (let i = 1; i < p.length; i++) if (p[i] > p[k]) k = i; return k; };
+const cache = new Map();
+const softmax = z => { let mx = z[0]; for (const v of z) if (v > mx) mx = v; const e = z.map(v => Math.exp(v - mx)), s = seqsum(e); return e.map(v => v / s); };
+// the NumPy reference, trained once per (learning rate, bug); loss and accuracy after every epoch
+function history(lr = S.lr, bug = S.bug) {
+  const key = `${lr}|${bug}`; if (cache.has(key)) return cache.get(key);
+  const Xt = IMG.slice(0, NT), Xv = IMG.slice(NT), yt = LABS.slice(0, NT), yv = LABS.slice(NT), soft = bug === 'soft';
+  let P = initW(); const tl = [], va = [];
+  for (let e = 0; e <= NE; e++) {
+    const { H, Pr } = forward(P, Xt), P2 = soft ? Pr.map(softmax) : Pr;   // the bug: softmax again
+    tl.push(-seqsum(P2.map((p, i) => Math.log(p[yt[i]]))) / NT);
+    va.push(forward(P, Xv).Pr.filter((p, i) => argmax(p) === yv[i]).length / NV);
+    if (e === NE) break;
+    const dZ = soft
+      ? P2.map((p, i) => { const v = p.map((x, k) => (x - (k === yt[i] ? 1 : 0)) / NT), q = Pr[i], s = seqsum(q.map((x, k) => x * v[k])); return q.map((x, k) => x * (v[k] - s)); })
+      : Pr.map((p, i) => p.map((v, k) => (v - (k === yt[i] ? 1 : 0)) / NT));
+    const gW2 = P.W2.map((_, k) => Array.from({ length: 16 }, (_, j) => { let s = 0; for (let i = 0; i < NT; i++) s += dZ[i][k] * H[i][j]; return s; }));
+    const gb2 = Array.from({ length: 10 }, (_, k) => { let s = 0; for (let i = 0; i < NT; i++) s += dZ[i][k]; return s; });
+    const dH = dZ.map(dz => Array.from({ length: 16 }, (_, j) => { let s = 0; for (let k = 0; k < 10; k++) s += dz[k] * P.W2[k][j]; return s; }));
+    const dZ1 = dH.map((r, i) => r.map((v, j) => v * (1 - H[i][j] * H[i][j])));
+    const gW1 = Array.from({ length: 16 }, (_, j) => Array.from({ length: 64 }, (_, q) => { let s = 0; for (let i = 0; i < NT; i++) s += dZ1[i][j] * Xt[i][q]; return s; }));
+    const gb1 = Array.from({ length: 16 }, (_, j) => { let s = 0; for (let i = 0; i < NT; i++) s += dZ1[i][j]; return s; });
+    P = { W1: P.W1.map((r, j) => r.map((v, q) => v - lr * gW1[j][q])), b1: P.b1.map((v, j) => v - lr * gb1[j]), W2: P.W2.map((r, k) => r.map((v, j) => v - lr * gW2[k][j])), b2: P.b2.map((v, k) => v - lr * gb2[k]) };
+  }
+  const out = { tl, va }; cache.set(key, out); return out;
+}
+
+// ---------- the three programs, as plain lines ----------
+const nm = v => v.toFixed(1);
+function commonLines() {
+  return ['import numpy as np', '', `px = "${PX}"`, `lab = "${LAB}"`,
+    'X = (np.frombuffer(px.encode(), dtype=np.uint8) - 97).reshape(260, 64) / 16',
+    'y = np.array([int(c) for c in lab])', 'Xt, yt, Xv, yv = X[:200], y[:200], X[200:], y[200:]', '',
+    'seed = 12345', 'def rand():', '    global seed; seed = seed * 48271 % 2147483647; return seed / 2147483647',
+    'W1 = np.array([[(2 * rand() - 1) * np.sqrt(3 / 64) for _ in range(64)] for _ in range(16)]); b1 = np.zeros(16)',
+    'W2 = np.array([[(2 * rand() - 1) * np.sqrt(3 / 16) for _ in range(16)] for _ in range(10)]); b2 = np.zeros(10)',
+    `lr, epochs = ${nm(S.lr)}, ${S.ep}`, ''];
+}
+function npLines() {
+  if (S.bug === 'soft') return [...commonLines(),
+    'Y = np.eye(10)[yt]',
+    'def sm(Z):',
+    '    Z = Z - Z.max(axis=1, keepdims=True); E = np.exp(Z); return E / E.sum(axis=1, keepdims=True)',
+    'def forward(A):',
+    '    H = np.tanh(A @ W1.T + b1)',
+    '    P1 = sm(H @ W2.T + b2)  # bug: the model ends in a softmax',
+    '    return H, P1, sm(P1)  # and the loss applies softmax again',
+    'for e in range(epochs + 1):',
+    '    H, P1, P = forward(Xt)',
+    '    if e % 10 == 0: print(f"epoch {e:3d}  loss {-np.log(P[np.arange(200), yt]).mean():.4f}")',
+    '    if e == epochs: break',
+    '    v = (P - Y) / 200',
+    '    dZ = P1 * (v - (P1 * v).sum(axis=1, keepdims=True))  # back through the extra softmax',
+    '    gW2, gb2 = dZ.T @ H, dZ.sum(axis=0)',
+    '    dZ1 = (dZ @ W2) * (1 - H ** 2)',
+    '    gW1, gb1 = dZ1.T @ Xt, dZ1.sum(axis=0)',
+    '    W1, b1, W2, b2 = W1 - lr * gW1, b1 - lr * gb1, W2 - lr * gW2, b2 - lr * gb2',
+    '_, _, Pv = forward(Xv)',
+    'print(f"validation accuracy {(Pv.argmax(axis=1) == yv).mean():.3f}")'];
+  return [...commonLines(),
+    'Y = np.eye(10)[yt]',
+    'def forward(A):',
+    '    H = np.tanh(A @ W1.T + b1)',
+    '    Z = H @ W2.T + b2; Z = Z - Z.max(axis=1, keepdims=True)',
+    '    E = np.exp(Z); return H, E / E.sum(axis=1, keepdims=True)',
+    'for e in range(epochs + 1):',
+    '    H, P = forward(Xt)',
+    '    if e % 10 == 0: print(f"epoch {e:3d}  loss {-np.log(P[np.arange(200), yt]).mean():.4f}")',
+    '    if e == epochs: break',
+    '    dZ = (P - Y) / 200  # gradients by hand',
+    '    gW2, gb2 = dZ.T @ H, dZ.sum(axis=0)',
+    '    dZ1 = (dZ @ W2) * (1 - H ** 2)',
+    '    gW1, gb1 = dZ1.T @ Xt, dZ1.sum(axis=0)',
+    '    W1, b1, W2, b2 = W1 - lr * gW1, b1 - lr * gb1, W2 - lr * gW2, b2 - lr * gb2  # update by hand',
+    '_, Pv = forward(Xv)',
+    'print(f"validation accuracy {(Pv.argmax(axis=1) == yv).mean():.3f}")'];
+}
+function fwLines(fw) {
+  const soft = S.bug === 'soft';
+  if (fw === 'tf') return [...commonLines(),
+    'import keras',
+    'keras.config.set_floatx("float64")  # match NumPy digit for digit',
+    'model = keras.Sequential([keras.Input((64,)), keras.layers.Dense(16, activation="tanh"),',
+    `                          keras.layers.Dense(10${soft ? ', activation="softmax"' : ''})])${soft ? '  # bug: softmax at the end' : ''}`,
+    'model.layers[0].set_weights([W1.T, b1]); model.layers[1].set_weights([W2.T, b2])  # kernel is (in, out)',
+    'model.compile(optimizer=keras.optimizers.SGD(learning_rate=lr),',
+    '              loss=keras.losses.SparseCategoricalCrossentropy(from_logits=True))',
+    'hist = model.fit(Xt, yt, batch_size=200, epochs=epochs, shuffle=False, verbose=0).history.get("loss", []) if epochs else []',
+    'hist.append(model.evaluate(Xt, yt, batch_size=200, verbose=0))  # the loss after the last step',
+    'for e in range(0, epochs + 1, 10): print(f"epoch {e:3d}  loss {hist[e]:.4f}")',
+    'pred = model.predict(Xv, verbose=0).argmax(axis=1)',
+    'print(f"validation accuracy {(pred == yv).mean():.3f}")'];
+  return [...commonLines(),
+    'import torch',
+    'from torch import nn',
+    `model = nn.Sequential(nn.Linear(64, 16), nn.Tanh(), nn.Linear(16, 10)${soft ? ', nn.Softmax(dim=1)' : ''}).double()${soft ? '  # bug: softmax at the end' : ''}`,
+    'with torch.no_grad():  # weight is (out, in), like W1',
+    '    model[0].weight.copy_(torch.tensor(W1)); model[0].bias.copy_(torch.tensor(b1))',
+    '    model[2].weight.copy_(torch.tensor(W2)); model[2].bias.copy_(torch.tensor(b2))',
+    'opt = torch.optim.SGD(model.parameters(), lr=lr)',
+    'loss_fn = nn.CrossEntropyLoss()  # expects logits',
+    'Xt_, yt_, Xv_ = torch.tensor(Xt), torch.tensor(yt), torch.tensor(Xv)',
+    'for e in range(epochs + 1):',
+    '    loss = loss_fn(model(Xt_), yt_)',
+    '    if e % 10 == 0: print(f"epoch {e:3d}  loss {loss.item():.4f}")',
+    '    if e == epochs: break',
+    '    opt.zero_grad(); loss.backward(); opt.step()  # the whole step',
+    'with torch.no_grad(): pred = model(Xv_).argmax(dim=1).numpy()',
+    'print(f"validation accuracy {(pred == yv).mean():.3f}")'];
+}
+function toks(line) {
+  const out = [], re = /(#.*$)|("(?:[^"\\]|\\.)*")|\b(import|for|in|if|else|is|def|return|with|as|global|break|None|True|False)\b|(\b\d+(?:\.\d+)?\b)/g;
+  let last = 0, m;
+  while ((m = re.exec(line))) {
+    if (m.index > last) out.push(T('', line.slice(last, m.index)));
+    out.push(T(m[1] ? 'c' : m[2] ? (m[2].length > 200 ? 's data' : 's') : m[3] ? 'k' : 'nu', m[0]));
+    last = m.index + m[0].length;
+  }
+  if (last < line.length) out.push(T('', line.slice(last)));
+  return out;
+}
+const fnv = s => { let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; } return h.toString(16); };
+
+
+// ---------- the translation rows ----------
+const ROWS = [
+  { name: 'The model', np: 'W1, b1, W2, b2: four arrays', tf: 'Sequential([Dense(16, "tanh"), Dense(10)])', torch: 'Sequential(Linear(64,16), Tanh(), Linear(16,10))', n: ['def forward', 'H = np.tanh'], f: { tf: ['keras.Sequential', 'keras.layers.Dense(10'], torch: ['nn.Sequential'] },
+    text: { tf: 'Layers own their weights. Dense(16, activation="tanh") is W·x + b followed by tanh.', torch: 'Linear(64, 16) is W·x + b. Tanh is its own small layer. .double() makes everything float64.' } },
+  { name: 'Your weights in', np: 'W1 is (16, 64)', tf: 'set_weights([W1.T, b1]): kernel (64, 16)', torch: 'weight.copy_(W1): weight (16, 64)', n: ['W1 = np.array', 'W2 = np.array'], f: { tf: ['set_weights'], torch: ['copy_('] },
+    text: { tf: 'Keras stores the kernel as (inputs, units), so W1 goes in transposed.', torch: 'PyTorch stores weight as (units, inputs), the same layout as W1, so it is copied as it is.' } },
+  { name: 'The loss', np: 'softmax by hand, then −log P[y]', tf: 'SparseCategoricalCrossentropy(from_logits=True)', torch: 'nn.CrossEntropyLoss()', n: ['E = np.exp(Z)', 'sm(', '-np.log(P['], f: { tf: ['SparseCategoricalCrossentropy'], torch: ['CrossEntropyLoss'] },
+    text: 'A loss object that takes logits and integer labels: softmax and cross-entropy in one stable step.' },
+  { name: 'The optimizer', np: 'W − lr * g, written out', tf: 'keras.optimizers.SGD(learning_rate=lr)', torch: 'torch.optim.SGD(model.parameters(), lr=lr)', n: ['W1 - lr * gW1'], f: { tf: ['optimizers.SGD'], torch: ['optim.SGD'] },
+    text: 'The update rule becomes an object. Swap SGD for Adam here and nothing else changes.' },
+  { name: 'The loop', np: 'for e in range(epochs + 1):', tf: 'model.fit(Xt, yt, epochs=epochs)', torch: 'for e in range(epochs + 1):', n: ['for e in range'], f: { tf: ['model.fit'], torch: ['for e in range'] },
+    text: { tf: 'fit runs the loop for you: one full-batch step per epoch here, and it logs the loss.', torch: 'You still write the loop in PyTorch, and it looks almost like NumPy\'s.' } },
+  { name: 'One step', np: '5 gradient lines and the update', tf: '(done inside fit)', torch: 'opt.zero_grad(); loss.backward(); opt.step()', n: ['dZ = ', 'gW2, gb2', 'dZ1 = ', 'gW1, gb1', 'W1, b1, W2, b2 = W1'], f: { tf: ['model.fit', 'compile('], torch: ['opt.zero_grad()'] },
+    text: { tf: 'Inside fit: forward under a GradientTape, the loss, tape.gradient, and optimizer.apply. All of 6.2, hidden.', torch: 'Clear the old gradients, compute new ones, apply the update: the same three calls in almost every PyTorch project.' } },
+  { name: 'Predict', np: 'forward(Xv) then argmax', tf: 'model.predict(Xv).argmax(axis=1)', torch: 'model(Xv_).argmax(dim=1)', n: ['forward(Xv)', 'Pv.argmax'], f: { tf: ['model.predict', 'validation accuracy'], torch: ['argmax(dim=1)', 'validation accuracy'] },
+    text: 'Run the model on new data and take the biggest score per row.' },
+  { name: 'Same numbers', np: 'prints loss every 10 epochs', tf: 'prints the same lines', torch: 'prints the same lines', n: ['print('], f: { tf: ['print('], torch: ['print('] },
+    text: 'Same starting weights, same float64 steps: the printed losses and accuracy match NumPy\'s exactly.' },
+];
+const rowText = r => (typeof r.text === 'string' ? r.text : r.text[S.fw]);
+const linesWith = (lines, needles) => lines.map((l, i) => (needles.some(n => l.includes(n)) ? i : -1)).filter(i => i >= 0);
+
+// ---------- what was saved from the real runs ----------
+const stKey = (fw, st = S) => `${fw}|${nm(st.lr)}|${st.ep}|${st.bug || 'ok'}`;
+function saved(fw, st = S) {
+  const k = stKey(fw, st), rec = window.FWOUT && FWOUT[k];
+  if (!rec) return { ok: false, out: null, why: 'not run yet: run node build/fw.mjs' };
+  const keep = { ...S }; Object.assign(S, st); const code = fwLines(fw).join('\n'); Object.assign(S, keep);
+  return rec.hash === fnv(code) ? { ok: true, out: rec.out } : { ok: false, out: rec.out, why: 'the code changed since the run: run node build/fw.mjs' };
+}
+window.__fw = {
+  jobs() {
+    const keep = { ...S }, jobs = [];
+    for (let l = 1; l <= 10; l++) for (let ep = 0; ep <= 60; ep += 10) for (const bug of [null, 'soft']) for (const fw of ['tf', 'torch']) {
+      Object.assign(S, { lr: l / 10, ep, bug }); const code = fwLines(fw).join('\n'); jobs.push({ key: stKey(fw), code, hash: fnv(code) });
+    }
+    Object.assign(S, keep); return jobs;
+  },
+};
+const parseLoss = out => (out || '').split('\n').filter(l => l.startsWith('epoch')).map(l => +l.trim().split(/\s+/).pop());
+function outLines(Hs, ep) {
+  const lines = []; for (let e = 0; e <= ep; e += 10) lines.push(`epoch ${String(e).padStart(3)}  loss ${pf(Hs.tl[e], 4)}`);
+  lines.push(`validation accuracy ${py(Hs.va[ep], 3)}`); return lines;
+}
+// what each framework should print: Keras sees through the extra softmax, PyTorch does not
+const expected = fw => (fw === 'tf' && S.bug === 'soft' ? outLines(history(S.lr, null), S.ep) : outLines(history(), S.ep)).join('\n');
+
+function compute() {
+  const Hs = history(), ep = S.ep;
+  return { Hs, tl: Hs.tl[ep], vacc: Hs.va[ep], right: Math.round(Hs.va[ep] * NV), out: outLines(Hs, ep), sv: { tf: saved('tf'), torch: saved('torch') } };
+}
+const LAST = 7;
+const kNow = () => (K.live() ? S.step : LAST);
+
+// ---------- the picture ----------
+const svg = document.getElementById('viz');
+const f1 = v => v.toFixed(1);
+const esc = GA.esc;
+function draw(R) {
+  const H = S.predicting, s = kNow(), F = S.focus, fi = F === null ? null : +F;
+  const g = S.ghost && !H && !K.live() && S.ghost.vacc !== R.vacc ? S.ghost : null;
+  const L0 = 14, M = 412, RH = 44, TOP = 34, fcol = S.fw === 'tf' ? CO : CB;
+  let h = `<text class="lab-t" x="${L0}" y="22" style="fill:${CA}">NumPy (by hand)</text><text class="lab-t" x="${M + 14}" y="22" style="fill:${fcol}">${FWN[S.fw]}</text>`;
+  ROWS.forEach((r, i) => {
+    const y = TOP + i * RH, on = fi === null ? (!K.live() || i === s) : fi === i, reached = !K.live() || i <= s, cur = (K.live() && i === s) || fi === i;
+    h += `<g data-f="${i}" style="cursor:pointer"${cur && S.fresh === s ? ' class="pop"' : ''} opacity="${reached ? (on || fi === null && !K.live() ? 1 : 0.5) : 0.3}">`;
+    h += `<rect x="${L0 - 6}" y="${y}" width="${M - L0 - 4}" height="${RH - 8}" rx="6" fill="${cur ? '#2a2414' : '#161b22'}" stroke="${cur ? CA : '#26292e'}"/><rect x="${M + 8}" y="${y}" width="${810 - M - 8}" height="${RH - 8}" rx="6" fill="${cur ? '#14212e' : '#161b22'}" stroke="${cur ? fcol : '#26292e'}"/>`;
+    h += `<text x="${L0}" y="${y + 14}" style="font:600 10px var(--mono);fill:#8b8d98">${i + 1} · ${r.name}</text><text x="${L0}" y="${y + 30}" style="font:600 12.5px var(--mono);fill:${CW}">${esc(r.np)}</text>`;
+    h += `<text x="${M + 16}" y="${y + 30}" style="font:600 ${r[S.fw].length > 46 ? 11 : 12.5}px var(--mono);fill:${CW}">${esc(r[S.fw])}</text>`;
+    h += `<path d="M${M - 12} ${y + 18} L${M + 4} ${y + 18}" stroke="${cur ? CW : '#5a6169'}" stroke-width="2"/><polygon points="${M + 6},${y + 18} ${M},${y + 14} ${M},${y + 22}" fill="${cur ? CW : '#5a6169'}"/></g>`;
+  });
+  svg.innerHTML = h;
+  const fl = parseLoss(R.sv[S.fw].out);
+  document.getElementById('ro1').textContent = H ? '?' : pf(R.tl, 4);
+  document.getElementById('ro2l').textContent = `${FWN[S.fw]} loss`;
+  document.getElementById('ro2').textContent = H ? '?' : fl.length ? show(fl[fl.length - 1], 4) : '–';
+  document.getElementById('ro3').textContent = H ? '?' : d3(R.vacc);
+  const gEl = document.getElementById('ro3G'), gt = g ? 'was ' + d3(g.vacc) : '';
+  gEl.textContent = gt; gEl.classList.remove('ghost-t'); void gEl.offsetWidth; if (gt) gEl.classList.add('ghost-t');
+  for (const b of document.querySelectorAll('#fpick [data-pick]')) b.setAttribute('aria-pressed', String(b.dataset.pick === S.fw));
+  renderFw(R); renderMath(R); renderTable(R); renderWalk(R); renderLoop(); renderProblems(); renderTheory(R);
+  for (const sl of sliders) sl.sync();
+}
+svg.addEventListener('click', e => { const gEl = e.target.closest('[data-f]'); if (gEl) K.setFocus(gEl.dataset.f); });
+function renderFw(R) {
+  const lines = fwLines(S.fw), row = S.focus !== null ? ROWS[+S.focus] : K.live() ? ROWS[S.step] : null, hl = row ? linesWith(lines, row.f[S.fw]) : [];
+  const file = S.fw === 'tf' ? 'mlp_keras.py' : 'mlp_pytorch.py';
+  document.getElementById('fwtab').textContent = file;
+  document.getElementById('fwver').textContent = `ran on ${FWV[S.fw]}`;
+  document.getElementById('fwcode').innerHTML = GA.codeHTML(lines.map(toks), hl);
+  const sv = R.sv[S.fw], ok = sv.ok && sv.out === expected(S.fw), same = sv.out === R.out.join('\n');
+  document.getElementById('fwout').textContent = S.predicting ? '(output hidden while you predict)' : sv.out ? `$ python ${file}\n${sv.out}` : sv.why;
+  document.getElementById('fwcheck').textContent = !sv.ok ? sv.why : !ok ? `Saved ${FWN[S.fw]} output is not what was expected.` : same ? `Saved ${FWN[S.fw]} output matches the NumPy terminal line for line.` : `Different from the NumPy terminal on purpose: Keras warned "from_logits=True, but the output was produced by a Softmax activation" and used the scores before the softmax, so it trained correctly. Its output equals NumPy without the bug.`;
+  document.getElementById('fwcheck').classList.toggle('ok', ok);
+}
+
+function renderMath(R) {
+  const row = ROWS[S.focus !== null ? +S.focus : Math.min(kNow(), 7)], q = v => (S.predicting ? '?' : v);
+  const fl = { tf: parseLoss(R.sv.tf.out), torch: parseLoss(R.sv.torch.out) }, last = a => (a.length ? show(a[a.length - 1], 4) : '–');
+  document.getElementById('math').innerHTML = `<div class="cap"><span>The math · step ${kNow() + 1} of 8</span><span>${row.name}</span></div>` +
+    `<div class="row">${ROWS.map((r, i) => `<span class="tm tap" data-f="${i}" role="button" tabindex="0">${i + 1}</span>`).join(' ')}</div>` +
+    `<div class="row">NumPy: ${esc(row.np)}</div><div class="row">${FWN[S.fw]}: ${esc(row[S.fw])}</div>` +
+    `<div class="row">loss after ${S.ep} epochs: NumPy ${q(pf(R.tl, 4))}, Keras ${q(last(fl.tf))}, PyTorch ${q(last(fl.torch))}</div>` +
+    `<div class="row res">validation accuracy <span class="tm hl" id="mathz">${q(d3(R.vacc))}</span></div>`;
+}
+function sentence(R) {
+  const n = v => `<span class="n">${v}</span>`, F = S.focus;
+  if (S.predicting) return `Your turn: η = ${n(show(S.lr, 1))}, ${n(S.ep)} epochs. What <mark>validation accuracy</mark>?`;
+  if (S.bug === 'soft' && !K.live() && F === null) { const ok = history(S.lr, null); return `Softmax twice: NumPy and PyTorch crawl to a loss of ${n(pf(R.tl, 4))} and ${n(R.right)} of 60 right. Keras <mark>caught it</mark> and reached ${n(pf(ok.tl[S.ep], 4))}, the healthy result.`; }
+  if (F !== null || K.live()) { const i = F !== null ? +F : S.step, r = ROWS[i]; return `<mark>${r.name}</mark>: ${rowText(r)}`; }
+  const same = R.sv.tf.ok && R.sv.torch.ok && R.sv.tf.out === R.out.join('\n') && R.sv.torch.out === R.out.join('\n');
+  return `After ${n(S.ep)} epochs at η = ${n(show(S.lr, 1))}: loss ${n(pf(R.tl, 4))} and ${n(R.right)} of 60 right, ${same ? 'from NumPy, Keras and PyTorch <mark>alike</mark>' : 'but the saved framework runs <mark class="neg">differ</mark>'}.`;
+}
+const STEPS = ROWS.map((r, i) => [r.name, () => rowText(r), R => (i === 7 ? [[`loss ${pf(R.tl, 4)}`, 'big'], [`accuracy ${d3(R.vacc)}`, 'big']] : [[`${FWN[S.fw]}: ${r[S.fw].slice(0, 34)}`, S.fw === 'tf' ? 'pos' : 'blue']])]);
+
+// ---------- code + terminal ----------
+function codeLines() { return npLines().map(toks); }
+const npHL = i => linesWith(npLines(), ROWS[i].n);
+
+function renderTable(R) {
+  const F = S.focus, q = v => (S.predicting ? '?' : v);
+  document.getElementById('tbl').innerHTML = `<tr><th>job</th><th>NumPy</th><th>Keras</th><th>PyTorch</th></tr>` +
+    ROWS.slice(0, 7).map((r, i) => `<tr data-f="${i}"${F === String(i) ? ' class="focus"' : ''} style="cursor:pointer"><td>${r.name}</td><td>${esc(r.np)}</td><td>${esc(r.tf)}</td><td>${esc(r.torch)}</td></tr>`).join('') +
+    `<tr><td>validation accuracy</td><td id="tblz">${q(d3(R.vacc))}</td><td>${q((R.sv.tf.out || '').split(' ').pop())}</td><td>${q((R.sv.torch.out || '').split(' ').pop())}</td></tr>`;
+  document.getElementById('sqll').textContent = pf(R.tl, 4);
+  document.getElementById('bridgez').textContent = q(d3(R.vacc));
+}
+function renderWalk(R) {
+  const el = document.getElementById('walk');
+  if (S.predicting) { el.innerHTML = '<li class="muted">Hidden while you predict. Press Reveal in the lab.</li>'; return; }
+  el.innerHTML = `<li>All three build the 64 → 16 → 10 network and start from 3.7's weights: Keras transposed into its (in, out) kernels, PyTorch copied as they are.</li>` +
+    `<li>Keras compiles SGD with η = ${show(S.lr, 1)} and the logits loss, then fit runs ${S.ep} full-batch steps. PyTorch runs the same steps as zero_grad, backward, step.</li>` +
+    `<li>The loss goes from <span class="mono">${pf(R.Hs.tl[0], 4)}</span> to <span class="mono">${pf(R.tl, 4)}</span>${S.bug === 'soft' ? ' in NumPy and PyTorch, with the softmax applied twice' : ' in all three'}.</li>` +
+    `<li>On the 60 validation digits: <span class="mono">${R.right}</span> right, accuracy <span class="mono">${d3(R.vacc)}</span>.</li>`;
+}
+
+// ---------- section 5: one turn of the loop ----------
+const lv = document.getElementById('loop');
+const S2 = { e: 10, k: 4 };
+const JOBS = [['forward', 'model(Xt_)', 'scores for 200 digits'], ['loss', 'loss_fn(…, yt_)', 'cross-entropy'], ['clear', 'opt.zero_grad()', 'old .grad set to 0'], ['gradients', 'loss.backward()', 'every .grad filled'], ['update', 'opt.step()', 'w ← w − η·g']];
+function renderLoop() {
+  const Hs = history(S.lr, S.bug), e = S2.e, cx = 200, cy = 150, R0 = 108, k = S2.k;
+  let h = `<circle cx="${cx}" cy="${cy}" r="${R0}" fill="none" stroke="#26292e" stroke-width="2" stroke-dasharray="4 6"/>`;
+  h += `<text class="elab" x="${cx}" y="${cy - 6}" text-anchor="middle" style="fill:${CA}">epoch ${e}</text><text class="tk" x="${cx}" y="${cy + 14}" text-anchor="middle">model.fit does all five</text>`;
+  JOBS.forEach(([nmj, line, what], i) => {
+    const a = -Math.PI / 2 + i / JOBS.length * 2 * Math.PI, x = cx + R0 * Math.cos(a), y = cy + R0 * Math.sin(a), on = i === k, done = i < k;
+    h += `<g><rect x="${f1(x - 58)}" y="${f1(y - 22)}" width="116" height="44" rx="8" fill="${on ? '#14212e' : '#161b22'}" stroke="${on ? CB : done ? '#5a6169' : '#26292e'}" stroke-width="${on ? 2.5 : 1.2}"/>`;
+    h += `<text x="${f1(x)}" y="${f1(y - 6)}" text-anchor="middle" style="font:600 11px var(--mono);fill:${on ? CW : '#b0b4ba'}">${i + 1}. ${nmj}</text><text x="${f1(x)}" y="${f1(y + 11)}" text-anchor="middle" style="font:600 10px var(--mono);fill:${on ? CB : '#8b8d98'}">${esc(line)}</text></g>`;
+  });
+  const info = [`scores for 200 digits`, `loss = ${pf(Hs.tl[e], 4)}`, 'every .grad is now 0', 'gradients of that loss', `next loss = ${pf(Hs.tl[e + 1], 4)}`][k];
+  h += `<text class="tk" x="${cx}" y="292" text-anchor="middle" style="fill:${CW}">${esc(JOBS[k][2])}: ${esc(info)}</text>`;
+  lv.innerHTML = h;
+  const n = v => `<span class="n">${v}</span>`;
+  document.getElementById('cSentence').innerHTML = `Epoch ${n(e)}, job ${n(k + 1)} of 5: <mark>${JOBS[k][0]}</mark>. ${k === 4 ? `The loss falls from ${n(pf(Hs.tl[e], 4))} to ${n(pf(Hs.tl[e + 1], 4))}.` : `PyTorch writes it as ${n(esc(JOBS[k][1]))}.`}`;
+}
+GA.stepper('cPlay', { ms: 4000, steps: 4, frame: t => { S2.k = Math.round(t * 4); renderLoop(); }, end: () => {}, note: () => {
+  const Hs = history(S.lr, S.bug), e = S2.e;
+  return { title: `job ${S2.k + 1}: ${JOBS[S2.k][0]}`, rows: [['epoch', e, 0], ['loss now', Hs.tl[e], 4, 'mse'], ['loss after this step', Hs.tl[e + 1], 4]],
+    text: 'One full-batch step: Keras runs these five jobs inside fit, PyTorch makes you write them.' };
+} });
+
+// ---------- practice ----------
+function renderProblems() {
+  const probs = document.getElementById('probs');
+  if (probs.dataset.built) return;
+  probs.dataset.built = '1';
+  probs.innerHTML = `
+  <div class="prob"><div class="tag">By hand</div>
+    <p>Write the PyTorch model for 784 → 128 (ReLU) → 10, and the matching Keras Sequential. What shape does each framework give the first weight matrix?</p>
+    <details><summary>Answer</summary><div class="ans">PyTorch: <code>nn.Sequential(nn.Linear(784, 128), nn.ReLU(), nn.Linear(128, 10))</code>, first weight (128, 784). Keras: <code>keras.Sequential([keras.Input((784,)), keras.layers.Dense(128, activation="relu"), keras.layers.Dense(10)])</code>, first kernel (784, 128).</div></details></div>
+  <div class="prob"><div class="tag">Slider challenge</div>
+    <p>Turn on "Softmax twice" and find the smallest number of epochs where the PyTorch version passes 0.5 validation accuracy. Predict whether a bigger learning rate helps.</p>
+    <details><summary>Answer</summary><div class="ans">It helps: the extra softmax shrinks every gradient, so bigger steps make up for some of it. Try η = 1.0 and step the epochs up. Keras stays on the healthy curve throughout.</div></details></div>
+  <div class="prob"><div class="tag">Read the picture</div>
+    <p>Row 6 says "(done inside fit)" for Keras. Which three PyTorch calls does that hide, and what else does fit hide?</p>
+    <details><summary>Answer</summary><div class="ans">zero_grad (Keras has nothing to clear, its gradients come fresh from a tape), backward (tape.gradient) and step (optimizer.apply). It also hides the loop over epochs and batches, the loss logging, metrics and callbacks.</div></details></div>
+  <div class="prob"><div class="tag">Code reading</div>
+    <p>What is wrong with this PyTorch loop?</p>
+    <pre>for X, y in loader:
+    loss = loss_fn(model(X), y)
+    loss.backward()
+    opt.step()
+    opt.zero_grad()</pre>
+    <details><summary>Answer</summary><div class="ans">Nothing: zero_grad at the end of the step clears the gradients before the next backward, which works just as well as calling it first. What matters is that it runs once between two backward passes.</div></details></div>
+  <div class="prob"><div class="tag">ML</div>
+    <p>You copy Keras Dense weights into a PyTorch Linear of the same size, 32 → 32, and the outputs disagree. Why is there no error?</p>
+    <details><summary>Answer</summary><div class="ans">Keras's kernel is (in, out) and PyTorch's weight is (out, in). For a square 32 × 32 layer both shapes are (32, 32), so the copy succeeds without a shape error, but the matrix is transposed. Copy kernel.T into weight.</div></details></div>
+  <div class="prob"><div class="tag">GenAI</div>
+    <p>Hugging Face's Trainer fine-tunes a PyTorch model with trainer.train(). In this lesson's words, what is it?</p>
+    <details><summary>Answer</summary><div class="ans">A fit() for PyTorch: it runs the loop of forward, loss, zero_grad, backward and optimizer step for you, with batching, logging, evaluation, checkpoints and learning-rate schedules. You configure it, much like compile.</div></details></div>`;
+}
+
+function renderTheory(R) {
+  const set = (id, v) => { document.getElementById(id).textContent = v; };
+  set('th-ep', String(S.ep)); set('th-loss', pf(R.tl, 4));
+}
+
+// ---------- sliders + kit ----------
+const sliders = [];
+const box1 = document.getElementById('sliders'), box2 = document.getElementById('sliders2');
+const mk = (box, id, label, lo, hi, step, k) => sliders.push(GA.slider({ box, id, label, min: lo, max: hi, step, get: () => S[k], set: v => { S[k] = v; K.changed(); }, before: () => K.markGhost() }));
+const K = GA.labKit({
+  S, id: '6.3', file: 'mlp_numpy.py', nsteps: 8, compute, draw, sentence, steps: STEPS, stepMs: 1500,
+  summary: R => [[`loss ${pf(R.tl, 4)}`, 'big'], [`${R.right} of 60 right`, 'big']],
+  codeLines, codeHL: Object.fromEntries(ROWS.map((_, i) => [i, npHL(i)])), focusHL: f => npHL(+f),
+  output: R => R.out, shown: [99, 99, 99, 99, 99, 99, 99, 99],
+  reset: () => { Object.assign(S, START); S2.e = 10; S2.k = 4; },
+  atStart: () => KEYS.every(k => S[k] === START[k]),
+  ghost: () => ({ vacc: compute().vacc }),
+  snap: () => Object.fromEntries(KEYS.map(k => [k, S[k]])), restore: s => { for (const k of KEYS) S[k] = s[k]; },
+  score: () => [compute().vacc, 3, 'validation accuracy', 'Look at how the loss falls in section 5 at this learning rate.'],
+  tol: [0.009, 0.05, 0.12], focusKey: f => f,
+  compare(out) {
+    const m = out.match(/validation accuracy (\S+)/), v = m ? m[1] : '', bad = [];
+    for (const [k, id] of Object.entries({ formula: 'mathz', table: 'tblz', bridge: 'bridgez', 'read-out': 'ro3' })) { const t = document.getElementById(id).textContent.replace('−', '-'); if (t !== '?' && t !== v) bad.push(`${k} shows ${t}, Python says ${v}`); }
+    for (const fw of ['tf', 'torch']) { const sv = saved(fw), want = expected(fw); if (!sv.ok) bad.push(`${FWN[fw]} output for ${stKey(fw)}: ${sv.why}`); else if (sv.out !== want) bad.push(`${FWN[fw]} output is not the expected one for ${stKey(fw)}\n saved:\n${sv.out}\n expected:\n${want}`); }
+    return bad;
+  },
+});
+mk(box1, 's-lr', 'η (learning rate)', 0.1, 1.0, 0.1, 'lr');
+mk(box1, 's-ep', 'epochs', 0, 60, 10, 'ep');
+mk(box2, 's-lr-2', 'η (learning rate)', 0.1, 1.0, 0.1, 'lr');
+sliders.push(GA.slider({ box: box2, id: 's-e-2', label: 'epoch', min: 0, max: 59, step: 1, get: () => S2.e, set: v => { S2.e = v; renderLoop(); } }));
+const fpick = document.getElementById('fpick');
+fpick.innerHTML = [['tf', 'Keras (TensorFlow)'], ['torch', 'PyTorch']].map(([k, t]) => `<button class="chip-b" data-pick="${k}" aria-pressed="false">${t}</button>`).join('');
+fpick.addEventListener('click', e => { const b = e.target.closest('[data-pick]'); if (!b || b.dataset.pick === S.fw) return; S.fw = b.dataset.pick; K.render(); });
+K.nudge(() => {
+  const R = compute(), l2 = history(Math.round((S.lr + 0.1) * 10) / 10, S.bug).tl[S.ep], ratio = (l2 - R.tl) / 0.1;
+  return `<div class="nrow"><span>loss after ${S.ep} epochs</span><b>${pf(R.tl, 4)}</b></div>
+    <div class="nrow"><span>with η + 0.1</span><b>${pf(l2, 4)}</b></div>
+    <div class="nrow hl"><span>change ÷ 0.1</span><b>${Number.isFinite(ratio) ? show(ratio, 4) : 'n/a'}</b></div>
+    <p>A <b>derivative</b> of the whole training run with respect to the learning rate, the one number you set in the optimizer. In Keras it is the learning_rate argument, in PyTorch lr, and changing it changes nothing else in the code.</p>`;
+});
+K.breakIt('brkSoft', () => { S.bug = 'soft'; }, (A, B) =>
+  `<b>A softmax at the end, and a loss that expects logits.</b> NumPy and PyTorch apply softmax twice: after ${S.ep} epochs the loss is ${pf(B.tl, 4)} and ${B.right} of 60 are right, against ${pf(A.tl, 4)} without the bug. Keras warned about it and used the scores before the softmax, so its saved output is the healthy one.`);
+K.breakIt('brkUntrained', () => { S.ep = 0; }, (A, B) =>
+  `<b>Epoch 0.</b> fit(epochs=0) trains nothing, so model.evaluate reports the starting loss ${pf(B.tl, 4)}, close to log 10 = 2.303, and ${B.right} of 60 right. All three agree on the starting point.`);
+K.breakIt('brkBig', () => { S.lr = 1.0; S.ep = 60; }, (A, B) =>
+  `<b>η = 1.0, 60 epochs.</b> Loss ${pf(B.tl, 4)} and ${B.right} of 60 right. Keras, PyTorch and NumPy still match to every printed digit.`);
+K.start();
+</script>
+</body>
+</html>
