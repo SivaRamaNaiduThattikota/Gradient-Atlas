@@ -77,7 +77,7 @@ window.ROADMAP = [
       'A live confusion matrix fills in as the network trains.'],
   ]},
   { part: 6, title: 'From NumPy to', accent: 'frameworks', blurb: 'Your network, rebuilt in PyTorch and TensorFlow.', lessons: [
-    ['6.1', 'A tiny autograd engine', 'Build the thing PyTorch does for you.', null,
+    ['6.1', 'A tiny autograd engine', 'Build the thing PyTorch does for you.', 'lessons/6-1-autograd.html',
       'The computation graph builds itself as the code runs, then the gradients flow back through it.'],
     ['6.2', 'The same MLP in PyTorch', 'Your NumPy code, line by line, in torch.', null,
       'Two code panels side by side; tap a line in one to light up its partner in the other.'],

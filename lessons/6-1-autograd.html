@@ -1,0 +1,567 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>6.1 A tiny autograd engine · Gradient Atlas</title>
+<meta name="description" content="Build the thing PyTorch does for you: a Value class that records every operation into a graph as the code runs, then sends the gradients back through it.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <a class="brand" href="../index.html">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 5 Q13 34 24 5" fill="none" stroke="#ffc53d" stroke-width="2.2" stroke-linecap="round"/><circle cx="13" cy="15.6" r="3.4" fill="#edeef0"/></svg>
+    Gradient <em>Atlas</em>
+  </a>
+  <a class="crumb" href="../index.html#map">All lessons ›</a>
+</header>
+
+<section class="hero">
+  <div class="kicker">Part 6 · From NumPy to frameworks</div>
+  <h1>A tiny autograd <em>engine</em></h1>
+  <p class="lede">In Parts 2 to 5 you wrote every backward pass by hand: one line of gradient for every line of the forward pass. PyTorch and TensorFlow do that for you, and the trick is small enough to build in 40 lines. Every number becomes an object that remembers how it was made. Running the forward pass quietly builds a graph, and one call walks the graph backwards, applying the chain rule at every node.</p>
+  <div class="meta">
+    <div><b>Time</b><span>30 min</span></div>
+    <div><b>Level</b><span>After Part 5</span></div>
+    <div class="wide"><b>You will be able to</b><span>explain what a computation graph records, implement reverse-mode autograd for +, −, × and tanh, and say why gradients accumulate with += and must be reset</span></div>
+  </div>
+</section>
+
+<h2>1 · <em>Definition</em></h2>
+<div class="card defn">
+  <p><b>Automatic differentiation</b> (autograd) computes exact gradients of a program. Each value stores its <b>data</b>, its <b>grad</b>, the values it was made from (its <b>parents</b>) and a small function that knows the <b>local derivative</b> of the operation that made it.</p>
+  <p>To get every gradient of a final value L, set L.grad = 1, then visit the nodes from L back to the inputs (in <b>reverse topological order</b>, so each node is done after everything that uses it). Each node adds local derivative × its own grad into each parent's grad: the chain rule from 2.5, applied one node at a time.</p>
+  <p class="muted"><code>parent.grad += (∂ node / ∂ parent) × node.grad</code></p>
+</div>
+
+<h2>2 · Prerequisite <em>check</em></h2>
+<details><summary>From 2.5: if L = d² and d = a − y, what is ∂L/∂a?</summary><div class="ans">∂L/∂d = 2d and ∂d/∂a = 1, so ∂L/∂a = 2d · 1 = 2d. Autograd does this multiplication along every edge.</div></details>
+<details><summary>From 1.2: what is the derivative of tanh(z)?</summary><div class="ans">1 − tanh(z)². It is 1 at z = 0 and almost 0 for large |z|, which is how a saturated neuron stops passing gradient back.</div></details>
+
+<h2>3 · Every <em>symbol</em>, from scratch</h2>
+<div class="symbols">
+  <div class="sym"><div class="glyph">Value</div><div><h3>A tracked number</h3><div class="say">say "a Value"</div><p class="muted" style="margin:4px 0 0">A number plus its grad, its parents and how to pass gradient back.</p><div class="bi">a cell that knows its formula</div></div></div>
+  <div class="sym"><div class="glyph">graph</div><div><h3>Computation graph</h3><div class="say">say "the graph"</div><p class="muted" style="margin:4px 0 0">Nodes are values, arrows say which went into which.</p><div class="bi">the lineage view</div></div></div>
+  <div class="sym"><div class="glyph">.grad</div><div><h3>Gradient</h3><div class="say">say "dot grad"</div><p class="muted" style="margin:4px 0 0">∂L/∂(this value): how much L moves per unit change of it.</p><div class="bi">sensitivity of the final KPI</div></div></div>
+  <div class="sym"><div class="glyph">local</div><div><h3>Local derivative</h3><div class="say">say "local derivative"</div><p class="muted" style="margin:4px 0 0">One operation's own slope, like ∂(a·b)/∂a = b.</p><div class="bi">one step's sensitivity</div></div></div>
+  <div class="sym"><div class="glyph">topo</div><div><h3>Topological order</h3><div class="say">say "topo order"</div><p class="muted" style="margin:4px 0 0">An order where every value comes after the values it was made from.</p><div class="bi">refresh order of dependent tables</div></div></div>
+  <div class="sym"><div class="glyph">+=</div><div><h3>Accumulate</h3><div class="say">say "plus equals"</div><p class="muted" style="margin:4px 0 0">A value used twice gets gradient from both uses, added up.</p><div class="bi">summing contributions</div></div></div>
+</div>
+
+<h2>4 · The <em>lab</em></h2>
+<p class="muted">One neuron and its squared error: L = (tanh(x₁w₁ + x₂w₂ + b) − y)². Every box is a Value with its <b>data</b> (amber) and, once the backward pass reaches it, its <b>grad</b> (blue). Press › to run the forward pass one operation at a time, watching the graph build, then the backward pass, watching the gradients flow back.</p>
+
+<div class="lab lab2">
+  <div class="left card">
+    <p class="sentence" id="sentence" aria-live="polite"></p>
+    <div class="stage"><svg class="plot plane viz big" id="viz" style="--voff:470px;--vasp:2.05" viewBox="0 0 820 400" role="img" aria-label="A computation graph of a neuron and its loss, with each node's value and gradient"></svg></div>
+    <div class="lossro mini">
+      <div class="mae"><span>L</span><b id="ro1"></b></div>
+      <div class="mae"><span>numeric check</span><b id="ro2"></b></div>
+      <div class="mse"><span>dL/dw₁</span><b id="ro3"></b><i id="ro3G"></i></div>
+    </div>
+    <div class="ctrl" style="margin-top:12px">
+      <button class="primary" id="play">Play</button>
+      <button id="prev" aria-label="Previous step">‹</button>
+      <button id="next" aria-label="Next step">›</button>
+      <button id="reset" class="ghost" aria-label="Reset to the starting values">↺ Reset</button>
+      <div class="dots" id="dots"></div>
+    </div>
+    <div class="sliders three" id="sliders" style="margin-top:12px"></div>
+  </div>
+
+  <div class="right"><div class="rin">
+    <div class="math" id="math" aria-label="The forward values and the chain rule at each node with the current numbers"></div>
+    <div class="stepcard" id="stepCard" aria-live="polite"><div class="sc-h" id="stepHead"></div><div class="sc-b" id="stepBody"></div></div>
+    <details class="allsteps" id="allSteps"><summary>All 12 steps</summary><ol class="steps" id="steps" aria-label="Every step and what it gives"></ol></details>
+    <div class="tools">
+      <div class="tabs" role="tablist">
+        <button role="tab" class="tab-b" data-tab="t-pred" aria-selected="true">Predict</button>
+        <button role="tab" class="tab-b" data-tab="t-nudge" aria-selected="false">Nudge</button>
+        <button role="tab" class="tab-b" data-tab="t-break" aria-selected="false">Break it</button>
+        <button class="i-btn" data-note="n-tools" aria-label="What these tools are for">i</button>
+      </div>
+      <div class="i-note" id="n-tools" hidden>
+        <span class="t">How to use the lab</span>
+        <ul>
+          <li><b>Predict, then reveal:</b> press "Hide the gradients and guess", chain the local derivatives from L back to w₁ yourself, then press Reveal.</li>
+          <li><b>Tap to follow:</b> tap a node in the math or the table to light it up in the graph and the code.</li>
+          <li><b>Nudge:</b> add 0.01 to w₁ and measure how L changes: the slope autograd should agree with.</li>
+          <li><b>Break it:</b> "Overwrite, don't add", "Backward twice" and "Saturated tanh" show the classic autograd bugs and a vanishing gradient. Undo restores your values.</li>
+          <li><b>Ghost trail:</b> while you slide, "was …" shows the old dL/dw₁.</li>
+        </ul>
+      </div>
+      <div class="tab-p" id="t-pred" role="tabpanel">
+        <p class="muted">Set the inputs and weights, then hide the gradients and work out dL/dw₁.</p>
+        <div class="tool-row" id="predIdle"><button class="ghost" id="predStart">Hide the gradients and guess</button></div>
+        <div class="tool-row" id="predAsk" hidden>
+          <label for="guess" class="muted">dL/dw₁</label>
+          <input class="numin wide" id="guess" type="number" step="0.01" placeholder="0.00">
+          <button class="primary" id="predReveal">Reveal</button>
+        </div>
+        <p class="live" id="predOut" aria-live="polite"></p>
+      </div>
+      <div class="tab-p" id="t-nudge" role="tabpanel" hidden>
+        <p class="muted">Add 0.01 to w₁ and measure the change in L.</p>
+        <div class="tool-row"><button class="primary" id="nudgeGo">Nudge w₁ +0.01</button><button class="ghost" id="nudgeUndo" hidden>↺ Undo nudge</button></div>
+        <div class="nudge-out" id="nudgeOut" aria-live="polite"></div>
+      </div>
+      <div class="tab-p" id="t-break" role="tabpanel" hidden>
+        <p class="muted">Break the engine, or the neuron.</p>
+        <div class="tool-row">
+          <button class="ghost brk" id="brkOver">Overwrite, don't add</button>
+          <button class="ghost brk" id="brkTwice">Backward twice</button>
+          <button class="ghost brk" id="brkSat">Saturated tanh</button>
+          <button class="ghost" id="brkUndo" hidden>Undo</button>
+        </div>
+        <p class="live" id="brkOut" aria-live="polite"></p>
+      </div>
+    </div>
+    <div class="editor" id="editor">
+      <div class="bar"><span class="tab">autograd.py</span><span class="sp"></span><button id="edit">Edit</button><button class="i-btn" data-note="n-code" aria-label="About this code">i</button></div>
+      <div class="i-note" id="n-code" hidden>
+        <span class="t">Reading this code</span>
+        <ul>
+          <li><b>__add__, __sub__, __mul__</b> make Python's +, − and × build a new Value and remember a small function, <b>fn</b>, that sends gradient back to the two inputs.</li>
+          <li>Each fn uses <b>+=</b>: if a value feeds two places, both contributions add up. d * d uses d twice.</li>
+          <li><b>backward()</b> first lists the graph in topological order with a depth-first visit, then runs every fn from L back to the inputs.</li>
+          <li>The last line checks w₁'s gradient numerically: nudge w₁ both ways and divide the change in L by the step.</li>
+        </ul>
+      </div>
+      <pre id="code"></pre>
+      <textarea id="area" hidden spellcheck="false" autocapitalize="off" aria-label="Edit the Python code"></textarea>
+    </div>
+    <div class="term">
+      <div class="bar"><span>Terminal</span><span class="sp"></span><button id="runpy">Run in real Python</button><button class="i-btn" data-note="n-py" aria-label="How the real Python works">i</button></div>
+      <div class="i-note" id="n-py" hidden>
+        <span class="t">How "Run in real Python" works</span>
+        <ul>
+          <li><b>Pyodide is Python compiled to WebAssembly</b>, running inside the page. This lesson needs nothing but plain Python and math.</li>
+          <li><b>It runs the exact code in the editor</b> and compares the output with the terminal line by line.</li>
+        </ul>
+        <p><b>Checked before publishing too:</b> the build runs this code for the starting values and 30 random slider states.</p>
+      </div>
+      <pre id="term"></pre>
+      <div class="check" id="check">Numbers above are computed live. Press "Run in real Python" to check them yourself.</div>
+    </div>
+    <div class="card">
+      <h3 style="display:flex;justify-content:space-between;align-items:center">Every node <button class="i-btn" data-note="n-tbl" aria-label="About the table">i</button></h3>
+      <div class="i-note" id="n-tbl" hidden>
+        <span class="t">Why a table?</span>
+        <p>One row per Value, in the order the forward pass made them: the operation, the data, and the gradient. PyTorch keeps exactly this information for every tensor that has requires_grad=True.</p>
+      </div>
+      <div class="tblwrap"><table id="tbl"></table></div>
+    </div>
+  </div></div>
+</div>
+
+<h2>5 · See the math: gradients down a long <em>chain</em></h2>
+<p>Stack the same operation many times: h ← tanh(w · h), starting from h = 1. Autograd multiplies one local derivative w · (1 − h²) per layer on the way back. Below 1 in size, the product shrinks layer after layer, and the first layers get almost no gradient: the vanishing gradient from 3.4, now seen inside the engine. Play walks the backward pass from the last layer to the first.</p>
+<div class="card slope">
+  <p class="sentence" id="cSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="chain" viewBox="0 0 400 300" role="img" aria-label="The gradient at each layer of a deep chain of tanh nodes on a log scale"></svg>
+  <div class="sliders two" id="sliders2"></div>
+  <div class="vplay-row"><button class="primary vplay" id="cPlay">▶ Play: backward down the chain</button><button class="vstep" data-for="cPlay" data-dir="-1" aria-label="Step back">‹</button><button class="vstep" data-for="cPlay" data-dir="1" aria-label="Step forward">›</button><button class="ghost" id="cReset" aria-label="Reset the chain">↺ Reset</button></div>
+  <div style="margin-top:12px"><button class="i-btn" data-note="n-chain" aria-label="What frameworks do about it">i</button> <span class="muted" style="font-size:calc(14px * var(--ts))">What do real networks do about this?</span></div>
+  <div class="i-note" id="n-chain" hidden>
+    <span class="t">Keep each factor near 1</span>
+    <p>Each layer multiplies the gradient by its local derivative. Good initialisation (3.4) keeps those factors near 1 in size, ReLU passes a factor of exactly 1 when active, normalisation layers keep activations away from the flat ends of tanh, and residual connections (h + f(h)) add a direct path whose local derivative is 1 plus something. Autograd itself just multiplies honestly; the architecture decides what it multiplies.</p>
+  </div>
+</div>
+
+<h2>6 · Theory, in <em>depth</em></h2>
+<p class="muted">Open any card for the full story. Every number in them is computed from your sliders.</p>
+<div class="th-bar"><button class="ghost xall" data-scope="th61">Expand all</button></div>
+<div class="theory" id="th61">
+<details class="th"><summary><b>What the graph records</b><span>Built by just running the code</span></summary>
+<div class="thb">
+<p>Nothing in the forward code mentions a graph. Each +, − and × on Values returns a new Value that points back at its inputs, so the graph is a side effect of running the program. That is why PyTorch is called "define by run": loops, ifs and function calls all simply become part of the graph that gets built. Here it has 13 nodes.</p>
+</div></details>
+<details class="th"><summary><b>One rule at every node</b><span>The chain rule, locally</span></summary>
+<div class="thb">
+<p>A node only needs its own local derivative. Multiplication: ∂(a·b)/∂a = b. Addition: 1 to both. Subtraction: +1 and −1. tanh: 1 − t². The chain rule says the gradient arriving at a parent is local derivative × the node's own gradient. For w₁ that chain is <span class="mono" id="th-chain"></span>.</p>
+</div></details>
+<details class="th"><summary><b>Why += and not =</b><span>Values used more than once</span></summary>
+<div class="thb">
+<p>L = d · d uses d twice, so d's gradient has two contributions, d and d, adding to 2d = <span class="mono" id="th-dd"></span>. In a network, every weight is used once per example in the batch, so its gradient is a sum over the batch. With = instead of +=, only the last contribution survives. "Overwrite, don't add" shows exactly that.</p>
+</div></details>
+<details class="th"><summary><b>Why the order matters</b><span>Topological sort</span></summary>
+<div class="thb">
+<p>A node may only pass its gradient on once it has received everything from the nodes that use it. Listing the graph depth first and reversing it guarantees that. Here the backward order is <span class="mono" id="th-order"></span>.</p>
+</div></details>
+<details class="th"><summary><b>Exactly what PyTorch does</b><span>requires_grad, backward, zero_grad</span></summary>
+<div class="thb">
+<p>torch.tensor(…, requires_grad=True) is a Value. loss.backward() is this backward(). w.grad is .grad, and because PyTorch also accumulates with +=, you call optimizer.zero_grad() before every backward pass, or gradients from the last step add on ("Backward twice"). The difference is scale: PyTorch's nodes are whole tensors, with local derivatives written for hundreds of operations.</p>
+</div></details>
+<details class="th"><summary><b>Reverse mode, and why ML uses it</b><span>One output, many inputs</span></summary>
+<div class="thb">
+<p>Going backward from L gives the gradient for every input in one pass, whatever their number. Forward mode would need one pass per input. A model has one loss and millions or billions of weights, so reverse mode, also called backpropagation, wins by that same factor.</p>
+</div></details>
+</div>
+
+<h2>7 · Step by step, in <em>words</em></h2>
+<ol id="walk" class="walk"></ol>
+
+<h2>8 · The Power BI / SQL <em>bridge</em></h2>
+<p>A computation graph is a lineage view: which measure is built from which. Autograd answers "if I change this input a little, how much does the final KPI move?" for every input at once, by walking the lineage backwards.</p>
+<div class="bridge">
+  <pre><span class="c">-- DAX: a chain of measures, like the forward pass</span>
+Z = [X1] * [W1] + [X2] * [W2] + [B]
+A = TANH ( [Z] )            <span class="c">-- DAX has no TANH; write it with EXP</span>
+Loss = ( [A] - [Y] ) ^ 2</pre>
+  <pre><span class="c">-- the backward pass, as more measures</span>
+dLoss_dA = 2 * ( [A] - [Y] )
+dLoss_dZ = [dLoss_dA] * ( 1 - [A] ^ 2 )
+dLoss_dW1 = [dLoss_dZ] * [X1]     <span class="c">-- here <span id="dw1"></span></span></pre>
+</div>
+<p class="muted" style="margin-top:10px">dL/dw₁ is <b class="mono" id="bridgez"></b>, the same as the terminal.</p>
+
+<h2>9 · Common <em>mistakes</em></h2>
+<ul class="tight">
+  <li><b>Forgetting to zero the gradients</b> between training steps. PyTorch adds the new gradient to the old one.</li>
+  <li><b>Breaking the graph</b> by converting to a plain number mid-way (.item(), float(), NumPy). Autograd cannot see through it.</li>
+  <li><b>Trusting a hand-written gradient without a numeric check.</b> Nudge each weight both ways and compare, as the last line of the code does.</li>
+</ul>
+
+<h2>10 · Where this shows up in <em>ML</em></h2>
+<ul class="tight">
+  <li><b>PyTorch, TensorFlow and JAX</b> are, at their core, this engine for tensors plus fast kernels.</li>
+  <li><b>Custom layers</b> only need a forward pass; autograd writes the backward one.</li>
+  <li><b>Gradient checking</b> with finite differences is still how new operations are tested.</li>
+</ul>
+
+<h2>11 · Practice <em>problems</em></h2>
+<div id="probs"></div>
+
+<h2>12 · Interview <em>questions</em></h2>
+<details><summary>Explain how reverse-mode automatic differentiation works.</summary><div class="ans">During the forward pass every operation records its inputs and how to compute its local derivatives, which builds a graph from the inputs to the output. For the backward pass you set the output's gradient to 1, sort the graph topologically, and visit the nodes in reverse: each node multiplies its gradient by its local derivative with respect to each input and adds the result to that input's gradient. Additions are needed because a value used in several places gets gradient from all of them. One backward pass gives the exact gradient of the output with respect to every input, at a cost of a small constant times the forward pass.</div></details>
+<details><summary>Why does PyTorch accumulate gradients, and when is that useful?</summary><div class="ans">Accumulation with += is what makes the chain rule correct for values used more than once, so .backward() never overwrites. The side effect is that gradients from separate backward calls add up, which is why training loops call zero_grad() each step. It is also deliberately useful: gradient accumulation runs several small batches, calls backward on each without zeroing, then takes one optimizer step, which simulates a bigger batch when memory is short.</div></details>
+
+<h2>13 · <em>Recap</em></h2>
+<ul class="tight">
+  <li>Each Value remembers its parents and its local derivative. Running the code builds the graph.</li>
+  <li>backward() walks the graph in reverse topological order and adds local derivative × grad into each parent.</li>
+  <li>Accumulate with +=, and reset between steps. Next: the 3.7 network rebuilt in PyTorch, line by line.</li>
+</ul>
+
+<nav class="lnav" id="lnav" aria-label="Lesson navigation"></nav>
+</div>
+
+<script src="../roadmap.js"></script>
+<script src="../assets/lab.js"></script>
+<script>
+const { py, show, r1, tok: T } = GA;
+const START = { x1: 2.0, w1: -0.5, x2: 1.0, w2: 0.8, b: 0.3, y: 1.0, bug: null };
+const S = { ...START };
+const KEYS = Object.keys(START);
+const CA = '#ffc53d', CB = '#70b8ff', CC = '#d19dff', CW = '#edeef0', CR = '#e5484d', CG = '#71d083';
+const d4 = v => show(v, 4);
+// the graph, built the same way the Python Value class builds it
+const NODES = {
+  x1: { x: 58, y: 46 }, w1: { x: 58, y: 122 }, x2: { x: 58, y: 210 }, w2: { x: 58, y: 286 },
+  n1: { x: 190, y: 84, op: '×', p: ['x1', 'w1'] }, n2: { x: 190, y: 248, op: '×', p: ['x2', 'w2'] },
+  s: { x: 305, y: 166, op: '+', p: ['n1', 'n2'] }, b: { x: 305, y: 330 },
+  z: { x: 415, y: 210, op: '+', p: ['s', 'b'] }, a: { x: 525, y: 210, op: 'tanh', p: ['z'] }, y: { x: 525, y: 330 },
+  d: { x: 635, y: 210, op: '−', p: ['a', 'y'] }, L: { x: 748, y: 210, op: '×', p: ['d', 'd'] },
+};
+const FWD = ['x1', 'w1', 'n1', 'x2', 'w2', 'n2', 's', 'b', 'z', 'a', 'y', 'd', 'L'];   // depth-first order of the visit
+function forwardVals(v) {
+  const n1 = v.x1 * v.w1, n2 = v.x2 * v.w2, s = n1 + n2, z = s + v.b, a = Math.tanh(z), d = a - v.y, L = d * d;
+  return { x1: v.x1, w1: v.w1, x2: v.x2, w2: v.w2, b: v.b, y: v.y, n1, n2, s, z, a, d, L };
+}
+function backward(D, passes = 1, over = false) {
+  const g = Object.fromEntries(FWD.map(k => [k, 0.0]));
+  const add = (k, v) => { g[k] = over ? v : g[k] + v; };          // the bug writes = instead of +=
+  for (let p = 0; p < passes; p++) {
+    g.L = 1.0;
+    for (const k of [...FWD].reverse()) {
+      if (k === 'L') { add('d', D.d * g.L); add('d', D.d * g.L); }
+      if (k === 'd') { g.a = g.a + g.d; g.y = g.y - g.d; }
+      if (k === 'a') g.z = g.z + (1 - D.a * D.a) * g.a;
+      if (k === 'z') { g.s = g.s + g.z; g.b = g.b + g.z; }
+      if (k === 's') { g.n1 = g.n1 + g.s; g.n2 = g.n2 + g.s; }
+      if (k === 'n2') { add('x2', D.w2 * g.n2); add('w2', D.x2 * g.n2); }
+      if (k === 'n1') { add('x1', D.w1 * g.n1); add('w1', D.x1 * g.n1); }
+    }
+  }
+  return g;
+}
+function compute() {
+  const D = forwardVals(S), G = backward(D, S.bug === 'twice' ? 2 : 1, S.bug === 'over'), h = 1e-6;
+  const Lp = forwardVals({ ...S, w1: S.w1 + h }).L, Lm = forwardVals({ ...S, w1: S.w1 - h }).L;
+  return { D, G, num: (Lp - Lm) / (2 * h) };
+}
+const LAST = 11;
+const kNow = () => (K.live() ? S.step : LAST);
+// which nodes have data / grad at each step
+const DATA_AT = [['x1', 'w1', 'x2', 'w2', 'b', 'y'], ['n1', 'n2'], ['s'], ['z'], ['a'], ['d'], ['L']];
+const GRAD_AT = { 7: ['L'], 8: ['d', 'a', 'y'], 9: ['z'], 10: ['s', 'b', 'n1', 'n2'], 11: ['x1', 'w1', 'x2', 'w2'] };
+const hasData = (k, s) => DATA_AT.slice(0, Math.min(s, 6) + 1).flat().includes(k);
+const hasGrad = (k, s) => Object.entries(GRAD_AT).some(([st, ks]) => +st <= s && ks.includes(k));
+
+// ---------- the picture ----------
+const svg = document.getElementById('viz');
+const f1 = v => v.toFixed(1), NW = 92, NH = 58;
+const pop = (st, i = 0) => (S.fresh === st ? ` class="pop" style="animation-delay:${i * 90}ms"` : '');
+function draw(R) {
+  const H = S.predicting, s = kNow(), F = S.focus;
+  const g = S.ghost && !H && !K.live() && S.ghost.gw1 !== R.G.w1 ? S.ghost : null;
+  let h = '';
+  // edges: dashed until both ends exist; flowing forward or back on the step that uses them
+  for (const [k, n] of Object.entries(NODES)) for (const [pi, p] of (n.p || []).entries()) {
+    if (k === 'L' && pi === 1) continue;
+    const P = NODES[p], x0 = P.x + NW / 2, y0 = P.y, x1 = n.x - NW / 2, y1 = n.y + (k === 'L' ? 0 : 0);
+    const built = hasData(k, s), back = hasGrad(p, s) && s >= 8, live = K.live() && ((s <= 6 && DATA_AT[s].includes(k)) || (s >= 8 && (GRAD_AT[s] || []).includes(p)));
+    const cls = live ? (s <= 6 ? ' class="flowfwd"' : ' class="flowback"') : '';
+    h += `<path${cls} d="M${x0} ${y0} C${(x0 + x1) / 2} ${y0}, ${(x0 + x1) / 2} ${y1}, ${x1} ${y1}" fill="none" stroke="${back ? CB : built ? '#8b8d98' : '#3a3f45'}" stroke-width="${back ? 2.4 : 1.6}" stroke-dasharray="${built ? '' : '4 5'}" opacity="${F === null || F === k || F === p ? 1 : 0.3}"/>`;
+  }
+  // d is used twice by L: two arrows
+  { const P = NODES.d, n = NODES.L, built = hasData('L', s), back = hasGrad('d', s) && s >= 8; for (const dy of [-10, 10]) h += `<path d="M${P.x + NW / 2} ${P.y + dy} L${n.x - NW / 2} ${n.y + dy}" stroke="${back ? CB : built ? '#8b8d98' : '#3a3f45'}" stroke-width="${back ? 2.4 : 1.6}" stroke-dasharray="${built ? '' : '4 5'}"/>`; }
+  for (const k of FWD) {
+    const n = NODES[k], hd = hasData(k, s), hg = hasGrad(k, s) && !H, on = F === null || F === k, x = n.x - NW / 2, y = n.y - NH / 2, leaf = !n.op;
+    const fresh = K.live() && ((s <= 6 && DATA_AT[s].includes(k)) || (GRAD_AT[s] || []).includes(k));
+    h += `<g${fresh ? ` class="pop"` : ''} opacity="${on ? 1 : 0.3}"><rect x="${x}" y="${y}" width="${NW}" height="${NH}" rx="8" fill="${hd ? '#161b22' : '#0d1520'}" stroke="${k === 'w1' ? CC : hg ? CB : hd ? '#5a6169' : '#26292e'}" stroke-width="${k === 'w1' || fresh ? 2.4 : 1.4}" stroke-dasharray="${hd ? '' : '4 4'}"/>`;
+    h += `<text x="${x + 8}" y="${y + 15}" style="font:600 13px var(--mono);fill:${CW}">${k}${leaf ? '' : ` = ${n.op}`}</text>`;
+    if (hd) h += `<text x="${x + 8}" y="${y + 33}" style="font:600 13px var(--mono);fill:${CA}">${d4(R.D[k])}</text>`;
+    h += `<text x="${x + 8}" y="${y + 50}" style="font:600 13px var(--mono);fill:${hg ? CB : '#3a3f45'}">${hg ? 'g ' + d4(R.G[k]) : 'g ·'}</text></g>`;
+  }
+  if (s === 7) h += `<text${pop(7)} class="elab" x="${NODES.L.x}" y="${NODES.L.y - 44}" text-anchor="middle" style="fill:${CB}">start: L.grad = 1</text>`;
+  if (R.D.a > 0.99 || R.D.a < -0.99) h += `<text class="tk" x="${NODES.a.x}" y="${NODES.a.y - 40}" text-anchor="middle" style="fill:#ff9592">tanh is flat here</text>`;
+  svg.innerHTML = h;
+  document.getElementById('ro1').textContent = K.hide(6) ? '?' : d4(R.D.L);
+  document.getElementById('ro2').textContent = H ? '?' : d4(R.num);
+  document.getElementById('ro3').textContent = K.hide(11) ? '?' : d4(R.G.w1);
+  const gEl = document.getElementById('ro3G'), gt = g ? 'was ' + d4(g.gw1) : '';
+  gEl.textContent = gt; gEl.classList.remove('ghost-t'); void gEl.offsetWidth; if (gt) gEl.classList.add('ghost-t');
+  renderMath(R); renderTable(R); renderWalk(R); renderChain(); renderProblems(); renderTheory(R);
+  for (const sl of sliders) sl.sync();
+}
+
+function renderMath(R) {
+  const q = (st, v) => (K.hide(st) ? '?' : v), D = R.D, G = R.G;
+  const tap = (k, txt) => `<span class="tm tap" data-f="${k}" role="button" tabindex="0">${txt}</span>`;
+  document.getElementById('math').innerHTML = `<div class="cap"><span>The math · step ${kNow() + 1} of 12</span><span>parent.grad += local × grad</span></div>` +
+    `<div class="row">${tap('z', 'z')} = ${d4(D.n1)} + ${d4(D.n2)} + ${show(S.b, 1)} = ${q(3, d4(D.z))},  ${tap('a', 'a')} = tanh(z) = ${q(4, d4(D.a))}</div>` +
+    `<div class="row">${tap('L', 'L')} = (a − y)² = ${q(6, d4(D.L))},  ${tap('d', 'd')}.grad = 2d = ${q(8, d4(G.d))}</div>` +
+    `<div class="row">z.grad = (1 − a²) × a.grad = ${q(9, d4(1 - D.a * D.a))} × ${q(9, d4(G.a))} = ${q(9, d4(G.z))}</div>` +
+    `<div class="row res">${tap('w1', 'w₁')}.grad = x₁ × n₁.grad = ${show(S.x1, 1)} × ${q(10, d4(G.n1))} = <span class="tm hl" id="mathz">${q(11, d4(G.w1))}</span></div>`;
+}
+function sentence(R) {
+  const n = v => `<span class="n">${v}</span>`, F = S.focus, D = R.D, G = R.G;
+  if (S.predicting) return `Your turn: L = ${n(d4(D.L))}, a = ${n(d4(D.a))}. Chain 2d, (1 − a²) and x₁: what is <mark>dL/dw₁</mark>?`;
+  if (S.bug === 'over' && !K.live()) return `With = instead of +=, d's two contributions overwrite each other: d.grad = ${n(d4(G.d))} instead of ${n(d4(2 * D.d))}, so w₁.grad = ${n(d4(G.w1))} disagrees with the <mark class="neg">numeric check</mark> ${n(d4(R.num))}.`;
+  if (S.bug === 'twice' && !K.live()) return `backward() ran twice without zeroing: the grads <mark class="neg">piled up</mark>, w₁.grad = ${n(d4(G.w1))}, while the numeric check still says ${n(d4(R.num))}.`;
+  if (F !== null) return `<mark>${F}</mark>: data ${n(d4(D[F]))}, grad ${n(d4(G[F]))}. ${NODES[F].op ? `It was made by ${NODES[F].op} from ${NODES[F].p.join(' and ')}.` : 'A leaf: an input or a weight.'}`;
+  if (K.live()) {
+    const st = S.step;
+    const msg = ['The leaves: inputs, weights, bias and target. Nothing computed yet.', `Two multiplications: n₁ = ${n(d4(D.n1))}, n₂ = ${n(d4(D.n2))}. Each new node points back at its inputs.`, `s = n₁ + n₂ = ${n(d4(D.s))}.`, `z = s + b = ${n(d4(D.z))}.`, `a = tanh(z) = ${n(d4(D.a))}.`, `d = a − y = ${n(d4(D.d))}.`, `L = d × d = ${n(d4(D.L))}. The <mark>graph</mark> is complete.`,
+      `Backward starts: <mark>L.grad = 1</mark>.`, `L = d × d sends ${n(d4(D.d))} to d twice: d.grad = ${n(d4(G.d))}. Then d = a − y passes it to a, and minus it to y.`, `tanh's local slope is 1 − a² = ${n(d4(1 - D.a * D.a))}: z.grad = ${n(d4(G.z))}.`, `+ passes z.grad unchanged to s and b, and s to n₁ and n₂.`];
+    if (st <= 10) return msg[st];
+  }
+  return `dL/dw₁ = ${n(d4(G.w1))}, and the numeric check gives ${n(d4(R.num))}: the engine is <mark>${Math.abs(G.w1 - R.num) < 1e-5 ? 'right' : 'wrong'}</mark>. Every other weight's gradient came from the same single pass.`;
+}
+const STEPS = [
+  ['The leaves', 'Six Values made by hand: inputs, weights, bias, target.', R => [[`x₁ ${show(S.x1, 1)}`, 'pos'], [`w₁ ${show(S.w1, 1)}`, 'pos']]],
+  ['Multiply', 'n₁ = x₁ × w₁ and n₂ = x₂ × w₂. Each new Value remembers its two parents.', R => [[`n₁ ${d4(R.D.n1)}`, 'pos'], [`n₂ ${d4(R.D.n2)}`, 'pos']]],
+  ['Add', 's = n₁ + n₂.', R => [[`s ${d4(R.D.s)}`, 'pos']]],
+  ['Add the bias', 'z = s + b.', R => [[`z ${d4(R.D.z)}`, 'pos']]],
+  ['tanh', 'a = tanh(z): the neuron\'s output.', R => [[`a ${d4(R.D.a)}`, 'pos']]],
+  ['Subtract', 'd = a − y: the error.', R => [[`d ${d4(R.D.d)}`, 'pos']]],
+  ['Square', 'L = d × d. The forward pass is done, and so is the graph.', R => [[`L ${d4(R.D.L)}`, 'big']]],
+  ['Seed', 'Set L.grad = 1: L changes one-for-one with itself.', R => [['L.grad 1.0000', 'blue']]],
+  ['Back through × and −', 'L = d·d gives d two contributions of d. d = a − y gives a +d.grad and y −d.grad.', R => [[`d.grad ${d4(R.G.d)}`, 'blue'], [`a.grad ${d4(R.G.a)}`, 'blue']]],
+  ['Back through tanh', 'Multiply by the local slope 1 − a².', R => [[`z.grad ${d4(R.G.z)}`, 'blue']]],
+  ['Back through +', 'Addition passes the gradient unchanged to both inputs.', R => [[`s.grad ${d4(R.G.s)}`, 'blue'], [`b.grad ${d4(R.G.b)}`, 'blue']]],
+  ['Back to the weights', 'n₁ = x₁ × w₁ gives w₁ the gradient x₁ × n₁.grad, and x₁ gets w₁ × n₁.grad.', R => [[`w₁.grad ${d4(R.G.w1)}`, 'big'], [`numeric ${d4(R.num)}`, '']]],
+];
+
+// ---------- code + terminal ----------
+const num = (v, dg = 1) => T(v < 0 ? 'nu neg' : 'nu', v.toFixed(dg));
+function codeLines() {
+  const acc = S.bug === 'over' ? ' = ' : ' += ';
+  return [
+    [T('k', 'import'), T('', ' math')],
+    [],
+    [T('k', 'class'), T('f', ' Value'), T('', ':')],
+    [T('', '    '), T('k', 'def'), T('f', ' __init__'), T('', '(self, data, parents=(), label='), T('s', '""'), T('', '):')],
+    [T('', '        self.data, self.grad, self.parents, self.label = data, '), T('nu', '0.0'), T('', ', parents, label')],
+    [T('', '        self.fn = '), T('k', 'lambda'), T('', ': '), T('k', 'None'), T('c', '  # sends gradient to the parents')],
+    [T('', '    '), T('k', 'def'), T('f', ' __add__'), T('', '(self, o):')],
+    [T('', '        out = Value(self.data + o.data, (self, o))')],
+    [T('', '        '), T('k', 'def'), T('f', ' fn'), T('', '(): self.grad += out.grad; o.grad += out.grad')],
+    [T('', '        out.fn = fn; '), T('k', 'return'), T('', ' out')],
+    [T('', '    '), T('k', 'def'), T('f', ' __sub__'), T('', '(self, o):')],
+    [T('', '        out = Value(self.data - o.data, (self, o))')],
+    [T('', '        '), T('k', 'def'), T('f', ' fn'), T('', '(): self.grad += out.grad; o.grad -= out.grad')],
+    [T('', '        out.fn = fn; '), T('k', 'return'), T('', ' out')],
+    [T('', '    '), T('k', 'def'), T('f', ' __mul__'), T('', '(self, o):')],
+    [T('', '        out = Value(self.data * o.data, (self, o))')],
+    [T('', '        '), T('k', 'def'), T('f', ' fn'), T('', '():')],
+    [T('', `            self.grad${acc}o.data * out.grad`), ...(S.bug === 'over' ? [T('c', '  # bug: = instead of +=')] : [])],
+    [T('', `            o.grad${acc}self.data * out.grad`)],
+    [T('', '        out.fn = fn; '), T('k', 'return'), T('', ' out')],
+    [T('', '    '), T('k', 'def'), T('f', ' tanh'), T('', '(self):')],
+    [T('', '        t = math.tanh(self.data); out = Value(t, (self,))')],
+    [T('', '        '), T('k', 'def'), T('f', ' fn'), T('', '(): self.grad += ('), T('nu', '1'), T('', ' - t * t) * out.grad')],
+    [T('', '        out.fn = fn; '), T('k', 'return'), T('', ' out')],
+    [T('', '    '), T('k', 'def'), T('f', ' backward'), T('', '(self):')],
+    [T('', '        order, seen = [], set()')],
+    [T('', '        '), T('k', 'def'), T('f', ' visit'), T('', '(v):')],
+    [T('', '            '), T('k', 'if'), T('', ' v '), T('k', 'not in'), T('', ' seen:')],
+    [T('', '                seen.add(v); [visit(p) '), T('k', 'for'), T('', ' p '), T('k', 'in'), T('', ' v.parents]; order.append(v)')],
+    [T('', '        visit(self); self.grad = '), T('nu', '1.0')],
+    [T('', '        '), T('k', 'for'), T('', ' v '), T('k', 'in'), T('f', ' reversed'), T('', '(order): v.fn()')],
+    [T('', '        '), T('k', 'return'), T('', ' order')],
+    [],
+    [T('k', 'def'), T('f', ' loss'), T('', '(w1v):')],
+    [T('', '    x1, w1, x2, w2 = Value('), num(S.x1), T('', ', label='), T('s', '"x1"'), T('', '), Value(w1v, label='), T('s', '"w1"'), T('', '), Value('), num(S.x2), T('', ', label='), T('s', '"x2"'), T('', '), Value('), num(S.w2), T('', ', label='), T('s', '"w2"'), T('', ')')],
+    [T('', '    b, y = Value('), num(S.b), T('', ', label='), T('s', '"b"'), T('', '), Value('), num(S.y), T('', ', label='), T('s', '"y"'), T('', ')')],
+    [T('', '    n1 = x1 * w1; n2 = x2 * w2; s = n1 + n2; z = s + b')],
+    [T('', '    a = z.tanh(); d = a - y; L = d * d')],
+    [T('', '    '), T('k', 'for'), T('', ' v, k '), T('k', 'in'), T('f', ' zip'), T('', '((n1, n2, s, z, a, d, L), '), T('s', '"n1 n2 s z a d L"'), T('', '.split()): v.label = k')],
+    [T('', '    '), T('k', 'return'), T('', ' L')],
+    [],
+    [T('', 'L = loss('), num(S.w1), T('', ')')],
+    [T('', 'order = L.backward()')],
+    ...(S.bug === 'twice' ? [[T('', 'order = L.backward()'), T('c', '  # bug: a second pass, grads not zeroed')]] : []),
+    [T('f', 'print'), T('', '('), T('s', '"backward order:"'), T('', ', '), T('s', '" ".join'), T('', '(v.label '), T('k', 'for'), T('', ' v '), T('k', 'in'), T('f', ' reversed'), T('', '(order)))')],
+    [T('k', 'for'), T('', ' v '), T('k', 'in'), T('', ' order: '), T('f', 'print'), T('', '('), T('s', 'f"{v.label:<3} data {v.data:8.4f}   grad {v.grad:8.4f}"'), T('', ')')],
+    [T('', 'h = '), T('nu', '1e-6')],
+    [T('f', 'print'), T('', '('), T('s', 'f"numeric dL/dw1 {(loss('), num(S.w1), T('s', ' + h).data - loss('), num(S.w1), T('s', ' - h).data) / (2 * h):.4f}"'), T('', ')')],
+  ];
+}
+function output(R) {
+  return [`backward order: ${[...FWD].reverse().join(' ')}`, ...FWD.map(k => `${k.padEnd(3)} data ${py(R.D[k], 4).padStart(8)}   grad ${py(R.G[k], 4).padStart(8)}`), `numeric dL/dw1 ${py(R.num, 4)}`];
+}
+
+function renderTable(R) {
+  const F = S.focus, s = kNow(), H = S.predicting;
+  document.getElementById('tbl').innerHTML = `<tr><th>value</th><th>made by</th><th>data</th><th>grad</th></tr>` +
+    FWD.map(k => `<tr data-f="${k}"${F === k ? ' class="focus"' : ''} style="cursor:pointer"><td>${k}</td><td>${NODES[k].op ? `${NODES[k].p[0]} ${NODES[k].op}${NODES[k].p[1] ? ' ' + NODES[k].p[1] : ''}` : 'leaf'}</td><td>${hasData(k, s) ? d4(R.D[k]) : '?'}</td><td${k === 'w1' ? ' id="tblz"' : ''}>${hasGrad(k, s) && !H ? d4(R.G[k]) : '?'}</td></tr>`).join('');
+  document.getElementById('dw1').textContent = d4(R.G.w1);
+  document.getElementById('bridgez').textContent = K.hide(11) ? '?' : d4(R.G.w1);
+}
+function renderWalk(R) {
+  const el = document.getElementById('walk'), D = R.D, G = R.G;
+  if (S.predicting) { el.innerHTML = '<li class="muted">Hidden while you predict. Press Reveal in the lab.</li>'; return; }
+  el.innerHTML = `<li>Forward: <span class="mono">z = ${d4(D.z)}</span>, <span class="mono">a = tanh(z) = ${d4(D.a)}</span>, <span class="mono">d = ${d4(D.d)}</span>, <span class="mono">L = ${d4(D.L)}</span>.</li>` +
+    `<li>Backward from L.grad = 1: <span class="mono">d.grad = ${d4(G.d)}</span> (2d, from two uses), <span class="mono">a.grad = ${d4(G.a)}</span>.</li>` +
+    `<li>Through tanh: <span class="mono">z.grad = ${d4(1 - D.a * D.a)} × ${d4(G.a)} = ${d4(G.z)}</span>, passed unchanged to s, b, n₁ and n₂.</li>` +
+    `<li>To the weights: <span class="mono">w₁.grad = ${show(S.x1, 1)} × ${d4(G.n1)} = ${d4(G.w1)}</span>, <span class="mono">w₂.grad = ${d4(G.w2)}</span>, <span class="mono">b.grad = ${d4(G.b)}</span>.</li>` +
+    `<li>Numeric check for w₁: <span class="mono">${d4(R.num)}</span>.</li>`;
+}
+
+// ---------- section 5: a deep chain ----------
+const C0 = { w: 0.5, depth: 12 };
+const S3 = { ...C0, k: 12 };
+const cv = document.getElementById('chain');
+function chainGrads() {
+  const hs = [1.0]; for (let i = 0; i < S3.depth; i++) hs.push(Math.tanh(S3.w * hs[i]));
+  const g = Array(S3.depth + 1).fill(0); g[S3.depth] = 1.0;
+  for (let i = S3.depth; i > 0; i--) g[i - 1] = g[i] * S3.w * (1 - hs[i] * hs[i]);
+  return { hs, g };
+}
+function renderChain() {
+  const { g } = chainGrads(), D = S3.depth, k = Math.min(S3.k, D), L = 40, Rr = 390, T0 = 20, B0 = 250, X = i => L + i / D * (Rr - L), LO = -8, Y = v => T0 + (0 - Math.max(LO, Math.log10(Math.max(Math.abs(v), 1e-12)))) / (0 - LO) * (B0 - T0);
+  let h = `<line class="ax" x1="${L}" x2="${Rr}" y1="${B0}" y2="${B0}"/><line class="ax" x1="${L}" x2="${L}" y1="${T0}" y2="${B0}"/>`;
+  for (const v of [0, -2, -4, -6, -8]) h += `<text class="tk" x="${L - 6}" y="${f1(Y(Math.pow(10, v)) + 4)}" text-anchor="end">1e${v}</text>`;
+  h += `<text class="tk" x="${L}" y="${B0 + 18}">layer 0</text><text class="tk" x="${Rr}" y="${B0 + 18}" text-anchor="end">layer ${D} (the end)</text>`;
+  for (let i = D; i >= D - k; i--) { h += `<circle cx="${f1(X(i))}" cy="${f1(Y(g[i]))}" r="${i === D - k ? 6.5 : 4}" fill="${i === D - k ? CB : CC}"/>`; if (i < D) h += `<line x1="${f1(X(i + 1))}" y1="${f1(Y(g[i + 1]))}" x2="${f1(X(i))}" y2="${f1(Y(g[i]))}" stroke="${CC}" stroke-width="2"/>`; }
+  cv.innerHTML = h;
+  const n = v => `<span class="n">${v}</span>`, i = D - k;
+  document.getElementById('cSentence').innerHTML = `w = ${n(show(S3.w, 1))}: the gradient reaching layer ${n(i)} is ${n(g[i].toExponential(2))}. ${Math.abs(g[0]) < 1e-3 ? 'Down at layer 0 it has almost <mark class="neg">vanished</mark>.' : Math.abs(g[0]) > 1 ? 'It even <mark>grows</mark> on the way.' : 'It survives the trip.'}`;
+}
+GA.stepper('cPlay', { ms: 5000, steps: 12, frame: t => { S3.k = Math.round(t * S3.depth); renderChain(); }, end: () => {}, note: () => {
+  const { g, hs } = chainGrads(), i = S3.depth - Math.min(S3.k, S3.depth);
+  return { title: `layer ${i}`, rows: [['layer', i, 0], ['gradient (log10)', Math.log10(Math.max(Math.abs(g[i]), 1e-300)), 2, 'mse'], ['local factor', i < S3.depth ? S3.w * (1 - hs[i + 1] * hs[i + 1]) : 1, 3]],
+    text: 'Each step back multiplies by that layer\'s local factor w · (1 − h²).' };
+} });
+document.getElementById('cReset').addEventListener('click', () => { Object.assign(S3, C0, { k: C0.depth }); renderChain(); for (const sl of sliders) sl.sync(); });
+
+// ---------- practice ----------
+function renderProblems() {
+  const probs = document.getElementById('probs');
+  if (probs.dataset.built) return;
+  probs.dataset.built = '1';
+  probs.innerHTML = `
+  <div class="prob"><div class="tag">By hand</div>
+    <p>f = (a + b) × b with a = 2 and b = 3. Draw the graph and find ∂f/∂a and ∂f/∂b by passing gradients back.</p>
+    <details><summary>Answer</summary><div class="ans">c = a + b = 5, f = c × b = 15. f.grad = 1. From ×: c.grad = b = 3, and b gets c = 5. From +: a gets c.grad = 3, and b gets another 3. So ∂f/∂a = 3 and ∂f/∂b = 5 + 3 = 8, which matches f = ab + b², ∂f/∂b = a + 2b = 8. b is used twice, so its two contributions add.</div></details></div>
+  <div class="prob"><div class="tag">Slider challenge</div>
+    <p>Make dL/dw₁ exactly 0 without making L zero. Predict which node's gradient must become 0 first.</p>
+    <details><summary>Answer</summary><div class="ans">Set x₁ = 0: then w₁'s gradient is x₁ × n₁.grad = 0, whatever the rest. (A saturated tanh only makes it close to 0, never exactly.)</div></details></div>
+  <div class="prob"><div class="tag">Read the picture</div>
+    <p>In the graph, the edges into y light up during the backward pass and y gets a gradient. Is that gradient used for anything here?</p>
+    <details><summary>Answer</summary><div class="ans">No: y is the target, not something we train. Autograd computes it anyway because y is a Value. In PyTorch you avoid that wasted work by leaving requires_grad=False on data and targets.</div></details></div>
+  <div class="prob"><div class="tag">Code reading</div>
+    <p>With the Value class above, what does this print?</p>
+    <pre>a = Value(3.0); b = a * a + a
+b.backward()
+print(a.grad)</pre>
+    <details><summary>Answer</summary><div class="ans"><code>7.0</code>. b = a² + a, so ∂b/∂a = 2a + 1 = 7. a is used three times, and the three contributions 3 + 3 + 1 are added by +=.</div></details></div>
+  <div class="prob"><div class="tag">ML</div>
+    <p>A training loop does loss.backward() and optimizer.step() but never calls zero_grad(). What happens to the updates over time?</p>
+    <details><summary>Answer</summary><div class="ans">Each .grad becomes the sum of all gradients so far, so each step uses an ever-growing, outdated gradient: the steps get larger and point toward old directions. Training becomes unstable or diverges. Call optimizer.zero_grad() (or set grads to None) before every backward pass.</div></details></div>
+  <div class="prob"><div class="tag">GenAI</div>
+    <p>Fine-tuning a large model, you can only fit a batch of 4 in memory but want an effective batch of 32. How does gradient accumulation do it, and what must you scale?</p>
+    <details><summary>Answer</summary><div class="ans">Run 8 batches of 4, calling backward on each without zeroing, so the .grad fields add up the 8 gradients, then take one optimizer step and zero. Divide each mini-batch loss by 8 (or average otherwise), so the summed gradient equals the mean over 32 examples rather than 8 times it.</div></details></div>`;
+}
+
+function renderTheory(R) {
+  const set = (id, v) => { document.getElementById(id).textContent = v; }, D = R.D;
+  set('th-chain', `2d × 1 × (1 − a²) × 1 × 1 × x₁ = ${d4(2 * D.d)} × ${d4(1 - D.a * D.a)} × ${show(S.x1, 1)} = ${d4(2 * D.d * (1 - D.a * D.a) * S.x1)}`);
+  set('th-dd', `${d4(D.d)} + ${d4(D.d)} = ${d4(2 * D.d)}`); set('th-order', [...FWD].reverse().join(' → '));
+}
+
+// ---------- sliders + kit ----------
+const sliders = [];
+const box1 = document.getElementById('sliders'), box2 = document.getElementById('sliders2');
+const mk = (box, id, label, lo, hi, step, k) => sliders.push(GA.slider({ box, id, label, min: lo, max: hi, step, tint: true, get: () => S[k], set: v => { S[k] = v; K.changed(); }, before: () => K.markGhost() }));
+const K = GA.labKit({
+  S, id: '6.1', file: 'autograd.py', nsteps: 12, compute, draw, sentence, steps: STEPS, stepMs: 950,
+  summary: R => [[`L ${d4(R.D.L)}`, ''], [`w₁.grad ${d4(R.G.w1)}`, 'big'], [`numeric ${d4(R.num)}`, '']],
+  codeLines, codeHL: { 0: [34, 35], 1: [15, 36], 2: [7, 36], 3: [7, 36], 4: [21, 37], 5: [11, 37], 6: [15, 37], 7: [29], 8: [17, 18, 12], 9: [22], 10: [8], 11: [17, 18, 30] },
+  focusHL: () => [29, 30],
+  output, shown: [0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 99],
+  reset: () => { Object.assign(S, START); },
+  atStart: () => KEYS.every(k => S[k] === START[k]),
+  ghost: () => ({ gw1: compute().G.w1 }),
+  snap: () => Object.fromEntries(KEYS.map(k => [k, S[k]])), restore: s => { for (const k of KEYS) S[k] = s[k]; },
+  score: () => [compute().G.w1, 3, 'dL/dw₁', 'Multiply 2d, then 1 − a², then x₁.'],
+  tol: [0.0005, 0.01, 0.05], focusKey: f => f,
+  compare(out) {
+    const line = out.split('\n').find(l => l.startsWith('w1 ')), v = line ? line.trim().split(/\s+/).pop() : '', bad = [];
+    for (const [k, id] of Object.entries({ formula: 'mathz', table: 'tblz', bridge: 'bridgez', 'read-out': 'ro3' })) { const t = document.getElementById(id).textContent.replace('−', '-'); if (t !== '?' && t !== v) bad.push(`${k} shows ${t}, Python says ${v}`); }
+    return bad;
+  },
+});
+mk(box1, 's-x1', 'x₁', -3, 3, 0.1, 'x1');
+mk(box1, 's-w1', 'w₁', -2, 2, 0.1, 'w1');
+mk(box1, 's-b', 'b', -2, 2, 0.1, 'b');
+mk(box1, 's-x2', 'x₂', -3, 3, 0.1, 'x2');
+mk(box1, 's-w2', 'w₂', -2, 2, 0.1, 'w2');
+mk(box1, 's-y', 'target y', -1, 1, 0.1, 'y');
+for (const [id, label, k, lo, hi, st] of [['s-cw-2', 'w (every layer)', 'w', 0.2, 3, 0.1], ['s-depth-2', 'layers', 'depth', 2, 20, 1]])
+  sliders.push(GA.slider({ box: box2, id, label, min: lo, max: hi, step: st, get: () => S3[k], set: v => { S3[k] = v; S3.k = S3.depth; renderChain(); } }));
+K.nudge(() => {
+  const R = compute(), L2 = forwardVals({ ...S, w1: S.w1 + 0.01 }).L, ratio = (L2 - R.D.L) / 0.01;
+  return `<div class="nrow"><span>L now</span><b>${d4(R.D.L)}</b></div>
+    <div class="nrow"><span>with w₁ + 0.01</span><b>${d4(L2)}</b></div>
+    <div class="nrow hl"><span>change ÷ 0.01</span><b>${show(ratio, 4)}</b></div>
+    <p>The measured slope is the <b>derivative</b> dL/dw₁, and autograd says ${d4(R.G.w1)}${S.bug ? ' (with the bug switched on, so expect a mismatch)' : ''}. Autograd gets all six gradients from one backward pass; nudging would need a separate run for each weight.</p>`;
+});
+K.breakIt('brkOver', () => { S.bug = 'over'; }, (A, B) =>
+  `<b>self.grad = … instead of +=.</b> In L = d × d, d's second contribution replaces the first, so d.grad = ${d4(B.G.d)} instead of 2d = ${d4(2 * B.D.d)}. Everything behind it is halved: w₁.grad = ${d4(B.G.w1)}, but the numeric check says ${d4(B.num)}.`);
+K.breakIt('brkTwice', () => { S.bug = 'twice'; }, (A, B) =>
+  `<b>backward() twice, no zeroing.</b> The second pass starts again from L.grad = 1 but adds onto everything the first pass left, and the extra amounts snowball down the graph: w₁.grad = ${d4(B.G.w1)} instead of ${d4(A.G.w1)}. The numeric check is still ${d4(B.num)}. This is what forgetting zero_grad() does in PyTorch.`);
+K.breakIt('brkSat', () => { S.bug = null; S.x1 = 3; S.w1 = 2; }, (A, B) =>
+  `<b>x₁ = 3, w₁ = 2.</b> z = ${d4(B.D.z)}, deep in tanh's flat end, so its local slope 1 − a² is only ${d4(1 - B.D.a * B.D.a)}. Every gradient behind it is scaled by that: w₁.grad = ${d4(B.G.w1)}, although L = ${d4(B.D.L)} is far from 0.`);
+K.start();
+</script>
+</body>
+</html>
