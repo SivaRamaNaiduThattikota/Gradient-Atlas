@@ -43,7 +43,7 @@ window.ROADMAP = [
       'A live training dashboard: the loop animates as a cycle while the loss curve and weights update.'],
     ['3.2', 'Learning rate', 'Too small, just right, too big.', 'lessons/3-2-learning-rate.html',
       'Three balls race down the same curve with different learning rates; one crawls, one lands, one flies off.'],
-    ['3.3', 'Mini-batches and SGD', 'Why noisy small steps still get there.', null,
+    ['3.3', 'Mini-batches and SGD', 'Why noisy small steps still get there.', 'lessons/3-3-minibatch-sgd.html',
       'Small-batch steps zigzag across the contour map next to smooth full-batch steps.'],
     ['3.4', 'Initialisation and vanishing gradients', 'Why starting weights decide whether deep networks learn.', null,
       'Signal and gradient sizes as bars through ten layers, shrinking or exploding as you change the starting scale.'],

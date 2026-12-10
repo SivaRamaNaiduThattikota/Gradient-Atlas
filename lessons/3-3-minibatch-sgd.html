@@ -1,0 +1,540 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>3.3 Mini-batches and SGD · Gradient Atlas</title>
+<meta name="description" content="Why noisy small steps still get there. Small-batch steps zigzag across the contour map next to smooth full-batch steps.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <a class="brand" href="../index.html">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 5 Q13 34 24 5" fill="none" stroke="#ffc53d" stroke-width="2.2" stroke-linecap="round"/><circle cx="13" cy="15.6" r="3.4" fill="#edeef0"/></svg>
+    Gradient <em>Atlas</em>
+  </a>
+  <a class="crumb" href="../index.html#map">All lessons ›</a>
+</header>
+
+<section class="hero">
+  <div class="kicker">Part 3 · Training for real</div>
+  <h1>Mini-batches and <em>SGD</em></h1>
+  <p class="lede">With a million rows, computing the exact gradient for every single step is far too slow. So training looks at a small random handful of rows, takes a step from that rough gradient, and moves on to the next handful. Each step is a little wrong, but they are wrong in different directions, and the walk still gets there.</p>
+  <div class="meta">
+    <div><b>Time</b><span>30 min</span></div>
+    <div><b>Level</b><span>After 3.2</span></div>
+    <div class="wide"><b>You will be able to</b><span>split data into mini-batches, explain why a batch gradient is a noisy but fair estimate, and choose a batch size</span></div>
+  </div>
+</section>
+
+<h2>1 · <em>Definition</em></h2>
+<div class="card defn">
+  <p><b>Stochastic gradient descent</b> (SGD) updates the weights using the gradient on a small random subset of the data, a <b>mini-batch</b>, instead of the whole dataset. Each step is cheaper, so many more steps fit in the same time.</p>
+  <p>A batch gradient is <b>unbiased</b>: averaged over all possible batches it equals the full gradient. Its <b>noise</b> shrinks as the batch grows, roughly like 1/√B for batch size B.</p>
+  <p class="muted"><code>w ← w − η · (1/B) Σ over the batch ∇ℓᵢ(w)</code></p>
+</div>
+
+<h2>2 · Prerequisite <em>check</em></h2>
+<details><summary>The MSE gradient is an average over rows. What happens if you average over 4 random rows instead of all 24?</summary><div class="ans">You get a different number each time, scattered around the true average. Sometimes too big, sometimes too small, right on average. That is exactly a mini-batch gradient.</div></details>
+<details><summary>24 rows in batches of 5: how many batches per pass, and how big is the last one?</summary><div class="ans">Five batches: four of 5 rows and one of 4. Python's slicing <code>order[20:25]</code> simply returns the last 4.</div></details>
+
+<h2>3 · Every <em>symbol</em>, from scratch</h2>
+<div class="symbols">
+  <div class="sym"><div class="glyph">B</div><div><h3>Batch size</h3><div class="say">say "B"</div><p class="muted" style="margin:4px 0 0">How many rows each step looks at. B = 24 here is the full batch, B = 1 is pure SGD.</p><div class="bi">TOPN rows sampled per refresh</div></div></div>
+  <div class="sym"><div class="glyph">ℓᵢ</div><div><h3>One row's loss</h3><div class="say">say "little L i"</div><p class="muted" style="margin:4px 0 0">The squared error of row i alone. The full loss is the average of all ℓᵢ, a batch loss the average of a few.</p><div class="bi">a row-level calculated column</div></div></div>
+  <div class="sym"><div class="glyph">g̃</div><div><h3>Batch gradient</h3><div class="say">say "g tilde"</div><p class="muted" style="margin:4px 0 0">The gradient computed on one mini-batch. The tilde marks it as an estimate of the true gradient g.</p><div class="bi">a sample estimate of a total</div></div></div>
+  <div class="sym"><div class="glyph">E[ ]</div><div><h3>Expected value</h3><div class="say">say "the expectation of"</div><p class="muted" style="margin:4px 0 0">The average over all the ways the randomness could come out. E[g̃] = g says the estimate is fair.</p><div class="bi">the long-run average of a sample</div></div></div>
+  <div class="sym"><div class="glyph">epoch</div><div><h3>One pass</h3><div class="say">say "ee-pock"</div><p class="muted" style="margin:4px 0 0">One pass over every row. With batches of B it takes ⌈24/B⌉ updates.</p><div class="bi">one full scan of the table</div></div></div>
+  <div class="sym"><div class="glyph">shuffle</div><div><h3>Random order</h3><div class="say">say "shuffle"</div><p class="muted" style="margin:4px 0 0">The rows are visited in a random order, so each batch is a fair sample. This lab uses one fixed shuffled order so the code is repeatable.</p><div class="bi">ORDER BY a random key</div></div></div>
+</div>
+
+<h2>4 · The <em>lab</em></h2>
+<p class="muted">Fitting a line y = w·x + b to 24 points. The map shows the full-data loss over (w, b). Green: 12 full-batch steps. Blue: 12 mini-batch steps of size B, each using a different slice of a shuffled order. Press › to take one step of each. Right: the full-data loss after every step.</p>
+
+<div class="lab lab2">
+  <div class="left card">
+    <p class="sentence" id="sentence" aria-live="polite"></p>
+    <div class="stage"><svg class="plot plane viz big" id="viz" style="--voff:400px;--vasp:2.05" viewBox="0 0 820 400" role="img" aria-label="Full-batch and mini-batch gradient descent paths on the contour map, with their losses"></svg></div>
+    <div class="lossro mini">
+      <div class="mae"><span>mini-batch loss</span><b id="roS"></b><i id="roSG"></i></div>
+      <div class="mse"><span>full-batch loss</span><b id="roF"></b></div>
+      <div class="mae"><span>rows used</span><b id="roR"></b></div>
+    </div>
+    <div class="ctrl" style="margin-top:12px">
+      <button class="primary" id="play">Play</button>
+      <button id="prev" aria-label="Previous step">‹</button>
+      <button id="next" aria-label="Next step">›</button>
+      <button id="reset" class="ghost" aria-label="Reset to the starting values">↺ Reset</button>
+      <div class="dots" id="dots"></div>
+    </div>
+    <div class="sliders four" id="sliders" style="margin-top:12px"></div>
+  </div>
+
+  <div class="right"><div class="rin">
+    <div class="math" id="math" aria-label="The current step's batch and update"></div>
+    <div class="stepcard" id="stepCard" aria-live="polite"><div class="sc-h" id="stepHead"></div><div class="sc-b" id="stepBody"></div></div>
+    <details class="allsteps" id="allSteps"><summary>All 13 steps</summary><ol class="steps" id="steps" aria-label="Every step and what it gives"></ol></details>
+    <div class="tools">
+      <div class="tabs" role="tablist">
+        <button role="tab" class="tab-b" data-tab="t-pred" aria-selected="true">Predict</button>
+        <button role="tab" class="tab-b" data-tab="t-nudge" aria-selected="false">Nudge</button>
+        <button role="tab" class="tab-b" data-tab="t-break" aria-selected="false">Break it</button>
+        <button class="i-btn" data-note="n-tools" aria-label="What these tools are for">i</button>
+      </div>
+      <div class="i-note" id="n-tools" hidden>
+        <span class="t">How to use the lab</span>
+        <ul>
+          <li><b>Predict, then reveal:</b> press "Hide the walk and guess". Work out how many updates one epoch takes with your batch size, then press Reveal.</li>
+          <li><b>Tap to follow:</b> tap a step's row in the table to see which rows its batch used and where that step went.</li>
+          <li><b>Nudge:</b> add 0.01 to w and compare the slope measured on the next batch with the slope on all the data. They differ: that difference is the noise.</li>
+          <li><b>Break it:</b> "Batch of one" uses a single row per step. "No shuffling" visits the rows in x order, so each batch is lopsided. "Too fast for small batches" combines B = 1 with a big learning rate. Undo restores your values.</li>
+          <li><b>Ghost trail:</b> after a change, the old blue path stays faded on the map for about 2 seconds.</li>
+        </ul>
+      </div>
+      <div class="tab-p" id="t-pred" role="tabpanel">
+        <p class="muted">Pick a batch size, then hide the walk and work out the updates per epoch.</p>
+        <div class="tool-row" id="predIdle"><button class="ghost" id="predStart">Hide the walk and guess</button></div>
+        <div class="tool-row" id="predAsk" hidden>
+          <label for="guess" class="muted">Updates per epoch</label>
+          <input class="numin wide" id="guess" type="number" step="1" placeholder="0">
+          <button class="primary" id="predReveal">Reveal</button>
+        </div>
+        <p class="live" id="predOut" aria-live="polite"></p>
+      </div>
+      <div class="tab-p" id="t-nudge" role="tabpanel" hidden>
+        <p class="muted">Add 0.01 to w and measure the slope on one batch and on all the data.</p>
+        <div class="tool-row"><button class="primary" id="nudgeGo">Nudge w +0.01</button><button class="ghost" id="nudgeUndo" hidden>↺ Undo nudge</button></div>
+        <div class="nudge-out" id="nudgeOut" aria-live="polite"></div>
+      </div>
+      <div class="tab-p" id="t-break" role="tabpanel" hidden>
+        <p class="muted">Make the batches worse and watch the blue path.</p>
+        <div class="tool-row">
+          <button class="ghost brk" id="brkOne">Batch of one</button>
+          <button class="ghost brk" id="brkSort">No shuffling</button>
+          <button class="ghost brk" id="brkFast">Too fast for small batches</button>
+          <button class="ghost" id="brkUndo" hidden>Undo</button>
+        </div>
+        <p class="live" id="brkOut" aria-live="polite"></p>
+      </div>
+    </div>
+    <div class="editor" id="editor">
+      <div class="bar"><span class="tab">sgd.py</span><span class="sp"></span><button id="edit">Edit</button><button class="i-btn" data-note="n-code" aria-label="About this code">i</button></div>
+      <div class="i-note" id="n-code" hidden>
+        <span class="t">Reading this code</span>
+        <ul>
+          <li><b>order</b> is the rows in one fixed shuffled order. Real code would call <code>np.random.permutation(24)</code> each epoch.</li>
+          <li><b>range(0, 24, B)</b> walks through that order in chunks of B: each chunk is one mini-batch.</li>
+          <li><b>x[i]</b> with an array of indices picks just those rows (fancy indexing).</li>
+          <li><b>loss(w, b)</b> is always measured on all 24 rows, so the printed losses are comparable.</li>
+        </ul>
+      </div>
+      <pre id="code"></pre>
+      <textarea id="area" hidden spellcheck="false" autocapitalize="off" aria-label="Edit the Python code"></textarea>
+    </div>
+    <div class="term">
+      <div class="bar"><span>Terminal</span><span class="sp"></span><button id="runpy">Run in real Python</button><button class="i-btn" data-note="n-py" aria-label="How the real Python works">i</button></div>
+      <div class="i-note" id="n-py" hidden>
+        <span class="t">How "Run in real Python" works</span>
+        <ul>
+          <li><b>Pyodide is Python compiled to WebAssembly</b>, running inside the page with NumPy.</li>
+          <li><b>It runs the exact code in the editor</b> and compares the output with the terminal line by line.</li>
+        </ul>
+        <p><b>Checked before publishing too:</b> the build runs this code for the starting values and 30 random slider states.</p>
+      </div>
+      <pre id="term"></pre>
+      <div class="check" id="check">Numbers above are computed live. Press "Run in real Python" to check them yourself.</div>
+    </div>
+    <div class="card">
+      <h3 style="display:flex;justify-content:space-between;align-items:center">Every mini-batch step <button class="i-btn" data-note="n-tbl" aria-label="About the table">i</button></h3>
+      <div class="i-note" id="n-tbl" hidden>
+        <span class="t">Why a table?</span>
+        <p>One row per update: which rows of the data it used, the weights after it, and the loss on all the data. Like a log of incremental refreshes, each processing a slice of the source table.</p>
+      </div>
+      <div class="tblwrap"><table id="tbl"></table></div>
+    </div>
+  </div></div>
+</div>
+
+<h2>5 · See the math: how noisy is one <em>batch</em>?</h2>
+<p>From the starting point, compute the gradient on every batch of one epoch. Each dot is one batch's gradient, the yellow ring is the full gradient. The dots scatter around the ring, centred on it. Bigger batches pull them in: the spread shrinks roughly like 1/√B. Play steps through batch sizes 1, 2, 3, 4, 6, 8, 12 and 24.</p>
+<div class="card slope">
+  <p class="sentence" id="nSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="noise" viewBox="0 0 400 280" role="img" aria-label="Each batch's gradient as a dot around the full gradient"></svg>
+  <div class="sliders two" id="sliders2"></div>
+  <div class="vplay-row"><button class="primary vplay" id="nPlay">▶ Play: grow the batch</button><button class="vstep" data-for="nPlay" data-dir="-1" aria-label="Step back">‹</button><button class="vstep" data-for="nPlay" data-dir="1" aria-label="Step forward">›</button><button class="ghost reset2" aria-label="Reset to the starting values">↺ Reset</button></div>
+  <div style="margin-top:12px"><button class="i-btn" data-note="n-noise" aria-label="Why the spread shrinks like 1 over root B">i</button> <span class="muted" style="font-size:calc(14px * var(--ts))">Why does the spread shrink like 1/√B?</span></div>
+  <div class="i-note" id="n-noise" hidden>
+    <span class="t">Averages of noisy things</span>
+    <p>Each row's gradient is the true gradient plus its own error. Averaging B rows averages B errors, and independent errors partly cancel: their average has a spread √B times smaller than one error. Four times the batch halves the noise, so beyond a certain size a bigger batch buys little extra accuracy for a lot more work.</p>
+  </div>
+</div>
+
+<h2>6 · Theory, in <em>depth</em></h2>
+<p class="muted">Open any card for the full story. Every number in them is computed from your sliders.</p>
+<div class="th-bar"><button class="ghost xall" data-scope="th33">Expand all</button></div>
+<div class="theory" id="th33">
+<details class="th"><summary><b>Where SGD came from</b><span>Robbins and Monro, 1951</span></summary>
+<div class="thb">
+<p>Herbert Robbins and Sutton Monro showed in 1951 that you can find the root of a function you can only measure with noise, by taking steps that use the noisy measurements and get smaller over time. That is stochastic approximation, the theory behind SGD. Rosenblatt's perceptron (1958) already learned one example at a time.</p>
+<p>Today almost all deep learning uses mini-batch SGD or its descendants, because datasets are far too big for full-batch steps.</p>
+</div></details>
+<details class="th"><summary><b>Why a batch gradient is fair</b><span>Unbiased estimates</span></summary>
+<div class="thb">
+<p>The full gradient is the average of the 24 row gradients. A batch picked at random is a random sample of them, and the average of a random sample has the same expected value as the whole: E[g̃] = g. So no single step is right, but there is no systematic pull in a wrong direction.</p>
+<p>This is why shuffling matters. "No shuffling" in the lab visits rows sorted by x, so each batch is a biased sample (all small x, then all large x), and consecutive steps pull in consistently wrong directions.</p>
+</div></details>
+<details class="th"><summary><b>Noise and batch size, measured</b><span>Your numbers</span></summary>
+<div class="thb">
+<p>At the starting point the full gradient is <span class="mono" id="th-g"></span>. The average distance of a batch gradient from it is <span class="mono" id="th-s1"></span> for B = 1, <span class="mono" id="th-s4"></span> for B = 4 and <span class="mono" id="th-s12"></span> for B = 12. Four times the batch roughly halves the noise.</p>
+<p>The spread does not keep the √B rule exactly here because one epoch has only 24 rows, so big batches overlap heavily with the whole dataset. At B = 24 the batch is the dataset and the noise is exactly 0.</p>
+</div></details>
+<details class="th"><summary><b>Why noisy steps still converge</b><span>And why the learning rate must shrink</span></summary>
+<div class="thb">
+<p>Far from the bottom, the true gradient is big and the noise is small by comparison, so batch steps go roughly the right way. Near the bottom, the true gradient is small but the noise is not, so the walk jitters around the minimum instead of settling. To really converge, SGD needs a learning rate that decreases over time, which is one reason schedules (3.2) are standard.</p>
+</div></details>
+<details class="th"><summary><b>Choosing a batch size</b><span>Speed, memory and generalisation</span></summary>
+<div class="thb">
+<ul class="tight">
+  <li><b>Hardware:</b> GPUs process a batch in parallel, so up to a point a bigger batch costs barely more time per step. Typical sizes are 32 to 512, often a power of 2.</li>
+  <li><b>Memory:</b> activations for the whole batch must fit on the GPU (2.7), which caps B.</li>
+  <li><b>Generalisation:</b> the noise of small batches tends to push training into wide, flat valleys, which often generalise better than the sharp ones large batches find.</li>
+  <li><b>Learning rate:</b> change B and you usually need to change η (the linear scaling rule, 3.2).</li>
+</ul>
+</div></details>
+<details class="th"><summary><b>Epochs, steps and cost</b><span>Counting the work</span></summary>
+<div class="thb">
+<p>With batch size B, one epoch is ⌈24/B⌉ steps. With your B = <span class="mono" id="th-B"></span> that is <span class="mono" id="th-upe"></span> steps per epoch, so the 12 blue steps cover <span class="mono" id="th-ep"></span> epochs, while the 12 green steps cover 12. Per row processed, small batches make much more progress, which is why they win on big data.</p>
+</div></details>
+<details class="th"><summary><b>In PyTorch</b><span>DataLoader does the batching</span></summary>
+<div class="thb">
+<div class="deriv">loader = DataLoader(dataset, batch_size=32, shuffle=True)
+for epoch in range(n_epochs):
+    for xb, yb in loader:          # one mini-batch
+        loss = loss_fn(model(xb), yb)
+        optimizer.zero_grad(); loss.backward(); optimizer.step()</div>
+<p><code>shuffle=True</code> draws a new random order every epoch. The inner loop is exactly the blue path of the lab.</p>
+</div></details>
+</div>
+
+<h2>7 · Step by step, in <em>words</em></h2>
+<ol id="walk" class="walk"></ol>
+
+<h2>8 · The Power BI / SQL <em>bridge</em></h2>
+<p>A mini-batch is a sample of rows, and its gradient is an aggregate over that sample. It is the same idea as estimating a KPI from a sample of the table instead of scanning every row.</p>
+<div class="bridge">
+  <pre><span class="c">-- DAX: the gradient on a sample of rows</span>
+dL dw (batch) =
+VAR batch = TOPN ( <span id="dB"></span>, Points, Points[ShuffleKey] )
+RETURN -2 * AVERAGEX ( batch,
+    ( Points[y] - ( [w] * Points[x] + [b] ) ) * Points[x] )</pre>
+  <pre><span class="c">-- SQL: one mini-batch per group of the shuffled order</span>
+SELECT FLOOR(rn / <span id="sqlB"></span>) AS batch_id,
+       -2 * AVG((y - (w * x + b)) * x) AS dl_dw,
+       -2 * AVG(y - (w * x + b))       AS dl_db
+FROM (SELECT p.*, ROW_NUMBER() OVER (ORDER BY shuffle_key) - 1 AS rn
+      FROM points p) t
+GROUP BY FLOOR(rn / <span id="sqlB2"></span>);</pre>
+</div>
+<p class="muted" style="margin-top:10px">After 12 mini-batch steps the loss on all the data is <b class="mono" id="bridgez"></b>, the same as the terminal.</p>
+
+<h2>9 · Common <em>mistakes</em></h2>
+<ul class="tight">
+  <li><b>Not shuffling.</b> If the data is sorted (by date, by class), batches are biased and training lurches between them.</li>
+  <li><b>Judging progress by the batch loss.</b> It jumps around with the batch. Track the average over an epoch, or a fixed validation set.</li>
+  <li><b>Changing the batch size and nothing else.</b> The best learning rate moves with it.</li>
+</ul>
+
+<h2>10 · Where this shows up in <em>ML</em></h2>
+<ul class="tight">
+  <li><b>Every deep learning framework</b> trains on mini-batches by default.</li>
+  <li><b>LLM pretraining</b> uses batches of millions of tokens, built by splitting one huge batch across many GPUs and adding up the gradients.</li>
+  <li><b>Gradient accumulation</b> fakes a big batch on one GPU: run several small batches, add their gradients, then take one step.</li>
+</ul>
+
+<h2>11 · Practice <em>problems</em></h2>
+<div id="probs"></div>
+
+<h2>12 · Interview <em>questions</em></h2>
+<details><summary>What are the trade-offs between batch gradient descent, SGD and mini-batch SGD?</summary><div class="ans">Full-batch descent computes the exact gradient: smooth, stable steps, but each one scans the whole dataset, which is too slow for large data. SGD with one example per step is very cheap per step and noisy, which can help escape poor regions but makes convergence jittery and uses hardware badly. Mini-batch SGD sits in between: batches of tens to hundreds of examples give a reasonable gradient estimate, use the parallelism of GPUs, and make many updates per epoch. It is the default in practice, usually with shuffling every epoch and a decaying learning rate.</div></details>
+<details><summary>Why is the mini-batch gradient an unbiased estimator, and why does that matter?</summary><div class="ans">The full loss is the average of per-example losses, so its gradient is the average of per-example gradients. A uniformly random batch is a random sample of those, and the expected value of a sample mean equals the population mean. So on average each step points the right way, and errors average out over many steps instead of piling up. That only holds if batches really are random samples, which is why the data is shuffled.</div></details>
+
+<h2>13 · <em>Recap</em></h2>
+<ul class="tight">
+  <li>Mini-batch SGD steps on the gradient of a small random batch. Each step is cheap and noisy, but fair on average.</li>
+  <li>The noise shrinks like 1/√B, and an epoch takes ⌈n/B⌉ steps. Shuffle so every batch is a fair sample.</li>
+  <li>Small batches make more progress per row processed. Next: why the starting weights decide whether deep networks learn at all.</li>
+</ul>
+
+<nav class="lnav" id="lnav" aria-label="Lesson navigation"></nav>
+</div>
+
+<script src="../roadmap.js"></script>
+<script src="../assets/lab.js"></script>
+<script>
+const { py, show, r1, sgn, col, tok: T } = GA;
+const X = [0.0, 0.2, 0.4, 0.6, 0.8, 1.0, 1.2, 1.4, 1.6, 1.8, 2.0, 2.2, 2.4, 2.6, 2.8, 3.0, 3.2, 3.4, 3.6, 3.8, 4.0, 4.2, 4.4, 4.6];
+const Y = [1.1, 1.2, 1.9, 1.1, 1.2, 0.7, 1.8, 1.9, 2.6, 1.9, 2.0, 1.5, 2.4, 2.6, 3.3, 2.7, 2.7, 2.2, 3.0, 3.3, 4.0, 3.6, 3.5, 3.0];
+const PERM = [23, 10, 20, 14, 11, 1, 16, 5, 22, 13, 21, 19, 18, 8, 6, 0, 17, 2, 4, 15, 12, 3, 9, 7], NU = 12, N = X.length;
+const START = { w0: -0.4, b0: -0.2, lr: 0.05, B: 4, sorted: false };
+const S = { ...START };
+const d2 = v => show(v, 2), d4 = v => show(v, 4), s4 = v => py(v, 4, true).replace('-', '−');
+// numpy's .sum() / .mean(): left to right below 8 items, eight running sums for 8 to 128
+const seqsum = a => {
+  if (a.length < 8) { let r = a[0]; for (let i = 1; i < a.length; i++) r += a[i]; return r; }
+  const r = a.slice(0, 8), m = a.length - (a.length % 8); let i = 8;
+  for (; i < m; i += 8) for (let j = 0; j < 8; j++) r[j] += a[i + j];
+  let res = ((r[0] + r[1]) + (r[2] + r[3])) + ((r[4] + r[5]) + (r[6] + r[7]));
+  for (; i < a.length; i++) res += a[i];
+  return res;
+};
+const mean = a => seqsum(a) / a.length;
+const loss = (w, b) => mean(X.map((x, i) => { const e = Y[i] - (w * x + b); return e * e; }));
+const gradOn = (idx, w, b) => { const e = idx.map(i => Y[i] - (w * X[i] + b)); return [-2 * mean(e.map((v, k) => v * X[idx[k]])), -2 * mean(e)]; };
+const ALL = X.map((_, i) => i);
+const order = () => (S.sorted ? ALL : PERM);
+function batches(B, n = NU) { const out = [], ord = order(); while (out.length < n) for (let s = 0; s < N && out.length < n; s += B) out.push(ord.slice(s, s + B)); return out; }
+function walk(B, lr = S.lr) {
+  const pts = [[S.w0, S.b0]], bs = B === N ? Array(NU).fill(ALL) : batches(B); let w = S.w0, b = S.b0;
+  for (const idx of bs) { const [gw, gb] = gradOn(idx, w, b); [w, b] = [w - lr * gw, b - lr * gb]; pts.push([w, b]); }
+  return { pts, bs, L: pts.map(([w, b]) => loss(w, b)) };
+}
+function compute() { const sg = walk(S.B), fb = walk(N); return { sg, fb }; }
+const MX = mean(X), MY = mean(Y), SXX = seqsum(X.map(x => (x - MX) ** 2)), SXY = seqsum(X.map((x, i) => (x - MX) * (Y[i] - MY)));
+const WS = SXY / SXX, BS = MY - WS * MX, LS = loss(WS, BS);
+
+// ---------- the map ----------
+const svg = document.getElementById('viz');
+const W0 = -0.7, W1 = 1.5, B0 = -0.6, B1 = 2.4, CL = 60, CT = 20, CW = 440, CH = 320;
+const MXp = w => CL + (w - W0) / (W1 - W0) * CW, MYp = b => CT + CH - (b - B0) / (B1 - B0) * CH;
+const Qm = [[mean(X.map(x => x * x)), MX], [MX, 1]];
+function ellipse(c) {
+  const a = Qm[0][0], bq = Qm[0][1], d = Qm[1][1], tr = a + d, det = a * d - bq * bq, l1 = tr / 2 + Math.sqrt(tr * tr / 4 - det), l2 = tr / 2 - Math.sqrt(tr * tr / 4 - det);
+  const v1 = [bq, l1 - a], n1 = Math.hypot(...v1), u1 = [v1[0] / n1, v1[1] / n1], u2 = [-u1[1], u1[0]];
+  let p = ''; for (let k = 0; k <= 90; k++) { const t = 2 * Math.PI * k / 90, ra = Math.sqrt(c / l1) * Math.cos(t), rb = Math.sqrt(c / l2) * Math.sin(t); p += `${k ? 'L' : 'M'}${MXp(WS + ra * u1[0] + rb * u2[0]).toFixed(1)} ${MYp(BS + ra * u1[1] + rb * u2[1]).toFixed(1)}`; }
+  return p;
+}
+const ELL = [0.05, 0.15, 0.35, 0.7, 1.4, 2.8, 5.6, 11].map(ellipse);
+const pop = (k, i = 0, c = 'pop') => (S.fresh === k ? ` class="${c}" style="animation-delay:${i * 80}ms"` : '');
+const kNow = () => (K.live() ? S.step : NU);
+function draw(R) {
+  const H = S.predicting, k = kNow(), F = S.focus, fk = F === null || F === '' ? null : +F;
+  let h = `<defs><clipPath id="cm"><rect x="${CL}" y="${CT}" width="${CW}" height="${CH}"/></clipPath></defs><rect x="${CL}" y="${CT}" width="${CW}" height="${CH}" fill="#0d1520" stroke="#363a3f"/>`;
+  h += `<g clip-path="url(#cm)">${ELL.map((p, i) => `<path d="${p}" fill="none" stroke="#ffc53d" stroke-width="1.2" opacity="${0.25 + i * 0.07}"/>`).join('')}`;
+  h += `<circle cx="${MXp(WS)}" cy="${MYp(BS)}" r="5" fill="#ffc53d"/>`;
+  const line = (pts, kk, color, wdt, dash = '') => pts.slice(0, kk + 1).map(([w, b], i) => `${i ? 'L' : 'M'}${MXp(w).toFixed(1)} ${MYp(b).toFixed(1)}`).join('');
+  if (S.ghost && !H) h += `<path class="trail" d="${line(S.ghost.pts, NU)}" fill="none" stroke="#b0b4ba" stroke-width="2" stroke-dasharray="5 5"/>`;
+  if (!H) {
+    h += `<path d="${line(R.fb.pts, k)}" fill="none" stroke="#71d083" stroke-width="2.5"/>`;
+    R.fb.pts.slice(1, k + 1).forEach(([w, b], i) => { h += `<circle cx="${MXp(w)}" cy="${MYp(b)}" r="3" fill="#71d083"/>`; });
+    h += `<path d="${line(R.sg.pts, k)}" fill="none" stroke="#70b8ff" stroke-width="2.5"/>`;
+    R.sg.pts.slice(1, k + 1).forEach(([w, b], i) => { h += `<circle${i + 1 === k ? pop(k) : ''} cx="${MXp(w)}" cy="${MYp(b)}" r="${fk === i + 1 ? 7 : 3.5}" fill="#70b8ff" stroke="${fk === i + 1 ? '#ffc53d' : 'none'}" stroke-width="2"/>`; });
+  }
+  h += `</g><circle cx="${MXp(S.w0)}" cy="${MYp(S.b0)}" r="7" fill="#edeef0" stroke="#0d1520" stroke-width="2.5"/>`;
+  for (const w of [-0.5, 0, 0.5, 1, 1.5]) h += `<text class="tk" x="${MXp(w)}" y="${CT + CH + 20}" text-anchor="middle">${show(w, 1)}</text>`;
+  for (const b of [-0.5, 0, 0.5, 1, 1.5, 2]) h += `<text class="tk" x="${CL - 8}" y="${MYp(b) + 5}" text-anchor="end">${show(b, 1)}</text>`;
+  h += `<text class="lab-t" x="${CL + CW}" y="${CT + CH + 44}" text-anchor="end">w</text><text class="lab-t" x="${CL - 34}" y="${CT + 14}">b</text>`;
+  // losses per step
+  const QL = 560, QR = 800, QT = 20, QB = 340, top = R.sg.L[0] * 1.05, QX = s => QL + s / NU * (QR - QL), QY = v => QB - Math.min(v, top) / top * (QB - QT);
+  for (let i = 0; i <= 4; i++) { const v = top * i / 4; h += `<line class="grid" x1="${QL}" x2="${QR}" y1="${QY(v)}" y2="${QY(v)}"/><text class="tk" x="${QL - 8}" y="${QY(v) + 5}" text-anchor="end">${show(v, 1)}</text>`; }
+  for (let s = 0; s <= NU; s += 3) h += `<text class="tk" x="${QX(s)}" y="${QB + 20}" text-anchor="middle">${s}</text>`;
+  h += `<line class="ax" x1="${QL}" x2="${QR}" y1="${QB}" y2="${QB}"/><line class="ax" x1="${QL}" x2="${QL}" y1="${QT}" y2="${QB}"/><text class="lab-t" x="${QR}" y="${QB + 44}" text-anchor="end">step</text><text class="lab-t" x="${QL + 8}" y="${QT + 16}">loss, all rows</text>`;
+  if (!H) for (const [Ls, c] of [[R.fb.L, '#71d083'], [R.sg.L, '#70b8ff']]) h += `<path d="${Ls.slice(0, k + 1).map((v, s) => `${s ? 'L' : 'M'}${QX(s)} ${QY(v)}`).join('')}" fill="none" stroke="${c}" stroke-width="2.5"/><circle cx="${QX(k)}" cy="${QY(Ls[k])}" r="5" fill="${c}"/>`;
+  h += `<rect id="mpad" x="${CL}" y="${CT}" width="${CW}" height="${CH}" fill="transparent" style="cursor:crosshair"/>`;
+  svg.innerHTML = h;
+  const rows = R.sg.bs.slice(0, k).reduce((t, b) => t + b.length, 0);
+  document.getElementById('roS').textContent = H ? '?' : d4(R.sg.L[k]);
+  document.getElementById('roF').textContent = H ? '?' : d4(R.fb.L[k]);
+  document.getElementById('roR').textContent = H ? '?' : `${rows} vs ${k * N}`;
+  const g = document.getElementById('roSG'), gt = S.ghost && !H && !K.live() && S.ghost.L !== R.sg.L[NU] ? 'was ' + d4(S.ghost.L) : '';
+  g.textContent = gt; g.classList.remove('ghost-t'); void g.offsetWidth; if (gt) g.classList.add('ghost-t');
+  renderMath(R); renderTable(R); renderWalk(R); renderNoise(); renderProblems(); renderTheory(R);
+  for (const s of sliders) s.sync();
+}
+(function drag() {
+  let on = false;
+  const toWB = e => { const pt = svg.createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY; const q = pt.matrixTransform(svg.getScreenCTM().inverse()); return { w: W0 + (q.x - CL) / CW * (W1 - W0), b: B0 + (CT + CH - q.y) / CH * (B1 - B0), x: q.x }; };
+  svg.addEventListener('pointerdown', e => { if (toWB(e).x > CL + CW) return; on = true; svg.setPointerCapture(e.pointerId); move(e); });
+  function move(e) { const q = toWB(e), w = r1(Math.max(-0.6, Math.min(1.4, q.w))), b = r1(Math.max(-0.5, Math.min(2.3, q.b))); if (w !== S.w0 || b !== S.b0) { K.markGhost(); S.w0 = w; S.b0 = b; K.changed(); } }
+  svg.addEventListener('pointermove', e => { if (on) move(e); });
+  svg.addEventListener('pointerup', () => { on = false; });
+})();
+
+function renderMath(R) {
+  const H = S.predicting, k = Math.max(1, kNow()), idx = R.sg.bs[k - 1], [w, b] = R.sg.pts[k - 1], [gw, gb] = gradOn(idx, w, b), [fw, fb] = gradOn(ALL, w, b), q = v => (H ? '?' : v);
+  document.getElementById('math').innerHTML = `<div class="cap"><span>The math · mini-batch step ${kNow()} of ${NU}</span><span>w ← w − η g̃</span></div>
+    <div class="row">batch: rows [${idx.join(', ')}] (${idx.length} of ${N})</div>
+    <div class="row formula"><span class="tm tap hl" data-f="${k}" role="button" tabindex="0">g̃</span> = (${q(d4(gw))}, ${q(d4(gb))})   full g = (${q(d4(fw))}, ${q(d4(fb))})</div>
+    <div class="row">(w, b) = (${q(d4(w))}, ${q(d4(b))}) − ${show(S.lr, 2)} × g̃ = (${q(d4(R.sg.pts[k][0]))}, ${q(d4(R.sg.pts[k][1]))})</div>
+    <div class="row res">after ${NU} steps: loss on all rows <span class="tm hl" id="mathz">${q(d4(R.sg.L[NU]))}</span></div>`;
+}
+function sentence(R) {
+  const n = v => `<span class="n">${v}</span>`, k = kNow(), F = S.focus;
+  if (S.predicting) return `Your turn: with batches of ${n(S.B)}, how many <mark>updates</mark> does one pass over 24 rows take?`;
+  if (F !== null && F !== '') { const i = +F, idx = R.sg.bs[i - 1]; return idx ? `Step ${n(i)} used rows ${n('[' + idx.join(', ') + ']')} and left the loss at ${n(d4(R.sg.L[i]))}.` : ''; }
+  if (k === 0) return `Both walks start at (${n(show(S.w0, 1))}, ${n(show(S.b0, 1))}). Green will use all 24 rows per step, blue only <mark>${S.B}</mark>.`;
+  return `After ${n(k)} step${k > 1 ? 's' : ''}: <mark>blue</mark> loss ${n(d4(R.sg.L[k]))} using ${n(R.sg.bs.slice(0, k).reduce((t, b) => t + b.length, 0))} rows, green ${n(d4(R.fb.L[k]))} using ${n(k * N)}.`;
+}
+const STEPS = Array.from({ length: NU + 1 }, (_, k) => [k ? `Step ${k}` : 'Start', k ? 'one mini-batch, one update' : 'both walks at the start',
+  R => (k ? [[`batch of ${R.sg.bs[k - 1].length}`, 'muted'], [`blue ${d4(R.sg.L[k])}`, 'blue'], [`green ${d4(R.fb.L[k])}`, 'pos']] : [[`loss ${d4(R.sg.L[0])}`, 'big']])]);
+
+// ---------- code + terminal ----------
+const num = (v, dg = 1) => T(v < 0 ? 'nu neg' : 'nu', v.toFixed(dg));
+const list = (a, dg = 1) => { const t = [T('', '[')]; a.forEach((v, i) => { if (i) t.push(T('', ', ')); t.push(T('nu', dg === 0 ? String(v) : v.toFixed(dg))); }); t.push(T('', ']')); return t; };
+function codeLines() {
+  return [
+    [T('k', 'import'), T('', ' numpy '), T('k', 'as'), T('', ' np')],
+    [],
+    [T('', 'x = np.'), T('f', 'array'), T('', '('), ...list(X), T('', ')')],
+    [T('', 'y = np.'), T('f', 'array'), T('', '('), ...list(Y), T('', ')')],
+    [T('', 'order = '), ...list(order(), 0), S.sorted ? T('c', '  # bug: not shuffled') : T('c', '  # shuffled once')],
+    [T('', 'loss = '), T('k', 'lambda'), T('', ' w, b: ((y - (w * x + b)) ** '), T('nu', '2'), T('', ').mean()')],
+    [],
+    [T('', 'w, b = '), num(S.w0), T('', ', '), num(S.b0)],
+    [T('', 'lr, B = '), num(S.lr, 2), T('', ', '), T('nu', String(S.B))],
+    [T('f', 'print'), T('', '('), T('s', 'f"update  0:           w {w:+.4f}  b {b:+.4f}  loss {loss(w, b):.4f}"'), T('', ')')],
+    [T('', 'k = '), T('nu', '0')],
+    [T('k', 'while'), T('', ' k < '), T('nu', '12'), T('', ':')],
+    [T('k', '    for'), T('', ' s '), T('k', 'in'), T('f', ' range'), T('', '('), T('nu', '0'), T('', ', '), T('nu', '24'), T('', ', B):')],
+    [T('k', '        if'), T('', ' k == '), T('nu', '12'), T('', ': '), T('k', 'break')],
+    [T('', '        i = np.'), T('f', 'array'), T('', '(order[s:s + B])'), T('c', '  # this mini-batch')],
+    [T('', '        e = y[i] - (w * x[i] + b)')],
+    [T('', '        gw, gb = '), T('nu', '-2'), T('', ' * (e * x[i]).mean(), '), T('nu', '-2'), T('', ' * e.mean()')],
+    [T('', '        w, b = w - lr * gw, b - lr * gb')],
+    [T('', '        k += '), T('nu', '1')],
+    [T('', '        '), T('f', 'print'), T('', '('), T('s', 'f"update {k:2}: batch {len(i):2}  w {w:+.4f}  b {b:+.4f}  loss {loss(w, b):.4f}"'), T('', ')')],
+  ];
+}
+function output(R) {
+  const L = [`update  0:           w ${py(S.w0, 4, true)}  b ${py(S.b0, 4, true)}  loss ${py(R.sg.L[0], 4)}`];
+  R.sg.bs.forEach((idx, k) => { const [w, b] = R.sg.pts[k + 1]; L.push(`update ${String(k + 1).padStart(2)}: batch ${String(idx.length).padStart(2)}  w ${py(w, 4, true)}  b ${py(b, 4, true)}  loss ${py(R.sg.L[k + 1], 4)}`); });
+  return L;
+}
+// the full-batch walk with B = 24 must go through the same code path as the mini-batch one
+function renderTable(R) {
+  const H = S.predicting, F = S.focus, k = kNow(), q = v => (H ? '?' : v);
+  document.getElementById('tbl').innerHTML = `<tr><th>step</th><th>rows used</th><th>w</th><th>b</th><th>loss (all)</th></tr>` +
+    R.sg.bs.map((idx, i) => `<tr data-f="${i + 1}"${F === String(i + 1) ? ' class="focus"' : ''} style="cursor:pointer;opacity:${i < k ? 1 : 0.35}"><td>${i + 1}</td><td>${idx.length > 6 ? `${idx.slice(0, 5).join(', ')}, …` : idx.join(', ')}</td><td>${q(d4(R.sg.pts[i + 1][0]))}</td><td>${q(d4(R.sg.pts[i + 1][1]))}</td><td${i === NU - 1 ? ' id="tblz"' : ''}>${q(d4(R.sg.L[i + 1]))}</td></tr>`).join('');
+  for (const id of ['dB', 'sqlB', 'sqlB2']) document.getElementById(id).textContent = String(S.B);
+  document.getElementById('bridgez').textContent = H ? '?' : d4(R.sg.L[NU]);
+}
+function renderWalk(R) {
+  const el = document.getElementById('walk');
+  if (S.predicting) { el.innerHTML = '<li class="muted">Hidden while you predict. Press Reveal in the lab.</li>'; return; }
+  const [w, b] = R.sg.pts[0], idx = R.sg.bs[0], [gw, gb] = gradOn(idx, w, b), [fw, fb] = gradOn(ALL, w, b);
+  el.innerHTML = `<li>Start at <span class="mono">(w, b) = (${show(S.w0, 1)}, ${show(S.b0, 1)})</span>, loss <span class="mono">${d4(R.sg.L[0])}</span>.</li>` +
+    `<li>Step 1 takes the first ${idx.length} rows of the shuffled order, <span class="mono">[${idx.join(', ')}]</span>, and computes their gradient <span class="mono">(${d4(gw)}, ${d4(gb)})</span>. On all rows it would be <span class="mono">(${d4(fw)}, ${d4(fb)})</span>.</li>` +
+    `<li>Update: <span class="mono">(w, b) = (${d4(R.sg.pts[1][0])}, ${d4(R.sg.pts[1][1])})</span>, loss on all rows <span class="mono">${d4(R.sg.L[1])}</span>.</li>` +
+    `<li>Steps 2 to 12 take the next slices. After ${Math.ceil(N / S.B)} steps every row has been used once: one epoch.</li>` +
+    `<li>After 12 steps blue's loss is <span class="mono">${d4(R.sg.L[NU])}</span>, green's (12 full passes) <span class="mono">${d4(R.fb.L[NU])}</span>. The bottom is <span class="mono">${d4(LS)}</span>.</li>`;
+}
+
+// ---------- section 5: noise of one batch ----------
+const nv = document.getElementById('noise'), BSZ = [1, 2, 3, 4, 6, 8, 12, 24];
+const S2 = { i: 3 };
+function spread(B) { const [fw, fb] = gradOn(ALL, S.w0, S.b0), gs = batches(B, Math.ceil(N / B)).map(idx => gradOn(idx, S.w0, S.b0)); return { gs, fw, fb, s: gs.reduce((t, [a, c]) => t + Math.hypot(a - fw, c - fb), 0) / gs.length }; }
+function renderNoise() {
+  const B = BSZ[S2.i], { gs, fw, fb, s } = spread(B), all1 = spread(1).gs;
+  const ex = Math.max(...all1.map(([a]) => Math.abs(a - fw))) * 1.1 || 1, ey = Math.max(...all1.map(([, c]) => Math.abs(c - fb))) * 1.1 || 1;
+  const cx = 200, cy = 130, GX = a => cx + (a - fw) / ex * 170, GY = c => cy - (c - fb) / ey * 110;
+  let h = `<line class="ax" x1="${cx - 175}" x2="${cx + 175}" y1="${cy}" y2="${cy}"/><line class="ax" x1="${cx}" x2="${cx}" y1="${cy - 115}" y2="${cy + 115}"/>`;
+  h += `<text class="tk" x="${cx + 172}" y="${cy - 6}" text-anchor="end">∂L/∂w</text><text class="tk" x="${cx + 6}" y="${cy - 104}">∂L/∂b</text>`;
+  gs.forEach(([a, c]) => { h += `<line x1="${cx}" y1="${cy}" x2="${GX(a)}" y2="${GY(c)}" stroke="#70b8ff" opacity=".25"/><circle cx="${GX(a)}" cy="${GY(c)}" r="5" fill="#70b8ff"/>`; });
+  h += `<circle cx="${cx}" cy="${cy}" r="9" fill="none" stroke="#ffc53d" stroke-width="3"/>`;
+  h += `<text class="tk" x="10" y="270">dots: one batch each, centred on the full gradient (ring)</text>`;
+  nv.innerHTML = h;
+  const n = v => `<span class="n">${v}</span>`;
+  document.getElementById('nSentence').innerHTML = `Batches of ${n(B)}: ${n(gs.length)} gradients, on average ${n(d2(s))} away from the <mark>full</mark> gradient.${B === N ? ' One batch is all the data: no noise.' : ''}`;
+}
+GA.stepper('nPlay', { ms: 5600, steps: 7, frame: t => { S2.i = Math.round(t * 7); renderNoise(); for (const s of sliders) s.sync(); }, end: () => {}, note: () => {
+  const B = BSZ[S2.i], { s } = spread(B), s1 = spread(1).s;
+  return { title: `B = ${B}`, rows: [['batches per epoch', Math.ceil(N / B), 0], ['average distance', s, 3, 'mse'], ['1/√B × the B = 1 spread', s1 / Math.sqrt(B), 3, 'mae']],
+    text: B === N ? 'The whole dataset in one batch: the estimate is exact.' : 'The measured spread roughly follows the 1/√B rule. It is not exact here, because the batches are carved out of only 24 rows.' };
+} });
+
+// ---------- practice ----------
+function renderProblems() {
+  const probs = document.getElementById('probs');
+  if (probs.dataset.built) return;
+  probs.dataset.built = '1';
+  probs.innerHTML = `
+  <div class="prob"><div class="tag">Counting</div>
+    <p>50,000 images, batch size 128, 10 epochs. How many updates?</p>
+    <details><summary>Answer</summary><div class="ans">⌈50,000 / 128⌉ = ${Math.ceil(50000 / 128)} steps per epoch (the last batch is smaller), so ${Math.ceil(50000 / 128) * 10} steps in total.</div></details></div>
+  <div class="prob"><div class="tag">By hand</div>
+    <p>Row gradients for one weight are 4, −2, 6, 0. What is the full gradient, and what are the two batch gradients for batches [rows 1, 2] and [rows 3, 4]?</p>
+    <details><summary>Answer</summary><div class="ans">Full: (4 − 2 + 6 + 0)/4 = ${show(2, 0)}. Batches: (4 − 2)/2 = 1 and (6 + 0)/2 = 3. Their average is 2, the full gradient: unbiased, but each one alone is off by 1.</div></details></div>
+  <div class="prob"><div class="tag">Slider challenge</div>
+    <p>Find a batch size where blue reaches a lower loss than green after 12 steps. Why can that happen even though blue's steps are noisier?</p>
+    <details><summary>Answer</summary><div class="ans">It can happen by luck of the batches, or when a slightly different direction cuts across the long valley better. In the long run, per step, full batch is at least as good on average. The real win of small batches is per row processed: blue used far fewer rows.</div></details></div>
+  <div class="prob"><div class="tag">Code reading</div>
+    <p>What does this print?</p>
+    <pre>order = [3, 0, 2, 1, 4]
+print([order[s:s + 2] for s in range(0, 5, 2)])</pre>
+    <details><summary>Answer</summary><div class="ans"><code>[[3, 0], [2, 1], [4]]</code>. Three batches, the last one shorter: exactly how the lab's loop splits the order.</div></details></div>
+  <div class="prob"><div class="tag">ML</div>
+    <p>Your training data is sorted by customer region, and the loss jumps every few hundred steps. What is wrong and how do you fix it?</p>
+    <details><summary>Answer</summary><div class="ans">Batches are not random samples: for a while every batch comes from one region, so the model is pulled towards it, then the next region pulls it back. Shuffle the rows every epoch (<code>shuffle=True</code> in a DataLoader).</div></details></div>
+  <div class="prob"><div class="tag">GenAI</div>
+    <p>You can fit a batch of 8 sequences on your GPU but the recipe asks for 64. How do you train with an effective batch of 64?</p>
+    <details><summary>Answer</summary><div class="ans">Gradient accumulation: run 8 forward and backward passes on batches of 8, adding up the gradients without stepping, then take one optimizer step and clear them. The update is the same as one batch of 64 (if the loss is averaged correctly), at the cost of 8 times the time per step.</div></details></div>`;
+}
+
+function renderTheory(R) {
+  const set = (id, v) => { document.getElementById(id).textContent = v; };
+  const [fw, fb] = gradOn(ALL, S.w0, S.b0);
+  set('th-g', `(${d2(fw)}, ${d2(fb)})`); set('th-s1', d2(spread(1).s)); set('th-s4', d2(spread(4).s)); set('th-s12', d2(spread(12).s));
+  set('th-B', String(S.B)); set('th-upe', String(Math.ceil(N / S.B))); set('th-ep', show(R.sg.bs.reduce((t, b) => t + b.length, 0) / N, 2));
+}
+
+// ---------- sliders + kit ----------
+const sliders = [];
+const box1 = document.getElementById('sliders'), box2 = document.getElementById('sliders2');
+const mk = (box, id, label, lo, hi, step, k, tint = false) => sliders.push(GA.slider({ box, id, label, min: lo, max: hi, step, tint, get: () => S[k], set: v => { S[k] = v; K.changed(); }, before: () => K.markGhost() }));
+const K = GA.labKit({
+  S, id: '3.3', file: 'sgd.py', nsteps: NU + 1, compute, draw, sentence, steps: STEPS, stepMs: 1100,
+  summary: R => [[`blue ${d4(R.sg.L[NU])}`, 'blue'], [`green ${d4(R.fb.L[NU])}`, 'pos']],
+  codeLines, codeHL: Object.fromEntries(Array.from({ length: NU + 1 }, (_, k) => [k, k ? [14, 15, 16, 17] : [7, 8, 9]])), focusHL: () => [14, 16],
+  output, shown: Array.from({ length: NU + 1 }, (_, k) => k + 1),
+  reset: () => { Object.assign(S, START); S2.i = 3; },
+  atStart: () => Object.keys(START).every(k => S[k] === START[k]),
+  ghost: () => ({ pts: compute().sg.pts, L: compute().sg.L[NU] }),
+  snap: () => Object.fromEntries(Object.keys(START).map(k => [k, S[k]])), restore: s => { Object.assign(S, s); },
+  score: () => [Math.ceil(N / S.B), 0, 'number of updates', 'Divide 24 by the batch size and round up.'],
+  tol: [0.5, 0.5, 1.5], focusKey: f => f,
+  compare(out) {
+    const L = out.trim().split('\n'), v = L[NU].split('loss ').pop(), bad = [];
+    for (const [k, id] of Object.entries({ formula: 'mathz', table: 'tblz', bridge: 'bridgez', 'read-out': 'roS' })) { const t = document.getElementById(id).textContent.replace('−', '-'); if (t !== '?' && t !== v) bad.push(`${k} shows ${t}, Python says ${v}`); }
+    return bad;
+  },
+});
+mk(box1, 's-w0', 'start w', -0.6, 1.4, 0.1, 'w0', true);
+mk(box1, 's-b0', 'start b', -0.5, 2.3, 0.1, 'b0', true);
+mk(box1, 's-lr', 'η', 0.01, 0.1, 0.01, 'lr');
+mk(box1, 's-B', 'batch size B', 1, 24, 1, 'B');
+sliders.push(GA.slider({ box: box2, id: 's-Bi-2', label: 'batch size (1, 2, 3, 4, 6, 8, 12, 24)', min: 0, max: 7, step: 1, get: () => S2.i, set: v => { S2.i = v; renderNoise(); } }));
+mk(box2, 's-w0-2', 'start w', -0.6, 1.4, 0.1, 'w0', true);
+K.nudge(() => {
+  const R = compute(), k = Math.max(1, kNow()), idx = R.sg.bs[k - 1], [w, b] = R.sg.pts[k - 1];
+  const bl = (ww, ii) => mean(ii.map(i => { const e = Y[i] - (ww * X[i] + b); return e * e; }));
+  const rb = (bl(w + 0.01, idx) - bl(w, idx)) / 0.01, rf = (loss(w + 0.01, b) - loss(w, b)) / 0.01;
+  return `<div class="nrow"><span>batch of ${idx.length}: change ÷ 0.01</span><b>${show(rb, 4)}</b></div>
+    <div class="nrow"><span>all 24 rows: change ÷ 0.01</span><b>${show(rf, 4)}</b></div>
+    <div class="nrow hl"><span>difference (the noise)</span><b>${show(rb - rf, 4)}</b></div>
+    <p>Both ratios measure the <b>derivative</b> ∂L/∂w at the same point, one from ${idx.length} rows and one from all of them. The batch version is what this step actually used. Try another step with ‹ ›: the difference changes sign from batch to batch.</p>`;
+});
+K.breakIt('brkOne', () => { S.B = 1; }, (A, B) =>
+  `<b>B = 1.</b> Every step uses a single row, so the direction swings wildly with each point. After 12 steps the loss is ${d4(B.sg.L[NU])}, using only 12 rows in total against green's 288.`);
+K.breakIt('brkSort', () => { S.sorted = true; }, (A, B) =>
+  `<b>No shuffling: rows taken in x order.</b> The first batches are all small x, so they mostly push b, the later ones push w. The path lurches instead of wobbling around the true direction. After 12 steps: ${d4(B.sg.L[NU])}, against ${d4(A.sg.L[NU])} with shuffling.`);
+K.breakIt('brkFast', () => { S.B = 1; S.lr = 0.1; }, (A, B) =>
+  `<b>B = 1 and η = 0.1.</b> Big steps on one-row gradients: each row yanks the line towards itself. The loss after 12 steps is ${d4(B.sg.L[NU])}, and it jumps around step to step. Small batches need smaller learning rates.`);
+
+K.start();
+</script>
+</body>
+</html>
