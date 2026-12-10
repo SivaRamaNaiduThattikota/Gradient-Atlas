@@ -1,0 +1,661 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>7.3 Training a tiny CNN in NumPy · Gradient Atlas</title>
+<meta name="description" content="Train a small convolutional network on the digits in NumPy and race it against the 3.7 MLP: fewer weights, nearly the same accuracy, and much better on shifted digits.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <a class="brand" href="../index.html">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 5 Q13 34 24 5" fill="none" stroke="#ffc53d" stroke-width="2.2" stroke-linecap="round"/><circle cx="13" cy="15.6" r="3.4" fill="#edeef0"/></svg>
+    Gradient <em>Atlas</em>
+  </a>
+  <a class="crumb" href="../index.html#map">All lessons ›</a>
+</header>
+
+<section class="hero">
+  <div class="kicker">Part 7 · Capstone: CNN and attention</div>
+  <h1>Training a tiny <em>CNN</em> in NumPy</h1>
+  <p class="lede">Put 7.1 and 7.2 together and train them: a few 3 × 3 filters, max pooling and one dense layer with softmax, learned by gradient descent on the same 200 digits as the 3.7 MLP. Then race the two. The honest result on these tiny, centred digits: the CNN gets close to the MLP with a third of the weights, and when the digits move by one pixel, it holds up far better. Draw your own digit and watch the learned filters light up while both networks guess.</p>
+  <div class="meta">
+    <div><b>Time</b><span>35 min</span></div>
+    <div><b>Level</b><span>After 7.2</span></div>
+    <div class="wide"><b>You will be able to</b><span>write a CNN's forward and backward pass with im2col, train it, compare it fairly with an MLP, and explain what weight sharing buys</span></div>
+  </div>
+</section>
+
+<h2>1 · <em>Definition</em></h2>
+<div class="card defn">
+  <p>The CNN here is conv (C filters of 3 × 3) → ReLU → max pool 2 × 2 → flatten → dense to 10 → softmax, trained with cross-entropy (5.4). It has 10·C weights in the filters and biases and 9C·10 + 10 in the dense layer: <b>100C + 10</b> in all.</p>
+  <p><b>im2col</b> makes the convolution one matrix product: cut every image into its 36 patches of 9 pixels, an array of shape (images, 36, 9), and multiply by the filters as a (9, C) matrix. The backward pass then follows the chain rule through the dense layer, the pooling (gradient only to each block's maximum, 7.2), ReLU and the filters.</p>
+  <p class="muted"><code>Z1 = patches @ Wcᵀ + bc      gWc = dZ1ᵀ @ patches      weights: 100C + 10 against the MLP's 1,210</code></p>
+</div>
+
+<h2>2 · Prerequisite <em>check</em></h2>
+<details><summary>From 7.2: what is the flat length after 4 filters, a 6 × 6 map and 2 × 2 pooling?</summary><div class="ans">4 × 3 × 3 = 36. The dense layer maps those 36 numbers to 10 scores.</div></details>
+<details><summary>From 2.8: in a layer Z = X @ Wᵀ, what is the gradient of W?</summary><div class="ans">dZᵀ @ X: the gradients of the outputs times the inputs, added over every row. For the conv layer the "rows" are every patch of every image, 200 × 36 of them.</div></details>
+
+<h2>3 · Every <em>symbol</em>, from scratch</h2>
+<div class="symbols">
+  <div class="sym"><div class="glyph">patches</div><div><h3>im2col</h3><div class="say">say "im to col"</div><p class="muted" style="margin:4px 0 0">Every 3 × 3 window as a row of 9: shape (200, 36, 9).</p><div class="bi">unpivot the windows</div></div></div>
+  <div class="sym"><div class="glyph">Wc</div><div><h3>Filters</h3><div class="say">say "W conv"</div><p class="muted" style="margin:4px 0 0">C filters of 9 weights, learned instead of chosen.</p><div class="bi">learned templates</div></div></div>
+  <div class="sym"><div class="glyph">mask</div><div><h3>Pooling's gradient</h3><div class="say">say "the max mask"</div><p class="muted" style="margin:4px 0 0">1 where a cell was its block's maximum, else 0.</p><div class="bi">a flag on the winners</div></div></div>
+  <div class="sym"><div class="glyph">100C+10</div><div><h3>Weights</h3><div class="say">say "parameter count"</div><p class="muted" style="margin:4px 0 0">410 for C = 4. The MLP has 1,210.</p><div class="bi">model size</div></div></div>
+  <div class="sym"><div class="glyph">shift</div><div><h3>Shift test</h3><div class="say">say "shift test"</div><p class="muted" style="margin:4px 0 0">Move every validation digit right by a pixel and measure again.</p><div class="bi">a stress test</div></div></div>
+  <div class="sym"><div class="glyph">dead</div><div><h3>Dead filter</h3><div class="say">say "dead ReLU"</div><p class="muted" style="margin:4px 0 0">A filter whose ReLU outputs only 0 gets no gradient and never learns.</p><div class="bi">a column that is always blank</div></div></div>
+</div>
+
+<h2>4 · The <em>lab</em></h2>
+<p class="muted">Both networks are trained on the same 200 digits with the same learning rate and number of epochs. Left: a validation digit you can <b>draw on</b>, the CNN's learned filters with their feature maps and pooled maps, and both networks' probabilities for it. Right: validation accuracy over the epochs, CNN against MLP. Press › to follow one digit through the CNN.</p>
+
+<div class="lab lab2">
+  <div class="left card">
+    <p class="sentence" id="sentence" aria-live="polite"></p>
+    <div class="stage"><svg class="plot plane viz big" id="viz" style="--voff:480px;--vasp:2.05" viewBox="0 0 820 400" role="img" aria-label="A digit, the CNN's learned filters and feature maps, both networks' probabilities, and their validation accuracy over training"></svg></div>
+    <div class="lossro mini">
+      <div class="mae"><span>CNN weights</span><b id="ro1"></b></div>
+      <div class="mae"><span>MLP accuracy</span><b id="ro2"></b></div>
+      <div class="mse"><span>CNN accuracy</span><b id="ro3"></b><i id="ro3G"></i></div>
+    </div>
+    <div class="ctrl" style="margin-top:12px">
+      <button class="primary" id="play">Play</button>
+      <button id="prev" aria-label="Previous step">‹</button>
+      <button id="next" aria-label="Next step">›</button>
+      <button id="reset" class="ghost" aria-label="Reset to the starting values">↺ Reset</button>
+      <div class="dots" id="dots"></div>
+    </div>
+    <div class="sliders four" id="sliders" style="margin-top:12px"></div>
+  </div>
+
+  <div class="right"><div class="rin">
+    <div class="math" id="math" aria-label="Weights and accuracy of both networks with the current settings"></div>
+    <div class="stepcard" id="stepCard" aria-live="polite"><div class="sc-h" id="stepHead"></div><div class="sc-b" id="stepBody"></div></div>
+    <details class="allsteps" id="allSteps"><summary>All 8 steps</summary><ol class="steps" id="steps" aria-label="Every step and what it gives"></ol></details>
+    <div class="tools">
+      <div class="tabs" role="tablist">
+        <button role="tab" class="tab-b" data-tab="t-pred" aria-selected="true">Predict</button>
+        <button role="tab" class="tab-b" data-tab="t-nudge" aria-selected="false">Nudge</button>
+        <button role="tab" class="tab-b" data-tab="t-break" aria-selected="false">Break it</button>
+        <button class="i-btn" data-note="n-tools" aria-label="What these tools are for">i</button>
+      </div>
+      <div class="i-note" id="n-tools" hidden>
+        <span class="t">How to use the lab</span>
+        <ul>
+          <li><b>Predict, then reveal:</b> press "Hide the result and guess", estimate the CNN's validation accuracy, then press Reveal.</li>
+          <li><b>Tap to follow:</b> tap a filter in the math or the table to light up its feature map and pooled map.</li>
+          <li><b>Nudge:</b> add 0.1 to the learning rate and see how the CNN's final loss responds.</li>
+          <li><b>Break it:</b> "One filter", "Untrained" and "Tiny steps" each take something away from the CNN. Undo restores your values.</li>
+          <li><b>Ghost trail:</b> after a change, "was …" shows the CNN's old accuracy.</li>
+        </ul>
+      </div>
+      <div class="tab-p" id="t-pred" role="tabpanel">
+        <p class="muted">Set the filters, learning rate and epochs, then hide the result and guess the CNN's validation accuracy.</p>
+        <div class="tool-row" id="predIdle"><button class="ghost" id="predStart">Hide the result and guess</button></div>
+        <div class="tool-row" id="predAsk" hidden>
+          <label for="guess" class="muted">CNN accuracy</label>
+          <input class="numin wide" id="guess" type="number" step="0.01" placeholder="0.00">
+          <button class="primary" id="predReveal">Reveal</button>
+        </div>
+        <p class="live" id="predOut" aria-live="polite"></p>
+      </div>
+      <div class="tab-p" id="t-nudge" role="tabpanel" hidden>
+        <p class="muted">Add 0.1 to the learning rate and measure the change in the CNN's final loss.</p>
+        <div class="tool-row"><button class="primary" id="nudgeGo">Nudge η +0.1</button><button class="ghost" id="nudgeUndo" hidden>↺ Undo nudge</button></div>
+        <div class="nudge-out" id="nudgeOut" aria-live="polite"></div>
+      </div>
+      <div class="tab-p" id="t-break" role="tabpanel" hidden>
+        <p class="muted">Take something away from the CNN.</p>
+        <div class="tool-row">
+          <button class="ghost brk" id="brkOne">One filter</button>
+          <button class="ghost brk" id="brkZero">Untrained</button>
+          <button class="ghost brk" id="brkTiny">Tiny steps</button>
+          <button class="ghost" id="brkUndo" hidden>Undo</button>
+        </div>
+        <p class="live" id="brkOut" aria-live="polite"></p>
+      </div>
+    </div>
+    <div class="editor" id="editor">
+      <div class="bar"><span class="tab">cnn.py</span><span class="sp"></span><button id="edit">Edit</button><button class="i-btn" data-note="n-code" aria-label="About this code">i</button></div>
+      <div class="i-note" id="n-code" hidden>
+        <span class="t">Reading this code</span>
+        <ul>
+          <li><b>patches</b> is im2col: every 3 × 3 window of every image as a row of 9, so the convolution is one matmul.</li>
+          <li><b>M.max(axis=(2, 4))</b> is 2 × 2 max pooling, as in 7.2, and <b>mask</b> marks which cell won each block, for the backward pass.</li>
+          <li>The backward pass goes dense layer → unpool (only to the winners) → ReLU → filters. <b>gWc = dZ1.T @ patches</b> adds up the filter gradient over all 7,200 patches.</li>
+          <li>The MLP is 3.7's, trained with the same learning rate and epochs, for the race.</li>
+          <li><b>d</b> is the digit you see in the lab, including your drawing.</li>
+        </ul>
+      </div>
+      <pre id="code"></pre>
+      <textarea id="area" hidden spellcheck="false" autocapitalize="off" aria-label="Edit the Python code"></textarea>
+    </div>
+    <div class="term">
+      <div class="bar"><span>Terminal</span><span class="sp"></span><button id="runpy">Run in real Python</button><button class="i-btn" data-note="n-py" aria-label="How the real Python works">i</button></div>
+      <div class="i-note" id="n-py" hidden>
+        <span class="t">How "Run in real Python" works</span>
+        <ul>
+          <li><b>Pyodide is Python compiled to WebAssembly</b>, running inside the page with NumPy. It trains both networks again.</li>
+          <li><b>It runs the exact code in the editor</b> and compares the output with the terminal line by line.</li>
+        </ul>
+        <p><b>Checked before publishing too:</b> the build runs this code for the starting values and 30 random slider states.</p>
+      </div>
+      <pre id="term"></pre>
+      <div class="check" id="check">Numbers above are computed live. Press "Run in real Python" to check them yourself.</div>
+    </div>
+    <div class="card">
+      <h3 style="display:flex;justify-content:space-between;align-items:center">The learned filters <button class="i-btn" data-note="n-tbl" aria-label="About the table">i</button></h3>
+      <div class="i-note" id="n-tbl" hidden>
+        <span class="t">Why a table?</span>
+        <p>One row per learned filter: its bias, how many of the 7,200 training patches it fires on, and its strongest response to your digit. A filter that fires on no patch at all is dead.</p>
+      </div>
+      <div class="tblwrap"><table id="tbl"></table></div>
+    </div>
+  </div></div>
+</div>
+
+<h2>5 · See the math: the shift <em>test</em></h2>
+<p>Take every validation digit and move it right by 0, 1 or 2 pixels, then ask both trained networks again. The MLP learned one weight per pixel, so a moved stroke lands on weights that never saw it. The CNN's filters slide, so a moved stroke still triggers them, and pooling absorbs part of the move, but only about one pixel's worth: this CNN has a single conv layer and one 2 × 2 pooling. Play steps through the shifts.</p>
+<div class="card slope">
+  <p class="sentence" id="sSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="shift" viewBox="0 0 400 300" role="img" aria-label="Validation accuracy of the CNN and the MLP on digits shifted by 0, 1 and 2 pixels"></svg>
+  <div class="sliders two" id="sliders2"></div>
+  <div class="vplay-row"><button class="primary vplay" id="sPlay">▶ Play: shift the digits</button><button class="vstep" data-for="sPlay" data-dir="-1" aria-label="Step back">‹</button><button class="vstep" data-for="sPlay" data-dir="1" aria-label="Step forward">›</button><button class="ghost reset2" aria-label="Reset to the starting values">↺ Reset</button></div>
+  <div style="margin-top:12px"><button class="i-btn" data-note="n-shift" aria-label="Why the MLP wins unshifted">i</button> <span class="muted" style="font-size:calc(14px * var(--ts))">Then why does the MLP win on the normal digits?</span></div>
+  <div class="i-note" id="n-shift" hidden>
+    <span class="t">Tiny, centred images</span>
+    <p>These digits are only 8 × 8 and always centred, so "which pixel is bright" is already a strong clue, and the MLP has three times as many weights to use it. This CNN is also very small: one conv layer, a handful of filters. On bigger images with objects anywhere in the frame, the CNN's built-in assumptions win clearly, which is why vision models were convolutional for a decade.</p>
+  </div>
+</div>
+
+<h2>6 · Theory, in <em>depth</em></h2>
+<p class="muted">Open any card for the full story. Every number in them is computed from your sliders.</p>
+<div class="th-bar"><button class="ghost xall" data-scope="th73">Expand all</button></div>
+<div class="theory" id="th73">
+<details class="th"><summary><b>im2col: a convolution as one matmul</b><span>How libraries do it</span></summary>
+<div class="thb">
+<p>Copying every 3 × 3 window into a row turns 200 images into 7,200 rows of 9, and the convolution of all of them with all C filters into one (7,200 × 9) @ (9 × C) product. It costs memory (each pixel is copied up to 9 times) but lets the fast matrix code of 4.4 do the work. Real libraries use this or cleverer variants of it.</p>
+</div></details>
+<details class="th"><summary><b>The backward pass</b><span>Four steps back</span></summary>
+<div class="thb">
+<ol class="tight">
+  <li>Dense layer: dZ = (P − Y)/200, gW2 = dZᵀ F, and the gradient of the flat vector dF = dZ W2 (5.4, 2.8).</li>
+  <li>Unpool: each block's gradient goes only to the cell that was its maximum.</li>
+  <li>ReLU: zero where the conv output was not positive.</li>
+  <li>Filters: gWc = dZ1ᵀ @ patches, summed over every patch of every image, because the same 9 weights were used at every position.</li>
+</ol>
+</div></details>
+<details class="th"><summary><b>A fair race</b><span>Same data, same steps</span></summary>
+<div class="thb">
+<p>Both networks see the same 200 training digits, start from seeded random weights, and take the same number of full-batch steps with the same learning rate. The CNN has <span class="mono" id="th-w"></span> weights, the MLP 1,210. After <span class="mono" id="th-ep"></span> epochs: CNN <span class="mono" id="th-cnn"></span>, MLP <span class="mono" id="th-mlp"></span>.</p>
+</div></details>
+<details class="th"><summary><b>What the filters learn</b><span>Edges again</span></summary>
+<div class="thb">
+<p>Nobody told the filters to look for edges, yet after training most of them have a bright side and a dark side, like the hand-made filters of 7.1. Gradient descent found that edge detectors are the most useful small patterns for telling digits apart. Bigger networks stack such layers, and later filters combine edges into curves and loops.</p>
+</div></details>
+<details class="th"><summary><b>Dead filters</b><span>Why one filter fails here</span></summary>
+<div class="thb">
+<p>If a filter's output is never positive on any training patch, ReLU outputs 0 everywhere, its gradient is 0 everywhere, and it never changes: a dead filter. With several filters, some start alive and the network learns. With one filter that starts dead, the whole CNN outputs a constant and stays at chance, 0.1. Better initialisation, a small positive bias or a leaky ReLU avoid it (3.4).</p>
+</div></details>
+<details class="th"><summary><b>Why shifts hurt the MLP</b><span>No weight sharing</span></summary>
+<div class="thb">
+<p>Each MLP weight belongs to one pixel. Move the digit one pixel right and every stroke lands on weights that learned something else. The CNN uses the same filter everywhere, so its feature maps simply move with the digit, and max pooling forgives part of the move. On the shift test with 1 pixel: CNN <span class="mono" id="th-s1c"></span>, MLP <span class="mono" id="th-s1m"></span>.</p>
+</div></details>
+</div>
+
+<h2>7 · Step by step, in <em>words</em></h2>
+<ol id="walk" class="walk"></ol>
+
+<h2>8 · The Power BI / SQL <em>bridge</em></h2>
+<p>Comparing two models fairly is an A/B test: same data, same budget, one table of results per condition, including the stress test. In a report it is a small matrix of model × test set.</p>
+<div class="bridge">
+  <pre><span class="c">-- SQL: the comparison table</span>
+SELECT model, weights, test_set, AVG(correct) AS accuracy
+FROM predictions
+GROUP BY model, weights, test_set
+ORDER BY test_set, model;      <span class="c">-- CNN on shifted digits here: <span id="sqls"></span></span></pre>
+  <pre><span class="c">-- DAX: accuracy per model and test set</span>
+Accuracy = DIVIDE ( CALCULATE ( COUNTROWS ( Preds ), Preds[predicted] = Preds[actual] ), COUNTROWS ( Preds ) )</pre>
+</div>
+<p class="muted" style="margin-top:10px">The CNN's validation accuracy is <b class="mono" id="bridgez"></b>, the same as the terminal.</p>
+
+<h2>9 · Common <em>mistakes</em></h2>
+<ul class="tight">
+  <li><b>Comparing models trained with different budgets</b> (epochs, learning rate, data) and crediting the architecture.</li>
+  <li><b>Testing only on data that looks like the training data.</b> Stress tests like the shift test reveal what a model really learned.</li>
+  <li><b>Ignoring dead filters</b>: check how many units ever fire.</li>
+</ul>
+
+<h2>10 · Where this shows up in <em>ML</em></h2>
+<ul class="tight">
+  <li><b>Data augmentation</b> (random shifts, crops, flips) trains MLPs and CNNs alike to cope with moved inputs.</li>
+  <li><b>Model selection</b> weighs accuracy against size: 410 weights against 1,210 matters on phones and microcontrollers.</li>
+  <li><b>Robustness testing</b> of production models uses exactly this kind of controlled perturbation.</li>
+</ul>
+
+<h2>11 · Practice <em>problems</em></h2>
+<div id="probs"></div>
+
+<h2>12 · Interview <em>questions</em></h2>
+<details><summary>How does backpropagation work through a max-pooling layer and a convolution?</summary><div class="ans">Max pooling has no weights: in the forward pass you remember which cell was the maximum of each block, and in the backward pass the block's gradient goes entirely to that cell and 0 to the others. For the convolution, each output is a dot product of a patch and the filter, so the filter's gradient is the sum, over every output position of every example, of that output's gradient times its patch: with im2col it is dZᵀ @ patches. The gradient with respect to the input (for earlier layers) is a "full" convolution of the output gradient with the flipped filter.</div></details>
+<details><summary>A small CNN gets lower accuracy than an MLP on your dataset. What could explain it, and what would you check?</summary><div class="ans">The data may not need the CNN's assumptions: tiny, centred, aligned inputs let an MLP use pixel positions directly, and the MLP may simply have more parameters. The CNN may be too small or badly configured: too few filters, dead ReLUs, too much pooling, or a learning rate that suits the MLP but not the CNN. Check the training curves of both, count dead filters, try more filters or a second conv layer, and test robustness, for example with shifted or augmented inputs, where the CNN usually wins.</div></details>
+
+<h2>13 · <em>Recap</em></h2>
+<ul class="tight">
+  <li>A CNN is conv, ReLU, pool, flatten, dense: im2col makes the conv a matmul, and its gradient sums over every patch.</li>
+  <li>On tiny centred digits it nearly matches the MLP with a third of the weights, and copes better with a one-pixel shift. Two pixels defeat both.</li>
+  <li>Filters learn edge detectors by themselves. Next: from images to words, with embeddings.</li>
+</ul>
+
+<nav class="lnav" id="lnav" aria-label="Lesson navigation"></nav>
+</div>
+
+<script src="../roadmap.js"></script>
+<script src="../assets/lab.js"></script>
+<script>
+const PX = "aafnjbaaaanpkpfaadpcaliaaemaaiiaafiaajiaaelabmhaacofkmaaaagnkaaaaaamnfaaaaalqjaaaadpqgaaahpqqcaaaabqqdaaaabqqgaaaabqqgaaaaalqkaaaaaepmaaaadqpoaaaainiqaaaabgplaaabinpbaaajqqfaaaadnqqlfaaaadlqjaaahpnbaaaingpeaaacbnnaaaaacplbaaaaabmmbaaaaabkiaaaiefojaaahnnjaaaaablaaaaaahiaaaaabngccaaahpajiaafqkaqgaaepqnqbaaaadpkaaaaacqeaaaamkaaaaaaoqqoaaaanqpkbaaalqqhaaaaaehqhaaaaaeqjaaafemqeaaajqqkaaaaamnaaaaafqiaaaaanqdaaaaaonaaaaaapmhcaaaanqnqdaaahqlpiaaabjpldaaahinqpbaahhelmaaaaainbaaeiippgaaclppeaaaaaqfaaaaajpbaaaaanfaaaaaajoibaaaamoomaaaajkapeaaadqmocaaaeqqcaaadqikncaabpbdqiaaalqplbaaalmaaaaacqqqnaaadqmkoaaabqbmpaaaanqjpcaaaadajlaaaaajpeaaajmndaaaabjplaaaalqiogaacqkajjaabqeaiiaaeqeaiiaabqfbldaaammkkaaaabkndaaaaaaonbaaaafqqcaaaaoqmaaabkqqmaaadmoqjaaaaafqpaaaaaeqoaaaaabnqbaaafmbaaaaapohaaaaanbmaaaackaoaaaaacaqbaaaaagpaaaaajqpjicaadlinmeacjpojdaaenijqiaaaagopdaaaalocaaaaacplaaaaaacpeaabfgnqgaacmmnlaaaaaipbaaaabonbbaaakpdplaahqhbqiaajqnoqfaabkpqoaaaaabqkaaaaakpeaaafmnqqcaalqpieaaaiolbaaaaiqqoaaaabggqaaaaaafqdaaabfpnaaaaepqcaaaaaaipbaaaaamoaaaaadqhaaaaagqcaaaaahqqnfaaapqjjoaaadojcqcaaahpqlaaabipkaaadnpooaaafkakmaaaadfpkcaaaqqqqmaabimoidaaaaknaaaaaaljaaaaakhnjaaaajkmpcaaaelklaaaabqkbaaaamneaaaaambmaaaabkcoaaaaalofaaaaagoeaaaaalqkaaaaaioqcaaaabmmlaaaaaaaldaaaaaaflaaabeehqcaahqqnlbaadnlhaaaalqqqcaaeqjbocaaeqaaqcaaaqbamiaaapjangaaajojobaaacmneaaaaacqqcaaaaeqqcaabemqmaaahqqqmaaaadkqoaaaaaiqmaaaaagqqcaaaacmpeaaaiqfaaaabnlqaaaaakandaaaadbqbaaaaajmaaaaadpfaaaaaopiidaaahmmmnbabimpoeaadliimmaaaaacnhaaaacpmbaaaaanfaaaaaajnaaaahiopaaaaoplcaaaaaamcaaaaagobaaaaeqhiaaaanjaqgaagqklqaaaafknqaaaaaagqaaaaaamiaaaamiihaaadqqlhaaacobaaaaafofaaaaacpqjaaaaaacqcaaaaeiqeaaaalojaaaaabnodaaaaiqncaaacqqdaaaadqmbaaaafqofaaaadqqqqgaaboqqqmaaadmpohaaaaioocaaaagkplaaaaaaokaacilmqiaaiqqqqhaaaaalpbaaaajqhaaaaamnbaaaakleaaaaakpnnbaaailaoeaaaanpnaaablqqaaaabpdjkaaaaogpkaaaaiohbaaaajnhaaaaamqqcaaaamnqgaaaagqqoaaaaaacqdaaaaaajkaaadhmoqcaahmmmlaaakoldaaaeqngobaaeqcalhaaiqaakfaaiqaaoeaaiqabqbaaeqblpaaaalqmdaaaacniaaaaagqqgaaaafpnlaaaaahqpaaaaaaaodaaaaaahlaaaadeeqcaacpnoncacnqqqlaafqkfebaagqhdaaaajqqqgaaadielpaaaaabmpaaaaenqgaaacqpiaaaagnfiibaaiqqqqgaagqjgeaaagqqpfaaaaefpmaaaaadqjaaabinpdaaaeqpdaaaaaafocaaaabnlaaaaafqcaaaaagpfaaaabpqplbaacnobmjaaaeqhnjaaaafqpdaadpiigaaaeqqqncaadqjcaaaacqqpdaaaahgmjaaaaabokaaaafopcaaabpobaaaaagokcaaaappnpdaacqkanjaabqfamfaaaqdangaabpfgnbaaaqlokaaaahqlbaaaankbaaaafqohaaaaeqioaaaacoqqgaaaabejnbaaaaaangaaafifjoaaannpqnaaahhnqeaaanngmhaaakeklbaaaiqkaaaadoqaaaaaiilfaaaaekjiaaaablqgaaaabjqnhaaahoekmaaagpjqlaaaajlhoaaaaaaapcaaaaaalgaadnifofaaajonkbaaalkmeaaaamnjqbaaahnlqaaaabqoeaaaakqnaaaaaohmhaaaeoemnaaablomeaaaaajpbaaaaeqmaaaaapocldaaeqjeqkaajqlnqcaaajqqoaaaaaiqgaaaaajqcaaaaaamfaaaaacqmaaaabmqlaaacmqqkaaaglfpgaaaaabqjaaaaacqlaaaaadqiaaaaajpmaaaaehhoaaaaaaandaaejiknbaaeqpqqgaaaaaodaaaaajmaaaaaalhaaaaajqqqfaabokiqiaaaaahqdaadilpqlaaiqqpldaaacqhaaaaaiqbaaaaankaaaaaajqngaaaagfqqaaaaaipfaaaaafodaaaaaajpcaaaaaalmaaaeilpmaaalomiaaabpeaaaaacqqqocaagqliidaafqlfaaaaaloobaaaaafqhaaaagqqeaaaaooeaaaaaabljaaaaahqnaaaaeoqjaaakqlqiaaaaadqgaaaaadqiaaaaafqkaaaaacogaaaacpndaaaakplpaaadqgakaaaeqiadiaaiodaeiaadpbadhaaaolgofaaaempgaaaabpnbaaaahqoiaaaimjcncaahjbaggaafjaadjaaapcaimaaajpnqgaaaanoiaaaaafomcaaahpioeaaagcdnbaaaabneaaaabljaaaaiqnaaaaafoqlcaaaaagmndaaaadpkbaaaalkqeaaaambpgaaaadepeaaaagpgaaaepqjaaaaanqpjdaaaaejohaaadmqqgaaaklhqlaaaaacokaaflijqdaajqqqqjaabejqgaaaaaloaaaaaeqfaaaaaeiqfaaaajqilaaaafkancaaaanepcaaaajqiaaaaipofaaaaqfoeaaaagqmbaaaaaboodaaaaklniaaaahaniaaaaahpbaaeimpeaaagqqgaaaaacmmecaaaabnqfaaacopfaaaakqqpbaadqkkqeaafqaaogaafqgamhaabpnengaaalqqpaaaaclneaaaaaamnbaaaaiqpcaaakqqmaaaeqqqnaaaeheqgaaaaabqiaaaaabqiaaaaaammaaaaabjlaaaaanqqaaaaamhoaaaaaaohaaaafmmaaaahqqgaaaaejnqleaaaaajndaaaaknbaaablmhaaaacqmaaaaaeqlaaaaaeqpieaaaeqqnqgaaahqhnoaaaahppfaabkplbaaadiilmaaaaafopbaaaalpcaaaaaepcaaaaaamkaaaadekqbaaanqpkaaaakpoeaaaaegnqcaaaadqjaaaaabqgaaaaaakmaaaaaabqeaabjfgqhaaaomplcaaagnqgaaadqopqbaaafaiqcaaaaaiqdaadpqqqjaafnoqldaaaampbaaaaeqhaaaaaoqogaaaahkqqdaaaafqqbaaaacqiaaaaaamnbaaaaaeqhaaafjoqhaaanqqkbaadqqohbaabjjpqeaaaahqmbaaaajqcaaaaadphaaaaaajpaaabkkqqdaacnqmfaaaaagqeaaaabnpbaaablqfaaaaiqkakgaamqijqmaacpqqqhaaaaeqlaaaaahqdaaaaajkaaaaahqhaaaaannbaaaaaphaaaaaeqpmhaaacqmelkaaaiofjoaaaagmojaaaaklaaaaajqgaaaaapnaaaaaaokaaaaabpmicaaaamqqqkbaahqmmqeaaajpmfaaafoaaaaaamjaaaaaapdaaaaabqaaaaaabqcheaaadqqqqjaaappekqaaaeoqmhaaaajjaaaaadqjaaaadokacaaakqfhpbaaclpqnbaaaahqdaaaaagpaaaaaaeqfaaaagmngaaagqjmqcaahqjpnaaaalpqeaaaaamkaaaaadqeaaaaabqcaaaaaglaaaaaaaaohaaaaanqjaaaakqqhaaahqiqcaaabfgqgaaaaaeqgaaaaacqgaaaaaamlaaabnpmmfaaeqiigaaahnaaaaaaipnphaaabgfimaaaaaamlaaaacnobaaadokbaaaaabnkaaaahqqqhaaaiqnkpaaaiqccpdaafpcamhaabpgcqdaaalpnqaaaabpoiaaabmneaaaaeqqqdaaaeqqqkaaaagqoqaaaaaaaqeaaaaaanhaabcdhokaacmqomdaaannicaaafqqqmaaabpmaaaaaamnhbaaaaiqqmaaaaaejqdaaabfopbaaakqqgaaaaaajnaaaaacqqbaaaafjpaaaaaafoaaaaadphaaahqqlaaaaaloqhdaaaaajpjaadfongaaajqmkmaaagqdmlaaabnkqgaaaakqkaaaabpqkaaaaaqmqaaaaadpqfaaaaaalpeaaaadqqmaaaaioqmaaaafkqgaabhlqnaaajqqobaaadioqjaaaaablqmaaakmkaaaadqqqeaaahpdinaaaimaaobaaimaahiaafnaaeiaaaoiakiaaahmnmeaaaeolaaaadppqjaaainadpbaaimaaigaaimaaiiaafnbaiiaacpompgaaafqpiaaaaabonbaaaabqqdaaflpqqaaaepqqpaaaaaiqhaaaaakqdaaaaaiqgaaaaacnpcaaadoqoaaaannnqcaaabajpaaaajmpqkaaeqqqldaaaejocaaaacpjaaaaaenbaaaaaakpdaaaahqlaaaaanpbaaaaaplaaaaaaqnibaaaapqqpgaaakqoqocaabjpqlaacnpkeaaaafenpcaaaaalqeaaaaaqmaaaaaanlaaaaaainaaabgiomaaacmolbaaabnpcaaaagppjaaaajiknaaaafdmmaaaaadqgaaaafppbaaaagqpmmlaablnqqmaaaabqfaaaaafqlaaaaamqlaaahmqqhaaaeimqeaaaaajqcaaaaakqcaaaaadnfaaaachpnbaaaomjoiaaacaamiaaaaaangaafqqqqfaacfhnocaaaabpfaaaaaljaaaaaajqeaaabjqncaaaoqoiaaabppfqjaaafqqqiaaaacnqbaaaaalnaaaaaalnaaaaaaklaaaaadqkaaaaaiqaaaaaamoaaaaaaoqpgaaaamqmpgaaahqknoaaaajnlgaaanqpeaaaajinqdaaaaanqhaaaabqmaaaaaapkaaaaaaipaaaadgpqhaaapqqlbaaaabmibaaaaeqqbaaabnqlaaablqqmaaacmiqkaaaaaapiaaaaaeqeaaaaadneaaaeoqqmbaacmhoqgaaaafqkaaaaaeqhaaaaaeqgaaaaabplaaabikqkaaafqqpbaaaajnofaaaeqknqaaaanpoqbaaaadhqdaaaaaeqaaaaaabqdaabpfiqcaaahpqjaaaaalqfaaaaakqfaaaaeqqfaaalqqqdaaafioqcaaaaaoqcaaaaalqcaaaaaiqiaaaadmqkaaacommmaaafkaklaaaaabojcaaaiqqqkaaagqnhaaaaaqfaaaaafnaaaaaaalqiaaaagqndaaaaiqiaaaaanqcaaaaapqfaaaacqqqfaaabkqqoaaaaamqpaaabjqpkaaagqihqdaaaloqlbaabnqgaaaaipqdaaaafoklaaaaaphqdaaaalqiaaaaaadobaaaaanmbaaaahqfdaaadplfqcaafqllqgaaagmqndaaaabphaaaaacqhaaacpqqncaabkioqiaaaaaqpbaaaaaqiaaaaaaooaaaaaalqbaaconqqdaacpqofaaaabpnaaaaabqqfaaaahqqaaaaanqnaaaahqqnaaaablqnaaaaacqqaaaaaboqdaaaaacnaaaaaaipaaaaafqfcaaaapmbqeaaeqcjqiaaakoqqeaaaaaniaaaaaangaaaabmfaaaaajqodaaacqolnaaacqkaoeaaeqaameaaeqdalkaaanmiogaaadkqmbaaamqqiaaadqnifaaacqdaaaaaaqnjaaaaakqqhaaaaabknaaaaclqkaaaalqmaaaaenqqmdaadhenqgaaaaipfaaaaamiaaaaaahmaaaaaaemaaaabhmlaaaadpmcaaaaaaioeaaaahqhaaaaaokaaaaabqgaaaaadqqkaaaacqmogaaaamplkaaaaakniaaaajpfaaaaanonhaaaagoknbaaaajmpfaaaaaakkaaaaaahoaaadijppaaafmmjbaaaaflbaaaaaoocaaaafqfaaaaaipcaaaaaknaaaaaaoqqiaaaagqjpgaaaagoqiaaaaagkaaaaaaopaaaaakqqaaaahqqpaaadphpkaaaaaanlaaaaaapjaaaaaaipaaaaclqeaaaamjlpbaaacaeqaaaaacipbaaeqqqphaadgeqdaaaaaglaaaaaamhaaaaapqqmcaacqpmmdaaeqiaaaaaiqmeaaaaamqqaaaaaadqiaaacgjqiaaabpqpdaaaaakpaaaaalpdaaaahpeaaaaamlbdicaaemppqjaaaaiqicaaaakmaaaaaamjaaaaabkjaaaaajpeaaaabqfaaaaaeqbeoeaaeqmoqfaaabhqjaaaaacqeaaaaaknaaaaadlqnaaadppnqaaagicjoaaaaehpofaaeqqqogaabinmaaaaabqeaaaaadpbaaaaacqnbaaaagpqhaaaadgqiaaaaadqgaaaabnnaaaagoqeaaaajqqnkdaaaelpqkaaaejnfaaabqqmlaaaalifqaaaahknkaaaaeqnaaaaanpmaaaaaljofaaaaakqiaaaaaipiaaaadqmqeaaackbqeaaaaaioaaaaajpdaaadqoeaaaaepohbaaaaajmoeaaabkqiaaaalnkqaaaambeqbaaabanhaaaaajmaaaacnpbaaaaepoheaaaablopfaacpqqocaadqojkbaahqgaaaaadopgaaaaabnmaaaaaaiqaaaaajqlaaaadqnbaaaaajmppcaabpolqhaaacacqeaaacekpcaaanqqqjaaanqkbaaaagqbaaaaaljaaaaaaamobaaaajqkfaaaainfoaaaacoqqeaaaaaekkaaaaaaeqaaacgejqaaablqphaaagncaaaaeqqqlaaaamlbgbaaamokcaaaabimmaaaaaajoaaaaejqfaaaajoeaaaaaamnaaaaafqkaaaagqnlmcaamqkpqjaaeoqqmeaaaaonaaaaaaomaaaaaalnaaaaadgofaaaahppnaaaadonmaaaaaqnbaaaacqiaaaaakjoaaaaamepcaaaaepoaaaaafopeaaaaiqqoaaaafqqjaaaaapqbaaaabqnaaaaalpofaaaammipbaaafqqqcaaaaioaaaaafqlaaaabpobgaaahqfdqiaaiqioqcaaagoqlaaaaagqeaaaaakpaaaaamqhaaaacqfmdaaaaogdqcaaacoqmaaaaaakkaaaaaakiaaaaicnhaaaalqqdaaaadmkbaaabqqqkaaafqngqbaafqhandaafqeanhaabqiaohaaanonqdaaacnpgaaaafejkaaaakilqcaaaimoobaaafphaaaaaomaaaaabondaaaaamnfaaaaahqfaaaaablpiaaaamokqfaaaqhnqeaaajpnqeaaaaabpeaaaaaaqeaaiqojqeaaackppcaaahnpfaaaaiqqmaaaahqpdaaaagqfaaaaafqcaaaaaiqgaaaaammnaaaaafnkaaaaacmjaaaaalpmfaaaapfaoaaacpbajhaaekaahiaaamaaikaacpfkqbaaafomeaaaaaafpiaaaacpqjaaadpqqkaahqkiqhaaabaiqeaaaaalqbaaaaajqbaaaaaioaaacpqgaaaafqpoaaaafnkoaaaaaammaaaaabqhaaaaakpcaaaadqkigbaacpqqqhaadqqmmgaaaeefoiaaaaallaaaaaeqdaaaaaamlaaaaaajoaaaadhpeaaadqoeaaaaaadqdaaaaamqcaaaaiqqeaaahqpqmlaaiqqqndaaaahobaaaaagqaaaaaaeoaaaaeqqqkdaamqjimdaakqcaaaaadqmaaaaaahqjaaaaaamqbaaadkppbaaaeqndaaaaacpeaaaaalnaaaaaaqgaaaaadqhaaaaaeqqpfaaaeqfdnhaabojainaaacnqqiaaacppdaaaaioqlaaaaaaloaaaaaalodaaaemqqhaaalqmbaaaabogaaaaaembaaaaafmncaaadqoqnbaaeqjqmbaabjqpbaaabnqqfaaadqfmqaaadphomaaaagqndaaaafpfaaaaamlniaaaaljkqaaaadpqqbaaaaaaogaaaaaaniaaagdaogaaacnqpdaaamjmbaaaaoqqiaaadqjdpcaaeqbaqfaafmaaqfaadobeqeaaapmooaaaahmmcaaaaaahnfaaaaapqiaaabnqqdaaamqqqaaaiqdqnaaacdaqmaaaaaaqnaaaaaaimaaaanoibaaabqqqgaaaadfqiaaaaajqcaaaabqjaaaabqnaaaaafqleeaaabnommaaagqqphaaaclmqqfaaaaaopcaaaabqlaaaaaaooaaaaaafqjaaadhmqhaadqqplbaaaafoaaaaabpnaaaaajqnaaaafqpnaaaaiqqqpjaaaekoifaaaaimaaaaaahkaaaaepqqqeaaeqpjhbaaapobaaaaafqjaaaaaaoqaaaaaajqfaaadknqeaaafqqmaaaaaagobaaaacqkaaaaalpcaaaaannifaaacqomqdaabqlafmaaalpfmmaaaajpogaaadpobaaaanqqgaaaaeeqiaaaaabqkbaaahqqqiaaampqgaaaaaolaaaaaembaaaaadnndaaacommlaaaeqifpdaabnoqhaaaalqnbaaabqmnobaaannjqhaaadnqkbaaagnkeaaaeqpnnaaaeqoqqbaackqqqfaaaaadqfaaaaaaqiaaaaciqiaaahqojbaaacmeaaaabmqqdaaahqgenaaaiqganfaabqfahjaaaqiaimaaanooqkaaaeophaaaaaafodaaaaajqiaaaajqqfaabnpmqbaaemdkpaaaaaalmaaaaaaimaaaaaafneaaagnkdaaafplqlaaacgaqmaaaaaaqmaaaaahqgaaaafpkaaaaalqieaaaaionmeaablmogaaabgeiqhaaaaadqfaaaacojaaaaaeqhaaaaabonaaaaabmoaaafmpjbaaaaadqdaaaaakqlaaaaeqqiaaacomqfaaakqoqqlaafmnqidaaaacpdaaaaaemaaaacoqqnfaahqniibaakpaaaaaakqaaaaaahqgaaaaabmqiaaaabiqkaaaadqpbaaaaaaqhaaaaagqeaaaaalpaaaaaammaaaaaapqqiaaaamqnpiaaamqhnpaaablqpjaaakqobaaaaoqqhaaaabfqhaaaackqlgaahqqpmhaalkpkaaaaagqcaaaaanjaaaaaacnnbaaaaiqoeaaaafqkieaaabqqkcaacpnmaaaafmdpbaaaaodneaaaadpnbaaaafneaaaaapoofaaaamhiqbaaaenqqbaaaaaapcaaaaaaogaaachiqeaaagmnkaaaafokhaaaaqqqqdaadqkcqhaahqdamiaaiqbamiaahqfcqeaacqponaaaahpncaaaacngaaaaaeqpfaaaabpmpaaaaakqqbaaaaacqcaaaaaapfaaaeegqdaaacoqkaaafqqqlbaaeqpkibaaeqmaaaaabnqfaaaaagqnaaaaaakqeaaaaenqcaaacpqjaaaagqqqpkaajqnigfaamqbaaaaakqhaaaaadppdaaaaadqnaaaabfqjaaaajqlaaaaaafnbaaaaamnaaaaaaqiaaaaafqcaaaaaeqipjbaaeqqmplaabpoeolaaafookbaacpqqncaahqniidaaeqeaaaaaaqlaaaaaamqdaaaaacnlaaaadipiaaaacppbaaaaafqpbaaabpjkmaaadqbaqeaagqaalgaadqbaliaaeqedpeaabnnnobaaaenobaaaacnigaaaahooqaaaahjdqeaaafopqeaaaadcnfaaadaamgaabmgalhaaadmqqbaaagpndaaaanopmaaaaolnpfaaajqpiaaacqqqcaaaiqcokaaafqjolaaaaioncaaaagpgaaaaaolneaaaalhhnaaaafqqqbaaaaaaohaaaaaaknaaaclalmaaafqojeaaacneaaaaaiolaaaaakgofcaaacomoaaaabpncaaaalnobaaaanikeaaaaclqhaaaaainaaaaabqqaaaaahqqaaaabpqqaaaagqpqjcaagpqqqlaaaalqaaaaaakoaaaaaaaoqhaaaafqqiaaabmqqiaafoqqqfaabehqqiaaaacqqhaaaacqqdaaaaaqqaaaahqqqnaaaijippaaaaaeqhaaaeimqfaadqqqohaaadiqdaaaaapnaaaaahqdaaaaabikplaacopnqhaaagagocaaaadlmcaaacqqpiaaadnpcaaaaankaaaaabqfaaaabkqqlaaafkimqeaaaabkoaaaaagqeaaaaahqfaaaaabmqeaaacejqeaabpoleaaahqqqlcaafqmigbaajqbaaaaacqpdaaaaafqobaaaaacqkaaabhnqdaaaepqgaaaaaaamlbaaaabqqhaaaboqqhaaboqoqiaafmdiqhaaaaaiqeaaaaaiqbaaaaalmaaaagppdaaadqoonaaagpcbofaaiocajiaaiqeaiiaafqgaljaabqqoqjaaafopkbaaaakpbaaaafqqkaaaaoggpaaaeqeapdaafpfalfaaamlanfaaaiqqqdaaabiniaaaahppeaaaiqqqeaaaipiqeaaaaakpaaaaabpjaaaaagqcaaaaaiqiljaaajqqmdaabmokaaaafqqqeaaaaaeqeaaaaahpbaaaacpjaaaaajpcaaaaaqoiidaaakpnjeaaafqmcaaaaelqkaaaaaaolaaaaceoocaaanqqkeaaadkoaaaaaapfaaaaaglaaaaaafpndaaaampmoaaaammooaaaadqodaaaajopdaaabpfimbaaaqeeqeaaafqqmcaaalmaaaaahqqfaaaafnqiaaaaabqiaaaaahqfaaaaajpbaaaaaqpjhcaaamonmfaaacpnaaaaanqqjaaafqjgqeaafqdbohaagqeaqiaadqmgqmaaaoqqqeaaacnpiaaaaablofaaaajqqfaaakqqqbaafqqqqaaabflqqaaaaafqqaaaaaalqaaaaaalkaaaajqfaaaagqqpaaaahqoqcaaadgmqaaaaaapmaaaaahqgbdaaajqnpiaaahqqibaaaeogaaaaakpcaaaaaqlaaaaaanlaaaaadqmidaaacqoimjaaaqnemmaaagpqmbaaemnngaaagoinqaaaaaalqcaaaaaqpaaaaaamqdaaaaaeqjaaabemqiaacnqmgaaacppgaaaaaknqfaaaaacqjaaaaadqlaaaaaanobaaaaahqfaabegnpbaadpolcaaaappcaaaaaiplaaaaaamoaaaaahmqnjaahqqqkfaabfqoaaaaajpdaaaacqeaaaaabkpqndaafoffpiaaaaacpgaaaaajqaaaaaajqaaaaaaeqgaaacdnmaaaapnhaaaacoqoeaaaelfnmaaaaacphaaaaaeqeaaaaabnnbaaaaacqeaaabdlpcaabmqjcaaaaaalfaaaaaiqcaaaaepqdaaaamgqdaaafpapfdaagqqqleaaaaaoaaaaaaamcaaaaagodaaaacqlaaaaalpcaaaabpncaaaadqqqhaaaeqoinhaaamqfmkaaaaionfaaabogaaaaahqbaaaaankaaaaaaohaaaaadqkidaaaaqnmohaaaojelnaaacmqmeaaacolaaaaakqbaaaabqjaaaaaeqfaaaaafqmmlbaaeqokolaacpkgqkaaadpqkbaaaacpeaaaaaipbaaaabomaaaaagqmaaaaanqpecaajqqqqlaadiiqdaaaaadpaaaaagpfaaaabpppdaaacqgloaaaapopqbaaadikqfaaaaadqiaaaaekqiaaahmnmbaaaaalmaaaaadpoaaaaalqlaaaajqqkaaaeqmqmaaadkdqlaaaaaaqoaaaaaallaaacqqqofaajqlgidaajqcaaaaadqnbaaaaaiqmaaaaaamqeaaaablqgaaaeqqiaaaaaeplbaaacooqiaaaipcdnaaaeqaamhaahqaamiaadqgbojaaapqqqcaaaenogaaaakphaaaaeqnllaaakqmpqeaadmmoqeaaaaakqeaaaaajqeaaaeeppaaabmpmdaaaeqqqqfaalqifidaakqcaaaaadqgaaaaaaqjaaaaaamqcaaaaagqlaaaaeqmbaaaaadnmcaaaaonplaaaahaipaaaaaangaaaaadqeaaaaanlaaaaadqmibaaadqliaaaaknaaaaaaoplaaaaamjqicaaafoqlbaaadqkaaaaamlqaaaabqhqfaaaalqnbaaaafolaaaaapqpaaaaakiqbaaaaagoaaaaaamjaaaaabqdaaaaaiqmlaaaahqmhaaaacmmcaaaakqqjaaadqqipdaagqganiaaiqeapiaafqimqgaaapqqpcaaadnmdaaaaaohaaaabjqqdaaaeqillaaadqheqeaaiqeaqiaafqkanlaaanqqqjaaackngaaaaaahohaaaadqqjaaagpqqgaafqqqqcaaeiiqqaaaaadqqdaaaabnqaaaaaaipaaaaiqnaaaaahoqeaaaabmqnmbaalqqojaaakqobaaaaaojaaaaadqbaaaaamjaaaaaadodaaaaannaaaaaaqhaaaaafqdaaaaadqhecaaaeqqqqhaabopelpaaafoqmgaacoqmgaaabkioqbaaaaakpcaaaacqmaaaaadqmaaaaaalqcaaahkppcaadnlhcaaaakqjaaaaeqqqaaaacmjpaaaaaallaaaaabqhaaaaajqcaaaaapqifaaaalqqqcaaaaahpbaaaaalqaaaaaaqoaaaaakqpaaaamqqlaaafqgpmaaaabamqaaaaaaepeaaajqdaaaaalqobaaaaalqeaaaaaiqkbaabmqqqjaablqleaaaagqeaaaaallaaaaaapqldaaaaekppdaaaaaoqfaaaafqmaaaaadqlbaaaacnqjaaagpqmdaaapohbaaaaaadpgaaaaalqhaaaajqqeaaakqqqeaaeqhiqeaabeakqcaaaaahqbaaaaadqbaabmmnibaaaijpqcaaaadqkaaaaahqgaaaaafqkaaaaaahqhaaadipncaacoqkbaaaalqiaaaagqlnjaaahqajqaaacpmqqdaaafhhqeaaaaafqfaaadhqlaaaanqlbaaaaaeoofaaaajqqhaaafpqpdaaepqqmaaafqqqmaaaaamqnbaaaaiqqhaaaaeopgaaaepqqfaaagjlqlaaaaadqfaaaadoqkaaahqqldaaaipnaaaaafqhaaaaahocaaaaaaimbaaaabpmbaaaagqdaaaaahqbaaaabqqofaaabmqgojaaacqgkpaaaagqqlaaaakmdaaaaiqpoaaaafqkqbaaafqqkbaabqmqiaaabqdeqeaaamleqjaaackoneaaaahpbaaaaapqbaaaajqqcaaacqqqaaaakqqqqiaaippoifaaaalmaaaaaagpbaaaclqqibaacmjjqkaaaaaeqjaaaacpqaaaaadqoaaaaaanqdaaaelqiaaadpmeaaaaaabqlaaaaabqqeaaaaiqqaaaakqqqbaagqoqpaaabdfqmaaaaaeqmaaaaacpmaaaaacpiaaaaalqeaaaajqqaaaadpqqaaaamqqqogaagmoqmfaaaainaaaaaacobaaaaemkbaaadqnpkaaafqcbodaainaakiaaimaaiiaaioaaliaadqonqcaaaiqnfaaadpnmibaaeqommcaaaqeaaaaaamjaaaaaahqdaaaaaaoiaaaaafpkaaaacpqcaaaaaflqqiaaapoimpaaaaacojaaaaalmbaaaabqfaaaaabojaaaabepjaaaahqlcaaaaaloaaaaakqeaaaabplaaaaadqmicaaahqqmodaaeqiakjaabmpjokaaacknlbaaafphaaaaaoqqfaaaanoopaaaadloqdaaaaagqcaaaaaeqhaaaablqgaaaepqkaaaadpeaaaaamqcaaaabqhbaaaadqbgbaaadpimndaacqcahmaaanjejpaaadnqpfaaaaaknhaaaafqqlaaaeoqqhaadoqqqeaahqqqqeaaacnqqdaaaalqqaaaaacnqbaaajpqfaaaaqqqnaaaaadqlaaaachqnkaacpqqmeaadnqkaaaaahqcaaaaamnaaaaaanqmhaaaeqpmmdaaeqfaaaaadqjaaaaaapqcaaaaaeqoaaaabjoqaaaabnqkaaaaaadnbaaaaaiqdaaaabpqeaaaaiqqbaaacqoqfbaalqqqqkaafilqebaaaacqcaaaaaapjaaaaaiqfaaaabqqfaaaalqqbbaagqqqpjaahpqqkbaaabhqbaaaaabpfaaaahpgaaaaacopcaaaaafqgaaaaafqjcaafoqpleaafhmlaaaaaepbaaaaaklaaaaacpnaaaaamqqdaaaafnqeaaaaaiqeaaaaaiqeaaaaamqaaaaaaqqqogaabqqqmhaaacmmaaaaahqpjbaaagonpdaaabqqeaaaahqoaaaabpjqfaaacnnqkaaaablmfaaacppfaaaafqqlaaaajpqmaaaaaeqgaaaaaiqcaaaabonaaaaaeqooqfaacoqnjbaaaeoqeaaadqqqgaaaiqmqhaaadfmpaaaaaapmaaaaagqcaaaaaiqmfbaaaeqqpeaadlpmhbaaeqnljgaaepaaaaaadqiaaaaaalqiaaaaaanmaaaabhqdaaaafngaaaaaenjidaaafqommgaaiqbaaaaadqlbaaaaaiqjaaaaaakqaaaabbmoaaaaeoodaaaaaaanlaaaaaiqfaaaadpqeaaaaipqkbaaeqoqqlaahqnpodaaaaaqlaaaaaamlaaaadonbaaaajqqjaaaaiqlpbaaacoqpcaaagqqgaaaaplkmaaabqllpaaaafnphaaaacqkbaaaahqqmaaaadqqpaaaacqoaaaaaipqgaaaanijnaaaamkhqaaaadnpkaaaaafqdaaaabpqeaaaakqqbaaadqqpecaakqqqqmaabhongfaaaalmaaaaaaekaaaaahqlbaaabpmmmaaacqcgqcaabqggqgaaahqpqjaaaaaamlaaaddgqfaaaiqogaaaaconaaaaakppiaaacqhepaaaeqeanhaaeqbakiaaeqfbmlaabponqdaaadmnfaaaaampgaaaafqnpaaaacqqmbaaaalqobaaahqpkaaabqicofaaamkemhaaaclqndaaadmfaaaabpoqgaaagqagqgaafqloqeaaaikmqaaaabbhpbaaaikkqcaaacnohaaaafopcaaaanojkaaaapicpdaaalmjocaaahqocaaaanoqeaaadpiokaaaagqqiaaaaelpiaaaanqlnhaadqmaeiaagqfaeiaahjaajhaaekacpcaabqmokaaaaeoobaaaaanpiaaaabqqkaaaabqqiaaaaeqqcaaaalqoaaaacqqkaaaaanqpcaaaabnqeaaaagoiaaaagqkoeaaalfaleaaaegcqcaaaaanhaaaaahoaaaaaamkiieaaahooonaaakqkbaaagogqdaaafefpaaaaaamobaaaaadlpbaaaaaakiaaajiipgaaajppjaa";
+const LAB = "01234567890123456789012345678909556509898417735100227820126337334666491509528200176321746313917684314053696175447282257954884908980123456789012345678901234567890955650989841773510022782012633733466649150952820017632173139176843140536961754472822554884908980123";
+const { py, show, r1, tok: T } = GA;
+const NT = 200, NV = 60;
+const IMG = Array.from({ length: NT + NV }, (_, i) => Array.from({ length: 64 }, (_, j) => (PX.charCodeAt(i * 64 + j) - 97) / 16));
+const LABS = Array.from(LAB, c => +c);
+const START = { lr: 1.0, ep: 60, C: 4, sel: 0, edits: {} };
+const S = { ...START, edits: {} };
+const KEYS = ['lr', 'ep', 'C', 'sel'];
+const CH = ['#ffc53d', '#70b8ff', '#71d083', '#d19dff', '#ff9592', '#f76b15'], CW = '#edeef0', CA = '#ffc53d', CB = '#70b8ff', CR = '#e5484d';
+const d3 = v => show(v, 3), d4 = v => show(v, 4);
+const seqsum = a => {
+  if (a.length < 8) { let r = a[0]; for (let i = 1; i < a.length; i++) r += a[i]; return r; }
+  if (a.length > 128) { let n2 = Math.floor(a.length / 2); n2 -= n2 % 8; return seqsum(a.slice(0, n2)) + seqsum(a.slice(n2)); }
+  const r = a.slice(0, 8), m = a.length - (a.length % 8); let i = 8;
+  for (; i < m; i += 8) for (let j = 0; j < 8; j++) r[j] += a[i + j];
+  let res = ((r[0] + r[1]) + (r[2] + r[3])) + ((r[4] + r[5]) + (r[6] + r[7]));
+  for (; i < a.length; i++) res += a[i];
+  return res;
+};
+const softmax = z => { let mx = z[0]; for (const v of z) if (v > mx) mx = v; const e = z.map(v => Math.exp(v - mx)), s = seqsum(e); return e.map(v => v / s); };
+const argmax = p => { let k = 0; for (let i = 1; i < p.length; i++) if (p[i] > p[k]) k = i; return k; };
+const shiftImg = (im, k) => im.map((_, q) => { const j = q % 8; return j - k >= 0 ? im[q - k] : 0; });
+const patchesOf = im => { const P = []; for (let i = 0; i < 6; i++) for (let j = 0; j < 6; j++) { const r = []; for (let u = 0; u < 3; u++) for (let v = 0; v < 3; v++) r.push(im[(i + u) * 8 + j + v]); P.push(r); } return P; };
+const PT = IMG.slice(0, NT).map(patchesOf);
+const YT = LABS.slice(0, NT), YV = LABS.slice(NT);
+const VSHIFT = [0, 1, 2].map(k => IMG.slice(NT).map(im => patchesOf(shiftImg(im, k))));
+const VSHIFTM = [0, 1, 2].map(k => IMG.slice(NT).map(im => shiftImg(im, k)));
+
+// ---------- the CNN, in numpy's order ----------
+function initCNN(C) {
+  let s = 12345; const rand = () => { s = s * 48271 % 2147483647; return s / 2147483647; };
+  const a1 = Math.sqrt(3 / 9), a2 = Math.sqrt(3 / (9 * C));
+  const Wc = Array.from({ length: C }, () => Array.from({ length: 9 }, () => (2 * rand() - 1) * a1));
+  const W2 = Array.from({ length: 10 }, () => Array.from({ length: 9 * C }, () => (2 * rand() - 1) * a2));
+  return { Wc, bc: Array(C).fill(0), W2, b2: Array(10).fill(0) };
+}
+function cnnFwd(P, pats) {
+  const C = P.Wc.length;
+  return pats.map(ps => {
+    const Z1 = ps.map(p => P.Wc.map((w, c) => { let s = 0; for (let q = 0; q < 9; q++) s += p[q] * w[q]; return s + P.bc[c]; }));   // (36, C)
+    const A1 = Z1.map(r => r.map(v => Math.max(0, v)));
+    const F = [], win = [];
+    for (let I = 0; I < 3; I++) for (let J = 0; J < 3; J++) for (let c = 0; c < C; c++) {
+      let m = -Infinity; for (let a = 0; a < 2; a++) for (let b = 0; b < 2; b++) m = Math.max(m, A1[(2 * I + a) * 6 + 2 * J + b][c]);
+      F.push(m);
+    }
+    const z = P.W2.map((w, k) => { let s = 0; for (let q = 0; q < F.length; q++) s += F[q] * w[q]; return s + P.b2[k]; });
+    return { Z1, A1, F, p: softmax(z) };
+  });
+}
+const cnnCache = new Map();
+function cnnHistory(C = S.C, lr = S.lr) {
+  const key = `${C}|${lr}`; if (cnnCache.has(key)) return cnnCache.get(key);
+  let P = initCNN(C); const snaps = [], tl = [], va = [];
+  for (let e = 0; e <= 60; e++) {
+    snaps.push(P);
+    const out = cnnFwd(P, PT);
+    tl.push(-seqsum(out.map((o, i) => Math.log(o.p[YT[i]]))) / NT);
+    va.push(cnnFwd(P, VSHIFT[0]).filter((o, i) => argmax(o.p) === YV[i]).length / NV);
+    if (e === 60) break;
+    const dZ = out.map((o, i) => o.p.map((v, k) => (v - (k === YT[i] ? 1 : 0)) / NT)), L = 9 * C;
+    const gW2 = P.W2.map((_, k) => Array.from({ length: L }, (_, q) => { let s = 0; for (let i = 0; i < NT; i++) s += dZ[i][k] * out[i].F[q]; return s; }));
+    const gb2 = Array.from({ length: 10 }, (_, k) => { let s = 0; for (let i = 0; i < NT; i++) s += dZ[i][k]; return s; });
+    const gWc = Array.from({ length: C }, () => Array(9).fill(0)), gbc = Array(C).fill(0);
+    out.forEach((o, i) => {
+      const dF = Array.from({ length: L }, (_, q) => { let s = 0; for (let k = 0; k < 10; k++) s += dZ[i][k] * P.W2[k][q]; return s; });
+      for (let pos = 0; pos < 36; pos++) {
+        const r = Math.floor(pos / 6), cc = pos % 6, I = r >> 1, J = cc >> 1;
+        for (let c = 0; c < C; c++) {
+          const fq = (I * 3 + J) * C + c, win = o.A1[pos][c] === o.F[fq] ? 1 : 0;   // the gradient goes to every cell equal to its block's max
+          const d = (win * dF[fq]) * (o.Z1[pos][c] > 0 ? 1 : 0);
+          for (let q = 0; q < 9; q++) gWc[c][q] += d * PT[i][pos][q];
+          gbc[c] += d;
+        }
+      }
+    });
+    P = { Wc: P.Wc.map((w, c) => w.map((v, q) => v - lr * gWc[c][q])), bc: P.bc.map((v, c) => v - lr * gbc[c]), W2: P.W2.map((w, k) => w.map((v, q) => v - lr * gW2[k][q])), b2: P.b2.map((v, k) => v - lr * gb2[k]) };
+  }
+  const res = { snaps, tl, va }; cnnCache.set(key, res); return res;
+}
+// ---------- the MLP from 3.7 ----------
+const dot = (a, b) => { let s = 0; for (let k = 0; k < a.length; k++) s += a[k] * b[k]; return s; };
+function initMLP() {
+  let seed = 12345; const rand = () => { seed = seed * 48271 % 2147483647; return seed / 2147483647; };
+  const a1 = Math.sqrt(3 / 64), a2 = Math.sqrt(3 / 16);
+  return { W1: Array.from({ length: 16 }, () => Array.from({ length: 64 }, () => (2 * rand() - 1) * a1)), b1: Array(16).fill(0), W2: Array.from({ length: 10 }, () => Array.from({ length: 16 }, () => (2 * rand() - 1) * a2)), b2: Array(10).fill(0) };
+}
+function mlpFwd(P, xs) { const H = xs.map(x => P.W1.map((w, j) => Math.tanh(dot(x, w) + P.b1[j]))); return { H, Pr: H.map(h => softmax(P.W2.map((w, k) => dot(h, w) + P.b2[k]))) }; }
+const mlpCache = new Map();
+function mlpHistory(lr = S.lr) {
+  if (mlpCache.has(lr)) return mlpCache.get(lr);
+  const Xt = IMG.slice(0, NT); let P = initMLP(); const snaps = [], va = [];
+  for (let e = 0; e <= 60; e++) {
+    snaps.push(P); const { H, Pr } = mlpFwd(P, Xt); va.push(mlpFwd(P, VSHIFTM[0]).Pr.filter((p, i) => argmax(p) === YV[i]).length / NV);
+    if (e === 60) break;
+    const dZ = Pr.map((p, i) => p.map((v, k) => (v - (k === YT[i] ? 1 : 0)) / NT));
+    const gW2 = P.W2.map((_, k) => Array.from({ length: 16 }, (_, j) => { let s = 0; for (let i = 0; i < NT; i++) s += dZ[i][k] * H[i][j]; return s; }));
+    const gb2 = Array.from({ length: 10 }, (_, k) => { let s = 0; for (let i = 0; i < NT; i++) s += dZ[i][k]; return s; });
+    const dH = dZ.map(dz => Array.from({ length: 16 }, (_, j) => { let s = 0; for (let k = 0; k < 10; k++) s += dz[k] * P.W2[k][j]; return s; }));
+    const dZ1 = dH.map((r, i) => r.map((v, j) => v * (1 - H[i][j] * H[i][j])));
+    const gW1 = Array.from({ length: 16 }, (_, j) => Array.from({ length: 64 }, (_, q) => { let s = 0; for (let i = 0; i < NT; i++) s += dZ1[i][j] * Xt[i][q]; return s; }));
+    const gb1 = Array.from({ length: 16 }, (_, j) => { let s = 0; for (let i = 0; i < NT; i++) s += dZ1[i][j]; return s; });
+    P = { W1: P.W1.map((r, j) => r.map((v, q) => v - lr * gW1[j][q])), b1: P.b1.map((v, j) => v - lr * gb1[j]), W2: P.W2.map((r, k) => r.map((v, j) => v - lr * gW2[k][j])), b2: P.b2.map((v, k) => v - lr * gb2[k]) };
+  }
+  const res = { snaps, va }; mlpCache.set(lr, res); return res;
+}
+const digitInts = () => Array.from({ length: 64 }, (_, j) => (S.edits[j] !== undefined ? S.edits[j] : PX.charCodeAt((NT + S.sel) * 64 + j) - 97));
+function compute() {
+  const CHs = cnnHistory(), MHs = mlpHistory(), Pc = CHs.snaps[S.ep], Pm = MHs.snaps[S.ep];
+  const acc = (fn, k) => fn(k).filter((p, i) => argmax(p) === YV[i]).length / NV;
+  const cnnAcc = k => cnnFwd(Pc, VSHIFT[k]).map(o => o.p), mlpAcc = k => mlpFwd(Pm, VSHIFTM[k]).Pr;
+  const shifts = [0, 1, 2].map(k => ({ cnn: acc(cnnAcc, k), mlp: acc(mlpAcc, k) }));
+  const d = digitInts().map(v => v / 16), oc = cnnFwd(Pc, [patchesOf(d)])[0], om = mlpFwd(Pm, [d]).Pr[0];
+  const fires = Pc.Wc.map((_, c) => { let n = 0; for (const ps of PT) for (const p of ps) { let s = 0; for (let q = 0; q < 9; q++) s += p[q] * Pc.Wc[c][q]; if (s + Pc.bc[c] > 0) n++; } return n; });
+  return { CHs, MHs, Pc, d, oc, om, shifts, fires, weights: 100 * S.C + 10, tl: CHs.tl[S.ep], cacc: CHs.va[S.ep], macc: MHs.va[S.ep] };
+}
+const LAST = 7;
+const kNow = () => (K.live() ? S.step : LAST);
+
+// ---------- the picture ----------
+const svg = document.getElementById('viz');
+const f1 = v => v.toFixed(1);
+const pop = (st, i = 0) => (S.fresh === st ? ` class="pop" style="animation-delay:${i * 70}ms"` : '');
+const gray = v => `rgb(${Math.round(13 + v * 224)},${Math.round(21 + v * 217)},${Math.round(32 + v * 208)})`;
+const DX = 12, DY = 40, DC = 19;
+function bars(p, x0, y0, w, h, col, t, label) {
+  const bw = w / 10; let s = `<text class="tk" x="${x0}" y="${y0 - 6}">${label}</text>`;
+  p.forEach((v, k) => { s += `<rect x="${f1(x0 + k * bw + 2)}" y="${f1(y0 + h - v * h)}" width="${f1(bw - 4)}" height="${f1(Math.max(1, v * h))}" rx="2" fill="${k === t ? CA : k === argmax(p) ? CR : col}"/><text class="tk" x="${f1(x0 + k * bw + bw / 2)}" y="${y0 + h + 14}" text-anchor="middle" style="font-size:11px">${k}</text>`; });
+  return s;
+}
+function draw(R) {
+  const H = S.predicting, s = kNow(), F = S.focus, fi = F === null ? null : +F, C = S.C, t = LABS[NT + S.sel];
+  const g = S.ghost && !H && !K.live() && S.ghost.acc !== R.cacc ? S.ghost : null;
+  let h = `<text class="lab-t" x="${DX}" y="24">draw a digit</text>`;
+  R.d.forEach((v, q) => { h += `<rect x="${DX + (q % 8) * DC}" y="${DY + Math.floor(q / 8) * DC}" width="${DC - 1}" height="${DC - 1}" fill="${gray(v)}"/>`; });
+  h += `<text class="tk" x="${DX}" y="${DY + 8 * DC + 16}">label ${t}</text>`;
+  // filters, maps and pooled maps
+  const FX = 176, rowH = Math.min(58, 340 / C), mx = Math.max(1e-9, ...R.oc.A1.flat());
+  if (s >= 1) R.Pc.Wc.forEach((w, c) => {
+    const y0 = 34 + c * rowH, on = fi === null || fi === c, wm = Math.max(1e-9, ...w.map(Math.abs)), cs = Math.min(13, (rowH - 8) / 3);
+    h += `<g${pop(1, c)} opacity="${on ? 1 : 0.3}">`;
+    w.forEach((v, q) => { h += `<rect x="${f1(FX + (q % 3) * cs)}" y="${f1(y0 + Math.floor(q / 3) * cs)}" width="${f1(cs - 1)}" height="${f1(cs - 1)}" fill="${v >= 0 ? CA : CB}" opacity="${f1(0.15 + 0.85 * Math.abs(v) / wm)}"/>`; });
+    if (s >= 2) { const ms = Math.min(7.5, (rowH - 8) / 6); for (let pos = 0; pos < 36; pos++) { const v = R.oc.A1[pos][c]; h += `<rect x="${f1(FX + 50 + (pos % 6) * ms)}" y="${f1(y0 + Math.floor(pos / 6) * ms)}" width="${f1(ms - 0.6)}" height="${f1(ms - 0.6)}" fill="${v > 0 ? CH[c] : '#161b22'}" opacity="${f1(v > 0 ? 0.15 + 0.85 * v / mx : 1)}"/>`; } }
+    if (s >= 3) { const ps = Math.min(13, (rowH - 8) / 3); for (let q = 0; q < 9; q++) { const v = R.oc.F[q * C + c]; h += `<rect x="${f1(FX + 110 + (q % 3) * ps)}" y="${f1(y0 + Math.floor(q / 3) * ps)}" width="${f1(ps - 1)}" height="${f1(ps - 1)}" fill="${v > 0 ? CH[c] : '#161b22'}" opacity="${f1(v > 0 ? 0.15 + 0.85 * v / mx : 1)}"/>`; } }
+    h += `</g>`;
+  });
+  h += `<text class="tk" x="${FX}" y="24">${s >= 1 ? `${C} learned filter${C > 1 ? 's' : ''}` : 'filters'}${s >= 2 ? ' · maps' : ''}${s >= 3 ? ' · pooled' : ''}</text>`;
+  // probabilities
+  if (s >= 4 && !H) h += `<g${pop(4)}>${bars(R.oc.p, 350, 46, 220, 90, '#5a6169', t, `CNN says ${argmax(R.oc.p)} (${show(Math.max(...R.oc.p), 2)})`)}</g>`;
+  if (s >= 5 && !H) h += `<g${pop(5)}>${bars(R.om, 350, 196, 220, 90, '#5a6169', t, `MLP says ${argmax(R.om)} (${show(Math.max(...R.om), 2)})`)}</g>`;
+  // accuracy curves
+  const AL = 610, AR = 800, AT = 40, AB = 300, X = e => AL + e / 60 * (AR - AL), Y = v => AB - v * (AB - AT);
+  h += `<text class="lab-t" x="${AL - 8}" y="24">validation accuracy</text><line class="ax" x1="${AL}" x2="${AR}" y1="${AB}" y2="${AB}"/><line class="ax" x1="${AL}" x2="${AL}" y1="${AT}" y2="${AB}"/>`;
+  h += `<text class="tk" x="${AL - 4}" y="${AT + 5}" text-anchor="end">1</text><text class="tk" x="${AL - 4}" y="${AB}" text-anchor="end">0</text><text class="tk" x="${AR}" y="${AB + 16}" text-anchor="end">epoch 60</text>`;
+  if (g) h += `<path d="${g.va.map((v, e) => `${e ? 'L' : 'M'}${f1(X(e))} ${f1(Y(v))}`).join('')}" fill="none" stroke="${CA}" stroke-dasharray="4 4" opacity=".4"/>`;
+  if (s >= 6 && !H) {
+    for (const [va, col, nm, dy] of [[R.MHs.va, CB, 'MLP', 16], [R.CHs.va, CA, 'CNN', -8]]) h += `<path${pop(6)} d="${va.map((v, e) => `${e ? 'L' : 'M'}${f1(X(e))} ${f1(Y(v))}`).join('')}" fill="none" stroke="${col}" stroke-width="2.5"/><circle cx="${f1(X(S.ep))}" cy="${f1(Y(va[S.ep]))}" r="5" fill="${col}"/><text class="tk" x="${f1(Math.min(X(S.ep) + 6, AR - 30))}" y="${f1(Y(va[S.ep]) + dy)}" style="fill:${col}">${nm}</text>`;
+  }
+  if (s >= 7 && !H) h += `<text${pop(7)} class="tk" x="${AL - 8}" y="330" style="fill:${CW}">CNN ${R.weights} weights: ${d3(R.cacc)}</text><text${pop(7)} class="tk" x="${AL - 8}" y="350" style="fill:${CW}">MLP 1210 weights: ${d3(R.macc)}</text><text class="tk" x="${AL - 8}" y="374">shift 1 px: ${d3(R.shifts[1].cnn)} vs ${d3(R.shifts[1].mlp)}</text>`;
+  svg.innerHTML = h;
+  document.getElementById('ro1').textContent = String(R.weights);
+  document.getElementById('ro2').textContent = H ? '?' : d3(R.macc);
+  document.getElementById('ro3').textContent = H ? '?' : d3(R.cacc);
+  const gEl = document.getElementById('ro3G'), gt = g ? 'was ' + d3(g.acc) : '';
+  gEl.textContent = gt; gEl.classList.remove('ghost-t'); void gEl.offsetWidth; if (gt) gEl.classList.add('ghost-t');
+  renderMath(R); renderTable(R); renderWalk(R); renderShift(); renderProblems(); renderTheory(R);
+  for (const sl of sliders) sl.sync();
+}
+(function paint() {
+  let mode = null;
+  const cell = e => { const pt = svg.createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY; const q = pt.matrixTransform(svg.getScreenCTM().inverse()); const i = Math.floor((q.y - DY) / DC), j = Math.floor((q.x - DX) / DC); return i >= 0 && i < 8 && j >= 0 && j < 8 ? i * 8 + j : -1; };
+  svg.addEventListener('pointerdown', e => { const c = cell(e); if (c < 0) return; mode = digitInts()[c] < 8 ? 16 : 0; svg.setPointerCapture(e.pointerId); move(e); });
+  function move(e) { const c = cell(e); if (c < 0 || mode === null || digitInts()[c] === mode) return; S.edits = { ...S.edits, [c]: mode }; K.changed(); }
+  svg.addEventListener('pointermove', e => { if (mode !== null) move(e); });
+  svg.addEventListener('pointerup', () => { mode = null; });
+})();
+
+function renderMath(R) {
+  const q = v => (S.predicting ? '?' : v), tap = c => `<span class="tm tap" data-f="${c}" role="button" tabindex="0" style="color:${CH[c]}">f${c}</span>`;
+  document.getElementById('math').innerHTML = `<div class="cap"><span>The math · step ${kNow() + 1} of 8</span><span>η = ${show(S.lr, 1)}, ${S.ep} epochs</span></div>` +
+    `<div class="row">filters: ${R.Pc.Wc.map((_, c) => tap(c)).join(' ')}</div>` +
+    `<div class="row">CNN weights: 100 × ${S.C} + 10 = ${R.weights}, MLP 1,210</div>` +
+    `<div class="row">train loss CNN ${q(d4(R.tl))}; shifted 1 px: CNN ${q(d3(R.shifts[1].cnn))}, MLP ${q(d3(R.shifts[1].mlp))}</div>` +
+    `<div class="row">MLP validation accuracy ${q(d3(R.macc))}</div>` +
+    `<div class="row res">CNN validation accuracy <span class="tm hl" id="mathz">${q(d3(R.cacc))}</span></div>`;
+}
+function sentence(R) {
+  const n = v => `<span class="n">${v}</span>`, F = S.focus, t = LABS[NT + S.sel];
+  if (S.predicting) return `Your turn: ${n(S.C)} filter${S.C > 1 ? 's' : ''}, η = ${n(show(S.lr, 1))}, ${n(S.ep)} epochs. What <mark>validation accuracy</mark> does the CNN reach?`;
+  if (F !== null) { const c = +F; return `<mark>Filter ${c}</mark>: fires on ${n(R.fires[c])} of 7,200 training patches${R.fires[c] === 0 ? ': it is dead' : ''}; on this digit its strongest response is ${n(d3(Math.max(...R.oc.A1.map(r => r[c]))))}.`; }
+  if (K.live()) {
+    const st = S.step, pc = argmax(R.oc.p), pm = argmax(R.om);
+    const m = [`A validation digit, a ${n(t)}. <mark>Draw</mark> on it to make your own.`, `The ${n(S.C)} <mark>learned</mark> filters after ${n(S.ep)} epochs: amber weights positive, blue negative.`, `Each filter slides over the digit: ${n(S.C)} <mark>feature maps</mark>.`, `Max pooling and flatten: ${n(9 * S.C)} numbers for the dense layer.`, `The <mark>CNN</mark> says ${n(pc)} with p = ${n(show(R.oc.p[pc], 2))}.`, `The <mark>MLP</mark> says ${n(pm)} with p = ${n(show(R.om[pm], 2))}.`, `Over training: CNN ${n(d3(R.cacc))}, MLP ${n(d3(R.macc))} on the 60 validation digits.`];
+    if (st <= 6) return m[st];
+  }
+  if (R.cacc <= 0.15) return `The CNN is stuck at ${n(d3(R.cacc))}, chance level: ${R.fires.every(f => f === 0) ? 'every filter is <mark class="neg">dead</mark>, so no gradient reaches the filters' : 'it has not learned yet'}.`;
+  return `With ${n(R.weights)} weights the CNN reaches ${n(d3(R.cacc))}, the MLP with 1,210 reaches ${n(d3(R.macc))}. Shift the digits by 1 px and it is CNN ${n(d3(R.shifts[1].cnn))}, MLP ${n(d3(R.shifts[1].mlp))}: the CNN <mark>generalises</mark> to moved strokes.`;
+}
+const STEPS = [
+  ['The digit', 'A validation digit, or your own drawing.', R => [[`label ${LABS[NT + S.sel]}`, '']]],
+  ['Learned filters', () => `${S.C} filters of 3 × 3, learned by gradient descent.`, R => [[`${R.fires.filter(f => f > 0).length} of ${S.C} alive`, 'pos']]],
+  ['Feature maps', 'Each filter slides over the digit, then ReLU.', R => [[`${S.C} maps of 6 × 6`, '']]],
+  ['Pool and flatten', '2 × 2 max pooling, then one vector.', R => [[`${9 * S.C} numbers`, '']]],
+  ['CNN guess', 'Dense layer and softmax.', R => [[`CNN ${argmax(R.oc.p)} (${show(Math.max(...R.oc.p), 2)})`, 'pos']]],
+  ['MLP guess', 'The 3.7 network on the same digit.', R => [[`MLP ${argmax(R.om)} (${show(Math.max(...R.om), 2)})`, 'blue']]],
+  ['Training curves', 'Validation accuracy of both, epoch by epoch.', R => [[`CNN ${d3(R.cacc)}`, 'pos'], [`MLP ${d3(R.macc)}`, 'blue']]],
+  ['The race', 'Weights, accuracy, and the shift test.', R => [[`CNN ${R.weights} w: ${d3(R.cacc)}`, 'big'], [`MLP 1210 w: ${d3(R.macc)}`, '']]],
+];
+
+// ---------- code + terminal ----------
+const num = (v, dg = 1) => T(v < 0 ? 'nu neg' : 'nu', v.toFixed(dg));
+const L = s => [T('', s)];
+function codeLines() {
+  const di = digitInts(), rows = Array.from({ length: 8 }, (_, i) => di.slice(i * 8, i * 8 + 8).map(v => String(v).padStart(2)).join(', '));
+  return [
+    [T('k', 'import'), T('', ' numpy '), T('k', 'as'), T('', ' np')],
+    [],
+    [T('', 'px = '), T('s data', `"${PX}"`)],
+    [T('', 'lab = '), T('s data', `"${LAB}"`)],
+    L('X = (np.frombuffer(px.encode(), dtype=np.uint8) - 97).reshape(260, 8, 8) / 16'),
+    L('y = np.array([int(c) for c in lab]); Xt, yt, Xv, yv = X[:200], y[:200], X[200:], y[200:]'),
+    [T('', 'lr, epochs, C = '), num(S.lr), T('', `, ${S.ep}, ${S.C}`)],
+    L('def shift(A, k): return np.pad(A, ((0, 0), (0, 0), (k, 0)))[:, :, :8]  # every pixel k to the right'),
+    L('def patches(A): return np.array([[a[i:i + 3, j:j + 3].ravel() for i in range(6) for j in range(6)] for a in A])  # im2col'),
+    L('def seeded():'),
+    L('    s = [12345]'),
+    L('    def rand(): s[0] = s[0] * 48271 % 2147483647; return s[0] / 2147483647'),
+    L('    return rand'),
+    [T('c', '# ---- the CNN: conv 3x3 (C filters), ReLU, max pool 2, dense 10 ----')],
+    L('rand = seeded()'),
+    L('Wc = np.array([[(2 * rand() - 1) * np.sqrt(3 / 9) for _ in range(9)] for _ in range(C)]); bc = np.zeros(C)'),
+    L('W2 = np.array([[(2 * rand() - 1) * np.sqrt(3 / (9 * C)) for _ in range(9 * C)] for _ in range(10)]); b2 = np.zeros(10)'),
+    L('Pt, Y = patches(Xt), np.eye(10)[yt]'),
+    L('def cnn(Pa):'),
+    L('    Z1 = Pa @ Wc.T + bc; A1 = np.maximum(0, Z1)  # every patch against every filter'),
+    L('    M = A1.reshape(len(Pa), 3, 2, 3, 2, C); Pm = M.max(axis=(2, 4)); F = Pm.reshape(len(Pa), -1)'),
+    L('    Z = F @ W2.T + b2; Z = Z - Z.max(axis=1, keepdims=True); E = np.exp(Z)'),
+    L('    return Z1, M, Pm, F, E / E.sum(axis=1, keepdims=True)'),
+    L('for e in range(epochs + 1):'),
+    L('    Z1, M, Pm, F, P = cnn(Pt)'),
+    L('    if e % 10 == 0:'),
+    L('        va = (cnn(patches(Xv))[-1].argmax(axis=1) == yv).mean()'),
+    L('        print(f"epoch {e:3d}  loss {-np.log(P[np.arange(200), yt]).mean():.4f}  val acc {va:.3f}")'),
+    L('    if e == epochs: break'),
+    L('    dZ = (P - Y) / 200; gW2, gb2 = dZ.T @ F, dZ.sum(axis=0)'),
+    L('    dF = (dZ @ W2).reshape(200, 3, 1, 3, 1, C)'),
+    L('    mask = M == Pm.reshape(200, 3, 1, 3, 1, C)  # which cell won each pooling block'),
+    L('    dZ1 = ((mask * dF).reshape(200, 36, C) * (Z1 > 0)).reshape(-1, C)'),
+    L('    gWc, gbc = dZ1.T @ Pt.reshape(-1, 9), dZ1.sum(axis=0)  # summed over all 7,200 patches'),
+    L('    Wc, bc, W2, b2 = Wc - lr * gWc, bc - lr * gbc, W2 - lr * gW2, b2 - lr * gb2'),
+    [T('c', '# ---- the MLP from 3.7, same data, same steps ----')],
+    L('rand = seeded()'),
+    L('V1 = np.array([[(2 * rand() - 1) * np.sqrt(3 / 64) for _ in range(64)] for _ in range(16)]); c1 = np.zeros(16)'),
+    L('V2 = np.array([[(2 * rand() - 1) * np.sqrt(3 / 16) for _ in range(16)] for _ in range(10)]); c2 = np.zeros(10)'),
+    L('def mlp(A):'),
+    L('    H = np.tanh(A.reshape(len(A), 64) @ V1.T + c1)'),
+    L('    Z = H @ V2.T + c2; Z = Z - Z.max(axis=1, keepdims=True); E = np.exp(Z); return H, E / E.sum(axis=1, keepdims=True)'),
+    L('A = Xt.reshape(200, 64)'),
+    L('for e in range(epochs):'),
+    L('    H, P = mlp(Xt); dZ = (P - Y) / 200'),
+    L('    dZ1 = (dZ @ V2) * (1 - H ** 2)'),
+    L('    V1, c1, V2, c2 = V1 - lr * (dZ1.T @ A), c1 - lr * dZ1.sum(axis=0), V2 - lr * (dZ.T @ H), c2 - lr * dZ.sum(axis=0)'),
+    [T('c', '# ---- the race ----')],
+    L('acc = lambda P: (P.argmax(axis=1) == yv).mean()'),
+    L('print(f"weights: CNN {Wc.size + bc.size + W2.size + b2.size}, MLP {V1.size + c1.size + V2.size + c2.size}")'),
+    L('print(f"validation: CNN {acc(cnn(patches(Xv))[-1]):.3f}, MLP {acc(mlp(Xv)[1]):.3f}")'),
+    L('for k in (1, 2): print(f"shifted {k} px: CNN {acc(cnn(patches(shift(Xv, k)))[-1]):.3f}, MLP {acc(mlp(shift(Xv, k))[1]):.3f}")'),
+    L('d = np.array(['),
+    ...rows.map(r => L(`    [${r}],`)),
+    L(']) / 16  # the digit in the lab'),
+    L('pc, pm = cnn(patches(d[None]))[-1][0], mlp(d[None])[1][0]'),
+    L('print(f"your digit: CNN says {pc.argmax()} ({pc.max():.3f}), MLP says {pm.argmax()} ({pm.max():.3f})")'),
+  ];
+}
+function output(R) {
+  const o = [];
+  for (let e = 0; e <= S.ep; e += 10) o.push(`epoch ${String(e).padStart(3)}  loss ${py(R.CHs.tl[e], 4)}  val acc ${py(R.CHs.va[e], 3)}`);
+  o.push(`weights: CNN ${R.weights}, MLP 1210`, `validation: CNN ${py(R.cacc, 3)}, MLP ${py(R.macc, 3)}`);
+  for (const k of [1, 2]) o.push(`shifted ${k} px: CNN ${py(R.shifts[k].cnn, 3)}, MLP ${py(R.shifts[k].mlp, 3)}`);
+  o.push(`your digit: CNN says ${argmax(R.oc.p)} (${py(Math.max(...R.oc.p), 3)}), MLP says ${argmax(R.om)} (${py(Math.max(...R.om), 3)})`);
+  return o;
+}
+
+function renderTable(R) {
+  const F = S.focus, q = v => (S.predicting ? '?' : v);
+  document.getElementById('tbl').innerHTML = `<tr><th>filter</th><th>bias</th><th>fires on</th><th>on your digit</th></tr>` +
+    R.Pc.Wc.map((_, c) => `<tr data-f="${c}"${F === String(c) ? ' class="focus"' : ''} style="cursor:pointer"><td style="color:${CH[c]}">f${c}</td><td>${d3(R.Pc.bc[c])}</td><td>${R.fires[c]} of 7,200${R.fires[c] === 0 ? ' (dead)' : ''}</td><td>${d3(Math.max(...R.oc.A1.map(r => r[c])))}</td></tr>`).join('') +
+    `<tr><td>CNN accuracy</td><td></td><td></td><td id="tblz">${q(d3(R.cacc))}</td></tr>`;
+  document.getElementById('sqls').textContent = d3(R.shifts[1].cnn);
+  document.getElementById('bridgez').textContent = q(d3(R.cacc));
+}
+function renderWalk(R) {
+  const el = document.getElementById('walk');
+  if (S.predicting) { el.innerHTML = '<li class="muted">Hidden while you predict. Press Reveal in the lab.</li>'; return; }
+  el.innerHTML = `<li>The CNN has ${S.C} filters (${10 * S.C} weights) and a dense layer of ${90 * S.C + 10}: <span class="mono">${R.weights}</span> in all. The MLP has <span class="mono">1,210</span>.</li>` +
+    `<li>After ${S.ep} epochs at η = ${show(S.lr, 1)}, the CNN's training loss is <span class="mono">${d4(R.tl)}</span>, and ${R.fires.filter(f => f > 0).length} of its ${S.C} filters fire on at least one patch.</li>` +
+    `<li>Validation accuracy: CNN <span class="mono">${d3(R.cacc)}</span>, MLP <span class="mono">${d3(R.macc)}</span>.</li>` +
+    `<li>On digits shifted 1 and 2 pixels: CNN <span class="mono">${d3(R.shifts[1].cnn)}</span> and <span class="mono">${d3(R.shifts[2].cnn)}</span>, MLP <span class="mono">${d3(R.shifts[1].mlp)}</span> and <span class="mono">${d3(R.shifts[2].mlp)}</span>.</li>`;
+}
+
+// ---------- section 5: the shift test ----------
+const shv = document.getElementById('shift');
+const S2 = { k: 2 };
+function renderShift() {
+  const R = compute(), L0 = 50, B0 = 240, T0 = 30, Y = v => B0 - v * (B0 - T0);
+  let h = `<line class="ax" x1="${L0}" x2="380" y1="${B0}" y2="${B0}"/><line class="ax" x1="${L0}" x2="${L0}" y1="${T0}" y2="${B0}"/><text class="tk" x="${L0 - 6}" y="${T0 + 5}" text-anchor="end">1</text><text class="tk" x="${L0 - 6}" y="${B0}" text-anchor="end">0</text>`;
+  R.shifts.forEach((r, k) => {
+    const x = L0 + 20 + k * 106, on = k <= S2.k;
+    for (const [v, col, dx, nm] of [[r.cnn, CA, 0, 'CNN'], [r.mlp, CB, 40, 'MLP']]) h += `<rect x="${x + dx}" y="${f1(Y(on ? v : 0))}" width="34" height="${f1(Math.max(1, (on ? v : 0) * (B0 - T0)))}" rx="3" fill="${col}" opacity="${on ? 0.9 : 0.15}"/>${on ? `<text class="tk" x="${x + dx + 17}" y="${f1(Y(v) - 6)}" text-anchor="middle">${show(v, 2)}</text>` : ''}`;
+    h += `<text class="tk" x="${x + 37}" y="${B0 + 18}" text-anchor="middle">shift ${k} px</text>`;
+  });
+  h += `<rect x="260" y="262" width="12" height="12" fill="${CA}"/><text class="tk" x="278" y="273">CNN</text><rect x="320" y="262" width="12" height="12" fill="${CB}"/><text class="tk" x="338" y="273">MLP</text>`;
+  shv.innerHTML = h;
+  const r = R.shifts[S2.k], nn = v => `<span class="n">${v}</span>`;
+  document.getElementById('sSentence').innerHTML = `Shifted ${nn(S2.k)} px: CNN ${nn(d3(r.cnn))}, MLP ${nn(d3(r.mlp))}. ${S2.k === 0 ? 'Unshifted, the MLP is ahead.' : Math.max(r.cnn, r.mlp) < 0.3 ? 'Both <mark class="neg">collapse</mark>: one conv layer and one 2 × 2 pooling only forgive about a pixel.' : r.cnn > r.mlp ? 'The CNN <mark>holds up</mark> better.' : 'Here the MLP is still ahead.'}`;
+}
+GA.stepper('sPlay', { ms: 3600, steps: 2, frame: t => { S2.k = Math.round(t * 2); renderShift(); }, end: () => {}, note: () => {
+  const R = compute(), r = R.shifts[S2.k];
+  return { title: `shift ${S2.k} px`, rows: [['shift', S2.k, 0], ['CNN accuracy', r.cnn, 3, 'mse'], ['MLP accuracy', r.mlp, 3]],
+    text: 'The same 60 validation digits, moved right; zeros come in on the left.' };
+} });
+
+// ---------- practice ----------
+function renderProblems() {
+  const probs = document.getElementById('probs');
+  if (probs.dataset.built) return;
+  probs.dataset.built = '1';
+  probs.innerHTML = `
+  <div class="prob"><div class="tag">By hand</div>
+    <p>Count the weights of this CNN for C = 6, and of a CNN with 8 filters of 5 × 5 on the same 8 × 8 input with 2 × 2 pooling and a dense layer to 10.</p>
+    <details><summary>Answer</summary><div class="ans">C = 6: 100 × 6 + 10 = 610. With 5 × 5 filters the map is 4 × 4, pooled 2 × 2, so 8 × 4 = 32 flat numbers: 8 × 26 = 208 filter weights and biases, plus 32 × 10 + 10 = 330, total 538.</div></details></div>
+  <div class="prob"><div class="tag">Slider challenge</div>
+    <p>Find the fewest filters with which the CNN beats 0.9 validation accuracy at 60 epochs. Predict first, and check the shift test at that setting.</p>
+    <details><summary>Answer</summary><div class="ans">Step C up from 1 at η = 1.0 and 60 epochs. One filter starts dead here; a few already pass 0.9 while still using far fewer weights than the MLP, and they keep their lead on shifted digits.</div></details></div>
+  <div class="prob"><div class="tag">Read the picture</div>
+    <p>After training, a filter shows amber on its left column and blue on its right. Which of 7.1's filters does it resemble, and where will its map be bright?</p>
+    <details><summary>Answer</summary><div class="ans">The vertical-edge filter, flipped: bright on the left, dark on the right. Its map lights up on the right edge of strokes, where a bright stroke meets the dark background.</div></details></div>
+  <div class="prob"><div class="tag">Code reading</div>
+    <p>What shape does <code>patches(Xt)</code> have, and what does <code>Pt.reshape(-1, 9)</code> turn it into?</p>
+    <details><summary>Answer</summary><div class="ans"><code>(200, 36, 9)</code>: 200 images, 36 windows each, 9 pixels per window. Reshaped: <code>(7200, 9)</code>, all windows of all images as rows, which is what the filter gradient adds up over.</div></details></div>
+  <div class="prob"><div class="tag">ML</div>
+    <p>Your MLP beats your CNN on clean test images, but users upload photos taken at odd angles and positions. Which would you deploy, and what would you test first?</p>
+    <details><summary>Answer</summary><div class="ans">Test both on a set that looks like real uploads: shifted, rotated, cropped. The shift test here shows how a clean-data ranking can flip. Then choose on that result, and consider training either with augmentation (random shifts and rotations), which helps both.</div></details></div>
+  <div class="prob"><div class="tag">GenAI</div>
+    <p>Vision transformers replaced CNNs in many large models but often need more data or augmentation to match them on small datasets. Why, in this lesson's terms?</p>
+    <details><summary>Answer</summary><div class="ans">A CNN has locality and weight sharing built in, so it does not have to learn that a pattern means the same thing everywhere. A transformer's attention (7.5) can look anywhere, which is more flexible but has to learn those regularities from data. With lots of data that flexibility wins; with little, the CNN's built-in assumptions do.</div></details></div>`;
+}
+
+function renderTheory(R) {
+  const set = (id, v) => { document.getElementById(id).textContent = v; };
+  set('th-w', String(R.weights)); set('th-ep', String(S.ep)); set('th-cnn', d3(R.cacc)); set('th-mlp', d3(R.macc)); set('th-s1c', d3(R.shifts[1].cnn)); set('th-s1m', d3(R.shifts[1].mlp));
+}
+
+// ---------- sliders + kit ----------
+const sliders = [];
+const box1 = document.getElementById('sliders'), box2 = document.getElementById('sliders2');
+const mk = (box, id, label, lo, hi, step, k, extra) => sliders.push(GA.slider({ box, id, label, min: lo, max: hi, step, get: () => S[k], set: v => { S[k] = v; if (extra) extra(); K.changed(); }, before: () => K.markGhost() }));
+const K = GA.labKit({
+  S, id: '7.3', file: 'cnn.py', nsteps: 8, compute, draw, sentence, steps: STEPS, stepMs: 1500,
+  summary: R => [[`CNN ${d3(R.cacc)}`, 'big'], [`MLP ${d3(R.macc)}`, '']],
+  codeLines, codeHL: { 0: [57, 58, 59, 60, 61, 62, 63, 64, 65, 66], 1: [15, 33], 2: [19], 3: [20], 4: [21, 22, 66, 67], 5: [39, 40, 41, 66, 67], 6: [23, 24, 25, 26, 27], 7: [49, 50, 51, 52] },
+  focusHL: () => [15, 19, 33],
+  output, shown: [99, 99, 99, 99, 99, 99, 99, 99],
+  reset: () => { Object.assign(S, START, { edits: {} }); S2.k = 2; },
+  atStart: () => KEYS.every(k => S[k] === START[k]) && !Object.keys(S.edits).length,
+  ghost: () => { const R = compute(); return { acc: R.cacc, va: R.CHs.va }; },
+  snap: () => ({ ...Object.fromEntries(KEYS.map(k => [k, S[k]])), edits: { ...S.edits } }), restore: s => { for (const k of KEYS) S[k] = s[k]; S.edits = { ...s.edits }; },
+  score: () => [compute().cacc, 3, 'CNN accuracy', 'The training curves in the lab show how fast it learns at this learning rate.'],
+  tol: [0.009, 0.05, 0.12], focusKey: f => f,
+  compare(out) {
+    const m = out.match(/validation: CNN (\S+),/), v = m ? m[1] : '', bad = [];
+    for (const [k, id] of Object.entries({ formula: 'mathz', table: 'tblz', bridge: 'bridgez', 'read-out': 'ro3' })) { const t = document.getElementById(id).textContent.replace('−', '-'); if (t !== '?' && t !== v) bad.push(`${k} shows ${t}, Python says ${v}`); }
+    return bad;
+  },
+});
+mk(box1, 's-lr', 'η (learning rate)', 0.1, 1.0, 0.1, 'lr');
+mk(box1, 's-ep', 'epochs', 0, 60, 10, 'ep');
+mk(box1, 's-C', 'filters C', 1, 6, 1, 'C');
+mk(box1, 's-sel', 'digit', 0, 59, 1, 'sel', () => { S.edits = {}; });
+mk(box2, 's-lr-2', 'η (learning rate)', 0.1, 1.0, 0.1, 'lr');
+mk(box2, 's-C-2', 'filters C', 1, 6, 1, 'C');
+K.nudge(() => {
+  const R = compute(), l2 = cnnHistory(S.C, Math.round((S.lr + 0.1) * 10) / 10).tl[S.ep], ratio = (l2 - R.tl) / 0.1;
+  return `<div class="nrow"><span>CNN train loss after ${S.ep} epochs</span><b>${d4(R.tl)}</b></div>
+    <div class="nrow"><span>with η + 0.1</span><b>${d4(l2)}</b></div>
+    <div class="nrow hl"><span>change ÷ 0.1</span><b>${show(ratio, 4)}</b></div>
+    <p>A <b>derivative</b> of the whole CNN training run with respect to the learning rate. ${ratio < 0 ? 'Negative: bigger steps would still help this small network.' : 'Positive: steps are already big enough.'}</p>`;
+});
+K.breakIt('brkOne', () => { S.C = 1; }, (A, B) =>
+  `<b>One filter.</b> ${B.fires[0] === 0 ? `Its random start makes it negative on every training patch, so ReLU outputs 0 everywhere, the dense layer only sees zeros, and no gradient ever reaches the filter: a dead filter. Accuracy stays at ${d3(B.cacc)}, chance.` : `It learns, but one pattern is not enough: ${d3(B.cacc)}.`}`);
+K.breakIt('brkZero', () => { S.ep = 0; }, (A, B) =>
+  `<b>Epoch 0.</b> Random filters and a random dense layer: CNN ${d3(B.cacc)} and MLP ${d3(B.macc)}, both near chance (0.1). The filters only become edge detectors through training.`);
+K.breakIt('brkTiny', () => { S.lr = 0.1; }, (A, B) =>
+  `<b>η = 0.1.</b> After ${S.ep} epochs the CNN reaches ${d3(B.cacc)} (against ${d3(A.cacc)}), the MLP ${d3(B.macc)}. With full-batch steps this small, the CNN needs many more epochs.`);
+K.start();
+</script>
+</body>
+</html>
