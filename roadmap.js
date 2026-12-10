@@ -95,7 +95,7 @@ window.ROADMAP = [
     ['7.4', 'Embeddings', 'Words as vectors.', 'lessons/7-4-embeddings.html', 'Words placed in 2D; drag one and watch its nearest neighbours change.'],
     ['7.5', 'Attention: queries, keys, values', 'How each word decides what to look at.', 'lessons/7-5-attention.html',
       'Arrows between the words of a sentence, thicker where attention is stronger, with the weight matrix as a heat-map.'],
-    ['7.6', 'Self-attention and multi-head', 'Several heads, several kinds of attention.', null, 'Switch between heads and see each one attend to different words.'],
+    ['7.6', 'Self-attention and multi-head', 'Several heads, several kinds of attention.', 'lessons/7-6-multi-head.html', 'Switch between heads and see each one attend to different words.'],
     ['7.7', 'The transformer block', 'How GPT is these pieces stacked.', null,
       'One token traced through attention, the MLP and residual connections, with every shape shown.'],
   ]},

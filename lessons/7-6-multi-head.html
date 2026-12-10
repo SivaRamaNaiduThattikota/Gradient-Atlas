@@ -1,0 +1,522 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>7.6 Self-attention and multi-head · Gradient Atlas</title>
+<meta name="description" content="Several attention heads run side by side on the same sentence, each with its own queries and keys, so each can look for something different: the referent, the previous word, the verb.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <a class="brand" href="../index.html">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 5 Q13 34 24 5" fill="none" stroke="#ffc53d" stroke-width="2.2" stroke-linecap="round"/><circle cx="13" cy="15.6" r="3.4" fill="#edeef0"/></svg>
+    Gradient <em>Atlas</em>
+  </a>
+  <a class="crumb" href="../index.html#map">All lessons ›</a>
+</header>
+
+<section class="hero">
+  <div class="kicker">Part 7 · Capstone: CNN and attention</div>
+  <h1>Self-attention and <em>multi-head</em></h1>
+  <p class="lede">One attention pattern answers one question. A word usually needs several answers at once: what "it" refers to, which word came just before, where the verb is. Multi-head attention runs several attention heads side by side, each with its own queries, keys and values, and stacks their outputs. Here three hand-built heads read the same sentence, and you can switch between them and see each one look somewhere else.</p>
+  <div class="meta">
+    <div><b>Time</b><span>30 min</span></div>
+    <div><b>Level</b><span>After 7.5</span></div>
+    <div class="wide"><b>You will be able to</b><span>explain why transformers use several heads, follow the shapes of multi-head attention, and see how position information lets a head attend to "the previous word"</span></div>
+  </div>
+</section>
+
+<h2>1 · <em>Definition</em></h2>
+<div class="card defn">
+  <p><b>Self-attention</b> is attention (7.5) where the queries, keys and values all come from the same sequence. A <b>head</b> is one set of W_q, W_k, W_v with its own attention matrix. <b>Multi-head attention</b> runs h heads in parallel on the same input and <b>concatenates</b> their outputs, so every word comes out with h small vectors side by side; a final matrix W_o then mixes them.</p>
+  <p>Attention alone does not know word order: shuffle the words and every score is the same. So each word's vector also carries a <b>positional encoding</b>, here the cosine and sine of an angle that grows with its position.</p>
+  <p class="muted"><code>headₕ = softmax(X W_qʰ (X W_kʰ)ᵀ / √d) X W_vʰ      MultiHead(X) = [head₁ | head₂ | head₃] W_o</code></p>
+</div>
+
+<h2>2 · Prerequisite <em>check</em></h2>
+<details><summary>From 7.5: what decides where a head looks?</summary><div class="ans">Its W_q and W_k: they turn word vectors into queries and keys, and the dot products of those decide the scores. Different matrices, different patterns.</div></details>
+<details><summary>From 4.3: what does the matrix [[cos θ, −sin θ], [sin θ, cos θ]] do?</summary><div class="ans">It turns a vector by the angle θ. Head 2 uses it: turning a word's position vector back by one step makes it point like the previous word's position.</div></details>
+
+<h2>3 · Every <em>symbol</em>, from scratch</h2>
+<div class="symbols">
+  <div class="sym"><div class="glyph">h</div><div><h3>Head</h3><div class="say">say "head"</div><p class="muted" style="margin:4px 0 0">One attention computation with its own W_q, W_k, W_v.</p><div class="bi">one analysis on the same table</div></div></div>
+  <div class="sym"><div class="glyph">[a | b]</div><div><h3>Concatenate</h3><div class="say">say "concatenate"</div><p class="muted" style="margin:4px 0 0">Put the heads' outputs side by side: 3 heads × 2 numbers = 6.</p><div class="bi">adding columns from several queries</div></div></div>
+  <div class="sym"><div class="glyph">W_o</div><div><h3>Output matrix</h3><div class="say">say "W o"</div><p class="muted" style="margin:4px 0 0">Mixes the concatenated heads back into one vector per word.</p><div class="bi">a combining measure</div></div></div>
+  <div class="sym"><div class="glyph">pos</div><div><h3>Position encoding</h3><div class="say">say "positional encoding"</div><p class="muted" style="margin:4px 0 0">(cos 0.6j, sin 0.6j) for the word at position j.</p><div class="bi">a row-number column</div></div></div>
+  <div class="sym"><div class="glyph">self</div><div><h3>Self-attention</h3><div class="say">say "self-attention"</div><p class="muted" style="margin:4px 0 0">The sentence attends to itself: Q, K and V all from X.</p><div class="bi">a self-join</div></div></div>
+  <div class="sym"><div class="glyph">d_model</div><div><h3>Model width</h3><div class="say">say "d model"</div><p class="muted" style="margin:4px 0 0">The length of each word's vector. Split across heads in real models.</p><div class="bi">columns per row</div></div></div>
+</div>
+
+<h2>4 · The <em>lab</em></h2>
+<p class="muted">The sentence from 7.5, now with six features per word: animal, verb, pronoun, a constant 1, and two position numbers. Three heads with hand-chosen matrices: head 1 looks for the animal a pronoun refers to, head 2 for the previous word, head 3 for the verb. Pick a head with the buttons and a word with the slider. Press › to build the multi-head output step by step.</p>
+
+<div class="lab lab2">
+  <div class="left card">
+    <p class="sentence" id="sentence" aria-live="polite"></p>
+    <div class="stage"><svg class="plot plane viz big" id="viz" style="--voff:480px;--vasp:2.05" viewBox="0 0 820 400" role="img" aria-label="The sentence with one head's attention arrows from the selected word, the three heads' attention matrices side by side, and the concatenated output"></svg></div>
+    <div class="fpick" id="fpick" role="group" aria-label="Head"></div>
+    <div class="lossro mini">
+      <div class="mae"><span>this head looks at</span><b id="ro1"></b></div>
+      <div class="mae"><span>output size</span><b id="ro2"></b></div>
+      <div class="mse"><span>top weight</span><b id="ro3"></b><i id="ro3G"></i></div>
+    </div>
+    <div class="ctrl" style="margin-top:12px">
+      <button class="primary" id="play">Play</button>
+      <button id="prev" aria-label="Previous step">‹</button>
+      <button id="next" aria-label="Next step">›</button>
+      <button id="reset" class="ghost" aria-label="Reset to the starting values">↺ Reset</button>
+      <div class="dots" id="dots"></div>
+    </div>
+    <div class="sliders two" id="sliders" style="margin-top:12px"></div>
+  </div>
+
+  <div class="right"><div class="rin">
+    <div class="math" id="math" aria-label="Each head's weights for the selected word with the current numbers"></div>
+    <div class="stepcard" id="stepCard" aria-live="polite"><div class="sc-h" id="stepHead"></div><div class="sc-b" id="stepBody"></div></div>
+    <details class="allsteps" id="allSteps"><summary>All 8 steps</summary><ol class="steps" id="steps" aria-label="Every step and what it gives"></ol></details>
+    <div class="tools">
+      <div class="tabs" role="tablist">
+        <button role="tab" class="tab-b" data-tab="t-pred" aria-selected="true">Predict</button>
+        <button role="tab" class="tab-b" data-tab="t-nudge" aria-selected="false">Nudge</button>
+        <button role="tab" class="tab-b" data-tab="t-break" aria-selected="false">Break it</button>
+        <button class="i-btn" data-note="n-tools" aria-label="What these tools are for">i</button>
+      </div>
+      <div class="i-note" id="n-tools" hidden>
+        <span class="t">How to use the lab</span>
+        <ul>
+          <li><b>Predict, then reveal:</b> press "Hide the weights and guess", say how much weight the chosen head puts on its favourite word, then press Reveal.</li>
+          <li><b>Tap to follow:</b> tap a word in the math or the table to light up its column in all three heads.</li>
+          <li><b>Nudge:</b> add 0.1 to the sharpness and see the chosen head's top weight move.</li>
+          <li><b>Break it:</b> "Copy head 1 everywhere", "No positions" and "Shuffle the words" show why heads need different weights and why attention needs position. Undo restores your values.</li>
+          <li><b>Ghost trail:</b> after a change, "was …" shows the old top weight.</li>
+        </ul>
+      </div>
+      <div class="tab-p" id="t-pred" role="tabpanel">
+        <p class="muted">Pick a head and a word, then hide the weights and estimate the top weight.</p>
+        <div class="tool-row" id="predIdle"><button class="ghost" id="predStart">Hide the weights and guess</button></div>
+        <div class="tool-row" id="predAsk" hidden>
+          <label for="guess" class="muted">top weight</label>
+          <input class="numin wide" id="guess" type="number" step="0.01" placeholder="0.00">
+          <button class="primary" id="predReveal">Reveal</button>
+        </div>
+        <p class="live" id="predOut" aria-live="polite"></p>
+      </div>
+      <div class="tab-p" id="t-nudge" role="tabpanel" hidden>
+        <p class="muted">Add 0.1 to the sharpness s and measure the change in the chosen head's top weight.</p>
+        <div class="tool-row"><button class="primary" id="nudgeGo">Nudge s +0.1</button><button class="ghost" id="nudgeUndo" hidden>↺ Undo nudge</button></div>
+        <div class="nudge-out" id="nudgeOut" aria-live="polite"></div>
+      </div>
+      <div class="tab-p" id="t-break" role="tabpanel" hidden>
+        <p class="muted">Take something away from the heads.</p>
+        <div class="tool-row">
+          <button class="ghost brk" id="brkCopy">Copy head 1 everywhere</button>
+          <button class="ghost brk" id="brkPos">No positions</button>
+          <button class="ghost brk" id="brkShuffle">Shuffle the words</button>
+          <button class="ghost" id="brkUndo" hidden>Undo</button>
+        </div>
+        <p class="live" id="brkOut" aria-live="polite"></p>
+      </div>
+    </div>
+    <div class="editor" id="editor">
+      <div class="bar"><span class="tab">multihead.py</span><span class="sp"></span><button id="edit">Edit</button><button class="i-btn" data-note="n-code" aria-label="About this code">i</button></div>
+      <div class="i-note" id="n-code" hidden>
+        <span class="t">Reading this code</span>
+        <ul>
+          <li><b>X</b> has six columns: animal, verb, pronoun, a constant 1, and the position as cos and sin of 0.6 × position, rounded to 3 decimals.</li>
+          <li><b>heads</b> is a list of (W_q, W_k, W_v) triples, each 6 × 2. Head 2's W_q turns the position vector back by one step.</li>
+          <li><b>attend</b> is 7.5's attention for one head. Running it for each head and <b>np.concatenate</b>-ing the outputs is multi-head attention.</li>
+        </ul>
+      </div>
+      <pre id="code"></pre>
+      <textarea id="area" hidden spellcheck="false" autocapitalize="off" aria-label="Edit the Python code"></textarea>
+    </div>
+    <div class="term">
+      <div class="bar"><span>Terminal</span><span class="sp"></span><button id="runpy">Run in real Python</button><button class="i-btn" data-note="n-py" aria-label="How the real Python works">i</button></div>
+      <div class="i-note" id="n-py" hidden>
+        <span class="t">How "Run in real Python" works</span>
+        <ul>
+          <li><b>Pyodide is Python compiled to WebAssembly</b>, running inside the page with NumPy.</li>
+          <li><b>It runs the exact code in the editor</b> and compares the output with the terminal line by line.</li>
+        </ul>
+        <p><b>Checked before publishing too:</b> the build runs this code for the starting values and 30 random settings.</p>
+      </div>
+      <pre id="term"></pre>
+      <div class="check" id="check">Numbers above are computed live. Press "Run in real Python" to check them yourself.</div>
+    </div>
+    <div class="card">
+      <h3 style="display:flex;justify-content:space-between;align-items:center">Where every head looks <button class="i-btn" data-note="n-tbl" aria-label="About the table">i</button></h3>
+      <div class="i-note" id="n-tbl" hidden>
+        <span class="t">Why a table?</span>
+        <p>One row per word: the word each head gives the most weight to. Three heads, three different answers per word.</p>
+      </div>
+      <div class="tblwrap"><table id="tbl"></table></div>
+    </div>
+  </div></div>
+</div>
+
+<h2>5 · See the math: why position matters</h2>
+<p>Attention compares content, so on its own it cannot tell "the cat sat" from "sat the cat". Head 2 can only find "the previous word" because every word carries its position. Each word's position vector is an arrow at angle 0.6 × position, and head 2 turns the query back by one step, so it points exactly at the previous word's arrow. Play walks along the sentence word by word.</p>
+<div class="card slope">
+  <p class="sentence" id="pSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="posv" viewBox="0 0 400 300" role="img" aria-label="Position vectors of the words as arrows on a circle, with the turned-back query of one word pointing at the previous word"></svg>
+  <div class="sliders two" id="sliders2"></div>
+  <div class="vplay-row"><button class="primary vplay" id="pPlay">▶ Play: walk the sentence</button><button class="vstep" data-for="pPlay" data-dir="-1" aria-label="Step back">‹</button><button class="vstep" data-for="pPlay" data-dir="1" aria-label="Step forward">›</button><button class="ghost reset2" aria-label="Reset to the starting values">↺ Reset</button></div>
+  <div style="margin-top:12px"><button class="i-btn" data-note="n-pos" aria-label="How real models encode position">i</button> <span class="muted" style="font-size:calc(14px * var(--ts))">How do real models encode position?</span></div>
+  <div class="i-note" id="n-pos" hidden>
+    <span class="t">Sines, learned vectors, rotations</span>
+    <p>The original transformer added sines and cosines at many frequencies to each word's embedding, much like the two numbers here. GPT-2 learned one position vector per slot instead. Most recent LLMs use rotary encodings (RoPE): they turn each query and key by an angle set by its position, exactly the trick head 2 uses, so the score depends on how far apart two words are.</p>
+  </div>
+</div>
+
+<h2>6 · Theory, in <em>depth</em></h2>
+<p class="muted">Open any card for the full story. Every number in them is computed from your sliders.</p>
+<div class="th-bar"><button class="ghost xall" data-scope="th76">Expand all</button></div>
+<div class="theory" id="th76">
+<details class="th"><summary><b>Why several heads</b><span>One question each</span></summary>
+<div class="thb">
+<p>A single head's softmax gives one distribution per word: it can look mostly at one place. A word that needs to know both its referent and its neighbour would have to blur the two. With several heads, each gets its own distribution. Here "it" looks at <span class="mono" id="th-it"></span>: three different words, three different kinds of information.</p>
+</div></details>
+<details class="th"><summary><b>The shapes</b><span>Split, attend, concatenate</span></summary>
+<div class="thb">
+<p>X is (6 words, 6 features). Each head maps it to Q, K, V of shape (6, 2), makes a (6, 6) attention matrix and a (6, 2) output. Concatenating 3 heads gives (6, 6) again: one row per word, two columns per head. In GPT-2, d_model = 768 is split into 12 heads of 64, so the cost of multi-head is about the same as one big head.</p>
+</div></details>
+<details class="th"><summary><b>Position by rotation</b><span>Head 2's trick</span></summary>
+<div class="thb">
+<p>Word j's position vector is (cos 0.6j, sin 0.6j). Head 2's W_q turns it back by 0.6 and makes it longer, and W_k just makes it longer, so the score of word i on word j is about 4 cos(0.6 (i − 1 − j)) / √2: largest when j = i − 1. For "it" (position 4) the scores peak at position <span class="mono" id="th-prev"></span>.</p>
+</div></details>
+<details class="th"><summary><b>Heads that do the same thing are wasted</b><span>"Copy head 1 everywhere"</span></summary>
+<div class="thb">
+<p>If every head had the same weights, every head would make the same matrix and the concatenation would hold the same information three times. Random initialisation makes real heads start different, and training then pushes them toward different jobs. Studies of trained models find heads that track previous tokens, heads that copy, heads that link pronouns, and some that can be removed with little loss.</p>
+</div></details>
+<details class="th"><summary><b>Self-attention is order-blind</b><span>"Shuffle the words"</span></summary>
+<div class="thb">
+<p>Without position information, shuffling the words just shuffles the rows and columns of every attention matrix: each word attends to the same words as before, wherever they now stand. The content heads (1 and 3) behave exactly like that. Only head 2, which reads positions, notices that the order changed.</p>
+</div></details>
+<details class="th"><summary><b>What comes next</b><span>W_o, residuals, the MLP</span></summary>
+<div class="thb">
+<p>The concatenated heads go through W_o, are added back to the input (a residual connection), and then pass through a small MLP for each word separately. That is one transformer block, 7.7.</p>
+</div></details>
+</div>
+
+<h2>7 · Step by step, in <em>words</em></h2>
+<ol id="walk" class="walk"></ol>
+
+<h2>8 · The Power BI / SQL <em>bridge</em></h2>
+<p>Each head is the same self-join with different scoring rules. Multi-head is running the query three times and putting the answer columns next to each other.</p>
+<div class="bridge">
+  <pre><span class="c">-- SQL: one head's attention, then the three heads side by side</span>
+WITH h1 AS (SELECT qw, SUM(w * v0) AS o0, SUM(w * v1) AS o1 FROM head1_weights GROUP BY qw),
+     h2 AS (SELECT qw, SUM(w * v0) AS o0, SUM(w * v1) AS o1 FROM head2_weights GROUP BY qw),
+     h3 AS (SELECT qw, SUM(w * v0) AS o0, SUM(w * v1) AS o1 FROM head3_weights GROUP BY qw)
+SELECT h1.qw, h1.o0, h1.o1, h2.o0, h2.o1, h3.o0, h3.o1     <span class="c">-- 6 columns: the concatenation</span>
+FROM h1 JOIN h2 USING (qw) JOIN h3 USING (qw);</pre>
+  <pre><span class="c">-- DAX: which word does a head look at most?</span>
+Top Key = MAXX ( TOPN ( 1, Weights, Weights[w] ), Weights[key_word] )   <span class="c">-- "it" in head <span id="dh"></span>: <span id="dtop"></span></span></pre>
+</div>
+<p class="muted" style="margin-top:10px">The chosen head's top weight is <b class="mono" id="bridgez"></b>, the same as the terminal.</p>
+
+<h2>9 · Common <em>mistakes</em></h2>
+<ul class="tight">
+  <li><b>Forgetting positional information</b>: the model then treats a sentence as a bag of words.</li>
+  <li><b>Thinking more heads means more cost</b>: the width is usually split across heads.</li>
+  <li><b>Naming every head's job.</b> In trained models many heads do mixed or unclear things.</li>
+</ul>
+
+<h2>10 · Where this shows up in <em>ML</em></h2>
+<ul class="tight">
+  <li><b>GPT-2 small</b>: 12 layers × 12 heads. Larger models: dozens of heads per layer.</li>
+  <li><b>Grouped-query attention</b> in modern LLMs shares keys and values across groups of heads to save memory.</li>
+  <li><b>Interpretability research</b> studies individual heads, such as "induction heads" that copy patterns.</li>
+</ul>
+
+<h2>11 · Practice <em>problems</em></h2>
+<div id="probs"></div>
+
+<h2>12 · Interview <em>questions</em></h2>
+<details><summary>Why does a transformer use multi-head attention instead of a single head?</summary><div class="ans">A single head produces one attention distribution per token, so it has to compromise between different relations it might need at once, such as syntax, coreference and position. Multiple heads each have their own query, key and value projections, so each can attend differently; their outputs are concatenated and mixed by W_o. Since the model width is split among the heads (for example 768 = 12 × 64), the cost is about the same as one wide head, but the model gets several independent "views" per layer.</div></details>
+<details><summary>Self-attention is permutation-equivariant. What does that mean, and how do transformers deal with it?</summary><div class="ans">If you permute the input tokens, the outputs are permuted in the same way and are otherwise unchanged, because attention only compares content. So without help a transformer cannot tell word order. Transformers inject position: by adding fixed sinusoidal or learned position vectors to the embeddings, or by rotating queries and keys by a position-dependent angle (RoPE), which makes the scores depend on relative distance. With that, heads can learn patterns such as "attend to the previous token".</div></details>
+
+<h2>13 · <em>Recap</em></h2>
+<ul class="tight">
+  <li>Each head is its own attention with its own W_q, W_k, W_v, so each can look for something else.</li>
+  <li>The heads' outputs are concatenated and then mixed by W_o.</li>
+  <li>Attention needs position information to see order. Next: put it all together into a transformer block.</li>
+</ul>
+
+<nav class="lnav" id="lnav" aria-label="Lesson navigation"></nav>
+</div>
+
+<script src="../roadmap.js"></script>
+<script src="../assets/lab.js"></script>
+<script>
+const { py, show, r1, tok: T } = GA;
+const TOK0 = ['the', 'cat', 'sat', 'because', 'it', 'purred'], N = 6;
+const FEAT = [[0.1, 0.0, 0.0], [1.0, 0.1, 0.0], [0.0, 1.0, 0.0], [0.0, 0.2, 0.1], [0.2, 0.0, 1.0], [0.3, 1.0, 0.0]];   // animal, verb, pronoun
+const POS = [[1.0, 0.0], [0.825, 0.565], [0.362, 0.932], [-0.227, 0.974], [-0.737, 0.675], [-0.99, 0.141]];   // cos, sin of 0.6 j, 3 decimals
+const Z6 = () => Array.from({ length: 6 }, () => [0, 0]);
+const set = (M, r, a, b) => { M[r] = [a, b]; return M; };
+const HEADS = [
+  { name: 'who is it?', col: '#ffc53d', q: set(Z6(), 2, 2, 0), k: set(Z6(), 0, 2, 0), v: set(set(Z6(), 0, 1, 0), 1, 0, 1) },
+  { name: 'previous word', col: '#70b8ff', q: set(set(Z6(), 4, 1.65, -1.13), 5, 1.13, 1.65), k: set(set(Z6(), 4, 2, 0), 5, 0, 2), v: set(set(Z6(), 0, 1, 0), 2, 0, 1) },
+  { name: 'find the verb', col: '#71d083', q: set(Z6(), 3, 1.5, 0), k: set(Z6(), 1, 1.5, 0), v: set(set(Z6(), 1, 1, 0), 0, 0, 1) },
+];
+const ORDER0 = [0, 1, 2, 3, 4, 5], SHUF = [2, 0, 1, 4, 5, 3];
+const START = { s: 1.0, i: 4, head: 0, bug: null };
+const S = { ...START };
+const KEYS = Object.keys(START);
+const CW = '#edeef0';
+const d2 = v => show(v, 2), d3 = v => show(v, 3), d4 = v => show(v, 4);
+const seqsum = a => { let r = a[0]; for (let i = 1; i < a.length; i++) r += a[i]; return r; };
+const mm = (A, B) => A.map(r => B[0].map((_, j) => { let s = 0; for (let q = 0; q < r.length; q++) s += r[q] * B[q][j]; return s; }));
+function setup(bug = S.bug) {
+  const order = bug === 'shuffle' ? SHUF : ORDER0, toks = order.map(o => TOK0[o]);
+  const X = order.map((o, p) => [...FEAT[o], 1.0, ...(bug === 'nopos' ? [0, 0] : POS[p])]);   // words keep their features, positions follow the new order
+  const heads = bug === 'copy' ? [HEADS[0], HEADS[0], HEADS[0]] : HEADS;
+  return { toks, X, heads };
+}
+function attend(X, h, s) {
+  const Q = mm(X, h.q), Kk = mm(X, h.k), V = mm(X, h.v), r2 = Math.sqrt(2);
+  const sc = Q.map(q => Kk.map(k => s * (0 + q[0] * k[0] + q[1] * k[1]) / r2));
+  const w = sc.map(row => { let mx = row[0]; for (const v of row) if (v > mx) mx = v; const e = row.map(v => GA.npexp(v - mx)), t = seqsum(e); return e.map(v => v / t); });
+  return { sc, w, out: mm(w, V) };
+}
+function compute() {
+  const { toks, X, heads } = setup(), A = heads.map(h => attend(X, h, S.s)), row = A[S.head].w[S.i];
+  let top = 0; row.forEach((v, j) => { if (v > row[top]) top = j; });
+  const tops = A.map(a => a.w.map(r => { let t = 0; r.forEach((v, j) => { if (v > r[t]) t = j; }); return t; }));
+  return { toks, X, heads, A, row, top, tops, concat: X.map((_, r) => A.flatMap(a => a.out[r])) };
+}
+const LAST = 7;
+const kNow = () => (K.live() ? S.step : LAST);
+
+// ---------- the picture ----------
+const svg = document.getElementById('viz');
+const f1 = v => v.toFixed(1), TX = j => 46 + j * 74, TY = 100;
+const pop = (st, i = 0) => (S.fresh === st ? ` class="pop" style="animation-delay:${i * 80}ms"` : '');
+function draw(R) {
+  const H = S.predicting, s = kNow(), F = S.focus, fj = F === null ? null : +F, i = S.i, hc = R.heads[S.head].col;
+  const g = S.ghost && !H && !K.live() && S.ghost.top !== R.row[R.top] ? S.ghost : null;
+  let h = `<text class="lab-t" x="20" y="24" style="fill:${hc}">head ${S.head + 1}: ${R.heads[S.head].name}</text>`;
+  if (s >= 2 && !H) R.row.forEach((w, j) => {
+    const x0 = TX(i), x1 = TX(j), top = TY - 24 - Math.abs(x1 - x0) * 0.32;
+    h += j === i ? `<circle cx="${x0}" cy="${TY - 32}" r="${f1(6 + w * 10)}" fill="none" stroke="${hc}" stroke-width="${f1(1 + w * 9)}" opacity="${0.25 + 0.75 * w}"/>`
+      : `<path${pop(2, j)} d="M${x0} ${TY - 16} Q${(x0 + x1) / 2} ${f1(top)} ${x1} ${TY - 16}" fill="none" stroke="${hc}" stroke-width="${f1(1 + w * 14)}" stroke-linecap="round" opacity="${fj === null || fj === j ? 0.25 + 0.75 * w : 0.1}"/>`;
+  });
+  R.toks.forEach((t, j) => {
+    h += `<rect x="${TX(j) - 34}" y="${TY - 14}" width="68" height="28" rx="7" fill="${j === i ? '#2a2414' : '#161b22'}" stroke="${j === i ? hc : fj === j ? CW : '#26292e'}" stroke-width="${j === i || fj === j ? 2 : 1}"/><text x="${TX(j)}" y="${TY + 5}" text-anchor="middle" style="font:600 13px var(--mono);fill:${j === i ? hc : CW}">${t}</text>`;
+    if (s >= 2 && !H) h += `<text x="${TX(j)}" y="${TY + 30}" text-anchor="middle" style="font:600 11px var(--mono);fill:${R.row[j] > 0.3 ? hc : '#8b8d98'}">${show(R.row[j], 2)}</text>`;
+  });
+  // three small matrices
+  const cs = 17, MY = 172;
+  R.A.forEach((a, hh) => {
+    const MX = 24 + hh * 140, on = s >= 3 + hh || (s >= 2 && hh === S.head), col = R.heads[hh].col;
+    h += `<text class="tk" x="${MX}" y="${MY - 8}" style="fill:${col}">head ${hh + 1}</text>`;
+    for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) { const w = a.w[r][c]; h += `<rect x="${MX + c * cs}" y="${MY + r * cs}" width="${cs - 1.5}" height="${cs - 1.5}" rx="2" fill="${on && !H ? col : '#161b22'}" opacity="${on && !H ? f1(0.06 + 0.94 * w) : 1}" stroke="${r === i && on ? CW : fj === c && on ? '#8b8d98' : 'none'}"/>`; }
+    if (hh === S.head) h += `<rect x="${MX - 3}" y="${MY - 3}" width="${N * cs + 4}" height="${N * cs + 4}" fill="none" stroke="${col}" stroke-width="1.5" rx="4"/>`;
+  });
+  h += `<text class="tk" x="24" y="${MY + N * cs + 18}">rows: the word that asks · columns: the word it looks at</text>`;
+  // concatenated output for the selected word
+  const CX = 470, CY = 172;
+  h += `<text class="lab-t" x="${CX}" y="${CY - 8}">"${R.toks[i]}": 3 heads side by side</text>`;
+  if (s >= 6 && !H) { const v = R.concat[i], mx = Math.max(0.5, ...v.map(Math.abs)); v.forEach((x, q) => { const col = R.heads[Math.floor(q / 2)].col, w = Math.abs(x) / mx * 120; h += `<rect${pop(6, q)} x="${CX + 40}" y="${CY + 8 + q * 30}" width="${f1(Math.max(2, w))}" height="20" rx="3" fill="${col}" opacity=".85"/><text class="tk" x="${CX}" y="${CY + 23 + q * 30}">h${Math.floor(q / 2) + 1}.${q % 2}</text><text class="tk" x="${f1(CX + 46 + w)}" y="${CY + 23 + q * 30}">${show(x, 2)}</text>`; }); }
+  if (s >= 7 && !H) h += `<text${pop(7)} class="tk" x="${CX}" y="${CY + 200}" style="fill:${CW}">(6 words, 6 numbers) → W_o → next layer</text>`;
+  svg.innerHTML = h;
+  document.getElementById('ro1').textContent = K.hide(2) ? '?' : R.toks[R.top];
+  document.getElementById('ro2').textContent = '(6, 6)';
+  document.getElementById('ro3').textContent = K.hide(2) ? '?' : d3(R.row[R.top]);
+  const gEl = document.getElementById('ro3G'), gt = g ? 'was ' + d3(g.top) : '';
+  gEl.textContent = gt; gEl.classList.remove('ghost-t'); void gEl.offsetWidth; if (gt) gEl.classList.add('ghost-t');
+  for (const b of document.querySelectorAll('#fpick [data-pick]')) b.setAttribute('aria-pressed', String(+b.dataset.pick === S.head));
+  renderMath(R); renderTable(R); renderWalk(R); renderPos(); renderProblems(); renderTheory(R);
+  for (const sl of sliders) sl.sync();
+}
+
+function renderMath(R) {
+  const q = (st, v) => (K.hide(st) ? '?' : v), i = S.i, tap = j => `<span class="tm tap" data-f="${j}" role="button" tabindex="0">${R.toks[j]}</span>`;
+  document.getElementById('math').innerHTML = `<div class="cap"><span>The math · step ${kNow() + 1} of 8</span><span>3 heads × 2 = 6 numbers per word</span></div>` +
+    `<div class="row">words: ${R.toks.map((_, j) => tap(j)).join(' ')}</div>` +
+    R.A.map((a, hh) => `<div class="row" style="color:${R.heads[hh].col}">head ${hh + 1}: "${R.toks[i]}" → ${q(2 + hh, `"${R.toks[R.tops[hh][i]]}" ${d3(a.w[i][R.tops[hh][i]])}`)}</div>`).join('') +
+    `<div class="row res">head ${S.head + 1}'s top weight = <span class="tm hl" id="mathz">${q(2, d3(R.row[R.top]))}</span></div>`;
+}
+function sentence(R) {
+  const n = v => `<span class="n">${v}</span>`, F = S.focus, i = S.i, w = R.toks[i];
+  if (S.predicting) return `Your turn: in head ${n(S.head + 1)} (${R.heads[S.head].name}), how much weight does ${n(`"${w}"`)} put on its favourite word?`;
+  if (F !== null) { const j = +F; return `<mark>"${R.toks[j]}"</mark> gets ${R.A.map((a, hh) => `${n(d2(a.w[i][j]))} from head ${hh + 1}`).join(', ')} when "${w}" asks.`; }
+  if (S.bug === 'copy' && !K.live()) return `Every head has head 1's weights, so all three matrices are <mark class="neg">identical</mark>: three heads, one answer.`;
+  if (K.live()) {
+    const st = S.step;
+    const m = [`The sentence, each word a vector of 6 numbers: content plus position.`, `Three heads, each with its own W_q, W_k, W_v.`, `Head ${n(S.head + 1)}: "${w}" looks most at ${n(`"${R.toks[R.top]}"`)} (${n(d3(R.row[R.top]))}).`, `Head 1 (who is it?): "${w}" → ${n(`"${R.toks[R.tops[0][i]]}"`)}.`, `Head 2 (previous word): "${w}" → ${n(`"${R.toks[R.tops[1][i]]}"`)}.`, `Head 3 (find the verb): "${w}" → ${n(`"${R.toks[R.tops[2][i]]}"`)}.`, `<mark>Concatenate</mark> the three outputs: 6 numbers for "${w}".`];
+    if (st <= 6) return m[st];
+  }
+  return `"${w}" asks three questions at once: head 1 → ${n(`"${R.toks[R.tops[0][i]]}"`)}, head 2 → ${n(`"${R.toks[R.tops[1][i]]}"`)}, head 3 → ${n(`"${R.toks[R.tops[2][i]]}"`)}. Concatenated, that is <mark>three kinds of context</mark> in one vector.`;
+}
+const STEPS = [
+  ['The words', 'Six numbers per word: animal, verb, pronoun, 1, and two for position.', R => [[`X (6, 6)`, '']]],
+  ['Three heads', 'Each head has its own three 6 × 2 matrices.', R => R.heads.map((hh, k) => [`h${k + 1} ${hh.name}`, ''])],
+  ['The chosen head', () => `Head ${S.head + 1}'s attention from "${setup().toks[S.i]}".`, R => [[`→ ${R.toks[R.top]} ${d3(R.row[R.top])}`, 'pos']]],
+  ['Head 1', 'Pronouns look for animals.', R => [[`→ ${R.toks[R.tops[0][S.i]]}`, 'pos']]],
+  ['Head 2', 'Every word looks at the word before it.', R => [[`→ ${R.toks[R.tops[1][S.i]]}`, 'blue']]],
+  ['Head 3', 'Every word looks for a verb.', R => [[`→ ${R.toks[R.tops[2][S.i]]}`, '']]],
+  ['Concatenate', 'Three outputs of 2 numbers, side by side.', R => [[`6 numbers`, 'big']]],
+  ['Mix', 'W_o mixes them into the next layer\'s input (7.7).', R => [['(6, 6) → W_o', '']]],
+];
+
+// ---------- code + terminal ----------
+const num = (v, dg = 1) => T(v < 0 ? 'nu neg' : 'nu', v.toFixed(dg));
+const L = s => [T('', s)];
+const fm = v => (Number.isInteger(v) ? v.toFixed(1) : String(v));
+const mat = M => `np.array([${M.map(r => `[${r.map(fm).join(', ')}]`).join(', ')}])`;
+function codeLines() {
+  const { toks, X, heads } = setup();
+  return [
+    [T('k', 'import'), T('', ' numpy '), T('k', 'as'), T('', ' np')],
+    [],
+    [T('', 'words = ['), T('s', toks.map(t => `"${t}"`).join(', ')), T('', ']')],
+    [T('', `X = ${mat(X)}`), T('c', '  # animal, verb, pronoun, 1, pos cos, pos sin')],
+    [T('c', '# (Wq, Wk, Wv) per head, rows = the 6 features')],
+    [T('', 'heads = [')],
+    ...heads.map((hh, k) => [T('', `    (${mat(hh.q)}, ${mat(hh.k)}, ${mat(hh.v)}),`), T('c', `  # head ${k + 1}: ${hh.name}${S.bug === 'copy' && k ? ' (a copy of head 1)' : ''}`)]),
+    [T('', ']')],
+    [T('', 's, i, show = '), num(S.s), T('', `, ${S.i}, ${S.head}`), T('c', `  # i: the word that asks; show: the head to print`)],
+    [],
+    L('def attend(X, Wq, Wk, Wv):'),
+    L('    Q, K, V = X @ Wq, X @ Wk, X @ Wv'),
+    L('    sc = s * (Q @ K.T) / np.sqrt(2)'),
+    L('    w = np.exp(sc - sc.max(axis=1, keepdims=True)); w = w / w.sum(axis=1, keepdims=True)'),
+    L('    return w, w @ V'),
+    L('out = [attend(X, *h) for h in heads]'),
+    L('concat = np.concatenate([o for _, o in out], axis=1)  # (6 words, 3 heads x 2)'),
+    L('w = out[show][0]'),
+    L('print(f"head {show + 1}, {words[i]}:", " ".join(f"{words[j]} {w[i, j]:.3f}" for j in range(6)))'),
+    L('for h, (wh, _) in enumerate(out): print(f"head {h + 1} looks from each word to:", " ".join(words[int(t)] for t in wh.argmax(axis=1)))'),
+    L('print(f"concat shape {concat.shape}; {words[i]}:", " ".join(f"{v:.3f}" for v in concat[i]))'),
+  ];
+}
+function output(R) {
+  const i = S.i;
+  return [`head ${S.head + 1}, ${R.toks[i]}: ${R.toks.map((t, j) => `${t} ${py(R.row[j], 3)}`).join(' ')}`,
+    ...R.tops.map((tp, hh) => `head ${hh + 1} looks from each word to: ${tp.map(t => R.toks[t]).join(' ')}`),
+    `concat shape (6, 6); ${R.toks[i]}: ${R.concat[i].map(v => py(v, 3)).join(' ')}`];
+}
+
+function renderTable(R) {
+  const F = S.focus, q = v => (S.predicting ? '?' : v);
+  document.getElementById('tbl').innerHTML = `<tr><th>word</th>${R.heads.map((hh, k) => `<th style="color:${hh.col}">head ${k + 1}</th>`).join('')}</tr>` +
+    R.toks.map((t, r) => `<tr data-f="${r}"${F === String(r) ? ' class="focus"' : ''} style="cursor:pointer"><td>${t}</td>${R.tops.map(tp => `<td>${q(R.toks[tp[r]])}</td>`).join('')}</tr>`).join('') +
+    `<tr><td>top weight</td><td colspan="3" id="tblz">${q(d3(R.row[R.top]))}</td></tr>`;
+  document.getElementById('dh').textContent = S.head + 1; document.getElementById('dtop').textContent = `"${R.toks[R.tops[S.head][S.i]]}"`;
+  document.getElementById('bridgez').textContent = q(d3(R.row[R.top]));
+}
+function renderWalk(R) {
+  const el = document.getElementById('walk'), i = S.i;
+  if (S.predicting) { el.innerHTML = '<li class="muted">Hidden while you predict. Press Reveal in the lab.</li>'; return; }
+  el.innerHTML = R.A.map((a, hh) => `<li>Head ${hh + 1} (${R.heads[hh].name}): "${R.toks[i]}" puts <span class="mono">${d3(a.w[i][R.tops[hh][i]])}</span> on "${R.toks[R.tops[hh][i]]}" and passes on <span class="mono">(${d3(a.out[i][0])}, ${d3(a.out[i][1])})</span>.</li>`).join('') +
+    `<li>Concatenated: <span class="mono">(${R.concat[i].map(v => d3(v)).join(', ')})</span>, 6 numbers for "${R.toks[i]}".</li>`;
+}
+
+// ---------- section 5: position vectors ----------
+const pv = document.getElementById('posv');
+const S2 = { k: 4 };
+function renderPos() {
+  const cx = 150, cy = 150, rad = 110, k = S2.k, { toks, X } = setup(), cols = ['#8b8d98', '#ffc53d', '#70b8ff', '#5a6169', '#d19dff', '#71d083'];
+  let h = `<circle cx="${cx}" cy="${cy}" r="${rad}" fill="none" stroke="#26292e"/>`;
+  X.forEach((x, j) => { const px = cx + x[4] * rad, py2 = cy - x[5] * rad; h += `<line x1="${cx}" y1="${cy}" x2="${f1(px)}" y2="${f1(py2)}" stroke="${j === k - 1 ? '#70b8ff' : '#5a6169'}" stroke-width="${j === k - 1 ? 3 : 1.5}"/><circle cx="${f1(px)}" cy="${f1(py2)}" r="4" fill="${j === k ? '#ffc53d' : '#8b8d98'}"/><text x="${f1(cx + x[4] * (rad + 18))}" y="${f1(cy - x[5] * (rad + 18) + 4)}" text-anchor="middle" style="font:600 11px var(--mono);fill:${j === k ? '#ffc53d' : '#b0b4ba'}">${toks[j]}</text>`; });
+  const q = mm([X[k]], HEADS[1].q)[0], qn = Math.hypot(q[0], q[1]) || 1;
+  h += `<line x1="${cx}" y1="${cy}" x2="${f1(cx + q[0] / qn * rad * 0.8)}" y2="${f1(cy - q[1] / qn * rad * 0.8)}" stroke="#ffc53d" stroke-width="3" stroke-dasharray="6 4"/>`;
+  const a = attend(X, HEADS[1], S.s), w = a.w[k], top = w.indexOf(Math.max(...w));
+  h += `<text class="tk" x="290" y="40">head 2, from "${toks[k]}"</text>` + toks.map((t, j) => `<text class="tk" x="290" y="${64 + j * 22}" style="fill:${j === top ? '#70b8ff' : '#8b8d98'}">${t} ${show(w[j], 2)}</text>`).join('');
+  h += `<text class="tk" x="20" y="290">dashed: "${toks[k]}"'s query, turned back one step</text>`;
+  pv.innerHTML = h;
+  const n = v => `<span class="n">${v}</span>`;
+  document.getElementById('pSentence').innerHTML = `"${toks[k]}" is at position ${n(k)}. Head 2 turns its query back by 0.6 and finds ${n(`"${toks[top]}"`)} (${n(show(w[top], 2))})${k > 0 && top === k - 1 ? ': the <mark>previous word</mark>.' : k === 0 ? ': the first word has no previous word, so it settles for the <mark>nearest</mark> angle.' : '.'}`;
+}
+GA.stepper('pPlay', { ms: 5000, steps: 5, frame: t => { S2.k = Math.round(t * 5); renderPos(); }, end: () => {}, note: () => {
+  const { toks, X } = setup(), w = attend(X, HEADS[1], S.s).w[S2.k], top = w.indexOf(Math.max(...w));
+  return { title: `"${toks[S2.k]}" at position ${S2.k} → "${toks[top]}"`, rows: [['position', S2.k, 0], ['attends to position', top, 0], ['weight there', w[top], 3, 'mse']],
+    text: 'Turning a position arrow back by one step makes it point at the previous position.' };
+} });
+
+// ---------- practice ----------
+function renderProblems() {
+  const probs = document.getElementById('probs');
+  if (probs.dataset.built) return;
+  probs.dataset.built = '1';
+  probs.innerHTML = `
+  <div class="prob"><div class="tag">By hand</div>
+    <p>A model has d_model = 512 and 8 heads. How long is each head's query, and what shape is the concatenation for a 10-token input?</p>
+    <details><summary>Answer</summary><div class="ans">512 / 8 = 64 numbers per head. The concatenation is (10, 8 × 64) = (10, 512), the same width as the input, so W_o is 512 × 512.</div></details></div>
+  <div class="prob"><div class="tag">Slider challenge</div>
+    <p>Find a word for which all three heads look at three different words. Predict before you move the slider.</p>
+    <details><summary>Answer</summary><div class="ans">"it" works: head 1 → "cat", head 2 → "because", head 3 → a verb. The table "Where every head looks" shows every word at once.</div></details></div>
+  <div class="prob"><div class="tag">Read the picture</div>
+    <p>Head 2's matrix shows a bright diagonal just below the main diagonal. What does that pattern mean?</p>
+    <details><summary>Answer</summary><div class="ans">Row i is brightest in column i − 1: every word attends to the word right before it. Trained models have such "previous-token heads" too.</div></details></div>
+  <div class="prob"><div class="tag">Code reading</div>
+    <p>What shape is <code>np.concatenate([np.ones((6, 2))] * 3, axis=1)</code>, and with axis=0?</p>
+    <details><summary>Answer</summary><div class="ans"><code>(6, 6)</code> with axis=1: the heads side by side per word. With axis=0 it would be <code>(18, 2)</code>, stacking words, which is the wrong way.</div></details></div>
+  <div class="prob"><div class="tag">ML</div>
+    <p>Researchers remove one head from a trained model and accuracy barely changes. Remove a different one and it drops a lot. What does that say?</p>
+    <details><summary>Answer</summary><div class="ans">Heads are not equally important: some are redundant or do things other heads also do, while some carry a function nothing else does. This is the basis of head pruning, which speeds up models with little loss.</div></details></div>
+  <div class="prob"><div class="tag">GenAI</div>
+    <p>An LLM uses grouped-query attention: 32 query heads but only 8 key/value heads. What does that save during generation?</p>
+    <details><summary>Answer</summary><div class="ans">The KV cache: the stored keys and values of every earlier token, for every layer. With 8 instead of 32 key/value heads it is 4 times smaller, so longer contexts fit in memory and generation is faster, at a small cost in quality.</div></details></div>`;
+}
+
+function renderTheory(R) {
+  const set2 = (id, v) => { document.getElementById(id).textContent = v; }, A = setup(null), t = HEADS.map(hh => { const w = attend(A.X, hh, S.s).w[4]; return A.toks[w.indexOf(Math.max(...w))]; });
+  set2('th-it', `"${t[0]}" (head 1), "${t[1]}" (head 2), "${t[2]}" (head 3)`);
+  const sc = attend(A.X, HEADS[1], S.s).sc[4]; set2('th-prev', `${sc.indexOf(Math.max(...sc))} ("${A.toks[sc.indexOf(Math.max(...sc))]}")`);
+}
+
+// ---------- sliders + kit ----------
+const sliders = [];
+const box1 = document.getElementById('sliders'), box2 = document.getElementById('sliders2');
+const mk = (box, id, label, lo, hi, step, k) => sliders.push(GA.slider({ box, id, label, min: lo, max: hi, step, get: () => S[k], set: v => { S[k] = v; K.changed(); }, before: () => K.markGhost() }));
+const K = GA.labKit({
+  S, id: '7.6', file: 'multihead.py', nsteps: 8, compute, draw, sentence, steps: STEPS, stepMs: 1500,
+  summary: R => R.tops.map((tp, hh) => [`h${hh + 1} → ${R.toks[tp[S.i]]}`, hh === S.head ? 'big' : '']),
+  codeLines, codeHL: { 0: [3], 1: [5, 6, 7, 8, 9], 2: [13, 14, 15, 16, 17], 3: [18], 4: [18], 5: [18], 6: [19], 7: [19] },
+  focusHL: () => [15, 16],
+  output, shown: [0, 0, 1, 2, 3, 4, 99, 99],
+  reset: () => { Object.assign(S, START); S2.k = 4; },
+  atStart: () => KEYS.every(k => S[k] === START[k]),
+  ghost: () => ({ top: compute().row[compute().top] }),
+  snap: () => Object.fromEntries(KEYS.map(k => [k, S[k]])), restore: s => { for (const k of KEYS) S[k] = s[k]; },
+  score: () => { const R = compute(); return [R.row[R.top], 2, 'top weight', 'Work out the scores for this head, then softmax: the biggest gets the largest share.']; },
+  tol: [0.005, 0.03, 0.1], focusKey: f => f,
+  compare(out) {
+    const R = compute(), m = out.match(new RegExp(`^head \\d, \\S+:.* ${R.toks[R.top]} (\\S+)`, 'm')), v = m ? m[1] : '', bad = [];
+    for (const [k, id] of Object.entries({ formula: 'mathz', table: 'tblz', bridge: 'bridgez', 'read-out': 'ro3' })) { const t = document.getElementById(id).textContent.replace('−', '-'); if (t !== '?' && t !== v) bad.push(`${k} shows ${t}, Python says ${v}`); }
+    return bad;
+  },
+});
+mk(box1, 's-s', 'sharpness s', 0, 3, 0.1, 's');
+mk(box1, 's-i', 'asking word', 0, 5, 1, 'i');
+mk(box2, 's-s-2', 'sharpness s', 0, 3, 0.1, 's');
+sliders.push(GA.slider({ box: box2, id: 's-k-2', label: 'word to follow', min: 0, max: 5, step: 1, get: () => S2.k, set: v => { S2.k = v; renderPos(); } }));
+const fpick = document.getElementById('fpick');
+fpick.innerHTML = HEADS.map((hh, k) => `<button class="chip-b" data-pick="${k}" aria-pressed="false">head ${k + 1}: ${hh.name}</button>`).join('');
+fpick.addEventListener('click', e => { const b = e.target.closest('[data-pick]'); if (!b || +b.dataset.pick === S.head) return; K.markGhost(); S.head = +b.dataset.pick; K.changed(); });
+K.nudge(() => {
+  const R = compute(), { X, heads } = setup(), r2 = attend(X, heads[S.head], S.s + 0.1).w[S.i], ratio = (r2[R.top] - R.row[R.top]) / 0.1;
+  return `<div class="nrow"><span>top weight now</span><b>${d4(R.row[R.top])}</b></div>
+    <div class="nrow"><span>with s + 0.1</span><b>${d4(r2[R.top])}</b></div>
+    <div class="nrow hl"><span>change ÷ 0.1</span><b>${show(ratio, 4)}</b></div>
+    <p>The <b>derivative</b> of head ${S.head + 1}'s top weight with respect to the shared sharpness. Each head has its own scores, so the same nudge changes each head by a different amount: in a real model, each head learns its own sharpness through the size of its W_q and W_k.</p>`;
+});
+K.breakIt('brkCopy', () => { S.bug = 'copy'; }, (A, B) =>
+  `<b>All three heads get head 1's weights.</b> Their matrices are identical, so "${B.toks[S.i]}" looks at "${B.toks[B.tops[0][S.i]]}" in every head, and the 6 concatenated numbers are the same 2 numbers three times. That is why real heads start from different random weights.`);
+K.breakIt('brkPos', () => { S.bug = 'nopos'; }, (A, B) =>
+  `<b>Position numbers set to 0.</b> Head 2's queries and keys are now all zero, so every score is 0 and it spreads ${d3(B.A[1].w[S.i][0])} over every word: it can no longer find the previous word. Heads 1 and 3 read content and are unchanged.`);
+K.breakIt('brkShuffle', () => { S.bug = 'shuffle'; S.i = SHUF.indexOf(4); }, (A, B) =>
+  `<b>Words shuffled to "${B.toks.join(' ')}".</b> Head 1 still sends "it" to "${B.toks[B.tops[0][S.i]]}" and head 3 still finds verbs: content heads do not care about order. Head 2 now picks "${B.toks[B.tops[1][S.i]]}", the new previous word: only position-reading heads notice.`);
+K.start();
+</script>
+</body>
+</html>
