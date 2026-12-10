@@ -9,6 +9,13 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="assets/site.css">
+<style>
+.done-card { margin-top: 18px; max-width: 640px; }
+.done-links { display: flex; gap: 10px; flex-wrap: wrap; }
+.done-links .btn-start { margin: 0; }
+.done-links .alt { background: transparent; color: var(--amber-9); border: 1px solid var(--amber-6); }
+.done-links .alt:hover { background: var(--amber-3); }
+</style>
 </head>
 <body>
 <div class="wrap">
@@ -23,9 +30,13 @@
 <section class="hero">
   <div class="kicker">The math behind ML, made visible</div>
   <h1>See the <em>math</em>.</h1>
-  <p class="lede">From one neuron to attention, every idea is something you can move, watch and run. Then you build a neural network from scratch in NumPy, and rebuild it in PyTorch and TensorFlow.</p>
+  <p class="lede">From one neuron to a GPT you train yourself, every idea is something you can move, watch and run. Along the way you build a neural network from scratch in NumPy, rebuild it in PyTorch and TensorFlow, and finish by training, sampling from and fine-tuning a tiny language model.</p>
   <a class="btn-start" id="start" href="#map">Start learning ›</a>
   <div class="progress" aria-hidden="true" style="margin-top:18px"><i id="bar"></i></div>
+  <div class="card done-card" id="done" hidden>
+    <p style="margin:0 0 10px"><b id="doneN"></b> Already been through them? Two ways to review:</p>
+    <div class="done-links"><a class="btn-start" href="formulas.html">Formula sheet ›</a><a class="btn-start alt" href="quiz.html">Review quiz ›</a></div>
+  </div>
 </section>
 
 <h2>Every idea, <em>three ways</em> at once</h2>
@@ -60,6 +71,7 @@
 <script>
 const all = ROADMAP.flatMap(p => p.lessons), built = all.filter(l => l[3]).length;
 document.getElementById('bar').style.width = (100 * built / all.length).toFixed(1) + '%';
+if (built === all.length) { document.getElementById('done').hidden = false; document.getElementById('doneN').textContent = `All ${all.length} lessons in ${ROADMAP.length} parts are live.`; }
 document.getElementById('map').innerHTML = ROADMAP.map(p => `
   <section class="part">
     <div class="pn">Part ${p.part} · ${p.lessons.filter(l => l[3]).length} of ${p.lessons.length} built</div>

@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Formula sheet · Gradient Atlas</title>
+<meta name="description" content="The key formula of every Gradient Atlas lesson on one page, each linked to the lesson that explains it.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/site.css">
+<style>
+.fx-row { display: grid; grid-template-columns: 46px 1fr; gap: 12px; padding: 12px 0; border-bottom: 1px solid #ffffff10; }
+.fx-id { font: 600 calc(13px * var(--ts)) var(--mono); color: var(--amber-9); text-decoration: none; padding-top: 2px; }
+.fx-t { font-weight: 600; color: var(--slate-12); text-decoration: none; margin-right: 8px; }
+.fx-t:hover, .fx-id:hover { text-decoration: underline; }
+.fx-w { color: var(--slate-9); font-size: calc(14px * var(--ts)); }
+.fx-f { margin: 6px 0 0; color: var(--slate-11); overflow-wrap: anywhere; }
+.fx-f code { font-size: calc(14px * var(--ts)); line-height: 1.9; }
+.fx-jump { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.fx-jump a { font: 600 calc(12px * var(--ts)) var(--mono); color: var(--navy-11); border: 1px solid #ffffff1c; border-radius: 999px; padding: 4px 12px; text-decoration: none; }
+@media print { body { background: #fff; color: #000; } .top, .fx-jump, .note { display: none; } .fx-f code { background: none; color: #000; } a { color: #000; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+<header class="top">
+  <a class="brand" href="index.html">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 5 Q13 34 24 5" fill="none" stroke="#ffc53d" stroke-width="2.2" stroke-linecap="round"/><circle cx="13" cy="15.6" r="3.4" fill="#edeef0"/></svg>
+    Gradient <em>Atlas</em>
+  </a>
+  <a class="crumb" href="index.html#map">All lessons ›</a>
+</header>
+
+<section class="hero">
+  <div class="kicker">Formula sheet</div>
+  <h1>Every formula, <em>one page</em></h1>
+  <p class="lede">The key formula of each lesson, taken from its definition card. Tap a lesson to see the formula move. It prints cleanly too, if you want it on paper next to you.</p>
+  <div class="fx-jump"><a href="#part-1">Part 1</a><a href="#part-2">Part 2</a><a href="#part-3">Part 3</a><a href="#part-4">Part 4</a><a href="#part-5">Part 5</a><a href="#part-6">Part 6</a><a href="#part-7">Part 7</a><a href="#part-8">Part 8</a><a href="quiz.html">Review quiz ›</a></div>
+</section>
+
+<section class="part fx-part" id="part-1">
+  <div class="pn">Part 1</div>
+  <h3>The <em>neuron</em></h3>
+    <div class="fx-row"><a class="fx-id" href="lessons/1-1-neuron.html">1.1</a><div><a class="fx-t" href="lessons/1-1-neuron.html">The neuron: weighted sum + bias</a><span class="fx-w">Multiply, add, shift: the one operation every network is built from.</span><p class="fx-f">In one line: <code>z = w₁x₁ + w₂x₂ + w₃x₃ + b</code></p></div></div>
+    <div class="fx-row"><a class="fx-id" href="lessons/1-2-activations.html">1.2</a><div><a class="fx-t" href="lessons/1-2-activations.html">Activation functions</a><span class="fx-w">Why networks need a bend, and the four common ones.</span><p class="fx-f">The full neuron is now: <code>a = f(w₁x₁ + w₂x₂ + w₃x₃ + b)</code></p></div></div>
+    <div class="fx-row"><a class="fx-id" href="lessons/1-3-decision-line.html">1.3</a><div><a class="fx-t" href="lessons/1-3-decision-line.html">One neuron draws a line</a><span class="fx-w">A neuron with two inputs splits the plane into two classes.</span><p class="fx-f">Rule: predicted class = 1 if z ≥ 0, otherwise 0. That is the step function from Lesson 1.2.</p></div></div>
+    <div class="fx-row"><a class="fx-id" href="lessons/1-4-layer-matrix.html">1.4</a><div><a class="fx-t" href="lessons/1-4-layer-matrix.html">A layer is a matrix multiply</a><span class="fx-w">Three neurons side by side become W x + b.</span><p class="fx-f">Shape rule: W has one row per neuron and one column per input. (3 neurons, 2 inputs) means W is 3 × 2, and z has 3 numbers.</p></div></div>
+    <div class="fx-row"><a class="fx-id" href="lessons/1-5-forward-pass.html">1.5</a><div><a class="fx-t" href="lessons/1-5-forward-pass.html">The forward pass</a><span class="fx-w">Push numbers through a 2-3-1 network, and see why layers without activations collapse.</span><p class="fx-f">For this lesson's 2-3-1 network: z1 = W1·x + b1, h = f(z1), z2 = w2·h + b2, ŷ = σ(z2).</p></div></div>
+</section>
+<section class="part fx-part" id="part-2">
+  <div class="pn">Part 2</div>
+  <h3>Learning from <em>mistakes</em></h3>
+    <div class="fx-row"><a class="fx-id" href="lessons/2-1-loss.html">2.1</a><div><a class="fx-t" href="lessons/2-1-loss.html">Loss: how wrong is the guess?</a><span class="fx-w">Turn "how wrong" into one number: MSE and MAE.</span><p class="fx-f"><code>MAE = (1/n) Σ |yᵢ − ŷᵢ|</code>     <code>MSE = (1/n) Σ (yᵢ − ŷᵢ)²</code></p></div></div>
+    <div class="fx-row"><a class="fx-id" href="lessons/2-2-loss-curve.html">2.2</a><div><a class="fx-t" href="lessons/2-2-loss-curve.html">The loss curve</a><span class="fx-w">Loss as a function of one weight: the valley we want the bottom of.</span><p class="fx-f"><code>L(w) = (1/n) Σ (yᵢ − (w·xᵢ + b))²</code></p></div></div>
+    <div class="fx-row"><a class="fx-id" href="lessons/2-3-derivative.html">2.3</a><div><a class="fx-t" href="lessons/2-3-derivative.html">The derivative is a slope you can see</a><span class="fx-w">The slope at a point, exactly and by rise over run.</span><p class="fx-f"><code>L′(w) = lim (h → 0) [ L(w + h) − L(w) ] / h</code></p></div></div>
+    <div class="fx-row"><a class="fx-id" href="lessons/2-4-gradient.html">2.4</a><div><a class="fx-t" href="lessons/2-4-gradient.html">Partial derivatives and the gradient</a><span class="fx-w">Two weights, two slopes, one arrow.</span><p class="fx-f"><code>∂L/∂w = −(2/n) Σ eᵢxᵢ</code>     <code>∂L/∂b = −(2/n) Σ eᵢ</code></p></div></div>
+    <div class="fx-row"><a class="fx-id" href="lessons/2-5-chain-rule.html">2.5</a><div><a class="fx-t" href="lessons/2-5-chain-rule.html">The chain rule you can see</a><span class="fx-w">How rates multiply through nested functions.</span><p class="fx-f"><code>dL/dw = dL/da · da/dz · dz/dw = 2(a − y) · a(1 − a) · x</code></p></div></div>
+    <div class="fx-row"><a class="fx-id" href="lessons/2-6-gradient-descent.html">2.6</a><div><a class="fx-t" href="lessons/2-6-gradient-descent.html">Gradient descent</a><span class="fx-w">Step downhill: new weight = weight minus learning rate times slope.</span><p class="fx-f"><code>w_new = w − η · dL/dw</code></p></div></div>
+    <div class="fx-row"><a class="fx-id" href="lessons/2-7-backprop.html">2.7</a><div><a class="fx-t" href="lessons/2-7-backprop.html">Backpropagation step by step</a><span class="fx-w">Every partial derivative of a 2-2-1 network, in order.</span><p class="fx-f"><code>∂L/∂(node) = ∂L/∂(next node) × ∂(next node)/∂(node)</code></p></div></div>
+    <div class="fx-row"><a class="fx-id" href="lessons/2-8-backprop-matrices.html">2.8</a><div><a class="fx-t" href="lessons/2-8-backprop-matrices.html">Backprop as matrices</a><span class="fx-w">The same thing vectorised, and how to check it.</span><p class="fx-f"><code>∂L/∂W1 = (∂L/∂Z1)ᵀ X</code>     <code>check: [L(θ + h eᵢ) − L(θ − h eᵢ)] / 2h</code></p></div></div>
+</section>
+<section class="part fx-part" id="part-3">
+  <div class="pn">Part 3</div>
+  <h3>Training for <em>real</em></h3>
+    <div class="fx-row"><a class="fx-id" href="lessons/3-1-training-loop.html">3.1</a><div><a class="fx-t" href="lessons/3-1-training-loop.html">The training loop</a><span class="fx-w">Forward, loss, backward, update, repeated.</span><p class="fx-f"><code>for epoch in range(N):  forward → loss → backward → update</code></p></div></div>
+    <div class="fx-row"><a class="fx-id" href="lessons/3-2-learning-rate.html">3.2</a><div><a class="fx-t" href="lessons/3-2-learning-rate.html">Learning rate</a><span class="fx-w">Too small, just right, too big.</span><p class="fx-f"><code>distance after a step = (1 − η · c) × distance before</code></p></div></div>
+    <div class="fx-row"><a class="fx-id" href="lessons/3-3-minibatch-sgd.html">3.3</a><div><a class="fx-t" href="lessons/3-3-minibatch-sgd.html">Mini-batches and SGD</a><span class="fx-w">Why noisy small steps still get there.</span><p class="fx-f"><code>w ← w − η · (1/B) Σ over the batch ∇ℓᵢ(w)</code></p></div></div>
+    <div class="fx-row"><a class="fx-id" href="lessons/3-4-initialisation.html">3.4</a><div><a class="fx-t" href="lessons/3-4-initialisation.html">Initialisation and vanishing gradients</a><span class="fx-w">Why starting weights decide whether deep networks learn.</span><p class="fx-f"><code>Var(w) = scale² / n</code>   Xavier: scale = 1   He: scale = √2</p></div></div>
+    <div class="fx-row"><a class="fx-id" href="lessons/3-5-overfitting.html">3.5</a><div><a class="fx-t" href="lessons/3-5-overfitting.html">Overfitting</a><span class="fx-w">When the model memorises instead of learning, and the fixes.</span><p class="fx-f"><code>gap = validation loss − training loss</code></p></div></div>
+    <div class="fx-row"><a class="fx-id" href="lessons/3-6-optimisers.html">3.6</a><div><a class="fx-t" href="lessons/3-6-optimisers.html">Optimisers</a><span class="fx-w">SGD, momentum and Adam.</span><p class="fx-f"><code>SGD: w ← w − η g</code>   <code>momentum: v ← βv + g, w ← w − η v</code>   <code>Adam: w ← w − η m̂ / (√ŝ + ε)</code></p></div></div>
+    <div class="fx-row"><a class="fx-id" href="lessons/3-7-capstone-digits.html">3.7</a><div><a class="fx-t" href="lessons/3-7-capstone-digits.html">Capstone: an MLP from scratch</a><span class="fx-w">Train a real network in NumPy on handwritten digits.</span><p class="fx-f"><code>p = softmax(W2 tanh(W1 x + b1) + b2)</code>     <code>loss = −log p_true</code></p></div></div>
+</section>
+<section class="part fx-part" id="part-4">
+  <div class="pn">Part 4</div>
+  <h3>Vectors and matrices, <em>visually</em></h3>
+    <div class="fx-row"><a class="fx-id" href="lessons/4-1-vectors.html">4.1</a><div><a class="fx-t" href="lessons/4-1-vectors.html">Vectors as arrows</a><span class="fx-w">Adding and scaling.</span><p class="fx-f"><code>a + k·b = (aₓ + k·bₓ, a_y + k·b_y)      |a| = √(aₓ² + a_y²)</code></p></div></div>
+    <div class="fx-row"><a class="fx-id" href="lessons/4-2-dot-product.html">4.2</a><div><a class="fx-t" href="lessons/4-2-dot-product.html">The dot product is similarity</a><span class="fx-w">Angle, projection, cosine similarity, embeddings.</span><p class="fx-f"><code>a · b = Σ aᵢbᵢ = |a| |b| cos θ      cos θ = a · b / (|a| |b|)</code></p></div></div>
+    <div class="fx-row"><a class="fx-id" href="lessons/4-3-matrices-transform.html">4.3</a><div><a class="fx-t" href="lessons/4-3-matrices-transform.html">Matrices transform space</a><span class="fx-w">A matrix as a way to stretch, turn and shear.</span><p class="fx-f"><code>M·v = vₓ·(a, c) + v_y·(b, d) = (a·vₓ + b·v_y, c·vₓ + d·v_y)      det M = ad − bc</code></p></div></div>
+    <div class="fx-row"><a class="fx-id" href="lessons/4-4-shapes-broadcasting.html">4.4</a><div><a class="fx-t" href="lessons/4-4-shapes-broadcasting.html">Shapes, batches and broadcasting</a><span class="fx-w">Why shapes must line up.</span><p class="fx-f"><code>(n, f) @ (f, u) → (n, u)      (n, u) + (u,) → (n, u)      (n, u) + (1,) → (n, u)</code></p></div></div>
+    <div class="fx-row"><a class="fx-id" href="lessons/4-5-what-a-layer-does.html">4.5</a><div><a class="fx-t" href="lessons/4-5-what-a-layer-does.html">What a layer really does</a><span class="fx-w">Layers bend space until classes separate.</span><p class="fx-f"><code>h₁ = ReLU(X W₁ + b₁)    h₂ = ReLU(h₁ W₂ + b₂)    score = h₂ · w₃ + b₃</code></p></div></div>
+</section>
+<section class="part fx-part" id="part-5">
+  <div class="pn">Part 5</div>
+  <h3>Probability for <em>classification</em></h3>
+    <div class="fx-row"><a class="fx-id" href="lessons/5-1-probability.html">5.1</a><div><a class="fx-t" href="lessons/5-1-probability.html">Just-enough probability</a><span class="fx-w">Distributions that add up to 1.</span><p class="fx-f"><code>pᵢ = cᵢ / Σ c      Σ pᵢ = 1      mean = Σ xᵢ pᵢ      std = √(Σ (xᵢ − mean)² pᵢ)</code></p></div></div>
+    <div class="fx-row"><a class="fx-id" href="lessons/5-2-softmax.html">5.2</a><div><a class="fx-t" href="lessons/5-2-softmax.html">Softmax</a><span class="fx-w">Scores in, probabilities out.</span><p class="fx-f"><code>p = exp((z − max z) / T) / Σ exp((z − max z) / T)</code></p></div></div>
+    <div class="fx-row"><a class="fx-id" href="lessons/5-3-logs-likelihood.html">5.3</a><div><a class="fx-t" href="lessons/5-3-logs-likelihood.html">Logs and likelihood</a><span class="fx-w">Why multiplying many probabilities breaks, and how logs fix it.</span><p class="fx-f"><code>L = Π pᵢ      log L = Σ log pᵢ      log(a·b) = log a + log b</code></p></div></div>
+    <div class="fx-row"><a class="fx-id" href="lessons/5-4-cross-entropy.html">5.4</a><div><a class="fx-t" href="lessons/5-4-cross-entropy.html">Cross-entropy</a><span class="fx-w">The loss for classification, and its neat gradient p − y.</span><p class="fx-f"><code>ℓ = −log p_t      ∂ℓ/∂zᵢ = pᵢ − yᵢ</code></p></div></div>
+    <div class="fx-row"><a class="fx-id" href="lessons/5-5-digits-softmax.html">5.5</a><div><a class="fx-t" href="lessons/5-5-digits-softmax.html">Upgrade the digits MLP</a><span class="fx-w">Ten classes with softmax and cross-entropy.</span><p class="fx-f"><code>Y = (1 − ε)·one-hot + ε/10      dZ = (P − Y) / N      C[t, q] = #(true t, predicted q)</code></p></div></div>
+</section>
+<section class="part fx-part" id="part-6">
+  <div class="pn">Part 6</div>
+  <h3>From NumPy to <em>frameworks</em></h3>
+    <div class="fx-row"><a class="fx-id" href="lessons/6-1-autograd.html">6.1</a><div><a class="fx-t" href="lessons/6-1-autograd.html">A tiny autograd engine</a><span class="fx-w">Build the thing PyTorch does for you.</span><p class="fx-f"><code>parent.grad += (∂ node / ∂ parent) × node.grad</code></p></div></div>
+    <div class="fx-row"><a class="fx-id" href="lessons/6-2-framework-mlp.html">6.2</a><div><a class="fx-t" href="lessons/6-2-framework-mlp.html">The same MLP in a framework</a><span class="fx-w">Your NumPy code, line by line, in TensorFlow or PyTorch.</span><p class="fx-f"><code>TensorFlow: grads = tape.gradient(loss, params)      PyTorch: loss.backward(); p.grad</code></p></div></div>
+    <div class="fx-row"><a class="fx-id" href="lessons/6-3-training-easy.html">6.3</a><div><a class="fx-t" href="lessons/6-3-training-easy.html">Training the easy way</a><span class="fx-w">Keras fit() against a PyTorch training loop.</span><p class="fx-f"><code>Keras: model.compile(optimizer, loss); model.fit(X, y, epochs)      PyTorch: opt.zero_grad(); loss.backward(); opt.step()</code></p></div></div>
+    <div class="fx-row"><a class="fx-id" href="lessons/6-4-three-frameworks.html">6.4</a><div><a class="fx-t" href="lessons/6-4-three-frameworks.html">One network, three frameworks</a><span class="fx-w">Proof they compute the same thing.</span><p class="fx-f"><code>max |g_TF − g_NumPy|      (L(w + h) − L(w)) / h ≈ ∂L/∂w</code></p></div></div>
+</section>
+<section class="part fx-part" id="part-7">
+  <div class="pn">Part 7</div>
+  <h3>Capstone: CNN and <em>attention</em></h3>
+    <div class="fx-row"><a class="fx-id" href="lessons/7-1-convolution.html">7.1</a><div><a class="fx-t" href="lessons/7-1-convolution.html">Convolution</a><span class="fx-w">A small filter slid across an image.</span><p class="fx-f"><code>out[i, j] = ReLU( Σ x[i·s + u, j·s + v] · k[u, v] + b )</code></p></div></div>
+    <div class="fx-row"><a class="fx-id" href="lessons/7-2-pooling-channels.html">7.2</a><div><a class="fx-t" href="lessons/7-2-pooling-channels.html">Pooling and channels</a><span class="fx-w">Shrinking and stacking feature maps.</span><p class="fx-f"><code>(8, 8) → conv, C filters → (C, 6, 6) → pool P → (C, 6/P, 6/P) → flatten → C · (6/P)²</code></p></div></div>
+    <div class="fx-row"><a class="fx-id" href="lessons/7-3-tiny-cnn.html">7.3</a><div><a class="fx-t" href="lessons/7-3-tiny-cnn.html">Training a tiny CNN in NumPy</a><span class="fx-w">A CNN against your MLP on the same digits.</span><p class="fx-f"><code>Z1 = patches @ Wcᵀ + bc      gWc = dZ1ᵀ @ patches      weights: 100C + 10 against the MLP's 1,210</code></p></div></div>
+    <div class="fx-row"><a class="fx-id" href="lessons/7-4-embeddings.html">7.4</a><div><a class="fx-t" href="lessons/7-4-embeddings.html">Embeddings</a><span class="fx-w">Words as vectors.</span><p class="fx-f"><code>h = E[w]      z = h · Oᵀ + b      p = softmax(z)      loss = −log p[next word]</code></p></div></div>
+    <div class="fx-row"><a class="fx-id" href="lessons/7-5-attention.html">7.5</a><div><a class="fx-t" href="lessons/7-5-attention.html">Attention: queries, keys, values</a><span class="fx-w">How each word decides what to look at.</span><p class="fx-f"><code>Attention(Q, K, V) = softmax(Q Kᵀ / √d) V</code></p></div></div>
+    <div class="fx-row"><a class="fx-id" href="lessons/7-6-multi-head.html">7.6</a><div><a class="fx-t" href="lessons/7-6-multi-head.html">Self-attention and multi-head</a><span class="fx-w">Several heads, several kinds of attention.</span><p class="fx-f"><code>headₕ = softmax(X W_qʰ (X W_kʰ)ᵀ / √d) X W_vʰ      MultiHead(X) = [head₁ | head₂ | head₃] W_o</code></p></div></div>
+    <div class="fx-row"><a class="fx-id" href="lessons/7-7-transformer-block.html">7.7</a><div><a class="fx-t" href="lessons/7-7-transformer-block.html">The transformer block</a><span class="fx-w">How GPT is these pieces stacked.</span><p class="fx-f"><code>X₁ = X + Attention(LN(X)) · W_o      X₂ = X₁ + ReLU(LN(X₁) W₁) W₂</code></p></div></div>
+</section>
+<section class="part fx-part" id="part-8">
+  <div class="pn">Part 8</div>
+  <h3>A tiny GPT from <em>scratch</em></h3>
+    <div class="fx-row"><a class="fx-id" href="lessons/8-1-tokenization.html">8.1</a><div><a class="fx-t" href="lessons/8-1-tokenization.html">Tokenization</a><span class="fx-w">How text becomes numbers the model can read.</span><p class="fx-f"><code>count(a, b) = Σ over words: count(word) × (times a b appear side by side in word)</code></p></div></div>
+    <div class="fx-row"><a class="fx-id" href="lessons/8-2-positional-encoding.html">8.2</a><div><a class="fx-t" href="lessons/8-2-positional-encoding.html">Positional encoding</a><span class="fx-w">Why attention needs word order added in.</span><p class="fx-f"><code>PE(p, 2i) = sin(p / 10000^(2i/d)),  PE(p, 2i+1) = cos(p / 10000^(2i/d))</code></p></div></div>
+    <div class="fx-row"><a class="fx-id" href="lessons/8-3-next-token-mask.html">8.3</a><div><a class="fx-t" href="lessons/8-3-next-token-mask.html">Next-token prediction and the mask</a><span class="fx-w">One sentence, many training examples, no peeking.</span><p class="fx-f"><code>loss = − (1 / (T − 1)) Σᵢ log pᵢ(xᵢ₊₁),  with attention from i to j allowed only for j ≤ i</code></p></div></div>
+    <div class="fx-row"><a class="fx-id" href="lessons/8-4-layernorm-residuals.html">8.4</a><div><a class="fx-t" href="lessons/8-4-layernorm-residuals.html">LayerNorm and residuals</a><span class="fx-w">What keeps a deep stack of blocks trainable.</span><p class="fx-f"><code>LN(x) = γ · (x − μ) / √(σ² + ε) + β,   μ = mean of x,   σ² = mean of (x − μ)²</code></p></div></div>
+    <div class="fx-row"><a class="fx-id" href="lessons/8-5-tiny-gpt.html">8.5</a><div><a class="fx-t" href="lessons/8-5-tiny-gpt.html">Training a tiny GPT</a><span class="fx-w">A character-level GPT trained in NumPy.</span><p class="fx-f"><code>X = E[x] + P,   H = X + softmax(mask(Q Kᵀ / √d)) V,   p = softmax(H W_o),   loss = mean of −ln p(next)</code></p></div></div>
+    <div class="fx-row"><a class="fx-id" href="lessons/8-6-sampling.html">8.6</a><div><a class="fx-t" href="lessons/8-6-sampling.html">Sampling</a><span class="fx-w">Temperature, top-k and top-p.</span><p class="fx-f"><code>p = softmax(z / τ) → keep top-k and top-p → q = p / Σ kept p → token = first i with q₀ + … + qᵢ ≥ u</code></p></div></div>
+    <div class="fx-row"><a class="fx-id" href="lessons/8-7-lora.html">8.7</a><div><a class="fx-t" href="lessons/8-7-lora.html">Fine-tuning and LoRA</a><span class="fx-w">A low-rank update you can see.</span><p class="fx-f"><code>y = (W + B A) x,   W frozen,   B: d × r (starts at 0),   A: r × d,   trainable = 2 d r</code></p></div></div>
+</section>
+<p class="note">Gradient Atlas · built by Siva Rama Naidu Thattikota. Generated from the lessons by build/cheatsheet.mjs.</p>
+</div>
+<script src="roadmap.js"></script>
+<script src="assets/lab.js"></script>
+<script>GA.menu(null, ''); GA.notes();</script>
+</body>
+</html>

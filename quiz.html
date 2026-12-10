@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Review quiz · Gradient Atlas</title>
+<meta name="description" content="Five quick questions for each part of Gradient Atlas, with the reasoning behind every answer and a link back to the lesson.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/site.css">
+<style>
+.qz-part { margin-top: 34px; }
+.qz-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.qz-score { font: 600 calc(13px * var(--ts)) var(--mono); color: var(--slate-9); }
+.qz-score b { color: var(--amber-9); }
+.qz { background: var(--navy-2); border: 1px solid #ffffff12; border-radius: 12px; padding: 14px; margin-top: 12px; }
+.qz-q { margin: 0 0 10px; }
+.qz-q .n { font: 600 calc(12px * var(--ts)) var(--mono); color: var(--amber-9); margin-right: 6px; }
+.qz-opts { display: grid; gap: 8px; }
+@media (min-width: 900px) { .qz-opts { grid-template-columns: 1fr 1fr; } }
+.qz-opt { text-align: left; font: calc(15px * var(--ts))/1.45 var(--sans); color: var(--slate-12); background: var(--navy-1); border: 1px solid #ffffff1c; border-radius: 10px; padding: 10px 12px; cursor: pointer; transition: border-color .15s, background .15s, transform .15s; }
+.qz-opt:hover:not(:disabled) { border-color: var(--navy-11); transform: translateY(-1px); }
+.qz-opt:disabled { cursor: default; }
+.qz-opt.right { border-color: #71d083; background: #13261a; }
+.qz-opt.wrong { border-color: var(--red-9); background: var(--red-3); }
+.qz-why { margin: 10px 0 0; color: var(--slate-11); }
+.qz-why b.ok { color: #71d083; } .qz-why b.no { color: var(--red-11); }
+.qz-bar { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 18px; }
+.qz-total { font: 600 calc(15px * var(--ts)) var(--mono); }
+</style>
+</head>
+<body>
+<div class="wrap">
+<header class="top">
+  <a class="brand" href="index.html">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 5 Q13 34 24 5" fill="none" stroke="#ffc53d" stroke-width="2.2" stroke-linecap="round"/><circle cx="13" cy="15.6" r="3.4" fill="#edeef0"/></svg>
+    Gradient <em>Atlas</em>
+  </a>
+  <a class="crumb" href="index.html#map">All lessons ›</a>
+</header>
+
+<section class="hero">
+  <div class="kicker">Review quiz</div>
+  <h1>Check what <em>stuck</em></h1>
+  <p class="lede">Five questions for each part, six for the last. Pick an answer and you see straight away whether it was right, why, and which lesson explains it. Your answers are kept in this browser, so you can come back to a part later.</p>
+  <div class="qz-bar"><span class="qz-total" id="total"></span><button class="ghost" id="clear">↺ Clear my answers</button><a class="ghost" href="formulas.html" style="text-decoration:none;padding:8px 14px;border:1px solid #ffffff1c;border-radius:10px">Formula sheet ›</a></div>
+</section>
+
+<div id="quiz"></div>
+
+<p class="note">Gradient Atlas · built by Siva Rama Naidu Thattikota.</p>
+</div>
+<script src="roadmap.js"></script>
+<script src="assets/lab.js"></script>
+<script>
+// [question, [options], index of the right one, why, lesson id]
+const QUIZ = {
+  1: [
+    ['A neuron has weights (2, −1), bias 0.5 and input (1, 3). What is z?', ['−0.5', '1.5', '5.5', '−1'], 0, '2 × 1 + (−1) × 3 + 0.5 = 2 − 3 + 0.5 = −0.5. Multiply each input by its weight, add them up, add the bias.', '1.1'],
+    ['Why does a network need an activation function between its layers?', ['To keep every output positive', 'Without one, stacked layers collapse into a single linear layer', 'It makes training faster', 'It scales the inputs to the same range'], 1, 'A linear layer after a linear layer is still one linear layer, however many you stack. The activation bends the output, which is what lets depth add anything.', '1.2'],
+    ['One neuron with a step activation can tell two classes apart only when…', ['the classes can be split by a straight line', 'there are exactly two inputs', 'the bias is zero', 'all weights are positive'], 0, 'Its decision boundary is the line where z = 0. Anything a single straight line cannot split, like XOR, needs more neurons.', '1.3'],
+    ['A layer reads 4 inputs and has 3 neurons. With one row per neuron, what shape is W?', ['4 × 3', '3 × 4', '3 × 3', '12 × 1'], 1, 'One row per neuron, one column per input: 3 × 4. Then W times a 4-number input gives 3 numbers, one per neuron.', '1.4'],
+    ['In the 2-3-1 network, how many numbers does the hidden layer give for one input?', ['1', '2', '3', '6'], 2, 'The hidden layer has 3 neurons, so it hands 3 numbers to the output neuron.', '1.5'],
+  ],
+  2: [
+    ['Predictions (2, 4), targets (3, 2). What is the mean squared error?', ['1.5', '2.5', '5', '3'], 1, 'The errors are −1 and 2, their squares 1 and 4, and the mean of those is 2.5.', '2.1'],
+    ['At the current weight, dL/dw = 4. To lower the loss, w should…', ['increase', 'decrease', 'stay where it is', 'double'], 1, 'A positive slope means the loss rises as w rises, so you step the other way. That is the minus sign in gradient descent.', '2.3'],
+    ['z = 3w and a = z². What is da/dw at w = 1?', ['6', '9', '18', '36'], 2, 'da/dz = 2z = 6 and dz/dw = 3. The chain rule multiplies them: 6 × 3 = 18.', '2.5'],
+    ['With learning rate 0.1 and a gradient of 2, one step of gradient descent changes w by…', ['−0.2', '+0.2', '−2', '−0.02'], 0, 'The step is −η × gradient = −0.1 × 2 = −0.2.', '2.6'],
+    ['How does backpropagation get the gradients of every weight?', ['It nudges each weight and measures the loss', 'It starts at the loss and goes backwards, reusing each layer\'s result', 'It starts at the input and goes forwards', 'It only computes the last layer\'s gradient'], 1, 'Each layer\'s gradient is built from the one after it with the chain rule, so one backward sweep gives them all. Nudging each weight would need one forward pass per weight.', '2.7'],
+  ],
+  3: [
+    ['What is one epoch?', ['One update of the weights', 'One pass over the whole training set', 'One mini-batch', 'One layer of the network'], 1, 'An epoch is the model seeing every training example once. With mini-batches that is many updates.', '3.1'],
+    ['The loss jumps around and gets bigger over time. The most likely cause is…', ['the learning rate is too large', 'the learning rate is too small', 'there is too much data', 'the batch is too large'], 0, 'Each step overshoots the minimum by more than it gained, so the loss grows. Lower the learning rate.', '3.2'],
+    ['Why train on mini-batches instead of the whole dataset at once?', ['Each step is much cheaper, and the noisy gradient is still a good estimate', 'Mini-batches give the exact gradient', 'It removes the need for a learning rate', 'It stops overfitting completely'], 0, 'A batch of a few hundred examples gives a noisy but unbiased estimate of the full gradient, at a fraction of the cost, so you get many more steps for the same work.', '3.3'],
+    ['What goes wrong if every weight starts at exactly 0?', ['Nothing, training is just slower', 'All neurons in a layer stay identical and learn the same thing', 'The loss is always 0', 'The gradients explode'], 1, 'Identical neurons get identical gradients, so they never become different. Random starting weights break that symmetry.', '3.4'],
+    ['The training loss keeps falling while the validation loss starts to rise. What is happening?', ['Underfitting', 'Overfitting', 'The learning rate is too small', 'The data is shuffled'], 1, 'The model is memorising the training set and getting worse on new data. Stop earlier, regularise, or get more data.', '3.5'],
+  ],
+  4: [
+    ['What is the dot product of (1, 2) and (3, −1)?', ['1', '5', '−1', '7'], 0, '1 × 3 + 2 × (−1) = 3 − 2 = 1.', '4.2'],
+    ['Two vectors have cosine similarity 0. They are…', ['identical', 'opposite', 'at right angles', 'the same length'], 2, 'cos θ = 0 means θ = 90°: they share nothing in direction. Opposite would be −1, same direction 1.', '4.2'],
+    ['The matrix [[2, 0], [0, 3]] has determinant 6. What does it do to areas?', ['Leaves them unchanged', 'Multiplies them by 6', 'Multiplies them by 5', 'Flips them'], 1, 'It stretches x by 2 and y by 3, so every area grows 6 times. The determinant is exactly that area factor.', '4.3'],
+    ['A batch X of shape (32, 10) goes through W of shape (10, 5). What shape comes out?', ['(10, 5)', '(32, 10)', '(32, 5)', '(5, 32)'], 2, 'The inner sizes, 10 and 10, must match and disappear: (32, 10) @ (10, 5) gives (32, 5), one row per example.', '4.4'],
+    ['Geometrically, what does ReLU(X W + b) do to the points?', ['Rotates them only', 'Moves them with a linear map, then folds everything negative flat onto 0', 'Sorts them', 'Normalises them to length 1'], 1, 'X W + b stretches, rotates and shifts the cloud of points; ReLU then flattens every negative coordinate to 0. Stacking these folds is how a network carves up space.', '4.5'],
+  ],
+  5: [
+    ['What is softmax(0, 0, 0)?', ['(0, 0, 0)', '(1, 0, 0)', '(1/3, 1/3, 1/3)', '(1, 1, 1)'], 2, 'e⁰ = 1 for each, so each gets 1 / 3. Equal scores mean equal probabilities.', '5.2'],
+    ['You add 10 to every logit before softmax. The probabilities…', ['all go up', 'do not change', 'all go down', 'become equal'], 1, 'Every exponential is multiplied by e¹⁰, which cancels in the division. That is also why softmax code subtracts the max: it changes nothing and avoids overflow.', '5.2'],
+    ['Why do we add up log-probabilities instead of multiplying probabilities?', ['Logs are faster to compute', 'A product of many small numbers underflows to 0', 'Probabilities can be negative', 'It gives a different answer'], 1, 'Multiplying thousands of numbers below 1 quickly drops below the smallest number a computer can store. The log turns the product into a sum that stays well in range.', '5.3'],
+    ['The model gives the true class probability 1. What is the cross-entropy loss?', ['1', '0', '∞', '0.5'], 1, '−log 1 = 0: a perfect prediction costs nothing. As the probability falls towards 0, the loss grows without limit.', '5.4'],
+    ['What is the gradient of softmax plus cross-entropy with respect to the logits?', ['p', 'y − p', 'p − y', 'log p'], 2, 'p − y: the predicted probabilities minus the one-hot target. It is the first line of the backward pass of every classifier and every GPT.', '5.4'],
+  ],
+  6: [
+    ['In an autograd engine, why is a node\'s gradient accumulated with += instead of set with =?', ['To save memory', 'A node can feed several later nodes, and the gradients from every path add up', 'To make it run faster', 'It is a convention with no effect'], 1, 'If x is used twice, the loss depends on it through both uses, and the chain rule adds the two contributions.', '6.1'],
+    ['In PyTorch, why do you call optimizer.zero_grad() every step?', ['It resets the weights', 'The .grad fields accumulate across backward() calls', 'It lowers the learning rate', 'It is needed to compute the loss'], 1, 'backward() adds into .grad, the same += as in your own autograd. Without zeroing, each step would use the sum of all previous gradients.', '6.3'],
+    ['What does TensorFlow\'s tape.gradient(loss, params) do?', ['Updates the weights', 'Computes the gradients of the loss through the operations the tape recorded', 'Records a video of training', 'Saves the model'], 1, 'The GradientTape records the forward operations, then walks them backwards with the chain rule to give one gradient per parameter.', '6.2'],
+    ['A framework\'s gradient matches NumPy\'s to 6 decimals but differs in the 8th. The usual reason is…', ['a bug in the framework', 'float32 against float64 rounding', 'a different learning rate', 'random initialisation'], 1, 'Frameworks default to 32-bit floats, which keep about 7 significant digits. With float64 everywhere they match much further.', '6.4'],
+    ['What does Keras model.fit() do for you?', ['Only the forward pass', 'The loop over epochs and batches, forward, loss, backward and update', 'Only the loss', 'Only the plotting'], 1, 'fit() is the training loop of 3.1 packaged up. PyTorch makes you write that loop yourself.', '6.3'],
+  ],
+  7: [
+    ['A 28 × 28 image, a 3 × 3 filter, stride 1, no padding. What size is the feature map?', ['28 × 28', '26 × 26', '25 × 25', '9 × 9'], 1, 'The filter fits in 28 − 3 + 1 = 26 positions along each side.', '7.1'],
+    ['2 × 2 max pooling on a 6 × 6 feature map gives…', ['3 × 3', '6 × 6', '4 × 4', '12 × 12'], 0, 'Each 2 × 2 block becomes its largest value, so each side halves.', '7.2'],
+    ['Why does a CNN need far fewer weights than an MLP on the same images?', ['It uses smaller images', 'One small filter is shared across every position of the image', 'It has no biases', 'It skips the output layer'], 1, 'A 3 × 3 filter has 9 weights wherever it is applied. An MLP needs a separate weight from every pixel to every neuron.', '7.3'],
+    ['Why does attention divide the scores by √d?', ['To make them positive', 'Dot products of long vectors are large and would push softmax into its flat region', 'To normalise the values', 'To apply the mask'], 1, 'The typical size of a dot product of d random-ish numbers grows like √d. Dividing keeps the scores in a range where softmax still has useful gradients.', '7.5'],
+    ['What do several attention heads give you that one head does not?', ['Exactly the same thing, faster', 'Each head has its own W_q, W_k and W_v and can look for a different kind of relation', 'A larger vocabulary', 'Longer context'], 1, 'One head might follow pronouns, another the previous word. Their outputs are joined and mixed by W_o.', '7.6'],
+  ],
+  8: [
+    ['What does byte-pair encoding merge at each step?', ['The two longest tokens', 'The most frequent pair of neighbouring tokens', 'Random pairs', 'Whole words'], 1, 'Count every neighbouring pair, weighted by how often each word appears, and merge the top one into a new token.', '8.1'],
+    ['Without positional encoding, what does attention give "dog" in "dog bites man" and "man bites dog"?', ['Different outputs', 'The same output', 'An error', 'Zeros'], 1, 'It meets the same three vectors in a different order, so its scores, weights and output are the same. Attention alone reads a bag of words.', '8.2'],
+    ['A GPT is trained without the causal mask. What happens?', ['Training is slower but fine', 'The training loss looks great, but the model fails when it generates', 'It cannot be trained at all', 'Nothing changes'], 1, 'Each position can read the next token, its own answer, so it learns to copy. When generating, the next token does not exist yet.', '8.3'],
+    ['How does LayerNorm(5x) compare with LayerNorm(x)?', ['5 times bigger', 'The same, apart from a tiny effect of ε', '5 times smaller', 'Always zero'], 1, 'The mean and the spread both scale by 5, and the division cancels it. That is how LayerNorm keeps every layer\'s input in the same range.', '8.4'],
+    ['What does a temperature close to 0 turn sampling into?', ['Uniform random choice', 'Greedy decoding: always the most likely token', 'Top-p sampling', 'Beam search'], 1, 'Dividing the logits by a tiny τ makes the gaps enormous, so the top token takes all the probability.', '8.6'],
+    ['LoRA with d = 1,000 and r = 4. How many numbers are trained for one matrix?', ['1,000,000', '4,000', '8,000', '16'], 2, 'B is 1,000 × 4 and A is 4 × 1,000: 8,000 numbers, against a million for updating W itself.', '8.7'],
+  ],
+};
+const href = Object.fromEntries(ROADMAP.flatMap(p => p.lessons).map(l => [l[0], l[3]]));
+const title = Object.fromEntries(ROADMAP.flatMap(p => p.lessons).map(l => [l[0], l[1]]));
+const KEY = 'ga-quiz';
+const load = () => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; } };
+let saved = load();
+const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+function render() {
+  document.getElementById('quiz').innerHTML = ROADMAP.map(p => {
+    const qs = QUIZ[p.part] || [];
+    return `<section class="qz-part" id="part-${p.part}">
+      <div class="qz-head"><div><div class="pn" style="font:600 calc(11px * var(--ts)) var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--slate-9)">Part ${p.part}</div><h3 style="font:400 calc(26px * var(--ts))/1.2 var(--serif);margin:0">${p.title} <em style="color:var(--amber-9)">${p.accent}</em></h3></div><span class="qz-score" id="score-${p.part}"></span></div>
+      ${qs.map(([q, opts, right, why, lid], i) => {
+        const k = `${p.part}.${i}`, got = saved[k];
+        return `<div class="qz" data-k="${k}"><p class="qz-q"><span class="n">${i + 1}</span>${esc(q)}</p><div class="qz-opts">${opts.map((o, j) => `<button class="qz-opt${got === undefined ? '' : j === right ? ' right' : j === got ? ' wrong' : ''}" data-j="${j}"${got === undefined ? '' : ' disabled'}>${esc(o)}</button>`).join('')}</div>${got === undefined ? '' : `<p class="qz-why"><b class="${got === right ? 'ok' : 'no'}">${got === right ? 'Right.' : 'Not quite.'}</b> ${esc(why)} <a href="${href[lid]}">Revisit ${lid} · ${esc(title[lid])} ›</a></p>`}</div>`;
+      }).join('')}
+    </section>`;
+  }).join('');
+  let all = 0, ok = 0, seen = 0;
+  for (const p of ROADMAP) {
+    const qs = QUIZ[p.part] || [], done = qs.filter((_, i) => saved[`${p.part}.${i}`] !== undefined).length, good = qs.filter((q, i) => saved[`${p.part}.${i}`] === q[2]).length;
+    all += qs.length; ok += good; seen += done;
+    document.getElementById(`score-${p.part}`).innerHTML = done ? `<b>${good}</b> of ${qs.length} right${done < qs.length ? `, ${qs.length - done} to go` : ''}` : `${qs.length} questions`;
+  }
+  document.getElementById('total').textContent = seen ? `${ok} of ${seen} answered right · ${all - seen} left` : `${all} questions`;
+}
+document.getElementById('quiz').addEventListener('click', e => {
+  const b = e.target.closest('.qz-opt'); if (!b || b.disabled) return;
+  const k = b.closest('.qz').dataset.k; saved[k] = +b.dataset.j;
+  localStorage.setItem(KEY, JSON.stringify(saved)); render();
+  document.querySelector(`.qz[data-k="${k}"] .qz-why`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+});
+document.getElementById('clear').onclick = () => { saved = {}; localStorage.removeItem(KEY); render(); };
+render();
+GA.menu(null, '');
+</script>
+</body>
+</html>

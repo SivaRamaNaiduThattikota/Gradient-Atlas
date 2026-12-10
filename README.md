@@ -4,7 +4,7 @@ The math behind neural networks, made visible. Each lesson shows one idea as an
 interactive diagram, the formula with live numbers, short NumPy code and its real
 output, all computed from the same values.
 
-Roadmap: 7 parts, 41 lessons, from a single neuron to attention. See `roadmap.js`.
+Roadmap: 8 parts, 48 lessons, from a single neuron to a tiny GPT. See `roadmap.js`. `formulas.html` (built by `node build/cheatsheet.mjs`) lists every lesson's formula, and `quiz.html` has review questions per part.
 
 ## Layout
 
