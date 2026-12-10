@@ -51,7 +51,7 @@ window.ROADMAP = [
       'Train and validation curves split apart; switch on L2, early stopping or dropout and watch them pull back together.'],
     ['3.6', 'Optimisers', 'SGD, momentum and Adam.', 'lessons/3-6-optimisers.html',
       'Three optimisers race on the same 3D loss surface, leaving trails.'],
-    ['3.7', 'Capstone: an MLP from scratch', 'Train a real network in NumPy on handwritten digits.', null,
+    ['3.7', 'Capstone: an MLP from scratch', 'Train a real network in NumPy on handwritten digits.', 'lessons/3-7-capstone-digits.html',
       'Train on 8×8 digits live: accuracy climbs, and the digits it still gets wrong are shown.'],
   ]},
   { part: 4, title: 'Vectors and matrices,', accent: 'visually', blurb: 'The geometry behind every layer.', lessons: [

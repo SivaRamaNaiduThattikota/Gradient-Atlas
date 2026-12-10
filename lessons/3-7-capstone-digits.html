@@ -1,0 +1,584 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>3.7 Capstone: an MLP from scratch · Gradient Atlas</title>
+<meta name="description" content="Train a real network in NumPy on handwritten digits. Accuracy climbs, and the digits it still gets wrong are shown.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <a class="brand" href="../index.html">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 5 Q13 34 24 5" fill="none" stroke="#ffc53d" stroke-width="2.2" stroke-linecap="round"/><circle cx="13" cy="15.6" r="3.4" fill="#edeef0"/></svg>
+    Gradient <em>Atlas</em>
+  </a>
+  <a class="crumb" href="../index.html#map">All lessons ›</a>
+</header>
+
+<section class="hero">
+  <div class="kicker">Part 3 · Training for real · Capstone</div>
+  <h1>An MLP from scratch, on handwritten <em>digits</em></h1>
+  <p class="lede">Everything from Parts 1 to 3 in one program: a network of 64 inputs, 16 hidden neurons and 10 outputs, trained with backpropagation and gradient descent on real handwritten digits. No framework, just NumPy. Watch it go from guessing to reading digits correctly almost every time, and see the ones it still gets wrong.</p>
+  <div class="meta">
+    <div><b>Time</b><span>40 min</span></div>
+    <div><b>Level</b><span>After 3.6</span></div>
+    <div class="wide"><b>You will be able to</b><span>build, train and evaluate a small classifier end to end, and read what its hidden neurons have learned</span></div>
+  </div>
+</section>
+
+<h2>1 · <em>Definition</em></h2>
+<div class="card defn">
+  <p>A <b>multi-layer perceptron</b> (MLP) for classification takes an input (here 64 pixel values), passes it through a hidden layer (16 tanh neurons), and produces one score per class (10 digits). <b>Softmax</b> turns the scores into probabilities that add up to 1, and the predicted digit is the most probable one.</p>
+  <p>It is trained with the loop of 3.1: forward pass, <b>cross-entropy</b> loss (minus the log of the probability given to the right digit), backprop, gradient descent. <b>Accuracy</b> on held-out digits says how well it reads digits it has never seen.</p>
+  <p class="muted"><code>p = softmax(W2 tanh(W1 x + b1) + b2)</code>     <code>loss = −log p_true</code></p>
+</div>
+
+<h2>2 · Prerequisite <em>check</em></h2>
+<details><summary>An 8 × 8 image has how many pixels, and how many weights does one hidden neuron need?</summary><div class="ans">64 pixels, so 64 weights plus a bias per hidden neuron. With 16 hidden neurons that is 16 × 65 = 1,040 parameters in the first layer.</div></details>
+<details><summary>Scores [2, 1, 0]: which class wins, and roughly what probability does softmax give it?</summary><div class="ans" id="pre2"></div></details>
+<details><summary>What does −log(p) do as p goes from 1 to 0?</summary><div class="ans">At p = 1 it is 0 (no penalty), at p = 0.5 about 0.69, at p = 0.01 about 4.6, and it grows without limit as p → 0. So the loss is small when the network gives the right digit a high probability, and very large when it is confidently wrong.</div></details>
+
+<h2>3 · Every <em>symbol</em>, from scratch</h2>
+<div class="symbols">
+  <div class="sym"><div class="glyph">x</div><div><h3>One image</h3><div class="say">say "x"</div><p class="muted" style="margin:4px 0 0">64 numbers between 0 and 1: the 8 × 8 pixels, row by row, ink from 0 (none) to 1 (full).</p><div class="bi">one row of a 64-column table</div></div></div>
+  <div class="sym"><div class="glyph">softmax</div><div><h3>Scores to probabilities</h3><div class="say">say "soft max"</div><p class="muted" style="margin:4px 0 0">pₖ = e^zₖ / Σ e^zⱼ. Every score becomes positive, and they are scaled to add up to 1.</p><div class="bi">DIVIDE(EXP(score), SUMX(EXP(score))) per row</div></div></div>
+  <div class="sym"><div class="glyph">−log p</div><div><h3>Cross-entropy</h3><div class="say">say "minus log p"</div><p class="muted" style="margin:4px 0 0">The loss for one image: minus the log of the probability given to the true digit. Lesson 5.4 derives it; here we use it.</p><div class="bi">a penalty that explodes for confident mistakes</div></div></div>
+  <div class="sym"><div class="glyph">p − y</div><div><h3>Its gradient</h3><div class="say">say "p minus y"</div><p class="muted" style="margin:4px 0 0">For softmax with cross-entropy, ∂loss/∂z is simply the probabilities minus the one-hot label. Backprop starts from there.</p><div class="bi">predicted share minus actual share</div></div></div>
+  <div class="sym"><div class="glyph">one-hot</div><div><h3>Label as a vector</h3><div class="say">say "one hot"</div><p class="muted" style="margin:4px 0 0">The digit 3 becomes [0, 0, 0, 1, 0, 0, 0, 0, 0, 0].</p><div class="bi">ten flag columns, one of them 1</div></div></div>
+  <div class="sym"><div class="glyph">acc</div><div><h3>Accuracy</h3><div class="say">say "accuracy"</div><p class="muted" style="margin:4px 0 0">The share of images whose most probable digit is the true one. Measured on the 60 validation images.</p><div class="bi">COUNTROWS(correct) / COUNTROWS(all)</div></div></div>
+</div>
+
+<h2>4 · The <em>lab</em></h2>
+<p class="muted">Left: one validation digit, enlarged, with the network's 10 probabilities, and below them the training and validation accuracy for every epoch. Right: all 60 validation digits with the network's answer; wrong ones are red. Move "epochs trained" to see the network at any point of training, tap any digit to inspect it, and press › to walk through one epoch.</p>
+
+<div class="lab lab2">
+  <div class="left card">
+    <p class="sentence" id="sentence" aria-live="polite"></p>
+    <div class="stage"><svg class="plot plane viz big" id="viz" style="--voff:400px;--vasp:2.05" viewBox="0 0 820 400" role="img" aria-label="A digit with its predicted probabilities, accuracy curves, and the 60 validation digits with the network's answers"></svg></div>
+    <div class="lossro mini">
+      <div class="mae"><span>train accuracy</span><b id="roT"></b></div>
+      <div class="mse"><span>validation accuracy</span><b id="roV"></b><i id="roVG"></i></div>
+      <div class="mae"><span>loss</span><b id="roL"></b></div>
+    </div>
+    <div class="ctrl" style="margin-top:12px">
+      <button class="primary" id="play">Play</button>
+      <button id="prev" aria-label="Previous step">‹</button>
+      <button id="next" aria-label="Next step">›</button>
+      <button id="reset" class="ghost" aria-label="Reset to the starting values">↺ Reset</button>
+      <div class="dots" id="dots"></div>
+    </div>
+    <div class="sliders" id="sliders" style="margin-top:12px"></div>
+  </div>
+
+  <div class="right"><div class="rin">
+    <div class="math" id="math" aria-label="The network's numbers for the selected digit"></div>
+    <div class="stepcard" id="stepCard" aria-live="polite"><div class="sc-h" id="stepHead"></div><div class="sc-b" id="stepBody"></div></div>
+    <details class="allsteps" id="allSteps"><summary>All 5 steps</summary><ol class="steps" id="steps" aria-label="Every step and what it gives"></ol></details>
+    <div class="tools">
+      <div class="tabs" role="tablist">
+        <button role="tab" class="tab-b" data-tab="t-pred" aria-selected="true">Predict</button>
+        <button role="tab" class="tab-b" data-tab="t-nudge" aria-selected="false">Nudge</button>
+        <button role="tab" class="tab-b" data-tab="t-break" aria-selected="false">Break it</button>
+        <button class="i-btn" data-note="n-tools" aria-label="What these tools are for">i</button>
+      </div>
+      <div class="i-note" id="n-tools" hidden>
+        <span class="t">How to use the lab</span>
+        <ul>
+          <li><b>Predict, then reveal:</b> press "Hide the results and guess". From the epoch and the learning rate, guess the validation accuracy (between 0 and 1), then press Reveal.</li>
+          <li><b>Tap to follow:</b> tap any digit in the gallery or its row in the table to inspect it on the left: its pixels and the 10 probabilities.</li>
+          <li><b>Nudge:</b> add 0.01 of ink to the selected digit's brightest pixel and see how the probability of the true digit moves: how much the network relies on that pixel.</li>
+          <li><b>Break it:</b> "Untrained" shows epoch 0, close to random guessing. "Wrong labels" trains on labels shifted by one, so the network learns them perfectly and gets the validation set wrong. "Tiny steps" uses a learning rate ten times smaller. Undo restores your values.</li>
+          <li><b>Ghost trail:</b> after a change, "was …" shows the old validation accuracy for about 2 seconds.</li>
+        </ul>
+      </div>
+      <div class="tab-p" id="t-pred" role="tabpanel">
+        <p class="muted">Pick the epochs and learning rate, then hide the results and guess the validation accuracy.</p>
+        <div class="tool-row" id="predIdle"><button class="ghost" id="predStart">Hide the results and guess</button></div>
+        <div class="tool-row" id="predAsk" hidden>
+          <label for="guess" class="muted">Validation accuracy</label>
+          <input class="numin wide" id="guess" type="number" step="0.01" placeholder="0.00">
+          <button class="primary" id="predReveal">Reveal</button>
+        </div>
+        <p class="live" id="predOut" aria-live="polite"></p>
+      </div>
+      <div class="tab-p" id="t-nudge" role="tabpanel" hidden>
+        <p class="muted">Add a little ink to the selected digit's brightest pixel.</p>
+        <div class="tool-row"><button class="primary" id="nudgeGo">Nudge the brightest pixel +0.01</button><button class="ghost" id="nudgeUndo" hidden>↺ Undo nudge</button></div>
+        <div class="nudge-out" id="nudgeOut" aria-live="polite"></div>
+      </div>
+      <div class="tab-p" id="t-break" role="tabpanel" hidden>
+        <p class="muted">Break the training and watch the validation digits.</p>
+        <div class="tool-row">
+          <button class="ghost brk" id="brkZero">Untrained</button>
+          <button class="ghost brk" id="brkLab">Wrong labels</button>
+          <button class="ghost brk" id="brkTiny">Tiny steps</button>
+          <button class="ghost" id="brkUndo" hidden>Undo</button>
+        </div>
+        <p class="live" id="brkOut" aria-live="polite"></p>
+      </div>
+    </div>
+    <div class="editor" id="editor">
+      <div class="bar"><span class="tab">digits_mlp.py</span><span class="sp"></span><button id="edit">Edit</button><button class="i-btn" data-note="n-code" aria-label="About this code">i</button></div>
+      <div class="i-note" id="n-code" hidden>
+        <span class="t">Reading this code</span>
+        <ul>
+          <li><b>px</b> holds all 260 images, one letter per pixel ('a' is 0, 'q' is 16), so the data fits in the code. The line is shortened on screen; Edit shows all of it.</li>
+          <li><b>The forward pass</b> is three lines: hidden layer, scores, softmax. Subtracting the row maximum before exp keeps the numbers from overflowing and does not change the result.</li>
+          <li><b>dZ = (P - Y) / n</b> is the softmax-cross-entropy gradient. The rest of backprop is 2.8's matrix version with tanh's slope 1 − H².</li>
+          <li><b>argmax(axis=1)</b> picks the most probable digit for every image at once.</li>
+        </ul>
+      </div>
+      <pre id="code"></pre>
+      <textarea id="area" hidden spellcheck="false" autocapitalize="off" aria-label="Edit the Python code"></textarea>
+    </div>
+    <div class="term">
+      <div class="bar"><span>Terminal</span><span class="sp"></span><button id="runpy">Run in real Python</button><button class="i-btn" data-note="n-py" aria-label="How the real Python works">i</button></div>
+      <div class="i-note" id="n-py" hidden>
+        <span class="t">How "Run in real Python" works</span>
+        <ul>
+          <li><b>Pyodide is Python compiled to WebAssembly</b>, running inside the page with NumPy.</li>
+          <li><b>It runs the exact code in the editor</b>, training included, and compares the output with the terminal line by line.</li>
+        </ul>
+        <p><b>Checked before publishing too:</b> the build runs this code for the starting values and 30 random slider states.</p>
+      </div>
+      <pre id="term"></pre>
+      <div class="check" id="check">Numbers above are computed live. Press "Run in real Python" to check them yourself.</div>
+    </div>
+    <div class="card">
+      <h3 style="display:flex;justify-content:space-between;align-items:center">The digits it still gets wrong <button class="i-btn" data-note="n-tbl" aria-label="About the table">i</button></h3>
+      <div class="i-note" id="n-tbl" hidden>
+        <span class="t">Why a table?</span>
+        <p>Every misread validation digit with its true label, the network's answer and how confident it was. This is the error analysis you would do on any classifier: look at the mistakes, find the patterns (here usually digits that look alike).</p>
+      </div>
+      <div class="tblwrap"><table id="tbl"></table></div>
+    </div>
+  </div></div>
+</div>
+
+<h2>5 · See the math: what the hidden neurons <em>look at</em></h2>
+<p>Each hidden neuron has 64 weights, one per pixel, so its weights can be drawn as an 8 × 8 picture. The random starting weights would hide the pattern, so each picture shows what training has <b>added</b> since epoch 0: yellow where the neuron learned to like ink, red where it learned to dislike it. Strokes and blobs appear, pieces of digits the network found useful. Play trains from epoch 0 to 60.</p>
+<div class="card slope">
+  <p class="sentence" id="fSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="feat" viewBox="0 0 400 230" role="img" aria-label="The 16 hidden neurons' weights drawn as 8 by 8 pictures"></svg>
+  <div class="sliders two" id="sliders2"></div>
+  <div class="vplay-row"><button class="primary vplay" id="fPlay">▶ Play: watch features form</button><button class="vstep" data-for="fPlay" data-dir="-1" aria-label="Step back">‹</button><button class="vstep" data-for="fPlay" data-dir="1" aria-label="Step forward">›</button><button class="ghost reset2" aria-label="Reset to the starting values">↺ Reset</button></div>
+  <div style="margin-top:12px"><button class="i-btn" data-note="n-feat" aria-label="How to read the weight pictures">i</button> <span class="muted" style="font-size:calc(14px * var(--ts))">How do I read these pictures?</span></div>
+  <div class="i-note" id="n-feat" hidden>
+    <span class="t">A neuron is a template</span>
+    <p>A hidden neuron computes w · x: it adds up the pixels weighted by its picture. Ink where the picture is yellow raises it, ink where it is red lowers it. So each picture is a template, and the neuron fires when a digit's ink matches it. The output layer then combines the 16 template matches into 10 digit scores.</p>
+  </div>
+</div>
+
+<h2>6 · Theory, in <em>depth</em></h2>
+<p class="muted">Open any card for the full story. Every number in them is computed from your sliders.</p>
+<div class="th-bar"><button class="ghost xall" data-scope="th37">Expand all</button></div>
+<div class="theory" id="th37">
+<details class="th"><summary><b>The data</b><span>UCI optical digits, 1998</span></summary>
+<div class="thb">
+<p>These images come from the UCI "Optical Recognition of Handwritten Digits" set (Alpaydin and Kaynak, 1998), shipped with scikit-learn as <code>load_digits</code>: 1,797 digits written by 43 people, scanned at 32 × 32 and reduced to 8 × 8 by counting ink in 4 × 4 blocks, so each pixel is 0 to 16. This lab uses the first 200 as training data and the next 60 for validation.</p>
+</div></details>
+<details class="th"><summary><b>Counting the parameters</b><span>1,210 numbers</span></summary>
+<div class="thb">
+<div class="deriv">layer 1:  16 × 64 weights + 16 biases = 1,040
+layer 2:  10 × 16 weights + 10 biases =   170
+total                                  = 1,210</div>
+<p>1,210 numbers learned from 200 images. A modern digit model has millions, an LLM billions, but every one of them is trained by the same loop.</p>
+</div></details>
+<details class="th"><summary><b>Softmax and cross-entropy, briefly</b><span>A preview of Lesson 5.4</span></summary>
+<div class="thb">
+<p>Softmax turns 10 scores into probabilities: pₖ = e^zₖ / Σⱼ e^zⱼ. Cross-entropy charges −log p_true. Put together, the derivative with respect to each score is remarkably simple:</p>
+<div class="deriv">∂loss/∂zₖ = pₖ − yₖ      (y one-hot)</div>
+<p>For the selected digit right now, p_true = <span class="mono" id="th-pt"></span>, so its loss is −log(p) = <span class="mono" id="th-ce"></span>. Lesson 5.4 derives all of this and explains why it beats MSE for classes.</p>
+</div></details>
+<details class="th"><summary><b>Why tanh and Xavier here</b><span>Lesson 3.4 in practice</span></summary>
+<div class="thb">
+<p>The first layer has 64 inputs, so its weights are drawn with spread 1/√64 = 0.125, the second layer's with 1/√16 = 0.25: Xavier initialisation for tanh. With that start the hidden activations are neither tiny nor saturated, and the gradient reaches the first layer, so training moves from the first epoch.</p>
+</div></details>
+<details class="th"><summary><b>Accuracy against loss</b><span>Two ways to measure</span></summary>
+<div class="thb">
+<p>Accuracy only asks whether the top guess is right. Loss also asks how confident the network was. A network can keep lowering its loss (more confident on digits it already gets right) while accuracy stays flat. With your settings: training loss <span class="mono" id="th-L"></span>, training accuracy <span class="mono" id="th-acc"></span>.</p>
+<p>Gradients need a smooth number, which is why we train on the loss and report the accuracy.</p>
+</div></details>
+<details class="th"><summary><b>Which digits get confused</b><span>Error analysis</span></summary>
+<div class="thb">
+<p>At low resolution some digits share most of their ink: 1 and 7, 3 and 8, 4 and 9, 5 and 9. The table under the lab lists the current mistakes. Right now the network misreads <span class="mono" id="th-wrong"></span> of the 60 validation digits.</p>
+<p>Real projects study this list, sometimes as a confusion matrix (true digit against predicted digit), to decide what to fix: more data for the confused pairs, a bigger model, or better features.</p>
+</div></details>
+<details class="th"><summary><b>From here to MNIST and beyond</b><span>Scaling the same program</span></summary>
+<div class="thb">
+<p>MNIST, the classic benchmark, has 70,000 digits at 28 × 28. The same code with 784 inputs, a hidden layer of a few hundred neurons, mini-batches (3.3) and Adam (3.6) reaches about 98% accuracy. Convolutional layers (Part 6) push it above 99% by reusing the same small templates at every position.</p>
+</div></details>
+</div>
+
+<h2>7 · Step by step, in <em>words</em></h2>
+<ol id="walk" class="walk"></ol>
+
+<h2>8 · The Power BI / SQL <em>bridge</em></h2>
+<p>A trained network is a scoring model: every image is a row, the predicted digit is a calculated column, and accuracy is a measure. Evaluating it on a validation set is an ordinary accuracy report.</p>
+<div class="bridge">
+  <pre><span class="c">-- DAX: accuracy as a measure</span>
+Accuracy =
+DIVIDE (
+  COUNTROWS ( FILTER ( Validation,
+      Validation[Predicted] = Validation[Label] ) ),
+  COUNTROWS ( Validation ) )</pre>
+  <pre><span class="c">-- SQL: accuracy and the mistakes</span>
+SELECT AVG(CASE WHEN predicted = label THEN 1.0 ELSE 0 END) AS accuracy
+FROM validation_scores;
+
+SELECT label, predicted, COUNT(*) AS n
+FROM validation_scores
+WHERE predicted <> label
+GROUP BY label, predicted ORDER BY n DESC;</pre>
+</div>
+<p class="muted" style="margin-top:10px">With your settings the accuracy measure returns <b class="mono" id="bridgez"></b>, the same as the terminal.</p>
+
+<h2>9 · Common <em>mistakes</em></h2>
+<ul class="tight">
+  <li><b>Computing softmax without subtracting the maximum.</b> e^z overflows for large scores and gives NaN. Subtracting the row maximum changes nothing mathematically and keeps it safe.</li>
+  <li><b>Reporting training accuracy.</b> 98% on images the network trained on says little. Report validation (and finally test) accuracy.</li>
+  <li><b>Forgetting to scale the inputs.</b> Raw pixels from 0 to 16 make the first layer saturate. Dividing by 16 keeps them between 0 and 1.</li>
+</ul>
+
+<h2>10 · Where this shows up in <em>ML</em></h2>
+<ul class="tight">
+  <li><b>Every classifier</b> head, from spam filters to ImageNet models, ends in scores, softmax and cross-entropy like this one.</li>
+  <li><b>LLMs</b> are this exact output layer at enormous scale: one score per token in a vocabulary of 50,000 or more, softmax, and cross-entropy against the real next token.</li>
+  <li><b>Error analysis</b> of the misclassified examples is the first step of improving any production model.</li>
+</ul>
+
+<h2>11 · Practice <em>problems</em></h2>
+<div id="probs"></div>
+
+<h2>12 · Interview <em>questions</em></h2>
+<details><summary>Implement a two-layer classifier from scratch: what are the forward and backward passes?</summary><div class="ans">Forward: H = tanh(X W1ᵀ + b1), Z = H W2ᵀ + b2, P = softmax(Z) row by row (subtract the row maximum before exp), loss = mean of −log P[i, yᵢ]. Backward: dZ = (P − Y) / n with Y one-hot; dW2 = dZᵀ H, db2 = column sums of dZ; dH = dZ W2; dZ1 = dH ⊙ (1 − H²); dW1 = dZ1ᵀ X, db1 = column sums of dZ1. Update every parameter with gradient descent. Initialise with small random weights (Xavier for tanh), scale inputs, and track validation accuracy.</div></details>
+<details><summary>Why is softmax with cross-entropy used for classification instead of MSE?</summary><div class="ans">Softmax gives a proper probability distribution over classes, and cross-entropy is the negative log-likelihood of the true class, so minimising it is maximum likelihood. Their combined gradient with respect to the scores is just p − y: large when the model is confidently wrong, small when it is right, with no saturation. MSE on probabilities gives weak gradients when the output is badly wrong and saturated, so it learns slowly. Lesson 5.4 works through this in detail.</div></details>
+
+<h2>13 · <em>Recap</em></h2>
+<ul class="tight">
+  <li>A 64-16-10 MLP with tanh, softmax and cross-entropy learns to read 8 × 8 digits in a few dozen epochs of plain gradient descent.</li>
+  <li>The backward pass starts from p − y and is 2.8's matrix backprop. Validation accuracy, not training accuracy, says how good it is.</li>
+  <li>Hidden neurons learn ink templates. Part 3 is done: you have built and trained a real network from scratch.</li>
+</ul>
+
+<nav class="lnav" id="lnav" aria-label="Lesson navigation"></nav>
+</div>
+
+<script src="../roadmap.js"></script>
+<script src="../assets/lab.js"></script>
+<script>
+const PX = "aafnjbaaaanpkpfaadpcaliaaemaaiiaafiaajiaaelabmhaacofkmaaaagnkaaaaaamnfaaaaalqjaaaadpqgaaahpqqcaaaabqqdaaaabqqgaaaabqqgaaaaalqkaaaaaepmaaaadqpoaaaainiqaaaabgplaaabinpbaaajqqfaaaadnqqlfaaaadlqjaaahpnbaaaingpeaaacbnnaaaaacplbaaaaabmmbaaaaabkiaaaiefojaaahnnjaaaaablaaaaaahiaaaaabngccaaahpajiaafqkaqgaaepqnqbaaaadpkaaaaacqeaaaamkaaaaaaoqqoaaaanqpkbaaalqqhaaaaaehqhaaaaaeqjaaafemqeaaajqqkaaaaamnaaaaafqiaaaaanqdaaaaaonaaaaaapmhcaaaanqnqdaaahqlpiaaabjpldaaahinqpbaahhelmaaaaainbaaeiippgaaclppeaaaaaqfaaaaajpbaaaaanfaaaaaajoibaaaamoomaaaajkapeaaadqmocaaaeqqcaaadqikncaabpbdqiaaalqplbaaalmaaaaacqqqnaaadqmkoaaabqbmpaaaanqjpcaaaadajlaaaaajpeaaajmndaaaabjplaaaalqiogaacqkajjaabqeaiiaaeqeaiiaabqfbldaaammkkaaaabkndaaaaaaonbaaaafqqcaaaaoqmaaabkqqmaaadmoqjaaaaafqpaaaaaeqoaaaaabnqbaaafmbaaaaapohaaaaanbmaaaackaoaaaaacaqbaaaaagpaaaaajqpjicaadlinmeacjpojdaaenijqiaaaagopdaaaalocaaaaacplaaaaaacpeaabfgnqgaacmmnlaaaaaipbaaaabonbbaaakpdplaahqhbqiaajqnoqfaabkpqoaaaaabqkaaaaakpeaaafmnqqcaalqpieaaaiolbaaaaiqqoaaaabggqaaaaaafqdaaabfpnaaaaepqcaaaaaaipbaaaaamoaaaaadqhaaaaagqcaaaaahqqnfaaapqjjoaaadojcqcaaahpqlaaabipkaaadnpooaaafkakmaaaadfpkcaaaqqqqmaabimoidaaaaknaaaaaaljaaaaakhnjaaaajkmpcaaaelklaaaabqkbaaaamneaaaaambmaaaabkcoaaaaalofaaaaagoeaaaaalqkaaaaaioqcaaaabmmlaaaaaaaldaaaaaaflaaabeehqcaahqqnlbaadnlhaaaalqqqcaaeqjbocaaeqaaqcaaaqbamiaaapjangaaajojobaaacmneaaaaacqqcaaaaeqqcaabemqmaaahqqqmaaaadkqoaaaaaiqmaaaaagqqcaaaacmpeaaaiqfaaaabnlqaaaaakandaaaadbqbaaaaajmaaaaadpfaaaaaopiidaaahmmmnbabimpoeaadliimmaaaaacnhaaaacpmbaaaaanfaaaaaajnaaaahiopaaaaoplcaaaaaamcaaaaagobaaaaeqhiaaaanjaqgaagqklqaaaafknqaaaaaagqaaaaaamiaaaamiihaaadqqlhaaacobaaaaafofaaaaacpqjaaaaaacqcaaaaeiqeaaaalojaaaaabnodaaaaiqncaaacqqdaaaadqmbaaaafqofaaaadqqqqgaaboqqqmaaadmpohaaaaioocaaaagkplaaaaaaokaacilmqiaaiqqqqhaaaaalpbaaaajqhaaaaamnbaaaakleaaaaakpnnbaaailaoeaaaanpnaaablqqaaaabpdjkaaaaogpkaaaaiohbaaaajnhaaaaamqqcaaaamnqgaaaagqqoaaaaaacqdaaaaaajkaaadhmoqcaahmmmlaaakoldaaaeqngobaaeqcalhaaiqaakfaaiqaaoeaaiqabqbaaeqblpaaaalqmdaaaacniaaaaagqqgaaaafpnlaaaaahqpaaaaaaaodaaaaaahlaaaadeeqcaacpnoncacnqqqlaafqkfebaagqhdaaaajqqqgaaadielpaaaaabmpaaaaenqgaaacqpiaaaagnfiibaaiqqqqgaagqjgeaaagqqpfaaaaefpmaaaaadqjaaabinpdaaaeqpdaaaaaafocaaaabnlaaaaafqcaaaaagpfaaaabpqplbaacnobmjaaaeqhnjaaaafqpdaadpiigaaaeqqqncaadqjcaaaacqqpdaaaahgmjaaaaabokaaaafopcaaabpobaaaaagokcaaaappnpdaacqkanjaabqfamfaaaqdangaabpfgnbaaaqlokaaaahqlbaaaankbaaaafqohaaaaeqioaaaacoqqgaaaabejnbaaaaaangaaafifjoaaannpqnaaahhnqeaaanngmhaaakeklbaaaiqkaaaadoqaaaaaiilfaaaaekjiaaaablqgaaaabjqnhaaahoekmaaagpjqlaaaajlhoaaaaaaapcaaaaaalgaadnifofaaajonkbaaalkmeaaaamnjqbaaahnlqaaaabqoeaaaakqnaaaaaohmhaaaeoemnaaablomeaaaaajpbaaaaeqmaaaaapocldaaeqjeqkaajqlnqcaaajqqoaaaaaiqgaaaaajqcaaaaaamfaaaaacqmaaaabmqlaaacmqqkaaaglfpgaaaaabqjaaaaacqlaaaaadqiaaaaajpmaaaaehhoaaaaaaandaaejiknbaaeqpqqgaaaaaodaaaaajmaaaaaalhaaaaajqqqfaabokiqiaaaaahqdaadilpqlaaiqqpldaaacqhaaaaaiqbaaaaankaaaaaajqngaaaagfqqaaaaaipfaaaaafodaaaaaajpcaaaaaalmaaaeilpmaaalomiaaabpeaaaaacqqqocaagqliidaafqlfaaaaaloobaaaaafqhaaaagqqeaaaaooeaaaaaabljaaaaahqnaaaaeoqjaaakqlqiaaaaadqgaaaaadqiaaaaafqkaaaaacogaaaacpndaaaakplpaaadqgakaaaeqiadiaaiodaeiaadpbadhaaaolgofaaaempgaaaabpnbaaaahqoiaaaimjcncaahjbaggaafjaadjaaapcaimaaajpnqgaaaanoiaaaaafomcaaahpioeaaagcdnbaaaabneaaaabljaaaaiqnaaaaafoqlcaaaaagmndaaaadpkbaaaalkqeaaaambpgaaaadepeaaaagpgaaaepqjaaaaanqpjdaaaaejohaaadmqqgaaaklhqlaaaaacokaaflijqdaajqqqqjaabejqgaaaaaloaaaaaeqfaaaaaeiqfaaaajqilaaaafkancaaaanepcaaaajqiaaaaipofaaaaqfoeaaaagqmbaaaaaboodaaaaklniaaaahaniaaaaahpbaaeimpeaaagqqgaaaaacmmecaaaabnqfaaacopfaaaakqqpbaadqkkqeaafqaaogaafqgamhaabpnengaaalqqpaaaaclneaaaaaamnbaaaaiqpcaaakqqmaaaeqqqnaaaeheqgaaaaabqiaaaaabqiaaaaaammaaaaabjlaaaaanqqaaaaamhoaaaaaaohaaaafmmaaaahqqgaaaaejnqleaaaaajndaaaaknbaaablmhaaaacqmaaaaaeqlaaaaaeqpieaaaeqqnqgaaahqhnoaaaahppfaabkplbaaadiilmaaaaafopbaaaalpcaaaaaepcaaaaaamkaaaadekqbaaanqpkaaaakpoeaaaaegnqcaaaadqjaaaaabqgaaaaaakmaaaaaabqeaabjfgqhaaaomplcaaagnqgaaadqopqbaaafaiqcaaaaaiqdaadpqqqjaafnoqldaaaampbaaaaeqhaaaaaoqogaaaahkqqdaaaafqqbaaaacqiaaaaaamnbaaaaaeqhaaafjoqhaaanqqkbaadqqohbaabjjpqeaaaahqmbaaaajqcaaaaadphaaaaaajpaaabkkqqdaacnqmfaaaaagqeaaaabnpbaaablqfaaaaiqkakgaamqijqmaacpqqqhaaaaeqlaaaaahqdaaaaajkaaaaahqhaaaaannbaaaaaphaaaaaeqpmhaaacqmelkaaaiofjoaaaagmojaaaaklaaaaajqgaaaaapnaaaaaaokaaaaabpmicaaaamqqqkbaahqmmqeaaajpmfaaafoaaaaaamjaaaaaapdaaaaabqaaaaaabqcheaaadqqqqjaaappekqaaaeoqmhaaaajjaaaaadqjaaaadokacaaakqfhpbaaclpqnbaaaahqdaaaaagpaaaaaaeqfaaaagmngaaagqjmqcaahqjpnaaaalpqeaaaaamkaaaaadqeaaaaabqcaaaaaglaaaaaaaaohaaaaanqjaaaakqqhaaahqiqcaaabfgqgaaaaaeqgaaaaacqgaaaaaamlaaabnpmmfaaeqiigaaahnaaaaaaipnphaaabgfimaaaaaamlaaaacnobaaadokbaaaaabnkaaaahqqqhaaaiqnkpaaaiqccpdaafpcamhaabpgcqdaaalpnqaaaabpoiaaabmneaaaaeqqqdaaaeqqqkaaaagqoqaaaaaaaqeaaaaaanhaabcdhokaacmqomdaaannicaaafqqqmaaabpmaaaaaamnhbaaaaiqqmaaaaaejqdaaabfopbaaakqqgaaaaaajnaaaaacqqbaaaafjpaaaaaafoaaaaadphaaahqqlaaaaaloqhdaaaaajpjaadfongaaajqmkmaaagqdmlaaabnkqgaaaakqkaaaabpqkaaaaaqmqaaaaadpqfaaaaaalpeaaaadqqmaaaaioqmaaaafkqgaabhlqnaaajqqobaaadioqjaaaaablqmaaakmkaaaadqqqeaaahpdinaaaimaaobaaimaahiaafnaaeiaaaoiakiaaahmnmeaaaeolaaaadppqjaaainadpbaaimaaigaaimaaiiaafnbaiiaacpompgaaafqpiaaaaabonbaaaabqqdaaflpqqaaaepqqpaaaaaiqhaaaaakqdaaaaaiqgaaaaacnpcaaadoqoaaaannnqcaaabajpaaaajmpqkaaeqqqldaaaejocaaaacpjaaaaaenbaaaaaakpdaaaahqlaaaaanpbaaaaaplaaaaaaqnibaaaapqqpgaaakqoqocaabjpqlaacnpkeaaaafenpcaaaaalqeaaaaaqmaaaaaanlaaaaaainaaabgiomaaacmolbaaabnpcaaaagppjaaaajiknaaaafdmmaaaaadqgaaaafppbaaaagqpmmlaablnqqmaaaabqfaaaaafqlaaaaamqlaaahmqqhaaaeimqeaaaaajqcaaaaakqcaaaaadnfaaaachpnbaaaomjoiaaacaamiaaaaaangaafqqqqfaacfhnocaaaabpfaaaaaljaaaaaajqeaaabjqncaaaoqoiaaabppfqjaaafqqqiaaaacnqbaaaaalnaaaaaalnaaaaaaklaaaaadqkaaaaaiqaaaaaamoaaaaaaoqpgaaaamqmpgaaahqknoaaaajnlgaaanqpeaaaajinqdaaaaanqhaaaabqmaaaaaapkaaaaaaipaaaadgpqhaaapqqlbaaaabmibaaaaeqqbaaabnqlaaablqqmaaacmiqkaaaaaapiaaaaaeqeaaaaadneaaaeoqqmbaacmhoqgaaaafqkaaaaaeqhaaaaaeqgaaaaabplaaabikqkaaafqqpbaaaajnofaaaeqknqaaaanpoqbaaaadhqdaaaaaeqaaaaaabqdaabpfiqcaaahpqjaaaaalqfaaaaakqfaaaaeqqfaaalqqqdaaafioqcaaaaaoqcaaaaalqcaaaaaiqiaaaadmqkaaacommmaaafkaklaaaaabojcaaaiqqqkaaagqnhaaaaaqfaaaaafnaaaaaaalqiaaaagqndaaaaiqiaaaaanqcaaaaapqfaaaacqqqfaaabkqqoaaaaamqpaaabjqpkaaagqihqdaaaloqlbaabnqgaaaaipqdaaaafoklaaaaaphqdaaaalqiaaaaaadobaaaaanmbaaaahqfdaaadplfqcaafqllqgaaagmqndaaaabphaaaaacqhaaacpqqncaabkioqiaaaaaqpbaaaaaqiaaaaaaooaaaaaalqbaaconqqdaacpqofaaaabpnaaaaabqqfaaaahqqaaaaanqnaaaahqqnaaaablqnaaaaacqqaaaaaboqdaaaaacnaaaaaaipaaaaafqfcaaaapmbqeaaeqcjqiaaakoqqeaaaaaniaaaaaangaaaabmfaaaaajqodaaacqolnaaacqkaoeaaeqaameaaeqdalkaaanmiogaaadkqmbaaamqqiaaadqnifaaacqdaaaaaaqnjaaaaakqqhaaaaabknaaaaclqkaaaalqmaaaaenqqmdaadhenqgaaaaipfaaaaamiaaaaaahmaaaaaaemaaaabhmlaaaadpmcaaaaaaioeaaaahqhaaaaaokaaaaabqgaaaaadqqkaaaacqmogaaaamplkaaaaakniaaaajpfaaaaanonhaaaagoknbaaaajmpfaaaaaakkaaaaaahoaaadijppaaafmmjbaaaaflbaaaaaoocaaaafqfaaaaaipcaaaaaknaaaaaaoqqiaaaagqjpgaaaagoqiaaaaagkaaaaaaopaaaaakqqaaaahqqpaaadphpkaaaaaanlaaaaaapjaaaaaaipaaaaclqeaaaamjlpbaaacaeqaaaaacipbaaeqqqphaadgeqdaaaaaglaaaaaamhaaaaapqqmcaacqpmmdaaeqiaaaaaiqmeaaaaamqqaaaaaadqiaaacgjqiaaabpqpdaaaaakpaaaaalpdaaaahpeaaaaamlbdicaaemppqjaaaaiqicaaaakmaaaaaamjaaaaabkjaaaaajpeaaaabqfaaaaaeqbeoeaaeqmoqfaaabhqjaaaaacqeaaaaaknaaaaadlqnaaadppnqaaagicjoaaaaehpofaaeqqqogaabinmaaaaabqeaaaaadpbaaaaacqnbaaaagpqhaaaadgqiaaaaadqgaaaabnnaaaagoqeaaaajqqnkdaaaelpqkaaaejnfaaabqqmlaaaalifqaaaahknkaaaaeqnaaaaanpmaaaaaljofaaaaakqiaaaaaipiaaaadqmqeaaackbqeaaaaaioaaaaajpdaaadqoeaaaaepohbaaaaajmoeaaabkqiaaaalnkqaaaambeqbaaabanhaaaaajmaaaacnpbaaaaepoheaaaablopfaacpqqocaadqojkbaahqgaaaaadopgaaaaabnmaaaaaaiqaaaaajqlaaaadqnbaaaaajmppcaabpolqhaaacacqeaaacekpcaaanqqqjaaanqkbaaaagqbaaaaaljaaaaaaamobaaaajqkfaaaainfoaaaacoqqeaaaaaekkaaaaaaeqaaacgejqaaablqphaaagncaaaaeqqqlaaaamlbgbaaamokcaaaabimmaaaaaajoaaaaejqfaaaajoeaaaaaamnaaaaafqkaaaagqnlmcaamqkpqjaaeoqqmeaaaaonaaaaaaomaaaaaalnaaaaadgofaaaahppnaaaadonmaaaaaqnbaaaacqiaaaaakjoaaaaamepcaaaaepoaaaaafopeaaaaiqqoaaaafqqjaaaaapqbaaaabqnaaaaalpofaaaammipbaaafqqqcaaaaioaaaaafqlaaaabpobgaaahqfdqiaaiqioqcaaagoqlaaaaagqeaaaaakpaaaaamqhaaaacqfmdaaaaogdqcaaacoqmaaaaaakkaaaaaakiaaaaicnhaaaalqqdaaaadmkbaaabqqqkaaafqngqbaafqhandaafqeanhaabqiaohaaanonqdaaacnpgaaaafejkaaaakilqcaaaimoobaaafphaaaaaomaaaaabondaaaaamnfaaaaahqfaaaaablpiaaaamokqfaaaqhnqeaaajpnqeaaaaabpeaaaaaaqeaaiqojqeaaackppcaaahnpfaaaaiqqmaaaahqpdaaaagqfaaaaafqcaaaaaiqgaaaaammnaaaaafnkaaaaacmjaaaaalpmfaaaapfaoaaacpbajhaaekaahiaaamaaikaacpfkqbaaafomeaaaaaafpiaaaacpqjaaadpqqkaahqkiqhaaabaiqeaaaaalqbaaaaajqbaaaaaioaaacpqgaaaafqpoaaaafnkoaaaaaammaaaaabqhaaaaakpcaaaadqkigbaacpqqqhaadqqmmgaaaeefoiaaaaallaaaaaeqdaaaaaamlaaaaaajoaaaadhpeaaadqoeaaaaaadqdaaaaamqcaaaaiqqeaaahqpqmlaaiqqqndaaaahobaaaaagqaaaaaaeoaaaaeqqqkdaamqjimdaakqcaaaaadqmaaaaaahqjaaaaaamqbaaadkppbaaaeqndaaaaacpeaaaaalnaaaaaaqgaaaaadqhaaaaaeqqpfaaaeqfdnhaabojainaaacnqqiaaacppdaaaaioqlaaaaaaloaaaaaalodaaaemqqhaaalqmbaaaabogaaaaaembaaaaafmncaaadqoqnbaaeqjqmbaabjqpbaaabnqqfaaadqfmqaaadphomaaaagqndaaaafpfaaaaamlniaaaaljkqaaaadpqqbaaaaaaogaaaaaaniaaagdaogaaacnqpdaaamjmbaaaaoqqiaaadqjdpcaaeqbaqfaafmaaqfaadobeqeaaapmooaaaahmmcaaaaaahnfaaaaapqiaaabnqqdaaamqqqaaaiqdqnaaacdaqmaaaaaaqnaaaaaaimaaaanoibaaabqqqgaaaadfqiaaaaajqcaaaabqjaaaabqnaaaaafqleeaaabnommaaagqqphaaaclmqqfaaaaaopcaaaabqlaaaaaaooaaaaaafqjaaadhmqhaadqqplbaaaafoaaaaabpnaaaaajqnaaaafqpnaaaaiqqqpjaaaekoifaaaaimaaaaaahkaaaaepqqqeaaeqpjhbaaapobaaaaafqjaaaaaaoqaaaaaajqfaaadknqeaaafqqmaaaaaagobaaaacqkaaaaalpcaaaaannifaaacqomqdaabqlafmaaalpfmmaaaajpogaaadpobaaaanqqgaaaaeeqiaaaaabqkbaaahqqqiaaampqgaaaaaolaaaaaembaaaaadnndaaacommlaaaeqifpdaabnoqhaaaalqnbaaabqmnobaaannjqhaaadnqkbaaagnkeaaaeqpnnaaaeqoqqbaackqqqfaaaaadqfaaaaaaqiaaaaciqiaaahqojbaaacmeaaaabmqqdaaahqgenaaaiqganfaabqfahjaaaqiaimaaanooqkaaaeophaaaaaafodaaaaajqiaaaajqqfaabnpmqbaaemdkpaaaaaalmaaaaaaimaaaaaafneaaagnkdaaafplqlaaacgaqmaaaaaaqmaaaaahqgaaaafpkaaaaalqieaaaaionmeaablmogaaabgeiqhaaaaadqfaaaacojaaaaaeqhaaaaabonaaaaabmoaaafmpjbaaaaadqdaaaaakqlaaaaeqqiaaacomqfaaakqoqqlaafmnqidaaaacpdaaaaaemaaaacoqqnfaahqniibaakpaaaaaakqaaaaaahqgaaaaabmqiaaaabiqkaaaadqpbaaaaaaqhaaaaagqeaaaaalpaaaaaammaaaaaapqqiaaaamqnpiaaamqhnpaaablqpjaaakqobaaaaoqqhaaaabfqhaaaackqlgaahqqpmhaalkpkaaaaagqcaaaaanjaaaaaacnnbaaaaiqoeaaaafqkieaaabqqkcaacpnmaaaafmdpbaaaaodneaaaadpnbaaaafneaaaaapoofaaaamhiqbaaaenqqbaaaaaapcaaaaaaogaaachiqeaaagmnkaaaafokhaaaaqqqqdaadqkcqhaahqdamiaaiqbamiaahqfcqeaacqponaaaahpncaaaacngaaaaaeqpfaaaabpmpaaaaakqqbaaaaacqcaaaaaapfaaaeegqdaaacoqkaaafqqqlbaaeqpkibaaeqmaaaaabnqfaaaaagqnaaaaaakqeaaaaenqcaaacpqjaaaagqqqpkaajqnigfaamqbaaaaakqhaaaaadppdaaaaadqnaaaabfqjaaaajqlaaaaaafnbaaaaamnaaaaaaqiaaaaafqcaaaaaeqipjbaaeqqmplaabpoeolaaafookbaacpqqncaahqniidaaeqeaaaaaaqlaaaaaamqdaaaaacnlaaaadipiaaaacppbaaaaafqpbaaabpjkmaaadqbaqeaagqaalgaadqbaliaaeqedpeaabnnnobaaaenobaaaacnigaaaahooqaaaahjdqeaaafopqeaaaadcnfaaadaamgaabmgalhaaadmqqbaaagpndaaaanopmaaaaolnpfaaajqpiaaacqqqcaaaiqcokaaafqjolaaaaioncaaaagpgaaaaaolneaaaalhhnaaaafqqqbaaaaaaohaaaaaaknaaaclalmaaafqojeaaacneaaaaaiolaaaaakgofcaaacomoaaaabpncaaaalnobaaaanikeaaaaclqhaaaaainaaaaabqqaaaaahqqaaaabpqqaaaagqpqjcaagpqqqlaaaalqaaaaaakoaaaaaaaoqhaaaafqqiaaabmqqiaafoqqqfaabehqqiaaaacqqhaaaacqqdaaaaaqqaaaahqqqnaaaijippaaaaaeqhaaaeimqfaadqqqohaaadiqdaaaaapnaaaaahqdaaaaabikplaacopnqhaaagagocaaaadlmcaaacqqpiaaadnpcaaaaankaaaaabqfaaaabkqqlaaafkimqeaaaabkoaaaaagqeaaaaahqfaaaaabmqeaaacejqeaabpoleaaahqqqlcaafqmigbaajqbaaaaacqpdaaaaafqobaaaaacqkaaabhnqdaaaepqgaaaaaaamlbaaaabqqhaaaboqqhaaboqoqiaafmdiqhaaaaaiqeaaaaaiqbaaaaalmaaaagppdaaadqoonaaagpcbofaaiocajiaaiqeaiiaafqgaljaabqqoqjaaafopkbaaaakpbaaaafqqkaaaaoggpaaaeqeapdaafpfalfaaamlanfaaaiqqqdaaabiniaaaahppeaaaiqqqeaaaipiqeaaaaakpaaaaabpjaaaaagqcaaaaaiqiljaaajqqmdaabmokaaaafqqqeaaaaaeqeaaaaahpbaaaacpjaaaaajpcaaaaaqoiidaaakpnjeaaafqmcaaaaelqkaaaaaaolaaaaceoocaaanqqkeaaadkoaaaaaapfaaaaaglaaaaaafpndaaaampmoaaaammooaaaadqodaaaajopdaaabpfimbaaaqeeqeaaafqqmcaaalmaaaaahqqfaaaafnqiaaaaabqiaaaaahqfaaaaajpbaaaaaqpjhcaaamonmfaaacpnaaaaanqqjaaafqjgqeaafqdbohaagqeaqiaadqmgqmaaaoqqqeaaacnpiaaaaablofaaaajqqfaaakqqqbaafqqqqaaabflqqaaaaafqqaaaaaalqaaaaaalkaaaajqfaaaagqqpaaaahqoqcaaadgmqaaaaaapmaaaaahqgbdaaajqnpiaaahqqibaaaeogaaaaakpcaaaaaqlaaaaaanlaaaaadqmidaaacqoimjaaaqnemmaaagpqmbaaemnngaaagoinqaaaaaalqcaaaaaqpaaaaaamqdaaaaaeqjaaabemqiaacnqmgaaacppgaaaaaknqfaaaaacqjaaaaadqlaaaaaanobaaaaahqfaabegnpbaadpolcaaaappcaaaaaiplaaaaaamoaaaaahmqnjaahqqqkfaabfqoaaaaajpdaaaacqeaaaaabkpqndaafoffpiaaaaacpgaaaaajqaaaaaajqaaaaaaeqgaaacdnmaaaapnhaaaacoqoeaaaelfnmaaaaacphaaaaaeqeaaaaabnnbaaaaacqeaaabdlpcaabmqjcaaaaaalfaaaaaiqcaaaaepqdaaaamgqdaaafpapfdaagqqqleaaaaaoaaaaaaamcaaaaagodaaaacqlaaaaalpcaaaabpncaaaadqqqhaaaeqoinhaaamqfmkaaaaionfaaabogaaaaahqbaaaaankaaaaaaohaaaaadqkidaaaaqnmohaaaojelnaaacmqmeaaacolaaaaakqbaaaabqjaaaaaeqfaaaaafqmmlbaaeqokolaacpkgqkaaadpqkbaaaacpeaaaaaipbaaaabomaaaaagqmaaaaanqpecaajqqqqlaadiiqdaaaaadpaaaaagpfaaaabpppdaaacqgloaaaapopqbaaadikqfaaaaadqiaaaaekqiaaahmnmbaaaaalmaaaaadpoaaaaalqlaaaajqqkaaaeqmqmaaadkdqlaaaaaaqoaaaaaallaaacqqqofaajqlgidaajqcaaaaadqnbaaaaaiqmaaaaaamqeaaaablqgaaaeqqiaaaaaeplbaaacooqiaaaipcdnaaaeqaamhaahqaamiaadqgbojaaapqqqcaaaenogaaaakphaaaaeqnllaaakqmpqeaadmmoqeaaaaakqeaaaaajqeaaaeeppaaabmpmdaaaeqqqqfaalqifidaakqcaaaaadqgaaaaaaqjaaaaaamqcaaaaagqlaaaaeqmbaaaaadnmcaaaaonplaaaahaipaaaaaangaaaaadqeaaaaanlaaaaadqmibaaadqliaaaaknaaaaaaoplaaaaamjqicaaafoqlbaaadqkaaaaamlqaaaabqhqfaaaalqnbaaaafolaaaaapqpaaaaakiqbaaaaagoaaaaaamjaaaaabqdaaaaaiqmlaaaahqmhaaaacmmcaaaakqqjaaadqqipdaagqganiaaiqeapiaafqimqgaaapqqpcaaadnmdaaaaaohaaaabjqqdaaaeqillaaadqheqeaaiqeaqiaafqkanlaaanqqqjaaackngaaaaaahohaaaadqqjaaagpqqgaafqqqqcaaeiiqqaaaaadqqdaaaabnqaaaaaaipaaaaiqnaaaaahoqeaaaabmqnmbaalqqojaaakqobaaaaaojaaaaadqbaaaaamjaaaaaadodaaaaannaaaaaaqhaaaaafqdaaaaadqhecaaaeqqqqhaabopelpaaafoqmgaacoqmgaaabkioqbaaaaakpcaaaacqmaaaaadqmaaaaaalqcaaahkppcaadnlhcaaaakqjaaaaeqqqaaaacmjpaaaaaallaaaaabqhaaaaajqcaaaaapqifaaaalqqqcaaaaahpbaaaaalqaaaaaaqoaaaaakqpaaaamqqlaaafqgpmaaaabamqaaaaaaepeaaajqdaaaaalqobaaaaalqeaaaaaiqkbaabmqqqjaablqleaaaagqeaaaaallaaaaaapqldaaaaekppdaaaaaoqfaaaafqmaaaaadqlbaaaacnqjaaagpqmdaaapohbaaaaaadpgaaaaalqhaaaajqqeaaakqqqeaaeqhiqeaabeakqcaaaaahqbaaaaadqbaabmmnibaaaijpqcaaaadqkaaaaahqgaaaaafqkaaaaaahqhaaadipncaacoqkbaaaalqiaaaagqlnjaaahqajqaaacpmqqdaaafhhqeaaaaafqfaaadhqlaaaanqlbaaaaaeoofaaaajqqhaaafpqpdaaepqqmaaafqqqmaaaaamqnbaaaaiqqhaaaaeopgaaaepqqfaaagjlqlaaaaadqfaaaadoqkaaahqqldaaaipnaaaaafqhaaaaahocaaaaaaimbaaaabpmbaaaagqdaaaaahqbaaaabqqofaaabmqgojaaacqgkpaaaagqqlaaaakmdaaaaiqpoaaaafqkqbaaafqqkbaabqmqiaaabqdeqeaaamleqjaaackoneaaaahpbaaaaapqbaaaajqqcaaacqqqaaaakqqqqiaaippoifaaaalmaaaaaagpbaaaclqqibaacmjjqkaaaaaeqjaaaacpqaaaaadqoaaaaaanqdaaaelqiaaadpmeaaaaaabqlaaaaabqqeaaaaiqqaaaakqqqbaagqoqpaaabdfqmaaaaaeqmaaaaacpmaaaaacpiaaaaalqeaaaajqqaaaadpqqaaaamqqqogaagmoqmfaaaainaaaaaacobaaaaemkbaaadqnpkaaafqcbodaainaakiaaimaaiiaaioaaliaadqonqcaaaiqnfaaadpnmibaaeqommcaaaqeaaaaaamjaaaaaahqdaaaaaaoiaaaaafpkaaaacpqcaaaaaflqqiaaapoimpaaaaacojaaaaalmbaaaabqfaaaaabojaaaabepjaaaahqlcaaaaaloaaaaakqeaaaabplaaaaadqmicaaahqqmodaaeqiakjaabmpjokaaacknlbaaafphaaaaaoqqfaaaanoopaaaadloqdaaaaagqcaaaaaeqhaaaablqgaaaepqkaaaadpeaaaaamqcaaaabqhbaaaadqbgbaaadpimndaacqcahmaaanjejpaaadnqpfaaaaaknhaaaafqqlaaaeoqqhaadoqqqeaahqqqqeaaacnqqdaaaalqqaaaaacnqbaaajpqfaaaaqqqnaaaaadqlaaaachqnkaacpqqmeaadnqkaaaaahqcaaaaamnaaaaaanqmhaaaeqpmmdaaeqfaaaaadqjaaaaaapqcaaaaaeqoaaaabjoqaaaabnqkaaaaaadnbaaaaaiqdaaaabpqeaaaaiqqbaaacqoqfbaalqqqqkaafilqebaaaacqcaaaaaapjaaaaaiqfaaaabqqfaaaalqqbbaagqqqpjaahpqqkbaaabhqbaaaaabpfaaaahpgaaaaacopcaaaaafqgaaaaafqjcaafoqpleaafhmlaaaaaepbaaaaaklaaaaacpnaaaaamqqdaaaafnqeaaaaaiqeaaaaaiqeaaaaamqaaaaaaqqqogaabqqqmhaaacmmaaaaahqpjbaaagonpdaaabqqeaaaahqoaaaabpjqfaaacnnqkaaaablmfaaacppfaaaafqqlaaaajpqmaaaaaeqgaaaaaiqcaaaabonaaaaaeqooqfaacoqnjbaaaeoqeaaadqqqgaaaiqmqhaaadfmpaaaaaapmaaaaagqcaaaaaiqmfbaaaeqqpeaadlpmhbaaeqnljgaaepaaaaaadqiaaaaaalqiaaaaaanmaaaabhqdaaaafngaaaaaenjidaaafqommgaaiqbaaaaadqlbaaaaaiqjaaaaaakqaaaabbmoaaaaeoodaaaaaaanlaaaaaiqfaaaadpqeaaaaipqkbaaeqoqqlaahqnpodaaaaaqlaaaaaamlaaaadonbaaaajqqjaaaaiqlpbaaacoqpcaaagqqgaaaaplkmaaabqllpaaaafnphaaaacqkbaaaahqqmaaaadqqpaaaacqoaaaaaipqgaaaanijnaaaamkhqaaaadnpkaaaaafqdaaaabpqeaaaakqqbaaadqqpecaakqqqqmaabhongfaaaalmaaaaaaekaaaaahqlbaaabpmmmaaacqcgqcaabqggqgaaahqpqjaaaaaamlaaaddgqfaaaiqogaaaaconaaaaakppiaaacqhepaaaeqeanhaaeqbakiaaeqfbmlaabponqdaaadmnfaaaaampgaaaafqnpaaaacqqmbaaaalqobaaahqpkaaabqicofaaamkemhaaaclqndaaadmfaaaabpoqgaaagqagqgaafqloqeaaaikmqaaaabbhpbaaaikkqcaaacnohaaaafopcaaaanojkaaaapicpdaaalmjocaaahqocaaaanoqeaaadpiokaaaagqqiaaaaelpiaaaanqlnhaadqmaeiaagqfaeiaahjaajhaaekacpcaabqmokaaaaeoobaaaaanpiaaaabqqkaaaabqqiaaaaeqqcaaaalqoaaaacqqkaaaaanqpcaaaabnqeaaaagoiaaaagqkoeaaalfaleaaaegcqcaaaaanhaaaaahoaaaaaamkiieaaahooonaaakqkbaaagogqdaaafefpaaaaaamobaaaaadlpbaaaaaakiaaajiipgaaajppjaa";
+const LAB = "01234567890123456789012345678909556509898417735100227820126337334666491509528200176321746313917684314053696175447282257954884908980123456789012345678901234567890955650989841773510022782012633733466649150952820017632173139176843140536961754472822554884908980123";   // 260 digits from scikit-learn's load_digits, one letter per pixel
+const { py, show, r1, sgn, col, tok: T } = GA;
+const NT = 200, NV = 60, NE = 60;
+const IMG = Array.from({ length: NT + NV }, (_, i) => Array.from({ length: 64 }, (_, j) => (PX.charCodeAt(i * 64 + j) - 97) / 16));
+const LABS = Array.from(LAB, c => +c);
+const START = { lr: 0.5, ep: 20, sel: 0, shift: false };
+const S = { ...START };
+const d2 = v => show(v, 2), d3 = v => show(v, 3), d4 = v => show(v, 4);
+const seqsum = a => {
+  if (a.length < 8) { let r = a[0]; for (let i = 1; i < a.length; i++) r += a[i]; return r; }
+  if (a.length > 128) { let n2 = Math.floor(a.length / 2); n2 -= n2 % 8; return seqsum(a.slice(0, n2)) + seqsum(a.slice(n2)); }
+  const r = a.slice(0, 8), m = a.length - (a.length % 8); let i = 8;
+  for (; i < m; i += 8) for (let j = 0; j < 8; j++) r[j] += a[i + j];
+  let res = ((r[0] + r[1]) + (r[2] + r[3])) + ((r[4] + r[5]) + (r[6] + r[7]));
+  for (; i < a.length; i++) res += a[i];
+  return res;
+};
+const dot = (a, b) => { let s = 0; for (let k = 0; k < a.length; k++) s += a[k] * b[k]; return s; };
+function initW() {
+  let seed = 12345; const rand = () => { seed = seed * 48271 % 2147483647; return seed / 2147483647; };
+  const a1 = Math.sqrt(3 / 64), a2 = Math.sqrt(3 / 16);
+  const W1 = Array.from({ length: 16 }, () => Array.from({ length: 64 }, () => (2 * rand() - 1) * a1));
+  const W2 = Array.from({ length: 10 }, () => Array.from({ length: 16 }, () => (2 * rand() - 1) * a2));
+  return { W1, b1: Array(16).fill(0), W2, b2: Array(10).fill(0) };
+}
+function forward(P, xs) {
+  const H = xs.map(x => P.W1.map((w, j) => Math.tanh(dot(x, w) + P.b1[j])));
+  const Pr = H.map(h => { const z = P.W2.map((w, k) => dot(h, w) + P.b2[k]); let mx = z[0]; for (const v of z) if (v > mx) mx = v; const e = z.map(v => Math.exp(v - mx)), s = seqsum(e); return e.map(v => v / s); });
+  return { H, Pr };
+}
+const argmax = p => { let k = 0; for (let i = 1; i < p.length; i++) if (p[i] > p[k]) k = i; return k; };
+const trainLabels = () => LABS.slice(0, NT).map(v => (S.shift ? (v + 1) % 10 : v));
+const histCache = new Map();
+// train NE epochs once per (learning rate, labels); keep the weights after every epoch
+function history(lr = S.lr, shift = S.shift) {
+  const key = lr + '|' + shift; if (histCache.has(key)) return histCache.get(key);
+  const Xt = IMG.slice(0, NT), Xv = IMG.slice(NT), yt = LABS.slice(0, NT).map(v => (shift ? (v + 1) % 10 : v)), yv = LABS.slice(NT);
+  let P = initW(); const snaps = [], tl = [], ta = [], va = [];
+  for (let e = 0; e <= NE; e++) {
+    snaps.push(P);
+    const { H, Pr } = forward(P, Xt);
+    tl.push(-seqsum(Pr.map((p, i) => Math.log(p[yt[i]]))) / NT);
+    ta.push(Pr.filter((p, i) => argmax(p) === yt[i]).length / NT);
+    va.push(forward(P, Xv).Pr.filter((p, i) => argmax(p) === yv[i]).length / NV);
+    if (e === NE) break;
+    const dZ = Pr.map((p, i) => p.map((v, k) => (v - (k === yt[i] ? 1 : 0)) / NT));
+    const gW2 = P.W2.map((_, k) => Array.from({ length: 16 }, (_, j) => { let s = 0; for (let i = 0; i < NT; i++) s += dZ[i][k] * H[i][j]; return s; }));
+    const gb2 = Array.from({ length: 10 }, (_, k) => { let s = 0; for (let i = 0; i < NT; i++) s += dZ[i][k]; return s; });
+    const dH = dZ.map(dz => Array.from({ length: 16 }, (_, j) => { let s = 0; for (let k = 0; k < 10; k++) s += dz[k] * P.W2[k][j]; return s; }));
+    const dZ1 = dH.map((r, i) => r.map((v, j) => v * (1 - H[i][j] * H[i][j])));
+    const gW1 = Array.from({ length: 16 }, (_, j) => Array.from({ length: 64 }, (_, q) => { let s = 0; for (let i = 0; i < NT; i++) s += dZ1[i][j] * Xt[i][q]; return s; }));
+    const gb1 = Array.from({ length: 16 }, (_, j) => { let s = 0; for (let i = 0; i < NT; i++) s += dZ1[i][j]; return s; });
+    P = { W1: P.W1.map((r, j) => r.map((v, q) => v - lr * gW1[j][q])), b1: P.b1.map((v, j) => v - lr * gb1[j]), W2: P.W2.map((r, k) => r.map((v, j) => v - lr * gW2[k][j])), b2: P.b2.map((v, k) => v - lr * gb2[k]) };
+  }
+  const out = { snaps, tl, ta, va }; histCache.set(key, out); return out;
+}
+function compute() {
+  const Hs = history(), P = Hs.snaps[S.ep], fv = forward(P, IMG.slice(NT));
+  const preds = fv.Pr.map(argmax), right = preds.filter((p, i) => p === LABS[NT + i]).length;
+  return { Hs, P, fv, preds, right, vacc: right / NV, tacc: Hs.ta[S.ep], tl: Hs.tl[S.ep] };
+}
+
+// ---------- the picture ----------
+const svg = document.getElementById('viz');
+const digitSVG = (px, x0, y0, c, stroke = '') => { let h = ''; px.forEach((v, j) => { const r = Math.floor(j / 8), q = j % 8; h += `<rect x="${x0 + q * c}" y="${y0 + r * c}" width="${c}" height="${c}" fill="rgb(${Math.round(13 + v * 224)},${Math.round(21 + v * 217)},${Math.round(32 + v * 208)})"/>`; }); return h + (stroke ? `<rect x="${x0 - 1}" y="${y0 - 1}" width="${8 * c + 2}" height="${8 * c + 2}" fill="none" stroke="${stroke}" stroke-width="2"/>` : ''); };
+const pop = (k, i = 0, c = 'pop') => (S.fresh === k ? ` class="${c}" style="animation-delay:${i * 40}ms"` : '');
+function draw(R) {
+  const H = S.predicting, live = K.live(), st = live ? S.step : 4, i = S.sel, x = IMG[NT + i], y = LABS[NT + i], p = R.fv.Pr[i], hid = R.fv.H[i];
+  let h = digitSVG(x, 20, 36, 15, '#43484e');
+  h += `<text class="tk" x="20" y="26">digit ${i + 1} · true ${y}</text>`;
+  if (!live || st >= 1) { hid.forEach((v, j) => { h += `<rect${pop(1, j)} x="${20 + j * 7.5}" y="${v >= 0 ? 180 - Math.abs(v) * 16 : 180}" width="6.5" height="${Math.abs(v) * 16 + 1}" fill="${v >= 0 ? '#ffc53d' : '#e5484d'}"/>`; }); h += `<text class="tk" x="20" y="212">16 hidden neurons</text>`; }
+  // probabilities
+  const BX0 = 175, BW = 22;
+  for (let k = 0; k < 10; k++) {
+    const pk = H || (live && st < 2) ? 0 : p[k], hgt = pk * 140, hl = k === argmax(p);
+    h += `<rect${pop(2, k)} x="${BX0 + k * (BW + 4)}" y="${170 - hgt}" width="${BW}" height="${hgt}" rx="3" fill="${k === y ? '#71d083' : hl ? '#e5484d' : '#70b8ff'}" opacity="${H ? 0 : 0.9}"/>`;
+    h += `<text class="tk" x="${BX0 + k * (BW + 4) + BW / 2}" y="186" text-anchor="middle" style="fill:${k === y ? '#71d083' : '#b0b4ba'}">${k}</text>`;
+  }
+  h += `<line class="ax" x1="${BX0 - 4}" x2="${BX0 + 10 * (BW + 4)}" y1="170" y2="170"/><text class="tk" x="${BX0}" y="26">probability of each digit</text>`;
+  if (!H && (!live || st >= 2)) h += `<text class="elab" x="${BX0 + 10 * (BW + 4)}" y="40" text-anchor="end" style="fill:${argmax(p) === y ? '#71d083' : '#ff9592'}">says ${argmax(p)}, p = ${d3(p[argmax(p)])}</text>`;
+  // accuracy curves
+  const AL = 40, AR = 440, AT = 236, AB = 360, XX = e => AL + e / NE * (AR - AL), YY = v => AB - v * (AB - AT);
+  h += `<line class="ax" x1="${AL}" x2="${AR}" y1="${AB}" y2="${AB}"/><line class="ax" x1="${AL}" x2="${AL}" y1="${AT}" y2="${AB}"/>`;
+  for (const v of [0, 0.5, 1]) h += `<text class="tk" x="${AL - 6}" y="${YY(v) + 4}" text-anchor="end">${show(v, 1)}</text>`;
+  for (const e of [0, 20, 40, 60]) h += `<text class="tk" x="${XX(e)}" y="${AB + 16}" text-anchor="middle">${e}</text>`;
+  h += `<text class="tk" x="${AR}" y="${AB + 32}" text-anchor="end">epoch</text>`;
+  if (!H && (!live || st >= 3)) {
+    const ln = (a, c) => `<path d="${a.slice(0, S.ep + 1).map((v, e) => `${e ? 'L' : 'M'}${XX(e)} ${YY(v)}`).join('')}" fill="none" stroke="${c}" stroke-width="2.5"/>`;
+    h += ln(R.Hs.ta, '#70b8ff') + ln(R.Hs.va, '#ffc53d');
+    h += `<circle cx="${XX(S.ep)}" cy="${YY(R.vacc)}" r="5" fill="#ffc53d"/><text class="tk" x="${AR - 150}" y="${AB - 14}" style="fill:#70b8ff">train</text><text class="tk" x="${AR - 98}" y="${AB - 14}" style="fill:#ffc53d">validation</text>`;
+  }
+  // gallery of the 60 validation digits
+  const GX = 470, GY = 30, C = 3.4, CELL = 34;
+  h += `<text class="tk" x="${GX}" y="22">60 validation digits · red = wrong</text>`;
+  for (let j = 0; j < NV; j++) {
+    const gx = GX + (j % 10) * CELL, gy = GY + Math.floor(j / 10) * (CELL + 20), wrong = R.preds[j] !== LABS[NT + j], showAns = !H && (!live || st >= 4);
+    h += `<g data-f="${j}" style="cursor:pointer">${digitSVG(IMG[NT + j], gx, gy, C, j === i ? '#ffc53d' : showAns && wrong ? '#e5484d' : '')}`;
+    h += `<text class="tk" x="${gx + 13}" y="${gy + 8 * C + 13}" text-anchor="middle" style="fill:${showAns ? (wrong ? '#ff9592' : '#b0b4ba') : '#5a6169'};font-size:12px">${showAns ? R.preds[j] : '?'}</text></g>`;
+  }
+  svg.innerHTML = h;
+  const q = (k, v) => (H || (live && st < k) ? '?' : v);
+  document.getElementById('roT').textContent = q(3, d3(R.tacc)); document.getElementById('roV').textContent = q(4, d3(R.vacc)); document.getElementById('roL').textContent = q(3, d4(R.tl));
+  const g = document.getElementById('roVG'), gt = S.ghost && !H && !live && S.ghost.v !== R.vacc ? 'was ' + d3(S.ghost.v) : '';
+  g.textContent = gt; g.classList.remove('ghost-t'); void g.offsetWidth; if (gt) g.classList.add('ghost-t');
+  renderMath(R); renderTable(R); renderWalk(R); renderFeat(); renderProblems(); renderTheory(R);
+  for (const s of sliders) s.sync();
+}
+svg.addEventListener('click', e => { const t = e.target.closest('[data-f]'); if (t) { S.sel = +t.dataset.f; K.stop(); K.full(); K.render(); } });
+
+function renderMath(R) {
+  const H = S.predicting, live = K.live(), st = live ? S.step : 4, i = S.sel, p = R.fv.Pr[i], y = LABS[NT + i], q = (k, v) => (H || (live && st < k) ? '?' : v);
+  document.getElementById('math').innerHTML = `<div class="cap"><span>The math · digit ${i + 1}, after ${S.ep} epochs</span><span>p = softmax(W2 tanh(W1 x + b1) + b2)</span></div>
+    <div class="row">x: 64 pixels, ink ${d2(seqsum(IMG[NT + i]))} in total, true digit ${y}</div>
+    <div class="row">hidden h = tanh(W1 x + b1): ${q(1, R.fv.H[i].slice(0, 4).map(d2).join(', ') + ', …')}</div>
+    <div class="row formula">p = [${q(2, p.map(v => show(v, 2)).join(', '))}]</div>
+    <div class="row">loss for this digit: −log p${'₀₁₂₃₄₅₆₇₈₉'[y]} = ${q(2, d4(-Math.log(p[y])))}</div>
+    <div class="row res">validation accuracy: <span class="tm tap hl" data-f="${i}" role="button" tabindex="0" id="mathz">${q(4, d3(R.vacc))}</span> (${q(4, String(R.right))} of 60)</div>`;
+}
+function sentence(R) {
+  const n = v => `<span class="n">${v}</span>`, i = S.sel, p = R.fv.Pr[i], y = LABS[NT + i], k = argmax(p);
+  if (S.predicting) return `Your turn: after ${n(S.ep)} epochs at η = ${n(show(S.lr, 1))}, what share of the 60 digits does it read <mark>correctly</mark>?`;
+  if (!K.live()) return S.ep === 0 ? `Untrained: random weights, ${n(R.right)} of 60 right, about what <mark>guessing</mark> gives.`
+    : `After ${n(S.ep)} epochs it reads ${n(R.right)} of 60 validation digits <mark>correctly</mark>. Digit ${n(i + 1)} (a ${y}): it says ${n(k)}${k === y ? '' : ', wrong'}.`;
+  return [
+    `Digit ${n(i + 1)}: 64 <mark>pixels</mark> of ink, really a ${n(y)}.`,
+    `<mark>Forward</mark>: 16 hidden neurons each match the ink against their template.`,
+    `<mark>Softmax</mark> turns the 10 scores into probabilities: ${n(k)} gets ${n(d3(p[k]))}${k === y ? ', the right digit' : `, but the truth is ${y}`}.`,
+    `<mark>Loss</mark> on all 200 training digits: ${n(d4(R.tl))}, training accuracy ${n(d3(R.tacc))}.`,
+    `<mark>Validation</mark>: ${n(R.right)} of 60 digits it never trained on are read correctly.`,
+  ][S.step];
+}
+const STEPS = [
+  ['Input', '64 pixels of one digit', R => [[`digit ${S.sel + 1}`, 'blue'], [`true ${LABS[NT + S.sel]}`, 'muted']]],
+  ['Hidden layer', '16 tanh neurons', R => [[`h₁ ${d2(R.fv.H[S.sel][0])}`, 'blue'], [`h₂ ${d2(R.fv.H[S.sel][1])}`, 'blue'], ['…', 'muted']]],
+  ['Softmax', 'ten probabilities that add up to 1', R => { const p = R.fv.Pr[S.sel], k = argmax(p); return [[`says ${k}`, k === LABS[NT + S.sel] ? 'pos' : 'neg'], [`p = ${d3(p[k])}`, 'big']]; }],
+  ['Training loss', 'mean −log p_true over 200 digits', R => [[`loss ${d4(R.tl)}`, 'big'], [`accuracy ${d3(R.tacc)}`, 'blue']]],
+  ['Validation', 'accuracy on 60 unseen digits', R => [[`${R.right} of 60`, 'big'], [`${d3(R.vacc)}`, 'pos']]],
+];
+
+// ---------- code + terminal ----------
+const num = (v, dg = 1) => T(v < 0 ? 'nu neg' : 'nu', v.toFixed(dg));
+function codeLines() {
+  return [
+    [T('k', 'import'), T('', ' numpy '), T('k', 'as'), T('', ' np')],
+    [],
+    [T('', 'px = '), T('s data', `"${PX}"`)],
+    [T('', 'lab = '), T('s data', `"${LAB}"`)],
+    [T('', 'X = (np.frombuffer(px.encode(), dtype=np.uint8) - '), T('nu', '97'), T('', ').reshape('), T('nu', '260'), T('', ', '), T('nu', '64'), T('', ') / '), T('nu', '16')],
+    [T('', 'y = np.'), T('f', 'array'), T('', '([int(c) '), T('k', 'for'), T('', ' c '), T('k', 'in'), T('', ' lab])')],
+    [T('', 'Xt, yt, Xv, yv = X[:'), T('nu', '200'), T('', '], y[:'), T('nu', '200'), T('', '], X['), T('nu', '200'), T('', ':], y['), T('nu', '200'), T('', ':]')],
+    ...(S.shift ? [[T('', 'yt = (yt + '), T('nu', '1'), T('', ') % '), T('nu', '10'), T('c', '  # bug: every training label shifted by one')]] : []),
+    [],
+    [T('', 'seed = '), T('nu', '12345')],
+    [T('k', 'def'), T('f', ' rand'), T('', '():')],
+    [T('k', '    global'), T('', ' seed; seed = seed * '), T('nu', '48271'), T('', ' % '), T('nu', '2147483647'), T('k', '; return'), T('', ' seed / '), T('nu', '2147483647')],
+    [T('', 'W1 = np.'), T('f', 'array'), T('', '([[(2 * rand() - 1) * np.sqrt('), T('nu', '3'), T('', ' / '), T('nu', '64'), T('', ') '), T('k', 'for'), T('', ' _ '), T('k', 'in'), T('f', ' range'), T('', '('), T('nu', '64'), T('', ')] '), T('k', 'for'), T('', ' _ '), T('k', 'in'), T('f', ' range'), T('', '('), T('nu', '16'), T('', ')]); b1 = np.zeros('), T('nu', '16'), T('', ')')],
+    [T('', 'W2 = np.'), T('f', 'array'), T('', '([[(2 * rand() - 1) * np.sqrt('), T('nu', '3'), T('', ' / '), T('nu', '16'), T('', ') '), T('k', 'for'), T('', ' _ '), T('k', 'in'), T('f', ' range'), T('', '('), T('nu', '16'), T('', ')] '), T('k', 'for'), T('', ' _ '), T('k', 'in'), T('f', ' range'), T('', '('), T('nu', '10'), T('', ')]); b2 = np.zeros('), T('nu', '10'), T('', ')')],
+    [],
+    [T('k', 'def'), T('f', ' forward'), T('', '(A):')],
+    [T('', '    H = np.tanh(A @ W1.T + b1)')],
+    [T('', '    Z = H @ W2.T + b2; Z = Z - Z.max(axis='), T('nu', '1'), T('', ', keepdims='), T('k', 'True'), T('', ')')],
+    [T('', '    E = np.exp(Z)'), T('k', '; return'), T('', ' H, E / E.sum(axis='), T('nu', '1'), T('', ', keepdims='), T('k', 'True'), T('', ')')],
+    [],
+    [T('', 'lr, epochs = '), num(S.lr), T('', ', '), T('nu', String(S.ep))],
+    [T('', 'Y = np.eye('), T('nu', '10'), T('', ')[yt]')],
+    [T('k', 'for'), T('', ' e '), T('k', 'in'), T('f', ' range'), T('', '(epochs):')],
+    [T('', '    H, P = forward(Xt)')],
+    [T('', '    dZ = (P - Y) / '), T('nu', '200'), T('c', '  # softmax + cross-entropy gradient')],
+    [T('', '    gW2, gb2 = dZ.T @ H, dZ.sum(axis='), T('nu', '0'), T('', ')')],
+    [T('', '    dZ1 = (dZ @ W2) * ('), T('nu', '1'), T('', ' - H ** '), T('nu', '2'), T('', ')')],
+    [T('', '    gW1, gb1 = dZ1.T @ Xt, dZ1.sum(axis='), T('nu', '0'), T('', ')')],
+    [T('', '    W1, b1, W2, b2 = W1 - lr * gW1, b1 - lr * gb1, W2 - lr * gW2, b2 - lr * gb2')],
+    [],
+    [T('', 'H, P = forward(Xt); _, Pv = forward(Xv)')],
+    [T('', 'i = '), T('nu', String(S.sel)), T('c', '  # the digit inspected in the lab')],
+    [T('f', 'print'), T('', '('), T('s', 'f"after {epochs} epochs, learning rate {lr:.1f}"'), T('', ')')],
+    [T('f', 'print'), T('', '('), T('s', 'f"digit {i + 1}: true {yv[i]}, says {Pv[i].argmax()}, p = {Pv[i].max():.3f}"'), T('', ')')],
+    [T('f', 'print'), T('', '('), T('s', 'f"train loss {-np.log(P[np.arange(200), yt]).mean():.4f}, train accuracy {(P.argmax(axis=1) == yt).mean():.3f}"'), T('', ')')],
+    [T('f', 'print'), T('', '('), T('s', 'f"validation accuracy {(Pv.argmax(axis=1) == yv).mean():.3f} ({(Pv.argmax(axis=1) == yv).sum()} of 60 right)"'), T('', ')')],
+  ];
+}
+function output(R) {
+  const p = R.fv.Pr[S.sel], k = argmax(p);
+  return [`after ${S.ep} epochs, learning rate ${S.lr.toFixed(1)}`, `digit ${S.sel + 1}: true ${LABS[NT + S.sel]}, says ${k}, p = ${py(p[k], 3)}`,
+    `train loss ${py(R.tl, 4)}, train accuracy ${py(R.tacc, 3)}`, `validation accuracy ${py(R.vacc, 3)} (${R.right} of 60 right)`];
+}
+
+function renderTable(R) {
+  const H = S.predicting, wrong = R.preds.map((p, j) => [p, j]).filter(([p, j]) => p !== LABS[NT + j]);
+  document.getElementById('tbl').innerHTML = `<tr><th>digit</th><th>true</th><th>network says</th><th>its confidence</th></tr>` +
+    (H ? '<tr><td colspan="4">hidden while you predict</td></tr>' : wrong.length ? wrong.map(([p, j]) => `<tr data-f="${j}"${S.sel === j ? ' class="focus"' : ''} style="cursor:pointer"><td>${j + 1}</td><td>${LABS[NT + j]}</td><td style="color:var(--red-11)">${p}</td><td>${d3(R.fv.Pr[j][p])}</td></tr>`).join('') : '<tr><td colspan="4">no mistakes</td></tr>') +
+    `<tr class="total${S.focus !== null ? ' focus' : ''}" data-f="${S.sel}"><td colspan="3">validation accuracy</td><td id="tblz">${H ? '?' : d3(R.vacc)}</td></tr>`;
+  document.getElementById('bridgez').textContent = H ? '?' : d3(R.vacc);
+}
+function renderWalk(R) {
+  const el = document.getElementById('walk');
+  if (S.predicting) { el.innerHTML = '<li class="muted">Hidden while you predict. Press Reveal in the lab.</li>'; return; }
+  el.innerHTML = `<li>Decode 260 images of 8 × 8 pixels, scale them to 0–1, and split: 200 for training, 60 for validation.</li>` +
+    `<li>Draw the 1,210 starting weights with Xavier spreads (0.125 and 0.25). At epoch 0 the network reads <span class="mono">${Math.round(R.Hs.va[0] * 60)}</span> of 60 correctly.</li>` +
+    `<li>Each epoch: forward on all 200 training digits, softmax, gradient <span class="mono">(P − Y)/200</span>, matrix backprop, update with η = <span class="mono">${show(S.lr, 1)}</span>.</li>` +
+    `<li>After ${S.ep} epochs: training loss <span class="mono">${d4(R.tl)}</span>, training accuracy <span class="mono">${d3(R.tacc)}</span>.</li>` +
+    `<li>On the 60 validation digits it gets <span class="mono">${R.right}</span> right, accuracy <span class="mono">${d3(R.vacc)}</span>.</li>`;
+}
+
+// ---------- section 5: the hidden neurons' templates ----------
+const fv = document.getElementById('feat');
+const S2 = { ep: 60 };
+function renderFeat() {
+  // draw what training added to each neuron's weights (epoch e minus epoch 0): the random start would hide it
+  const P0 = history().snaps[0], P = history().snaps[S2.ep]; let h = '';
+  P.W1.map((r, j) => r.map((v, q) => v - P0.W1[j][q])).forEach((w, j) => {
+    const mx = Math.max(...w.map(Math.abs)) || 1;   // each picture on its own scale, so its pattern is visible
+    const gx = 6 + (j % 8) * 49, gy = 8 + Math.floor(j / 8) * 108, c = 5.5;
+    w.forEach((v, q) => { const t = Math.min(1, Math.abs(v) / mx); h += `<rect x="${gx + (q % 8) * c}" y="${gy + Math.floor(q / 8) * c}" width="${c}" height="${c}" fill="${v >= 0 ? `rgba(255,197,61,${t.toFixed(2)})` : `rgba(229,72,77,${t.toFixed(2)})`}"/>`; });
+    h += `<rect x="${gx - 1}" y="${gy - 1}" width="${8 * c + 2}" height="${8 * c + 2}" fill="none" stroke="#363a3f"/><text class="tk" x="${gx + 22}" y="${gy + 8 * c + 14}" text-anchor="middle">${j + 1}</text>`;
+  });
+  fv.innerHTML = h;
+  const n = v => `<span class="n">${v}</span>`, va = history().va[S2.ep];
+  document.getElementById('fSentence').innerHTML = S2.ep === 0 ? `Epoch ${n(0)}: nothing learned yet, so nothing to draw.` : `Epoch ${n(S2.ep)}: what training added forms <mark>strokes</mark>, and validation accuracy is ${n(d3(va))}.`;
+}
+GA.stepper('fPlay', { ms: 6000, steps: 12, frame: t => { S2.ep = Math.round(t * 12) * 5; renderFeat(); for (const s of sliders) s.sync(); }, end: () => {}, note: () => {
+  const Hs = history(), a = Hs.snaps[0].W1.flat(), b = Hs.snaps[S2.ep].W1.flat(), ch = Math.sqrt(seqsum(a.map((v, i) => (b[i] - v) ** 2)) / a.length);
+  return { title: `epoch ${S2.ep}`, rows: [['validation accuracy', Hs.va[S2.ep], 3, 'mse'], ['training loss', Hs.tl[S2.ep], 4], ['weight change since epoch 0 (RMS)', ch, 4, 'mae']],
+    text: S2.ep <= 10 ? 'Early epochs change the templates fastest: the gradient is big while the network is still mostly wrong.' : 'Later the templates only sharpen: most digits are already read correctly.' };
+} });
+
+// ---------- practice ----------
+function renderProblems() {
+  const probs = document.getElementById('probs');
+  if (probs.dataset.built) return;
+  probs.dataset.built = '1';
+  const z = [2, 1, 0], e = z.map(Math.exp), s = e.reduce((a, b) => a + b);
+  probs.innerHTML = `
+  <div class="prob"><div class="tag">By hand: softmax</div>
+    <p>Scores [2, 1, 0]. Compute the three probabilities and the cross-entropy if the true class is the second one.</p>
+    <details><summary>Answer</summary><div class="ans">e² ≈ 7.389, e¹ ≈ 2.718, e⁰ = 1, total ${show(s, 3)}. p = [${e.map(v => show(v / s, 3)).join(', ')}]. Loss = −log(${show(e[1] / s, 3)}) = ${show(-Math.log(e[1] / s), 3)}.</div></details></div>
+  <div class="prob"><div class="tag">By hand: gradient</div>
+    <p>For the same scores and true class 2 (the second), what is ∂loss/∂z?</p>
+    <details><summary>Answer</summary><div class="ans">p − y = [${show(e[0] / s, 3)}, ${show(e[1] / s - 1, 3)}, ${show(e[2] / s, 3)}]. Gradient descent will lower the first and third scores and raise the second.</div></details></div>
+  <div class="prob"><div class="tag">Slider challenge</div>
+    <p>Find the smallest number of epochs at which the network reaches 90% validation accuracy with η = 0.5. Then try η = 1.0.</p>
+    <details><summary>Answer</summary><div class="ans">Read it off the yellow curve: with these 200 training digits it passes 90% within roughly the first 20 epochs at η = 0.5, and sooner with η = 1.0. Larger steps help here because the problem is well behaved.</div></details></div>
+  <div class="prob"><div class="tag">Code reading</div>
+    <p>What does this print?</p>
+    <pre>P = np.array([[0.1, 0.7, 0.2], [0.5, 0.3, 0.2]])
+y = np.array([1, 2])
+print((P.argmax(axis=1) == y).mean())</pre>
+    <details><summary>Answer</summary><div class="ans"><code>0.5</code>. The predictions are [1, 0], the labels [1, 2]: one of two right.</div></details></div>
+  <div class="prob"><div class="tag">ML</div>
+    <p>Training accuracy 100%, validation 85%, after 300 epochs. Using 3.5, what would you try?</p>
+    <details><summary>Answer</summary><div class="ans">It is overfitting 200 images. Stop earlier (keep the epoch with the best validation accuracy), add L2 weight decay, use more training images, or augment them (small shifts and rotations of the digits).</div></details></div>
+  <div class="prob"><div class="tag">GenAI</div>
+    <p>An LLM's output layer is this network's last layer with 50,000 outputs. What changes in the loss and the gradient?</p>
+    <details><summary>Answer</summary><div class="ans">Nothing in form: softmax over 50,000 scores, cross-entropy −log p of the true next token, gradient p − y. What changes is the cost: the output matrix is hidden size × 50,000 (for example 768 × 50,257 ≈ 38.6 million weights in GPT-2 small), and computing softmax over the whole vocabulary for every position is a big part of the work.</div></details></div>`;
+}
+
+function renderTheory(R) {
+  const set = (id, v) => { document.getElementById(id).textContent = v; };
+  const p = R.fv.Pr[S.sel][LABS[NT + S.sel]];
+  set('th-pt', d3(p)); set('th-ce', d4(-Math.log(p))); set('th-L', d4(R.tl)); set('th-acc', d3(R.tacc)); set('th-wrong', String(NV - R.right));
+}
+
+// ---------- sliders + kit ----------
+const sliders = [];
+const box1 = document.getElementById('sliders'), box2 = document.getElementById('sliders2');
+const mk = (box, id, label, lo, hi, step, k) => sliders.push(GA.slider({ box, id, label, min: lo, max: hi, step, tint: false, get: () => S[k], set: v => { S[k] = v; K.changed(); }, before: () => K.markGhost() }));
+const K = GA.labKit({
+  S, id: '3.7', file: 'digits_mlp.py', nsteps: 5, compute, draw, sentence, steps: STEPS, stepMs: 1500,
+  summary: R => [[`${R.right} of 60 right`, 'big'], [`train loss ${d4(R.tl)}`, 'muted']],
+  codeLines, codeHL: { 0: [2, 3, 4, 5], 1: [16, 17], 2: [18, 19], 3: [22, 23, 24, 25, 26, 27, 28], 4: [30, 33, 34, 35] }, focusHL: () => [30, 33],
+  output, shown: [1, 1, 2, 3, 4],
+  reset: () => { Object.assign(S, START); S2.ep = 60; },
+  atStart: () => Object.keys(START).every(k => S[k] === START[k]),
+  ghost: () => ({ v: compute().vacc }),
+  snap: () => Object.fromEntries(Object.keys(START).map(k => [k, S[k]])), restore: s => { Object.assign(S, s); },
+  score: () => [compute().vacc, 2, 'validation accuracy', 'Look at the yellow accuracy curve shape from other settings: it rises fast, then flattens.'],
+  tol: [0.02, 0.05, 0.15], focusKey: f => { S.sel = +f; return f; },
+  compare(out) {
+    const L = out.trim().split('\n'), v = L[3].split(' ')[2], bad = [];
+    for (const [k, id] of Object.entries({ formula: 'mathz', table: 'tblz', bridge: 'bridgez', 'read-out': 'roV' })) { const t = document.getElementById(id).textContent; if (t !== '?' && t !== v) bad.push(`${k} shows ${t}, Python says ${v}`); }
+    return bad;
+  },
+});
+mk(box1, 's-lr', 'η (learning rate)', 0.1, 1.0, 0.1, 'lr');
+mk(box1, 's-ep', 'epochs trained', 0, 60, 2, 'ep');
+mk(box1, 's-sel', 'digit to inspect', 0, 59, 1, 'sel');
+sliders.push(GA.slider({ box: box2, id: 's-ep2-2', label: 'epochs (for the templates)', min: 0, max: 60, step: 5, get: () => S2.ep, set: v => { S2.ep = v; renderFeat(); } }));
+mk(box2, 's-lr-2', 'η (learning rate)', 0.1, 1.0, 0.1, 'lr');
+K.nudge(() => {
+  const R = compute(), i = S.sel, x = IMG[NT + i], y = LABS[NT + i]; let j = 0; x.forEach((v, q) => { if (v > x[j]) j = q; });
+  const x2 = [...x]; x2[j] += 0.01; const p1 = R.fv.Pr[i][y], p2 = forward(R.P, [x2]).Pr[0][y], ratio = (p2 - p1) / 0.01;
+  return `<div class="nrow"><span>p(true digit ${y})</span><b>${d4(p1)}</b></div>
+    <div class="nrow"><span>pixel (row ${Math.floor(j / 8) + 1}, column ${j % 8 + 1}) + 0.01</span><b>${d4(p2)}</b></div>
+    <div class="nrow hl"><span>change ÷ 0.01</span><b>${show(ratio, 4)}</b></div>
+    <p>The <b>derivative</b> of the network's confidence with respect to one input pixel. Computing it for all 64 pixels gives a saliency map: which pixels the decision depends on. ${ratio > 0 ? 'More ink here makes it more sure of the right answer.' : 'More ink here makes it less sure of the right answer.'}</p>`;
+});
+K.breakIt('brkZero', () => { S.ep = 0; }, (A, B) =>
+  `<b>Epoch 0, random weights.</b> The network reads ${B.right} of 60 correctly, about what guessing gives (6 of 60). Every probability sits near 0.1. Everything it knows comes from training.`);
+K.breakIt('brkLab', () => { S.shift = true; }, (A, B) =>
+  `<b>Every training label shifted by one</b> (a 3 is labelled 4, a 9 is labelled 0). Training accuracy on those labels is ${d3(B.tacc)}: it learned them well. But on the correctly labelled validation digits it gets ${B.right} of 60. A model can only be as right as its labels.`);
+K.breakIt('brkTiny', () => { S.lr = 0.1; }, (A, B) =>
+  `<b>η = 0.1.</b> After ${S.ep} epochs it reads ${B.right} of 60 (it was ${A.right}). The same direction, five times smaller steps: it needs many more epochs to get as far.`);
+
+document.getElementById('pre2').textContent = `Class 1 (score 2) wins. Softmax gives it e² / (e² + e¹ + e⁰) ≈ ${show(Math.exp(2) / (Math.exp(2) + Math.exp(1) + 1), 2)}.`;
+K.start();
+</script>
+</body>
+</html>
