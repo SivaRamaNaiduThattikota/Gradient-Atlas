@@ -41,7 +41,7 @@ window.ROADMAP = [
   { part: 3, title: 'Training for', accent: 'real', blurb: 'The loop, the knobs, and a full network from scratch.', lessons: [
     ['3.1', 'The training loop', 'Forward, loss, backward, update, repeated.', 'lessons/3-1-training-loop.html',
       'A live training dashboard: the loop animates as a cycle while the loss curve and weights update.'],
-    ['3.2', 'Learning rate', 'Too small, just right, too big.', null,
+    ['3.2', 'Learning rate', 'Too small, just right, too big.', 'lessons/3-2-learning-rate.html',
       'Three balls race down the same curve with different learning rates; one crawls, one lands, one flies off.'],
     ['3.3', 'Mini-batches and SGD', 'Why noisy small steps still get there.', null,
       'Small-batch steps zigzag across the contour map next to smooth full-batch steps.'],

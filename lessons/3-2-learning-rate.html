@@ -1,0 +1,500 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>3.2 Learning rate · Gradient Atlas</title>
+<meta name="description" content="Too small, just right, too big. Three balls race down the same loss curve with different learning rates.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <a class="brand" href="../index.html">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 5 Q13 34 24 5" fill="none" stroke="#ffc53d" stroke-width="2.2" stroke-linecap="round"/><circle cx="13" cy="15.6" r="3.4" fill="#edeef0"/></svg>
+    Gradient <em>Atlas</em>
+  </a>
+  <a class="crumb" href="../index.html#map">All lessons ›</a>
+</header>
+
+<section class="hero">
+  <div class="kicker">Part 3 · Training for real</div>
+  <h1>The learning <em>rate</em></h1>
+  <p class="lede">One number decides whether training crawls, lands or flies off: the learning rate. Here three balls start in the same spot on the same loss curve and race. The only difference between them is how big a step each one takes per unit of slope.</p>
+  <div class="meta">
+    <div><b>Time</b><span>25 min</span></div>
+    <div><b>Level</b><span>After 3.1</span></div>
+    <div class="wide"><b>You will be able to</b><span>predict from the curvature which learning rates converge, find a good one with a range test, and read the symptoms of a bad one in a loss curve</span></div>
+  </div>
+</section>
+
+<h2>1 · <em>Definition</em></h2>
+<div class="card defn">
+  <p>The <b>learning rate</b> η scales every update: w ← w − η · slope. It is a <b>hyperparameter</b>, a setting you choose, not something the model learns.</p>
+  <p>Too small and each step barely moves, so training needs far more steps. Too big and each step overshoots the bottom, so the loss bounces or grows. For a bowl with curvature c (the second derivative), steps shrink the distance to the bottom only when η &lt; 2/c, and fastest at η = 1/c.</p>
+  <p class="muted"><code>distance after a step = (1 − η · c) × distance before</code></p>
+</div>
+
+<h2>2 · Prerequisite <em>check</em></h2>
+<details><summary>In 2.6, what did each step multiply the distance to the bottom by?</summary><div class="ans">1 − 2Aη, where 2A is the curvature of the parabola. This lesson calls the curvature c, so the factor is 1 − cη.</div></details>
+<details><summary>Which is bigger, 0.001 or 10⁻²? How many times?</summary><div class="ans" id="pre2"></div></details>
+
+<h2>3 · Every <em>symbol</em>, from scratch</h2>
+<div class="symbols">
+  <div class="sym"><div class="glyph">η</div><div><h3>Learning rate</h3><div class="say">say "eta"</div><p class="muted" style="margin:4px 0 0">How far to step per unit of slope. Usually somewhere between 10⁻⁵ and 1.</p><div class="bi">a tuning setting, like a refresh interval</div></div></div>
+  <div class="sym"><div class="glyph">c</div><div><h3>Curvature</h3><div class="say">say "c"</div><p class="muted" style="margin:4px 0 0">How sharply the loss bends: the slope of the slope. Here c = 2A from 2.2. Steeper bends need smaller steps.</p><div class="bi">how fast the KPI's sensitivity itself changes</div></div></div>
+  <div class="sym"><div class="glyph">r</div><div><h3>Step factor</h3><div class="say">say "r"</div><p class="muted" style="margin:4px 0 0">r = 1 − ηc: what each step multiplies the distance to the bottom by. |r| &lt; 1 converges, r &lt; 0 bounces, |r| &gt; 1 blows up.</p><div class="bi">a growth rate per period</div></div></div>
+  <div class="sym"><div class="glyph">2/c</div><div><h3>Stability limit</h3><div class="say">say "two over c"</div><p class="muted" style="margin:4px 0 0">The largest learning rate that still converges. Anything bigger makes every overshoot worse.</p><div class="bi">a hard capacity limit</div></div></div>
+  <div class="sym"><div class="glyph">log η</div><div><h3>Log scale</h3><div class="say">say "log eta"</div><p class="muted" style="margin:4px 0 0">Learning rates are compared by factors (0.001, 0.01, 0.1), so they are plotted and searched on a log scale.</p><div class="bi">a log axis on a chart</div></div></div>
+  <div class="sym"><div class="glyph">schedule</div><div><h3>Changing η</h3><div class="say">say "learning-rate schedule"</div><p class="muted" style="margin:4px 0 0">A rule that changes η during training, usually bigger early and smaller late.</p><div class="bi">a time-based parameter table</div></div></div>
+</div>
+
+<h2>4 · The <em>lab</em></h2>
+<p class="muted">The loss curve of 2.2 (b held at 1.0). Three balls start at w₀ and take 10 steps each, with their own learning rates: blue, green and red. Press › to step all three at once, or Play to watch the race. Right: each ball's loss after every step.</p>
+
+<div class="lab lab2">
+  <div class="left card">
+    <p class="sentence" id="sentence" aria-live="polite"></p>
+    <div class="stage"><svg class="plot plane viz big" id="viz" style="--voff:410px;--vasp:2.05" viewBox="0 0 820 400" role="img" aria-label="Three balls with different learning rates stepping down the same loss curve, and their losses per step"></svg></div>
+    <div class="lossro mini">
+      <div class="mae"><span>blue</span><b id="ro1"></b></div>
+      <div class="mae"><span>green</span><b id="ro2"></b></div>
+      <div class="mse"><span>red</span><b id="ro3"></b><i id="ro3G"></i></div>
+    </div>
+    <div class="ctrl" style="margin-top:12px">
+      <button class="primary" id="play">Play</button>
+      <button id="prev" aria-label="Previous step">‹</button>
+      <button id="next" aria-label="Next step">›</button>
+      <button id="reset" class="ghost" aria-label="Reset to the starting values">↺ Reset</button>
+      <div class="dots" id="dots"></div>
+    </div>
+    <div class="sliders four" id="sliders" style="margin-top:12px"></div>
+  </div>
+
+  <div class="right"><div class="rin">
+    <div class="math" id="math" aria-label="The three updates with the current numbers"></div>
+    <div class="stepcard" id="stepCard" aria-live="polite"><div class="sc-h" id="stepHead"></div><div class="sc-b" id="stepBody"></div></div>
+    <details class="allsteps" id="allSteps"><summary>All 11 steps</summary><ol class="steps" id="steps" aria-label="Every step and what it gives"></ol></details>
+    <div class="tools">
+      <div class="tabs" role="tablist">
+        <button role="tab" class="tab-b" data-tab="t-pred" aria-selected="true">Predict</button>
+        <button role="tab" class="tab-b" data-tab="t-nudge" aria-selected="false">Nudge</button>
+        <button role="tab" class="tab-b" data-tab="t-break" aria-selected="false">Break it</button>
+        <button class="i-btn" data-note="n-tools" aria-label="What these tools are for">i</button>
+      </div>
+      <div class="i-note" id="n-tools" hidden>
+        <span class="t">How to use the lab</span>
+        <ul>
+          <li><b>Predict, then reveal:</b> press "Hide the race and guess". Use the step factor r = 1 − ηc to predict where the red ball is after one step, then press Reveal.</li>
+          <li><b>Tap to follow:</b> tap a ball's row in the table to light up its path and its loss curve.</li>
+          <li><b>Nudge:</b> add 0.01 to the green learning rate and see how the loss after 10 steps changes: the sensitivity of training to its own setting.</li>
+          <li><b>Break it:</b> "All too small", "All too big" and "One-step landing" set all three rates to show the extremes. Undo restores your values.</li>
+          <li><b>Ghost trail:</b> every ball leaves its earlier positions on the curve, and after a change "was …" shows red's old final loss.</li>
+        </ul>
+      </div>
+      <div class="tab-p" id="t-pred" role="tabpanel">
+        <p class="muted">Set the rates, then hide the race and work out red's first step.</p>
+        <div class="tool-row" id="predIdle"><button class="ghost" id="predStart">Hide the race and guess</button></div>
+        <div class="tool-row" id="predAsk" hidden>
+          <label for="guess" class="muted">Red's w₁</label>
+          <input class="numin wide" id="guess" type="number" step="0.01" placeholder="0.00">
+          <button class="primary" id="predReveal">Reveal</button>
+        </div>
+        <p class="live" id="predOut" aria-live="polite"></p>
+      </div>
+      <div class="tab-p" id="t-nudge" role="tabpanel" hidden>
+        <p class="muted">Add 0.01 to green's learning rate and measure the effect on its final loss.</p>
+        <div class="tool-row"><button class="primary" id="nudgeGo">Nudge green's η +0.01</button><button class="ghost" id="nudgeUndo" hidden>↺ Undo nudge</button></div>
+        <div class="nudge-out" id="nudgeOut" aria-live="polite"></div>
+      </div>
+      <div class="tab-p" id="t-break" role="tabpanel" hidden>
+        <p class="muted">Push all three learning rates to an extreme.</p>
+        <div class="tool-row">
+          <button class="ghost brk" id="brkSmall">All too small</button>
+          <button class="ghost brk" id="brkBig">All too big</button>
+          <button class="ghost brk" id="brkOne">One-step landing</button>
+          <button class="ghost" id="brkUndo" hidden>Undo</button>
+        </div>
+        <p class="live" id="brkOut" aria-live="polite"></p>
+      </div>
+    </div>
+    <div class="editor" id="editor">
+      <div class="bar"><span class="tab">race.py</span><span class="sp"></span><button id="edit">Edit</button><button class="i-btn" data-note="n-code" aria-label="About this code">i</button></div>
+      <div class="i-note" id="n-code" hidden>
+        <span class="t">Reading this code</span>
+        <ul>
+          <li><b>w = np.full(3, w0)</b> holds all three balls in one array, one per learning rate.</li>
+          <li><b>slope(w)</b> works on the whole array: each ball gets the slope at its own position.</li>
+          <li><b>w = w - lr * slope(w)</b> moves all three at once, each with its own rate.</li>
+          <li><b>:+8.4f</b> pads every number to the same width, so the columns line up.</li>
+        </ul>
+      </div>
+      <pre id="code"></pre>
+      <textarea id="area" hidden spellcheck="false" autocapitalize="off" aria-label="Edit the Python code"></textarea>
+    </div>
+    <div class="term">
+      <div class="bar"><span>Terminal</span><span class="sp"></span><button id="runpy">Run in real Python</button><button class="i-btn" data-note="n-py" aria-label="How the real Python works">i</button></div>
+      <div class="i-note" id="n-py" hidden>
+        <span class="t">How "Run in real Python" works</span>
+        <ul>
+          <li><b>Pyodide is Python compiled to WebAssembly</b>, running inside the page with NumPy.</li>
+          <li><b>It runs the exact code in the editor</b> and compares the output with the terminal line by line.</li>
+        </ul>
+        <p><b>Checked before publishing too:</b> the build runs this code for the starting values and 30 random slider states.</p>
+      </div>
+      <pre id="term"></pre>
+      <div class="check" id="check">Numbers above are computed live. Press "Run in real Python" to check them yourself.</div>
+    </div>
+    <div class="card">
+      <h3 style="display:flex;justify-content:space-between;align-items:center">The three racers <button class="i-btn" data-note="n-tbl" aria-label="About the table">i</button></h3>
+      <div class="i-note" id="n-tbl" hidden>
+        <span class="t">Why a table?</span>
+        <p>One row per ball: its learning rate, the step factor r = 1 − ηc that predicts its behaviour, where it is now and its loss. It is a comparison report for three scenarios run on the same data.</p>
+      </div>
+      <div class="tblwrap"><table id="tbl"></table></div>
+    </div>
+  </div></div>
+</div>
+
+<h2>5 · See the math: the learning-rate <em>range test</em></h2>
+<p>Instead of guessing, try many learning rates and plot the loss each one reaches after a fixed number of steps, on a log axis. The plot is a valley: too small on the left, blowing up on the right, a good range in between. This is how practitioners pick a learning rate. Play sweeps from 0.001 to 1.</p>
+<div class="card slope">
+  <p class="sentence" id="rSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="range" viewBox="0 0 400 260" role="img" aria-label="Final loss against learning rate on a log axis"></svg>
+  <div class="sliders two" id="sliders2"></div>
+  <div class="vplay-row"><button class="primary vplay" id="rPlay">▶ Play: sweep the learning rate</button><button class="vstep" data-for="rPlay" data-dir="-1" aria-label="Step back">‹</button><button class="vstep" data-for="rPlay" data-dir="1" aria-label="Step forward">›</button><button class="ghost reset2" aria-label="Reset to the starting values">↺ Reset</button></div>
+  <div style="margin-top:12px"><button class="i-btn" data-note="n-range" aria-label="How to read the range test">i</button> <span class="muted" style="font-size:calc(14px * var(--ts))">How do you pick from this plot?</span></div>
+  <div class="i-note" id="n-range" hidden>
+    <span class="t">Pick the steep part, not the edge</span>
+    <p>The lowest point is often right next to the cliff where training blows up. A small change in the model or data can push you over. So the usual advice is to pick a rate a few times smaller than the one where the loss is lowest, where the curve is still falling steeply. In a real network the curve is noisier, but the shape is the same.</p>
+  </div>
+</div>
+
+<h2>6 · Theory, in <em>depth</em></h2>
+<p class="muted">Open any card for the full story. Every number in them is computed from your sliders.</p>
+<div class="th-bar"><button class="ghost xall" data-scope="th32">Expand all</button></div>
+<div class="theory" id="th32">
+<details class="th"><summary><b>The step factor, for each racer</b><span>r = 1 − ηc decides everything</span></summary>
+<div class="thb">
+<p>On this curve the curvature is c = <span class="mono" id="th-c"></span>. Each racer's distance to the bottom is multiplied by r every step:</p>
+<div class="deriv" id="th-rs"></div>
+<p>0 &lt; r &lt; 1: slides in from one side. −1 &lt; r &lt; 0: bounces from side to side, getting closer. |r| &gt; 1: every bounce bigger than the last.</p>
+</div></details>
+<details class="th"><summary><b>The limit and the sweet spot</b><span>2/c and 1/c</span></summary>
+<div class="thb">
+<p>|1 − ηc| &lt; 1 needs 0 &lt; η &lt; 2/c = <span class="mono" id="th-max"></span>. The fastest rate makes r = 0: η = 1/c = <span class="mono" id="th-best"></span>, and the ball lands on the bottom in one step. Try "One-step landing".</p>
+<p>A real network has millions of directions, each with its own curvature. The learning rate must respect the steepest one, and then progress along the flattest one is slow. That gap is what momentum and Adam (Lesson 3.6) try to close.</p>
+</div></details>
+<details class="th"><summary><b>The range test</b><span>Leslie Smith, 2015 and 2017</span></summary>
+<div class="thb">
+<p>Leslie Smith popularised a simple recipe: train briefly while raising the learning rate step by step from very small to very large, plot the loss against it on a log axis, and pick a rate from the steepest falling part. fastai's <code>lr_find()</code> and PyTorch Lightning's tuner run exactly this.</p>
+<p>With 20 steps from your start, the lowest final loss in section 5 is at η ≈ <span class="mono" id="th-rbest"></span>.</p>
+</div></details>
+<details class="th"><summary><b>Schedules: big first, small later</b><span>Step decay, cosine, warm-up</span></summary>
+<div class="thb">
+<p>Far from the bottom big steps make fast progress, near it they overshoot. So most training lowers η over time. <b>Step decay</b> divides it by 10 at set epochs. <b>Cosine decay</b> lowers it smoothly along a half cosine wave. <b>Warm-up</b> starts tiny and rises over the first few thousand steps, which protects a randomly initialised model (or a pretrained one being fine-tuned) from early huge updates.</p>
+<p>Transformers and LLMs are almost always trained with warm-up followed by cosine or linear decay.</p>
+</div></details>
+<details class="th"><summary><b>Learning rate and batch size</b><span>The linear scaling rule</span></summary>
+<div class="thb">
+<p>With mini-batches (Lesson 3.3), a bigger batch gives a less noisy gradient, so you can take bigger steps. A common rule of thumb: multiply the batch size by k, multiply the learning rate by k too, at least up to a point. It was used to train ImageNet models in an hour on many GPUs.</p>
+</div></details>
+<details class="th"><summary><b>Symptoms in a loss curve</b><span>Reading the right-hand plot</span></summary>
+<div class="thb">
+<ul class="tight">
+  <li><b>Almost flat, slowly falling:</b> too small. Raise it by 3 to 10 times.</li>
+  <li><b>Fast drop, then jagged or rising:</b> slightly too big. Lower it, or add decay.</li>
+  <li><b>Rising from the start, then inf or NaN:</b> far too big, past 2/c in the steepest direction.</li>
+  <li><b>Fast drop, then a smooth flat tail:</b> healthy.</li>
+</ul>
+</div></details>
+</div>
+
+<h2>7 · Step by step, in <em>words</em></h2>
+<ol id="walk" class="walk"></ol>
+
+<h2>8 · The Power BI / SQL <em>bridge</em></h2>
+<p>Comparing learning rates is a scenario analysis: run the same model under three settings and compare the outcome column. In Power BI that is a what-if parameter table with one row per scenario.</p>
+<div class="bridge">
+  <pre><span class="c">-- DAX: one scenario row per learning rate</span>
+Scenarios = DATATABLE ( "Racer", STRING, "LR", DOUBLE,
+  { { "blue", <span id="d1"></span> }, { "green", <span id="d2"></span> }, { "red", <span id="d3"></span> } } )
+
+Final Loss = [Loss after 10 steps] ( SELECTEDVALUE ( Scenarios[LR] ) )</pre>
+  <pre><span class="c">-- SQL: compare the scenarios</span>
+SELECT racer, lr, 1 - lr * <span id="sqlc"></span> AS step_factor, final_loss
+FROM lr_scenarios
+ORDER BY final_loss;</pre>
+</div>
+<p class="muted" style="margin-top:10px">Green's final loss is <b class="mono" id="bridgez"></b>, the same as the terminal.</p>
+
+<h2>9 · Common <em>mistakes</em></h2>
+<ul class="tight">
+  <li><b>Searching learning rates on a linear grid.</b> 0.1, 0.2, 0.3 misses the action. Try 0.001, 0.003, 0.01, 0.03, 0.1.</li>
+  <li><b>Picking the rate at the very bottom of the range test.</b> It sits next to the cliff. Back off a few times.</li>
+  <li><b>Keeping the same rate after changing the model or batch size.</b> The curvature changes, so the safe rate changes too.</li>
+</ul>
+
+<h2>10 · Where this shows up in <em>ML</em></h2>
+<ul class="tight">
+  <li><b>Hyperparameter tuning</b> almost always starts with the learning rate, because it matters most.</li>
+  <li><b>LLM pretraining recipes</b> publish their peak learning rate, warm-up steps and decay as carefully as the model size.</li>
+  <li><b>Fine-tuning</b> uses learning rates 10 to 100 times smaller than pretraining, to stay near the good weights already found.</li>
+</ul>
+
+<h2>11 · Practice <em>problems</em></h2>
+<div id="probs"></div>
+
+<h2>12 · Interview <em>questions</em></h2>
+<details><summary>How would you choose a learning rate for a new model?</summary><div class="ans">Start from a known good default for the optimizer and architecture (for example around 10⁻³ for Adam), then run a short range test: increase the rate on a log scale over a few hundred steps and plot the loss. Pick a value a few times smaller than where the loss is lowest, in the steep part of the curve. Then use warm-up and a decay schedule, and watch the training and validation curves: jagged or rising means lower it, very slow progress means raise it. Re-tune when the batch size or model changes.</div></details>
+<details><summary>Why does too high a learning rate make the loss explode?</summary><div class="ans">Near a minimum the loss is roughly a bowl with curvature c, and a gradient step multiplies the distance to the bottom by 1 − ηc. When η &gt; 2/c that factor is below −1, so each step lands on the other side further away than it started. The distance grows geometrically, the gradients grow with it, and within a few steps the numbers overflow to inf or NaN. In many directions at once, it is the steepest direction that sets the limit.</div></details>
+
+<h2>13 · <em>Recap</em></h2>
+<ul class="tight">
+  <li>Each step multiplies the distance to the bottom by r = 1 − ηc. Converge, bounce or explode depending on η.</li>
+  <li>The limit is η &lt; 2/c and the fastest is η = 1/c. Real models have many curvatures, so you search on a log scale.</li>
+  <li>A range test picks η, and schedules lower it during training. Next: steps from small, noisy batches.</li>
+</ul>
+
+<nav class="lnav" id="lnav" aria-label="Lesson navigation"></nav>
+</div>
+
+<script src="../roadmap.js"></script>
+<script src="../assets/lab.js"></script>
+<script>
+const { py, show, r1, sgn, col, tok: T } = GA;
+const X = [0.5, 1.0, 2.0, 2.5, 3.5], Y = [1.0, 2.0, 1.5, 3.0, 3.0], N = X.length, B0 = 1.0, KS = 10;
+const START = { w0: -0.5, lr1: 0.02, lr2: 0.1, lr3: 0.22 };
+const S = { ...START };
+const NAMES = ['blue', 'green', 'red'], COLS = ['#70b8ff', '#71d083', '#e5484d'];
+const d2 = v => show(v, 2), d4 = v => show(v, 4);
+const seqsum = a => { let r = a[0]; for (let i = 1; i < a.length; i++) r += a[i]; return r; };
+const mean = a => seqsum(a) / a.length;
+const loss = w => mean(X.map((x, i) => { const e = Y[i] - (w * x + B0); return e * e; }));
+const slope = w => -2 * mean(X.map((x, i) => (Y[i] - (w * x + B0)) * x));
+const C = 2 * mean(X.map(x => x * x)), WS = seqsum(X.map((x, i) => x * (Y[i] - B0))) / seqsum(X.map(x => x * x));
+const lrs = () => [S.lr1, S.lr2, S.lr3];
+function race(w0 = S.w0, rates = lrs(), K = KS) { return rates.map(lr => { const ws = [w0]; let w = w0; for (let k = 0; k < K; k++) { w = w - lr * slope(w); ws.push(w); } return ws; }); }
+function compute() { const paths = race(); return { paths, L: paths.map(p => p.map(loss)) }; }
+const fmt = v => (Math.abs(v) >= 1e9 ? v.toExponential(2) : d4(v));
+
+// ---------- the picture ----------
+const svg = document.getElementById('viz');
+const PL = 60, PR = 470, PT = 20, PB = 330, W0 = -1.5, W1 = 2.5;
+const PX = w => PL + (w - W0) / (W1 - W0) * (PR - PL);
+let TOP = 1;
+const PY = L => PB - Math.min(L, TOP * 1.08) / TOP * (PB - PT);
+const QL = 540, QR = 790, QX = k => QL + k / KS * (QR - QL);
+const pop = (k, i = 0, c = 'pop') => (S.fresh === k ? ` class="${c}" style="animation-delay:${i * 80}ms"` : '');
+const kNow = () => (K.live() ? S.step : KS);
+function draw(R) {
+  const H = S.predicting, k = kNow(), F = S.focus, fi = F === null ? null : +F;
+  TOP = Math.max(loss(W0), loss(W1)) * 1.02;
+  let h = `<defs><clipPath id="cv"><rect x="${PL}" y="${PT - 10}" width="${PR - PL}" height="${PB - PT + 10}"/></clipPath><clipPath id="cq"><rect x="${QL - 6}" y="${PT - 6}" width="${QR - QL + 12}" height="${PB - PT + 6}"/></clipPath></defs>`;
+  for (let i = 0; i <= 4; i++) { const v = TOP * i / 4; h += `<line class="grid" x1="${PL}" x2="${PR}" y1="${PY(v)}" y2="${PY(v)}"/><text class="tk" x="${PL - 8}" y="${PY(v) + 5}" text-anchor="end">${show(v, 0)}</text>`; }
+  for (let w = -1.5; w <= 2.5 + 1e-9; w += 0.5) h += `<text class="tk" x="${PX(w)}" y="${PB + 22}" text-anchor="middle">${show(w, 1)}</text>`;
+  h += `<line class="ax" x1="${PL}" x2="${PR}" y1="${PB}" y2="${PB}"/><line class="ax" x1="${PL}" x2="${PL}" y1="${PT}" y2="${PB}"/><text class="lab-t" x="${PR}" y="${PB + 48}" text-anchor="end">w</text><text class="lab-t" x="${PL + 10}" y="${PT + 18}">L(w)</text>`;
+  let p = ''; for (let i = 0; i <= 160; i++) { const w = W0 + (W1 - W0) * i / 160; p += `${i ? 'L' : 'M'}${PX(w).toFixed(1)} ${PY(loss(w)).toFixed(1)}`; }
+  h += `<g clip-path="url(#cv)"><path d="${p}" fill="none" stroke="#ffc53d" stroke-width="2.5" opacity=".8"/><line x1="${PX(WS)}" x2="${PX(WS)}" y1="${PY(loss(WS))}" y2="${PB}" stroke="#ffc53d" stroke-dasharray="3 4" opacity=".6"/>`;
+  if (!H) R.paths.forEach((ws, b) => {
+    const on = fi === null || fi === b;
+    for (let s = 1; s <= k; s++) { const a = ws[s - 1], c2 = ws[s]; h += `<line x1="${PX(a)}" y1="${PY(loss(a))}" x2="${PX(c2)}" y2="${PY(loss(c2))}" stroke="${COLS[b]}" stroke-width="${fi === b ? 2.6 : 1.6}" opacity="${on ? 0.75 : 0.15}"/><circle cx="${PX(c2)}" cy="${PY(loss(c2))}" r="3" fill="${COLS[b]}" opacity="${on ? 0.8 : 0.15}"/>`; }
+  });
+  h += `</g>`;
+  (H ? [S.w0, S.w0, S.w0] : R.paths.map(ws => ws[k])).forEach((w, b) => {
+    const off = w < W0 || w > W1 || loss(w) > TOP * 1.08;
+    if (off) h += `<text class="elab" x="${w < W0 ? PL + 8 : PR - 8}" y="${PT + 18 + b * 22}" text-anchor="${w < W0 ? 'start' : 'end'}" style="fill:${COLS[b]}">${NAMES[b]} flew off: w = ${fmt(w)}</text>`;
+    else h += `<circle${pop(k, b)} cx="${PX(w)}" cy="${PY(loss(w))}" r="${9 - b}" fill="${COLS[b]}" stroke="#0d1520" stroke-width="2.5" opacity="${fi === null || fi === b ? 1 : 0.35}"/>`;
+  });
+  // learning curves
+  const qtop = Math.max(loss(S.w0), 0.5) * 1.3, QY = L => PB - Math.min(L, qtop) / qtop * (PB - PT);
+  for (let i = 0; i <= 4; i++) { const v = qtop * i / 4; h += `<line class="grid" x1="${QL}" x2="${QR}" y1="${QY(v)}" y2="${QY(v)}"/><text class="tk" x="${QL - 8}" y="${QY(v) + 5}" text-anchor="end">${show(v, qtop < 4 ? 1 : 0)}</text>`; }
+  for (let s = 0; s <= KS; s += 2) h += `<text class="tk" x="${QX(s)}" y="${PB + 22}" text-anchor="middle">${s}</text>`;
+  h += `<line class="ax" x1="${QL}" x2="${QR}" y1="${PB}" y2="${PB}"/><line class="ax" x1="${QL}" x2="${QL}" y1="${PT}" y2="${PB}"/><text class="lab-t" x="${QR}" y="${PB + 48}" text-anchor="end">step</text><text class="lab-t" x="${QL + 8}" y="${PT + 18}">loss</text>`;
+  h += `<g clip-path="url(#cq)">`;
+  if (!H) R.L.forEach((Ls, b) => { const on = fi === null || fi === b; h += `<path d="${Ls.slice(0, k + 1).map((v, s) => `${s ? 'L' : 'M'}${QX(s)} ${QY(v)}`).join('')}" fill="none" stroke="${COLS[b]}" stroke-width="2.5" opacity="${on ? 1 : 0.2}"/><circle cx="${QX(k)}" cy="${QY(Ls[k])}" r="5" fill="${COLS[b]}" opacity="${on ? 1 : 0.2}"/>`; });
+  h += `</g>`;
+  svg.innerHTML = h;
+  ['ro1', 'ro2', 'ro3'].forEach((id, b) => { document.getElementById(id).textContent = H ? '?' : fmt(R.L[b][k]); });
+  const g = document.getElementById('ro3G'), gt = S.ghost && !H && !K.live() && S.ghost.L3 !== R.L[2][KS] ? 'was ' + fmt(S.ghost.L3) : '';
+  g.textContent = gt; g.classList.remove('ghost-t'); void g.offsetWidth; if (gt) g.classList.add('ghost-t');
+  renderMath(R); renderTable(R); renderWalk(R); renderRange(); renderProblems(); renderTheory();
+  for (const s of sliders) s.sync();
+}
+(function drag() {
+  let on = false;
+  const toW = e => { const pt = svg.createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY; const q = pt.matrixTransform(svg.getScreenCTM().inverse()); return { w: W0 + (q.x - PL) / (PR - PL) * (W1 - W0), x: q.x }; };
+  svg.addEventListener('pointerdown', e => { if (toW(e).x > PR) return; on = true; svg.setPointerCapture(e.pointerId); move(e); });
+  function move(e) { const v = r1(Math.max(-1, Math.min(2, toW(e).w))); if (v !== S.w0) { K.markGhost(); S.w0 = v; K.changed(); } }
+  svg.addEventListener('pointermove', e => { if (on) move(e); });
+  svg.addEventListener('pointerup', () => { on = false; });
+})();
+
+function renderMath(R) {
+  const H = S.predicting, k = Math.max(1, kNow()), q = v => (H ? '?' : v);
+  document.getElementById('math').innerHTML = `<div class="cap"><span>The math · step ${kNow()} of ${KS}</span><span>w ← w − η · slope</span></div>` +
+    R.paths.map((ws, b) => `<div class="row"><span class="tm tap" data-f="${b}" role="button" tabindex="0" style="color:${COLS[b]}">${NAMES[b]}</span>, η = ${show(lrs()[b], 2)}, r = 1 − ${show(lrs()[b], 2)} × ${d2(C)} = ${d4(1 - lrs()[b] * C)}</div><div class="row">w${'₀₁₂₃₄₅₆₇₈₉'[k - 1] || ''} = ${q(fmt(ws[k - 1]))} → ${q(fmt(ws[k]))}${b === 1 ? '' : ''}</div>`).join('') +
+    `<div class="row res">green after ${KS} steps: loss <span class="tm hl" id="mathz">${q(fmt(R.L[1][KS]))}</span></div>`;
+}
+function sentence(R) {
+  const n = v => `<span class="n">${v}</span>`, F = S.focus, k = kNow();
+  if (S.predicting) return `Your turn: with r = ${n(d4(1 - S.lr3 * C))}, where does <mark>red</mark> land after one step from w₀ = ${n(show(S.w0, 1))}?`;
+  if (F !== null && F !== '') { const b = +F, r = 1 - lrs()[b] * C; return `<mark>${NAMES[b]}</mark>: η = ${n(show(lrs()[b], 2))}, step factor ${n(d4(r))}: ${Math.abs(r) >= 1 ? 'every step overshoots further, it blows up' : r < 0 ? 'it bounces from side to side but closes in' : 'it slides in from one side'}.`; }
+  const best = [0, 1, 2].reduce((a, b) => (R.L[b][k] < R.L[a][k] ? b : a), 0);
+  if (k === 0) return `All three balls start at w₀ = ${n(show(S.w0, 1))}. Only their <mark>learning rates</mark> differ.`;
+  return `After ${n(k)} step${k > 1 ? 's' : ''}, <mark style="color:${COLS[best]}">${NAMES[best]}</mark> is lowest. Blue ${n(fmt(R.L[0][k]))}, green ${n(fmt(R.L[1][k]))}, red ${n(fmt(R.L[2][k]))}.`;
+}
+const STEPS = Array.from({ length: KS + 1 }, (_, k) => [k === 0 ? 'Start' : `Step ${k}`, k === 0 ? 'three balls, one spot' : 'all three step against their own slope',
+  R => R.paths.map((ws, b) => [`${NAMES[b]} ${fmt(R.L[b][k])}`, b === 2 ? 'neg' : b === 1 ? 'pos' : 'blue'])]);
+
+// ---------- code + terminal ----------
+const num = (v, dg = 1) => T(v < 0 ? 'nu neg' : 'nu', v.toFixed(dg));
+function codeLines() {
+  const arr = (k, a) => { const t = [T('', `${k} = np.`), T('f', 'array'), T('', '([')]; a.forEach((v, i) => { if (i) t.push(T('', ', ')); t.push(num(v)); }); t.push(T('', '])')); return t; };
+  return [
+    [T('k', 'import'), T('', ' numpy '), T('k', 'as'), T('', ' np')],
+    [],
+    arr('x', X), arr('y', Y),
+    [T('', 'b = '), num(B0)],
+    [T('', 'loss = '), T('k', 'lambda'), T('', ' w: ((y - (w[:, '), T('k', 'None'), T('', '] * x + b)) ** '), T('nu', '2'), T('', ').mean(axis='), T('nu', '1'), T('', ')')],
+    [T('', 'slope = '), T('k', 'lambda'), T('', ' w: '), T('nu', '-2'), T('', ' * ((y - (w[:, '), T('k', 'None'), T('', '] * x + b)) * x).mean(axis='), T('nu', '1'), T('', ')')],
+    [],
+    [T('', 'lr = np.'), T('f', 'array'), T('', '(['), num(S.lr1, 2), T('', ', '), num(S.lr2, 2), T('', ', '), num(S.lr3, 2), T('', '])'), T('c', '  # blue, green, red')],
+    [T('', 'w = np.full('), T('nu', '3'), T('', ', '), num(S.w0), T('', ')'), T('c', '  # all three start here')],
+    [T('f', 'print'), T('', '('), T('s', '"step 0: loss"'), T('', ', '), T('s', '" ".join'), T('', '('), T('s', 'f"{v:9.4f}"'), T('k', ' for'), T('', ' v '), T('k', 'in'), T('', ' loss(w)))')],
+    [T('k', 'for'), T('', ' k '), T('k', 'in'), T('f', ' range'), T('', '('), T('nu', '1'), T('', ', '), T('nu', '11'), T('', '):')],
+    [T('', '    w = w - lr * slope(w)')],
+    [T('', '    '), T('f', 'print'), T('', '('), T('s', 'f"step {k}: loss"'), T('', ', '), T('s', '" ".join'), T('', '('), T('s', 'f"{v:9.4f}"'), T('k', ' for'), T('', ' v '), T('k', 'in'), T('', ' loss(w)))')],
+  ];
+}
+const p9 = v => { const s = py(v, 4); return s.length >= 9 ? s : ' '.repeat(9 - s.length) + s; };
+function output(R) { return Array.from({ length: KS + 1 }, (_, k) => `step ${k}: loss ${R.L.map(Ls => p9(Ls[k])).join(' ')}`); }
+
+function renderTable(R) {
+  const H = S.predicting, F = S.focus, k = kNow(), q = v => (H ? '?' : v);
+  document.getElementById('tbl').innerHTML = `<tr><th>racer</th><th>η</th><th>r = 1 − ηc</th><th>w now</th><th>loss now</th></tr>` +
+    R.paths.map((ws, b) => { const r = 1 - lrs()[b] * C; return `<tr data-f="${b}"${F === String(b) ? ' class="focus"' : ''} style="cursor:pointer"><td style="color:${COLS[b]}">${NAMES[b]}</td><td>${show(lrs()[b], 2)}</td><td style="color:${Math.abs(r) >= 1 ? 'var(--red-11)' : 'inherit'}">${d4(r)}</td><td>${q(fmt(ws[k]))}</td><td${b === 1 ? ' id="tblz"' : ''}>${q(fmt(R.L[b][k]))}</td></tr>`; }).join('');
+  ['d1', 'd2', 'd3'].forEach((id, b) => { document.getElementById(id).textContent = lrs()[b].toFixed(2); });
+  document.getElementById('sqlc').textContent = d4(C);
+  document.getElementById('bridgez').textContent = H ? '?' : fmt(R.L[1][KS]);
+}
+function renderWalk(R) {
+  const el = document.getElementById('walk');
+  if (S.predicting) { el.innerHTML = '<li class="muted">Hidden while you predict. Press Reveal in the lab.</li>'; return; }
+  el.innerHTML = `<li>The curve's curvature is <span class="mono">c = 2A = ${d4(C)}</span>, so the stability limit is <span class="mono">2/c = ${d4(2 / C)}</span>.</li>` +
+    R.paths.map((ws, b) => { const r = 1 - lrs()[b] * C; return `<li>${NAMES[b]}: <span class="mono">η = ${show(lrs()[b], 2)}</span>, <span class="mono">r = ${d4(r)}</span>. First step <span class="mono">${d4(ws[0])} → ${fmt(ws[1])}</span>, after 10 steps <span class="mono">w = ${fmt(ws[KS])}</span>, loss <span class="mono">${fmt(R.L[b][KS])}</span>.</li>`; }).join('') +
+    `<li>The bottom is <span class="mono">w* = ${d4(WS)}</span> with loss <span class="mono">${d4(loss(WS))}</span>.</li>`;
+}
+
+// ---------- section 5: range test ----------
+const rv = document.getElementById('range');
+const S2 = { steps: 20, k: 0 };
+const ETAS = Array.from({ length: 31 }, (_, i) => Math.pow(10, -3 + i * 0.1));
+function rangeLoss(eta) { return loss(race(S.w0, [eta], S2.steps)[0][S2.steps]); }
+function renderRange() {
+  const L = 44, Rr = 390, Tp = 14, B = 216, Ls = ETAS.map(rangeLoss), top = loss(S.w0) * 1.5;
+  const EX = i => L + i / 30 * (Rr - L), EY = v => B - Math.min(v, top) / top * (B - Tp);
+  let h = `<line class="ax" x1="${L}" x2="${Rr}" y1="${B}" y2="${B}"/><line class="ax" x1="${L}" x2="${L}" y1="${Tp}" y2="${B}"/>`;
+  for (const [i, t] of [[0, '0.001'], [10, '0.01'], [20, '0.1'], [30, '1']]) h += `<text class="tk" x="${EX(i)}" y="${B + 15}" text-anchor="middle">${t}</text>`;
+  h += `<text class="lab-t" x="${Rr}" y="${B + 32}" text-anchor="end">learning rate (log)</text><text class="tk" x="${L + 4}" y="${Tp + 6}">loss after ${S2.steps} steps</text>`;
+  h += `<line x1="${L}" x2="${Rr}" y1="${EY(loss(S.w0))}" y2="${EY(loss(S.w0))}" stroke="#b0b4ba" stroke-dasharray="3 4" opacity=".5"/>`;
+  h += `<path d="${Ls.map((v, i) => `${i ? 'L' : 'M'}${EX(i)} ${EY(v)}`).join('')}" fill="none" stroke="#ffc53d" stroke-width="2.5"/>`;
+  const lim = Math.log10(2 / C), li = (lim + 3) * 10;
+  h += `<line x1="${EX(li)}" x2="${EX(li)}" y1="${Tp}" y2="${B}" stroke="#e5484d" stroke-dasharray="4 4"/><text class="tk" x="${EX(li) - 4}" y="${Tp + 22}" text-anchor="end" style="fill:#ff9592">2/c</text>`;
+  const i = S2.k; h += `<circle cx="${EX(i)}" cy="${EY(Ls[i])}" r="6.5" fill="#edeef0" stroke="#0d1520" stroke-width="2"/>`;
+  rv.innerHTML = h;
+  const n = v => `<span class="n">${v}</span>`;
+  document.getElementById('rSentence').innerHTML = `η = ${n(show(ETAS[i], 4))}: after ${n(S2.steps)} steps the loss is ${n(fmt(Ls[i]))}. ${ETAS[i] > 2 / C ? 'Past the <mark class="neg">cliff</mark>: it blew up.' : ETAS[i] < 0.02 ? 'Too <mark>small</mark>: barely moved.' : 'Inside the good <mark>range</mark>.'}`;
+}
+GA.stepper('rPlay', { ms: 6200, steps: 30, frame: t => { S2.k = Math.round(t * 30); renderRange(); }, end: () => {}, note: () => {
+  const eta = ETAS[S2.k], Lf = rangeLoss(eta);
+  return { title: `η = ${show(eta, 4)}`, rows: [['log₁₀ η', Math.log10(eta), 1], ['final loss', Lf > 1e6 ? Lf.toExponential(1) : Lf, 4, 'mse'], ['step factor r', 1 - eta * C, 3]],
+    text: Math.abs(1 - eta * C) >= 1 ? 'r is beyond −1: each step overshoots further.' : 'Each × 1.26 in η: the curve tells you how much that helps.' };
+} });
+
+// ---------- practice ----------
+function renderProblems() {
+  const probs = document.getElementById('probs');
+  if (probs.dataset.built) return;
+  probs.dataset.built = '1';
+  probs.innerHTML = `
+  <div class="prob"><div class="tag">By hand</div>
+    <p>A bowl has curvature c = 4. For η = 0.1, 0.25, 0.4 and 0.6, give the step factor and say what the walk does.</p>
+    <details><summary>Answer</summary><div class="ans">r = 1 − 4η: ${[0.1, 0.25, 0.4, 0.6].map(e => show(1 - 4 * e, 1)).join(', ')}. 0.1 slides in, 0.25 lands in one step, 0.4 bounces but converges, 0.6 blows up (|r| &gt; 1). The limit is 2/c = 0.5.</div></details></div>
+  <div class="prob"><div class="tag">Slider challenge</div>
+    <p>Set the three rates so that blue slides in, green lands in one step and red bounces but still converges. Predict all three from c first.</p>
+    <details><summary>Answer</summary><div class="ans">With c = ${d4(C)}: blue any η below 1/c = ${d4(1 / C)}, green η = 1/c ≈ ${show(Math.round(1 / C * 100) / 100, 2)}, red between 1/c and 2/c = ${d4(2 / C)}, for example ${show(Math.round(1.5 / C * 100) / 100, 2)}.</div></details></div>
+  <div class="prob"><div class="tag">Read a curve</div>
+    <p>A loss log reads 2.4, 0.9, 1.7, 0.6, 2.9, 0.4, 4.1. What is happening and what do you change?</p>
+    <details><summary>Answer</summary><div class="ans">The loss jumps up and down with growing peaks: steps overshoot the bottom, alternating sides, and the overshoots get bigger. The learning rate is at or just past the stability limit. Lower it, by 2 to 3 times at least.</div></details></div>
+  <div class="prob"><div class="tag">Code reading</div>
+    <p>What does this print?</p>
+    <pre>import numpy as np
+print(np.round(10 ** np.arange(-4, 0, 1.0), 4))</pre>
+    <details><summary>Answer</summary><div class="ans"><code>[1.e-04 1.e-03 1.e-02 1.e-01]</code>: a log-spaced grid of learning rates, each ten times the last. NumPy switches to scientific notation because the values span several orders of magnitude.</div></details></div>
+  <div class="prob"><div class="tag">ML</div>
+    <p>You double the batch size from 256 to 512 and training gets slower per epoch in loss terms. What learning-rate change would you try?</p>
+    <details><summary>Answer</summary><div class="ans">Double the learning rate too (the linear scaling rule), with a short warm-up. A bigger batch gives a cleaner gradient but half as many steps per epoch, so each step should go further.</div></details></div>
+  <div class="prob"><div class="tag">GenAI</div>
+    <p>An LLM fine-tuning run uses warm-up for 100 steps up to 2 × 10⁻⁵, then cosine decay to 0. Why not just use 2 × 10⁻⁵ from the first step?</p>
+    <details><summary>Answer</summary><div class="ans">At the very start the optimizer's statistics (Adam's running averages) are not settled yet and the new task's gradients can be large, so full-size steps can knock the pretrained weights out of their good region. Warm-up lets the first updates be small. Decay at the end makes the final steps tiny so the model settles instead of bouncing.</div></details></div>`;
+}
+
+function renderTheory() {
+  const set = (id, v) => { document.getElementById(id).textContent = v; };
+  set('th-c', d4(C)); set('th-max', d4(2 / C)); set('th-best', d4(1 / C));
+  document.getElementById('th-rs').textContent = lrs().map((e, b) => `${NAMES[b].padEnd(6)} η = ${e.toFixed(2)}   r = 1 − ${e.toFixed(2)} × ${C.toFixed(2)} = ${(1 - e * C).toFixed(4)}`).join('\n');
+  let bi = 0; const Ls = ETAS.map(rangeLoss); Ls.forEach((v, i) => { if (v < Ls[bi]) bi = i; });
+  set('th-rbest', show(ETAS[bi], 3));
+}
+
+// ---------- sliders + kit ----------
+const sliders = [];
+const box1 = document.getElementById('sliders'), box2 = document.getElementById('sliders2');
+const mk = (box, id, label, lo, hi, step, k, tint = false) => sliders.push(GA.slider({ box, id, label, min: lo, max: hi, step, tint, get: () => S[k], set: v => { S[k] = v; K.changed(); }, before: () => K.markGhost() }));
+const K = GA.labKit({
+  S, id: '3.2', file: 'race.py', nsteps: KS + 1, compute, draw, sentence, steps: STEPS, stepMs: 1100,
+  summary: R => R.L.map((Ls, b) => [`${NAMES[b]} ${fmt(Ls[KS])}`, b === 2 ? 'neg' : b === 1 ? 'pos' : 'blue']),
+  codeLines, codeHL: Object.fromEntries(Array.from({ length: KS + 1 }, (_, k) => [k, k ? [12, 13] : [8, 9, 10]])), focusHL: () => [8, 12],
+  output, shown: Array.from({ length: KS + 1 }, (_, k) => k + 1),
+  reset: () => { Object.assign(S, START); },
+  atStart: () => Object.keys(START).every(k => S[k] === START[k]),
+  ghost: () => ({ L3: compute().L[2][KS] }),
+  snap: () => ({ ...S, ...Object.fromEntries(Object.keys(START).map(k => [k, S[k]])) }), restore: s => { for (const k of Object.keys(START)) S[k] = s[k]; },
+  score: () => [race()[2][1], 4, 'red w₁', 'w₁ = w₀ − η × slope at w₀, or w* + r × (w₀ − w*).'],
+  tol: [0.0005, 0.01, 0.05], focusKey: f => f,
+  compare(out) {
+    const L = out.trim().split('\n'), v = L[KS].trim().split(/\s+/)[4], bad = [];
+    for (const [k, id] of Object.entries({ formula: 'mathz', table: 'tblz', bridge: 'bridgez', 'read-out': 'ro2' })) { const t = document.getElementById(id).textContent.replace('−', '-'); if (t !== '?' && t !== v) bad.push(`${k} shows ${t}, Python says ${v}`); }
+    return bad;
+  },
+});
+mk(box1, 's-w0', 'w₀ (start)', -1, 2, 0.1, 'w0', true);
+mk(box1, 's-lr1', 'blue η', 0.01, 0.3, 0.01, 'lr1');
+mk(box1, 's-lr2', 'green η', 0.01, 0.3, 0.01, 'lr2');
+mk(box1, 's-lr3', 'red η', 0.01, 0.3, 0.01, 'lr3');
+sliders.push(GA.slider({ box: box2, id: 's-steps-2', label: 'steps per run', min: 5, max: 40, step: 5, get: () => S2.steps, set: v => { S2.steps = v; renderRange(); renderTheory(); } }));
+mk(box2, 's-w0-2', 'w₀ (start)', -1, 2, 0.1, 'w0', true);
+K.nudge(() => {
+  const R = compute(), L0 = R.L[1][KS], L1 = loss(race(S.w0, [S.lr2 + 0.01])[0][KS]), ratio = (L1 - L0) / 0.01;
+  return `<div class="nrow"><span>green's loss after 10 steps</span><b>${fmt(L0)}</b></div>
+    <div class="nrow"><span>with η + 0.01</span><b>${fmt(L1)}</b></div>
+    <div class="nrow hl"><span>change ÷ 0.01</span><b>${show(ratio, 4)}</b></div>
+    <p>This is a <b>derivative</b> with respect to a hyperparameter: how sensitive the result of training is to the learning rate. ${ratio < 0 ? 'Negative: a slightly bigger rate would help here.' : 'Positive: a bigger rate would hurt, you are past the best value.'} Searching for the rate where this is 0 is what the range test does by eye.</p>`;
+});
+K.breakIt('brkSmall', () => { S.lr1 = 0.01; S.lr2 = 0.02; S.lr3 = 0.03; }, (A, B) =>
+  `<b>η = 0.01, 0.02, 0.03.</b> After 10 steps the losses are ${B.L.map(Ls => fmt(Ls[KS])).join(', ')}: all three are still far from the bottom (${d4(loss(WS))}). Each step keeps over ${d4(1 - 0.03 * C)} of the distance.`);
+K.breakIt('brkBig', () => { S.lr1 = 0.22; S.lr2 = 0.26; S.lr3 = 0.3; }, (A, B) =>
+  `<b>η = 0.22, 0.26, 0.30, all past 2/c = ${d4(2 / C)}.</b> Every step factor is below −1 (${[0.22, 0.26, 0.3].map(e => d4(1 - e * C)).join(', ')}), so all three bounce further out each step. Final losses: ${B.L.map(Ls => fmt(Ls[KS])).join(', ')}.`);
+K.breakIt('brkOne', () => { const e = Math.round(100 / C) / 100; S.lr1 = e; S.lr2 = e; S.lr3 = e; }, (A, B) =>
+  `<b>All three at η ≈ 1/c = ${show(Math.round(100 / C) / 100, 2)}.</b> The step factor is ${d4(1 - Math.round(100 / C) / 100 * C)}, almost 0, so the first step lands right next to the bottom: w₁ = ${d4(B.paths[1][1])}, against w* = ${d4(WS)}. This only works because the loss is an exact bowl.`);
+
+document.getElementById('pre2').textContent = '10⁻² = 0.01, which is ten times 0.001. Learning rates are compared in steps like this.';
+K.start();
+</script>
+</body>
+</html>
