@@ -69,7 +69,7 @@ window.ROADMAP = [
     ['5.1', 'Just-enough probability', 'Distributions that add up to 1.', 'lessons/5-1-probability.html', 'Probability bars you drag; the others rebalance to keep the total at 1.'],
     ['5.2', 'Softmax', 'Scores in, probabilities out.', 'lessons/5-2-softmax.html',
       'Softmax bars with a temperature slider, linked to how an LLM picks its next word.'],
-    ['5.3', 'Logs and likelihood', 'Why multiplying many probabilities breaks, and how logs fix it.', null,
+    ['5.3', 'Logs and likelihood', 'Why multiplying many probabilities breaks, and how logs fix it.', 'lessons/5-3-logs-likelihood.html',
       'Multiply 50 small probabilities and watch the number vanish; take logs and it stays readable.'],
     ['5.4', 'Cross-entropy', 'The loss for classification, and its neat gradient p − y.', null,
       'The loss curve spikes as a confident prediction turns wrong.'],

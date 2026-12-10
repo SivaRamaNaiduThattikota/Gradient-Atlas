@@ -1,0 +1,531 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>5.3 Logs and likelihood · Gradient Atlas</title>
+<meta name="description" content="Multiply hundreds of probabilities and the number vanishes to zero. Take logs and the same information stays readable.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <a class="brand" href="../index.html">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 5 Q13 34 24 5" fill="none" stroke="#ffc53d" stroke-width="2.2" stroke-linecap="round"/><circle cx="13" cy="15.6" r="3.4" fill="#edeef0"/></svg>
+    Gradient <em>Atlas</em>
+  </a>
+  <a class="crumb" href="../index.html#map">All lessons ›</a>
+</header>
+
+<section class="hero">
+  <div class="kicker">Part 5 · Probability for classification</div>
+  <h1>Logs and <em>likelihood</em></h1>
+  <p class="lede">How good is a classifier on a whole dataset? Multiply together the probability it gave to the right answer for every example: that is the likelihood. It is the right idea and a terrible number. With a few hundred examples it gets so small that the computer rounds it to exactly 0. Logarithms keep the same information and turn the product into a sum that stays readable, which is why every classification loss is a sum of logs.</p>
+  <div class="meta">
+    <div><b>Time</b><span>25 min</span></div>
+    <div><b>Level</b><span>After 5.2</span></div>
+    <div class="wide"><b>You will be able to</b><span>compute a likelihood and a log-likelihood, explain underflow, use log(ab) = log a + log b, and read mean log-probability, geometric mean and perplexity</span></div>
+  </div>
+</section>
+
+<h2>1 · <em>Definition</em></h2>
+<div class="card defn">
+  <p>A model gives each example i a probability pᵢ for its correct label. If the examples are independent, the probability of getting the whole dataset right is the product, the <b>likelihood</b>: L = p₁ · p₂ · … · p_N. Training looks for the weights that make L as large as possible.</p>
+  <p>The <b>log-likelihood</b> log L = Σ log pᵢ ranks models in exactly the same order, because log only ever goes up when its input does. Each log pᵢ is a small negative number, so the sum never underflows. Dividing by N gives the <b>mean log-probability</b> per example.</p>
+  <p class="muted"><code>L = Π pᵢ      log L = Σ log pᵢ      log(a·b) = log a + log b</code></p>
+</div>
+
+<h2>2 · Prerequisite <em>check</em></h2>
+<details><summary>What is 0.5 × 0.5 × 0.5 × 0.5? And 0.5 multiplied 10 times?</summary><div class="ans">0.0625, and 0.5¹⁰ ≈ 0.00098. Every factor below 1 shrinks the product. After 1,075 halvings a float64 number becomes exactly 0.</div></details>
+<details><summary>From 5.2: what probability does softmax give the correct class if the model is unsure among 4 classes?</summary><div class="ans">About 0.25 each. Over 1,000 such examples the product would be 0.25¹⁰⁰⁰ ≈ 10⁻⁶⁰², far below anything a float64 can hold.</div></details>
+
+<h2>3 · Every <em>symbol</em>, from scratch</h2>
+<div class="symbols">
+  <div class="sym"><div class="glyph">Π</div><div><h3>Product</h3><div class="say">say "pi, the product of"</div><p class="muted" style="margin:4px 0 0">Multiply all the terms. Σ adds, Π multiplies.</p><div class="bi">PRODUCTX</div></div></div>
+  <div class="sym"><div class="glyph">L</div><div><h3>Likelihood</h3><div class="say">say "likelihood"</div><p class="muted" style="margin:4px 0 0">How probable the model finds the real labels, all together.</p><div class="bi">chance every row is right</div></div></div>
+  <div class="sym"><div class="glyph">log</div><div><h3>Natural log</h3><div class="say">say "log" or "l n"</div><p class="muted" style="margin:4px 0 0">The inverse of e^x. log 1 = 0, log of anything below 1 is negative.</p><div class="bi">LN() in DAX and SQL</div></div></div>
+  <div class="sym"><div class="glyph">log L</div><div><h3>Log-likelihood</h3><div class="say">say "log likelihood"</div><p class="muted" style="margin:4px 0 0">Σ log pᵢ. Same ranking as L, readable numbers.</p><div class="bi">SUMX of LN</div></div></div>
+  <div class="sym"><div class="glyph">e^(mean)</div><div><h3>Geometric mean</h3><div class="say">say "geometric mean"</div><p class="muted" style="margin:4px 0 0">The typical per-example probability: e to the mean log p.</p><div class="bi">an average for rates</div></div></div>
+  <div class="sym"><div class="glyph">0.0</div><div><h3>Underflow</h3><div class="say">say "underflow"</div><p class="muted" style="margin:4px 0 0">A result too small for float64 (below about 5 × 10⁻³²⁴) is rounded to exactly 0.</p><div class="bi">a value lost to rounding</div></div></div>
+</div>
+
+<h2>4 · The <em>lab</em></h2>
+<p class="muted">A model has classified N examples and gave probability pᵢ to the correct label of each. The p values are spread around a typical value c, with a width you set. Left: the running product, on a log scale so you can see it fall, until the computer's floor turns it into 0. Right: the running sum of logs, which just keeps going. Press › to build it one step at a time.</p>
+
+<div class="lab lab2">
+  <div class="left card">
+    <p class="sentence" id="sentence" aria-live="polite"></p>
+    <div class="stage"><svg class="plot plane viz big" id="viz" style="--voff:430px;--vasp:2.05" viewBox="0 0 820 400" role="img" aria-label="The probabilities of the correct labels, their running product falling to zero, and their running sum of logs"></svg></div>
+    <div class="lossro mini">
+      <div class="mae"><span>product</span><b id="ro1"></b></div>
+      <div class="mae"><span>log-likelihood</span><b id="ro2"></b></div>
+      <div class="mse"><span>mean log p</span><b id="ro3"></b><i id="ro3G"></i></div>
+    </div>
+    <div class="ctrl" style="margin-top:12px">
+      <button class="primary" id="play">Play</button>
+      <button id="prev" aria-label="Previous step">‹</button>
+      <button id="next" aria-label="Next step">›</button>
+      <button id="reset" class="ghost" aria-label="Reset to the starting values">↺ Reset</button>
+      <div class="dots" id="dots"></div>
+    </div>
+    <div class="sliders three" id="sliders" style="margin-top:12px"></div>
+  </div>
+
+  <div class="right"><div class="rin">
+    <div class="math" id="math" aria-label="The product, the log-likelihood and the mean with the current numbers"></div>
+    <div class="stepcard" id="stepCard" aria-live="polite"><div class="sc-h" id="stepHead"></div><div class="sc-b" id="stepBody"></div></div>
+    <details class="allsteps" id="allSteps"><summary>All 7 steps</summary><ol class="steps" id="steps" aria-label="Every step and what it gives"></ol></details>
+    <div class="tools">
+      <div class="tabs" role="tablist">
+        <button role="tab" class="tab-b" data-tab="t-pred" aria-selected="true">Predict</button>
+        <button role="tab" class="tab-b" data-tab="t-nudge" aria-selected="false">Nudge</button>
+        <button role="tab" class="tab-b" data-tab="t-break" aria-selected="false">Break it</button>
+        <button class="i-btn" data-note="n-tools" aria-label="What these tools are for">i</button>
+      </div>
+      <div class="i-note" id="n-tools" hidden>
+        <span class="t">How to use the lab</span>
+        <ul>
+          <li><b>Predict, then reveal:</b> press "Hide the result and guess", estimate the mean log p from the typical probability c, then press Reveal.</li>
+          <li><b>Tap to follow:</b> tap a checkpoint in the math or the table to mark that point on both curves.</li>
+          <li><b>Nudge:</b> raise every probability's centre c by 0.01 and see how much the mean log p improves.</li>
+          <li><b>Break it:</b> "Unsure model", "One certain mistake" and "Many examples" each push the numbers somewhere interesting. Undo restores your values.</li>
+          <li><b>Ghost trail:</b> while you slide, the old log-sum line stays dashed, and "was …" shows the old mean log p.</li>
+        </ul>
+      </div>
+      <div class="tab-p" id="t-pred" role="tabpanel">
+        <p class="muted">Set c, the spread and N, then hide the result and estimate the mean log p.</p>
+        <div class="tool-row" id="predIdle"><button class="ghost" id="predStart">Hide the result and guess</button></div>
+        <div class="tool-row" id="predAsk" hidden>
+          <label for="guess" class="muted">mean log p</label>
+          <input class="numin wide" id="guess" type="number" step="0.01" placeholder="-0.00">
+          <button class="primary" id="predReveal">Reveal</button>
+        </div>
+        <p class="live" id="predOut" aria-live="polite"></p>
+      </div>
+      <div class="tab-p" id="t-nudge" role="tabpanel" hidden>
+        <p class="muted">Raise the centre c by 0.01, which nudges every probability up, and measure the change in the mean log p.</p>
+        <div class="tool-row"><button class="primary" id="nudgeGo">Nudge c +0.01</button><button class="ghost" id="nudgeUndo" hidden>↺ Undo nudge</button></div>
+        <div class="nudge-out" id="nudgeOut" aria-live="polite"></div>
+      </div>
+      <div class="tab-p" id="t-break" role="tabpanel" hidden>
+        <p class="muted">Make the likelihood misbehave.</p>
+        <div class="tool-row">
+          <button class="ghost brk" id="brkUnsure">Unsure model</button>
+          <button class="ghost brk" id="brkZero">One certain mistake</button>
+          <button class="ghost brk" id="brkMany">Many examples</button>
+          <button class="ghost" id="brkUndo" hidden>Undo</button>
+        </div>
+        <p class="live" id="brkOut" aria-live="polite"></p>
+      </div>
+    </div>
+    <div class="editor" id="editor">
+      <div class="bar"><span class="tab">likelihood.py</span><span class="sp"></span><button id="edit">Edit</button><button class="i-btn" data-note="n-code" aria-label="About this code">i</button></div>
+      <div class="i-note" id="n-code" hidden>
+        <span class="t">Reading this code</span>
+        <ul>
+          <li><b>np.clip(…, 0.01, 0.99)</b> keeps every probability strictly between 0 and 1.</li>
+          <li><b>p[:k].prod()</b> multiplies the first k probabilities. <b>:.3e</b> prints in scientific notation, so 1.234e-45 means 1.234 × 10⁻⁴⁵.</li>
+          <li><b>np.log(p[:k]).sum()</b> is the log of the same product, computed as a sum.</li>
+          <li><b>np.exp(ll / N)</b> undoes the log of the mean: the geometric mean probability.</li>
+        </ul>
+      </div>
+      <pre id="code"></pre>
+      <textarea id="area" hidden spellcheck="false" autocapitalize="off" aria-label="Edit the Python code"></textarea>
+    </div>
+    <div class="term">
+      <div class="bar"><span>Terminal</span><span class="sp"></span><button id="runpy">Run in real Python</button><button class="i-btn" data-note="n-py" aria-label="How the real Python works">i</button></div>
+      <div class="i-note" id="n-py" hidden>
+        <span class="t">How "Run in real Python" works</span>
+        <ul>
+          <li><b>Pyodide is Python compiled to WebAssembly</b>, running inside the page with NumPy.</li>
+          <li><b>It runs the exact code in the editor</b> and compares the output with the terminal line by line, underflow included.</li>
+        </ul>
+        <p><b>Checked before publishing too:</b> the build runs this code for the starting values and 30 random slider states.</p>
+      </div>
+      <pre id="term"></pre>
+      <div class="check" id="check">Numbers above are computed live. Press "Run in real Python" to check them yourself.</div>
+    </div>
+    <div class="card">
+      <h3 style="display:flex;justify-content:space-between;align-items:center">Product against log-sum <button class="i-btn" data-note="n-tbl" aria-label="About the table">i</button></h3>
+      <div class="i-note" id="n-tbl" hidden>
+        <span class="t">Why a table?</span>
+        <p>Each row multiplies more examples. The product shrinks by orders of magnitude and finally hits 0, while the log-sum column grows steadily and keeps every row distinguishable.</p>
+      </div>
+      <div class="tblwrap"><table id="tbl"></table></div>
+    </div>
+  </div></div>
+</div>
+
+<h2>5 · See the math: log turns × into <em>+</em></h2>
+<p>The curve is y = log p for p between 0 and 1. Multiplying by q moves the product down the curve, and on the log axis every multiplication is the same-sized step: log(p·q) = log p + log q. Play keeps multiplying by q, 20 times. The product races toward 0, where the curve plunges to −∞, while the log just walks down in equal steps.</p>
+<div class="card slope">
+  <p class="sentence" id="cSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="curve" viewBox="0 0 400 300" role="img" aria-label="The curve log p with the product after each multiplication by q marked on it"></svg>
+  <div class="sliders two" id="sliders2"></div>
+  <div class="vplay-row"><button class="primary vplay" id="cPlay">▶ Play: multiply by q again</button><button class="vstep" data-for="cPlay" data-dir="-1" aria-label="Step back">‹</button><button class="vstep" data-for="cPlay" data-dir="1" aria-label="Step forward">›</button><button class="ghost" id="cReset" aria-label="Reset q and r">↺ Reset</button></div>
+  <div style="margin-top:12px"><button class="i-btn" data-note="n-curve" aria-label="Why ranking is unchanged">i</button> <span class="muted" style="font-size:calc(14px * var(--ts))">Why do logs never change which model is better?</span></div>
+  <div class="i-note" id="n-curve" hidden>
+    <span class="t">The curve only goes up</span>
+    <p>log is strictly increasing: a bigger p always has a bigger log p. So if model A has a larger likelihood than model B, it also has a larger log-likelihood, and the weights that maximise one maximise the other. The log changes the scale, never the winner, and its sums are far easier to differentiate than long products.</p>
+  </div>
+</div>
+
+<h2>6 · Theory, in <em>depth</em></h2>
+<p class="muted">Open any card for the full story. Every number in them is computed from your sliders.</p>
+<div class="th-bar"><button class="ghost xall" data-scope="th53">Expand all</button></div>
+<div class="theory" id="th53">
+<details class="th"><summary><b>Why multiply?</b><span>Independent examples</span></summary>
+<div class="thb">
+<p>If the model gets example 1 right with probability p₁ and example 2 right with p₂, and they do not affect each other, the chance of both is p₁ · p₂. For the whole dataset it is the product of all of them. Maximum likelihood says: choose the weights that make the real labels as probable as possible.</p>
+</div></details>
+<details class="th"><summary><b>How small can a float64 get?</b><span>Underflow</span></summary>
+<div class="thb">
+<p>The smallest normal float64 is about 2.2 × 10⁻³⁰⁸, and with lower precision it can go down to about 4.9 × 10⁻³²⁴. Anything smaller rounds to exactly 0. With your typical p of <span class="mono" id="th-geo"></span>, the product reaches 0 after about <span class="mono" id="th-under"></span> examples, and from then on every model looks equally bad.</p>
+</div></details>
+<details class="th"><summary><b>Logs turn products into sums</b><span>log(ab) = log a + log b</span></summary>
+<div class="thb">
+<p>Because e^a · e^b = e^(a+b), the log of a product is the sum of the logs. So log L = Σ log pᵢ: <span class="mono" id="th-ll"></span>. Sums are also easy to differentiate one term at a time, which is what gradient descent needs.</p>
+</div></details>
+<details class="th"><summary><b>Mean log p and the geometric mean</b><span>A per-example score</span></summary>
+<div class="thb">
+<p>log L grows with N, so divide by N to compare datasets of different sizes: mean log p = <span class="mono" id="th-mean"></span>. e to that power is the geometric mean, the single probability that, used for every example, gives the same likelihood. Minus the mean log p is the <b>negative log-likelihood</b>, the loss of 5.4.</p>
+</div></details>
+<details class="th"><summary><b>Perplexity</b><span>How language models are scored</span></summary>
+<div class="thb">
+<p>For a language model, each "example" is the next token, and pᵢ is the probability it gave to the real next token. Perplexity = e^(−mean log p) = 1 / geometric mean. Here it would be <span class="mono" id="th-ppl"></span>: the model is as unsure as if it were choosing uniformly among that many words. Lower is better, and a perfect model has perplexity 1.</p>
+</div></details>
+<details class="th"><summary><b>log 0 is −∞</b><span>Certain and wrong</span></summary>
+<div class="thb">
+<p>If a model gives the right answer probability 0, the product is 0 and the log is −∞: one example ruins the whole score, however good the rest are. That is why outputs are kept strictly inside (0, 1), with softmax, clipping or label smoothing. "One certain mistake" shows it.</p>
+</div></details>
+</div>
+
+<h2>7 · Step by step, in <em>words</em></h2>
+<ol id="walk" class="walk"></ol>
+
+<h2>8 · The Power BI / SQL <em>bridge</em></h2>
+<p>SQL has no PRODUCT aggregate, so analysts have always used the same trick: take logs, sum, and exponentiate. DAX has PRODUCTX, and it underflows exactly like NumPy.</p>
+<div class="bridge">
+  <pre><span class="c">-- SQL: a product via logs, the classic idiom</span>
+SELECT EXP(SUM(LN(p))) AS likelihood,    <span class="c">-- underflows like Python</span>
+       SUM(LN(p))      AS log_likelihood,
+       AVG(LN(p))      AS mean_log_p      <span class="c">-- here <span id="sqlm"></span></span>
+FROM predictions;</pre>
+  <pre><span class="c">-- DAX</span>
+Log Likelihood = SUMX ( Predictions, LN ( Predictions[p] ) )
+Geo Mean P = EXP ( AVERAGEX ( Predictions, LN ( Predictions[p] ) ) )</pre>
+</div>
+<p class="muted" style="margin-top:10px">The mean log p is <b class="mono" id="bridgez"></b>, the same as the terminal.</p>
+
+<h2>9 · Common <em>mistakes</em></h2>
+<ul class="tight">
+  <li><b>Multiplying probabilities directly</b> in code. Fine for 10 terms, silently 0 for 1,000.</li>
+  <li><b>Comparing log-likelihoods across datasets of different size.</b> Divide by N first.</li>
+  <li><b>Letting a probability reach exactly 0 or 1.</b> log 0 is −∞, and the gradient blows up near it.</li>
+</ul>
+
+<h2>10 · Where this shows up in <em>ML</em></h2>
+<ul class="tight">
+  <li><b>Every classification loss</b> (log loss, cross-entropy) is a mean of −log p.</li>
+  <li><b>Language models</b> are trained to maximise the log-probability of the real next token, and reported by perplexity.</li>
+  <li><b>Naive Bayes and hidden Markov models</b> add log-probabilities instead of multiplying, for exactly this reason.</li>
+</ul>
+
+<h2>11 · Practice <em>problems</em></h2>
+<div id="probs"></div>
+
+<h2>12 · Interview <em>questions</em></h2>
+<details><summary>Why do we maximise the log-likelihood instead of the likelihood?</summary><div class="ans">Three reasons. Numerically, the likelihood is a product of many numbers below 1 and underflows to 0 for realistic dataset sizes, while the sum of logs stays a normal-sized number. Mathematically, log is strictly increasing, so it has the same maximum, and it turns the product into a sum, whose gradient is just the sum of each example's gradient, which suits mini-batch training. And the negative mean log-likelihood is directly the cross-entropy loss, with a clean gradient for softmax outputs.</div></details>
+<details><summary>A language model has perplexity 12 on a test set. What does that mean, and how does it relate to the loss?</summary><div class="ans">Perplexity is e^(average negative log-probability of the true tokens), and that average is the cross-entropy loss. So a perplexity of 12 means a loss of log 12 ≈ 2.48 nats per token: on average the model is as uncertain as if it were picking uniformly among 12 tokens. It is only comparable between models that use the same tokenizer, since a different vocabulary changes what one token means.</div></details>
+
+<h2>13 · <em>Recap</em></h2>
+<ul class="tight">
+  <li>The likelihood multiplies every example's probability of the right answer. It underflows to 0 for realistic N.</li>
+  <li>log(ab) = log a + log b: the log-likelihood is a readable sum with the same winner.</li>
+  <li>Mean log p, its geometric mean and perplexity all describe the same thing per example. Next: −mean log p as the loss, and its gradient.</li>
+</ul>
+
+<nav class="lnav" id="lnav" aria-label="Lesson navigation"></nav>
+</div>
+
+<script src="../roadmap.js"></script>
+<script src="../assets/lab.js"></script>
+<script>
+const { py, show, r1, tok: T } = GA;
+const START = { c: 0.5, sp: 0.4, N: 1500, zero: 0 };
+const S = { ...START };
+const KEYS = Object.keys(START), NMAX = 2000, CHECK = [10, 50, 100, 500, 1000];
+const CA = '#ffc53d', CB = '#70b8ff', CC = '#d19dff', CW = '#edeef0', CR = '#e5484d';
+const d3 = v => show(v, 3), d4 = v => show(v, 4);
+const pf = (v, dg) => (Number.isNaN(v) ? 'nan' : v === Infinity ? 'inf' : v === -Infinity ? '-inf' : py(v, dg));
+function pe(v, dg = 3) {   // Python's f"{v:.3e}"
+  if (v === 0) return (Object.is(v, -0) ? '-' : '') + '0.' + '0'.repeat(dg) + 'e+00';
+  const [m, e] = v.toExponential(dg).split('e'), n = +e;
+  return `${m}e${n < 0 ? '-' : '+'}${String(Math.abs(n)).padStart(2, '0')}`;
+}
+// numpy's 1-D sum: pairwise in blocks of 8, split in half above 128
+const psum = a => { const n = a.length;
+  if (n < 8) { let r = a[0]; for (let i = 1; i < n; i++) r += a[i]; return r; }
+  if (n <= 128) { const r = a.slice(0, 8), m = n - (n % 8); let i = 8; for (; i < m; i += 8) for (let j = 0; j < 8; j++) r[j] += a[i + j]; let res = ((r[0] + r[1]) + (r[2] + r[3])) + ((r[4] + r[5]) + (r[6] + r[7])); for (; i < n; i++) res += a[i]; return res; }
+  let n2 = Math.floor(n / 2); n2 -= n2 % 8; return psum(a.slice(0, n2)) + psum(a.slice(n2)); };
+const prod = a => { let r = a[0]; for (let i = 1; i < a.length; i++) r *= a[i]; return r; };   // numpy multiplies left to right
+const U = (() => { let s = 7; return Array.from({ length: NMAX }, () => { s = s * 48271 % 2147483647; return s / 2147483647; }); })();
+function probs(c = S.c, sp = S.sp, N = S.N, zero = S.zero) {
+  const p = U.slice(0, N).map(u => Math.min(0.99, Math.max(0.01, c + sp * (u - 0.5))));
+  if (zero) p[0] = 0.0;
+  return p;
+}
+function compute() {
+  const p = probs(), lp = p.map(Math.log), N = S.N;
+  const checks = CHECK.filter(k => k <= N).map(k => ({ k, pr: prod(p.slice(0, k)), ls: psum(lp.slice(0, k)) }));
+  const L = prod(p), ll = psum(lp), mean = ll / N;
+  // running values for the pictures (display only)
+  const run = []; let r = 1, s = 0; for (let i = 0; i < N; i++) { r *= p[i]; s += lp[i]; run.push([r, s]); }
+  const under = run.findIndex(x => x[0] === 0);
+  return { p, lp, checks, L, ll, mean, geo: Math.exp(mean), run, under };
+}
+const LAST = 6;
+const kNow = () => (K.live() ? S.step : LAST);
+const STEPK = R => [0, Math.min(10, S.N), Math.min(50, S.N), S.N][Math.min(kNow(), 3)];
+
+// ---------- the picture ----------
+const svg = document.getElementById('viz');
+const f1 = v => v.toFixed(1);
+const pop = (st, i = 0) => (S.fresh === st ? ` class="pop" style="animation-delay:${i * 80}ms"` : '');
+function draw(R) {
+  const H = S.predicting, s = kNow(), F = S.focus, N = S.N;
+  const g = S.ghost && !H && !K.live() && S.ghost.mean !== R.mean ? S.ghost : null;
+  const L0 = 70, L1 = 400, X = (i, a = L0, b = L1) => a + i / N * (b - a);
+  let h = '';
+  // left top: the probabilities of the first examples
+  const nb = Math.min(N, 40), bw = (L1 - L0) / nb;
+  h += `<text class="lab-t" x="${L0 - 10}" y="22">p of the right label, first ${nb}</text>`;
+  for (let i = 0; i < nb; i++) { const v = R.p[i]; h += `<rect${pop(0, i % 8)} x="${f1(L0 + i * bw + 1)}" y="${f1(110 - v * 76)}" width="${f1(bw - 2)}" height="${f1(Math.max(1, v * 76))}" fill="${v === 0 ? CR : CA}" opacity="${s >= 1 && i >= STEPK(R) && s <= 3 ? 0.3 : 0.85}"/>`; }
+  h += `<line class="ax" x1="${L0}" x2="${L1}" y1="110" y2="110"/><text class="tk" x="${L0 - 6}" y="40" text-anchor="end">1</text><text class="tk" x="${L0 - 6}" y="114" text-anchor="end">0</text>`;
+  // left bottom: the running product, on a log10 axis down to the float floor
+  const T0 = 160, B0 = 360, LO = -330, Y = l10 => T0 + (0 - l10) / (0 - LO) * (B0 - T0);
+  h += `<text class="lab-t" x="${L0 - 10}" y="148">running product (log scale)</text><line class="ax" x1="${L0}" x2="${L1}" y1="${B0}" y2="${B0}"/><line class="ax" x1="${L0}" x2="${L0}" y1="${T0}" y2="${B0}"/>`;
+  for (const v of [0, -100, -200, -300]) h += `<text class="tk" x="${L0 - 6}" y="${f1(Y(v) + 5)}" text-anchor="end">1e${v}</text>`;
+  h += `<line x1="${L0}" x2="${L1}" y1="${f1(Y(-308))}" y2="${f1(Y(-308))}" stroke="${CR}" stroke-dasharray="4 4" opacity=".7"/><text class="tk" x="${L0 + 6}" y="${f1(Y(-308) - 6)}" style="fill:#ff9592">float64 floor</text>`;
+  const kk = s === 0 ? 0 : s <= 3 ? STEPK(R) : N;
+  if (kk > 0) {
+    let path = '', ended = false;
+    for (let i = 0; i < kk && !ended; i++) { const v = R.run[i][0]; if (v === 0) { path += `${i ? 'L' : 'M'}${f1(X(i))} ${B0}`; ended = true; } else path += `${i ? 'L' : 'M'}${f1(X(i))} ${f1(Y(Math.log10(v)))}`; }
+    h += `<path${pop(s)} d="${path}" fill="none" stroke="${CA}" stroke-width="2.5"/>`;
+    const last = R.run[kk - 1][0];
+    h += `<text class="elab" x="${f1(Math.min(X(kk - 1) + 8, L1 - 120))}" y="${f1(last === 0 ? B0 - 10 : Math.min(B0 - 10, Y(Math.log10(last)) - 10))}" style="fill:${last === 0 ? '#ff9592' : CA}">${last === 0 ? 'exactly 0' : pe(last)}</text>`;
+    if (R.under >= 0 && R.under < kk) h += `<circle cx="${f1(X(R.under))}" cy="${B0}" r="6" fill="${CR}"/>`;
+  }
+  // right: logs, and the running sum of logs
+  const R0 = 470, R1 = 800;
+  h += `<text class="lab-t" x="${R0 - 10}" y="22">log p, first ${nb}</text>`;
+  if (s >= 4) for (let i = 0; i < nb; i++) { const v = Math.max(-3, R.lp[i]), bw2 = (R1 - R0) / nb; h += `<rect${pop(4, i % 8)} x="${f1(R0 + i * bw2 + 1)}" y="40" width="${f1(bw2 - 2)}" height="${f1(Math.max(1, -v / 3 * 70))}" fill="${R.lp[i] === -Infinity ? CR : CB}" opacity=".85"/>`; }
+  h += `<line class="ax" x1="${R0}" x2="${R1}" y1="40" y2="40"/><text class="tk" x="${R0 - 6}" y="44" text-anchor="end">0</text><text class="tk" x="${R0 - 6}" y="112" text-anchor="end">−3</text>`;
+  const fin = R.run.map(x => x[1]).filter(Number.isFinite), lsMin = Math.min(-1, ...fin, g ? Math.min(...g.run.filter(Number.isFinite)) : 0), YS = v => T0 + v / lsMin * (B0 - T0);
+  h += `<text class="lab-t" x="${R0 - 10}" y="148">running sum of log p</text><line class="ax" x1="${R0}" x2="${R1}" y1="${T0}" y2="${T0}"/><line class="ax" x1="${R0}" x2="${R0}" y1="${T0}" y2="${B0}"/>`;
+  h += `<text class="tk" x="${R0 - 6}" y="${T0 + 5}" text-anchor="end">0</text><text class="tk" x="${R0 - 6}" y="${B0}" text-anchor="end">${show(lsMin, 0)}</text><text class="tk" x="${R1}" y="${B0 + 18}" text-anchor="end">examples: ${N}</text>`;
+  if (g) h += `<path d="${g.run.map((v, i) => `${i ? 'L' : 'M'}${f1(X(i * N / g.run.length, R0, R1))} ${f1(YS(Number.isFinite(v) ? v : lsMin))}`).join('')}" fill="none" stroke="${CC}" stroke-width="1.5" stroke-dasharray="5 5" opacity=".5"/>`;
+  if (s >= 5 && !H) {
+    h += `<path${pop(5)} d="${R.run.map((x, i) => `${i ? 'L' : 'M'}${f1(X(i, R0, R1))} ${f1(YS(Number.isFinite(x[1]) ? x[1] : lsMin))}`).join('')}" fill="none" stroke="${CC}" stroke-width="2.5"/>`;
+    h += `<text class="elab" x="${R1}" y="${f1(Math.min(B0 - 8, YS(Number.isFinite(R.ll) ? R.ll : lsMin) - 12))}" text-anchor="end" style="fill:${CC}">${pf(R.ll, 1)}</text>`;
+    if (F !== null) { const k = CHECK[+F]; if (k <= N) { const v = R.run[k - 1]; h += `<line x1="${f1(X(k, R0, R1))}" x2="${f1(X(k, R0, R1))}" y1="${T0}" y2="${B0}" stroke="${CW}" stroke-dasharray="3 4"/><line x1="${f1(X(k))}" x2="${f1(X(k))}" y1="${T0}" y2="${B0}" stroke="${CW}" stroke-dasharray="3 4"/>`; } }
+  }
+  if (s === 6 && !H) h += `<text${pop(6)} class="tk" x="${R1}" y="${B0 + 38}" text-anchor="end" style="fill:${CW}">÷ ${N}: ${pf(R.mean, 4)} each, typical p ${pf(R.geo, 3)}</text>`;
+  svg.innerHTML = h;
+  document.getElementById('ro1').textContent = K.hide(3) ? '?' : pe(R.L);
+  document.getElementById('ro2').textContent = K.hide(5) ? '?' : pf(R.ll, 3);
+  document.getElementById('ro3').textContent = K.hide(6) ? '?' : pf(R.mean, 4);
+  const gEl = document.getElementById('ro3G'), gt = g ? 'was ' + pf(g.mean, 4) : '';
+  gEl.textContent = gt; gEl.classList.remove('ghost-t'); void gEl.offsetWidth; if (gt) gEl.classList.add('ghost-t');
+  renderMath(R); renderTable(R); renderWalk(R); renderCurve(); renderProblems(); renderTheory(R);
+  for (const sl of sliders) sl.sync();
+}
+
+function renderMath(R) {
+  const q = (st, v) => (K.hide(st) ? '?' : v), first = R.checks[0];
+  document.getElementById('math').innerHTML = `<div class="cap"><span>The math · step ${kNow() + 1} of 7</span><span>log Π p = Σ log p</span></div>` +
+    `<div class="row">${R.checks.map((c, i) => `<span class="tm tap" data-f="${i}" role="button" tabindex="0">first ${c.k}</span>`).join(' · ')}</div>` +
+    `<div class="row">first ${first ? first.k : S.N}: Π p = ${q(1, first ? pe(first.pr) : pe(R.L))}</div>` +
+    `<div class="row">all ${S.N}: Π p = ${q(3, pe(R.L))}${R.L === 0 ? ' (underflow)' : ''}</div>` +
+    `<div class="row">Σ log p = ${q(5, pf(R.ll, 3))}${R.L > 0 ? `, and log of the product = ${q(5, pf(Math.log(R.L), 3))}` : ''}</div>` +
+    `<div class="row res">mean log p = ${q(5, pf(R.ll, 3))} / ${S.N} = <span class="tm hl" id="mathz">${q(6, pf(R.mean, 4))}</span></div>`;
+}
+function sentence(R) {
+  const n = v => `<span class="n">${v}</span>`, N = S.N;
+  if (S.predicting) return `Your turn: ${n(N)} examples with p around ${n(show(S.c, 1))}. What is the <mark>mean log p</mark>?`;
+  if (S.zero && !K.live()) return `One example got probability ${n('0')}: log 0 is ${n('−∞')}, so the whole <mark class="neg">log-likelihood is −∞</mark>, however good the other ${n(N - 1)} are.`;
+  if (K.live()) {
+    const st = S.step;
+    if (st === 0) return `The model's probability for the <mark>right label</mark> on each example, around ${n(show(S.c, 1))}.`;
+    if (st === 1) return `Multiply the first ${n(Math.min(10, N))}: already ${n(pe(R.run[Math.min(10, N) - 1][0]))}.`;
+    if (st === 2) return `The first ${n(Math.min(50, N))}: ${n(pe(R.run[Math.min(50, N) - 1][0]))}. It keeps <mark>shrinking</mark>.`;
+    if (st === 3) return R.L === 0 ? `All ${n(N)}: the product fell below the float64 floor at example ${n(R.under + 1)} and is now <mark class="neg">exactly 0</mark>.` : `All ${n(N)}: ${n(pe(R.L))}. Still above the floor, but barely readable.`;
+    if (st === 4) return `Take <mark>logs</mark> instead: each p becomes a modest negative number.`;
+    if (st === 5) return `Add them: the <mark>log-likelihood</mark> ${n(pf(R.ll, 3))}, a perfectly ordinary number.`;
+  }
+  return `${n(N)} examples: the product is ${n(pe(R.L))}${R.L === 0 ? ' (underflow)' : ''}, but the logs add up to ${n(pf(R.ll, 2))}, or ${n(pf(R.mean, 4))} per example: a <mark>typical p</mark> of ${n(pf(R.geo, 3))}.`;
+}
+const STEPS = [
+  ['The probabilities', 'p of the correct label, one per example.', R => [[`typical p ${show(S.c, 1)}`, 'pos']]],
+  ['Multiply 10', 'The likelihood of the first 10 examples.', R => [[`Π ${pe(R.run[Math.min(10, S.N) - 1][0])}`, 'pos']]],
+  ['Multiply 50', 'Each factor below 1 shrinks the product further.', R => [[`Π ${pe(R.run[Math.min(50, S.N) - 1][0])}`, 'pos']]],
+  ['Multiply all', () => `All ${S.N} examples. Below about 5 × 10⁻³²⁴ a float64 is exactly 0.`, R => [[`Π ${pe(R.L)}`, R.L === 0 ? 'neg' : 'pos']]],
+  ['Take logs', 'log p for each example: negative, but of a normal size.', R => [[`log p₁ ${pf(R.lp[0], 3)}`, 'blue']]],
+  ['Add the logs', 'Σ log p = log of the product, without ever forming the product.', R => [[`Σ log p ${pf(R.ll, 3)}`, 'big']]],
+  ['Per example', 'Divide by N for the mean log p. e to it is the typical probability.', R => [[`mean ${pf(R.mean, 4)}`, 'big'], [`geo mean ${pf(R.geo, 4)}`, '']]],
+];
+
+// ---------- code + terminal ----------
+const num = (v, dg = 1) => T(v < 0 ? 'nu neg' : 'nu', v.toFixed(dg));
+function codeLines() {
+  return [
+    [T('k', 'import'), T('', ' numpy '), T('k', 'as'), T('', ' np')],
+    [],
+    [T('', 'c, spread, N = '), num(S.c), T('', ', '), num(S.sp, 2), T('', ', '), T('nu', String(S.N))],
+    [T('', 'seed, u = '), T('nu', '7'), T('', ', []'), T('c', '  # the same random numbers as the page')],
+    [T('k', 'for'), T('', ' _ '), T('k', 'in'), T('f', ' range'), T('', '(N):')],
+    [T('', '    seed = seed * '), T('nu', '48271'), T('', ' % '), T('nu', '2147483647')],
+    [T('', '    u.append(seed / '), T('nu', '2147483647'), T('', ')')],
+    [T('', 'p = np.clip(c + spread * (np.array(u) - '), T('nu', '0.5'), T('', '), '), T('nu', '0.01'), T('', ', '), T('nu', '0.99'), T('', ')'), T('c', '  # p of the right label')],
+    S.zero ? [T('', 'p['), T('nu', '0'), T('', '] = '), T('nu', '0.0'), T('c', '  # one certain mistake')] : [T('c', '# p[0] = 0.0 would be one certain mistake')],
+    [],
+    [T('k', 'for'), T('', ' k '), T('k', 'in'), T('', ' ['), T('nu', CHECK.join(', ')), T('', ']:')],
+    [T('', '    '), T('k', 'if'), T('', ' k <= N:')],
+    [T('', '        '), T('f', 'print'), T('', '('), T('s', 'f"first {k:4d}: product {p[:k].prod():.3e}  log sum {np.log(p[:k]).sum():9.3f}"'), T('', ')')],
+    [T('', 'L, ll = p.prod(), np.log(p).sum()')],
+    [T('f', 'print'), T('', '('), T('s', 'f"all   {N:4d}: product {L:.3e}  log sum {ll:9.3f}"'), T('', ')')],
+    [T('f', 'print'), T('', '('), T('s', 'f"mean log p   {ll / N:.4f}"'), T('', ')')],
+    [T('f', 'print'), T('', '('), T('s', 'f"geo mean p   {np.exp(ll / N):.4f}"'), T('', ')')],
+  ];
+}
+const p9 = v => { const t = pf(v, 3); return t.padStart(9); };
+function output(R) {
+  return [...R.checks.map(c => `first ${String(c.k).padStart(4)}: product ${pe(c.pr)}  log sum ${p9(c.ls)}`),
+    `all   ${String(S.N).padStart(4)}: product ${pe(R.L)}  log sum ${p9(R.ll)}`, `mean log p   ${pf(R.mean, 4)}`, `geo mean p   ${pf(R.geo, 4)}`];
+}
+
+function renderTable(R) {
+  const F = S.focus, q = (st, v) => (K.hide(st) ? '?' : v);
+  document.getElementById('tbl').innerHTML = `<tr><th>examples</th><th>product</th><th>Σ log p</th></tr>` +
+    R.checks.map((c, i) => `<tr data-f="${i}"${F === String(i) ? ' class="focus"' : ''} style="cursor:pointer"><td>first ${c.k}</td><td style="color:${c.pr === 0 ? '#ff9592' : 'inherit'}">${q(3, pe(c.pr))}</td><td>${q(5, pf(c.ls, 3))}</td></tr>`).join('') +
+    `<tr><td>all ${S.N}</td><td>${q(3, pe(R.L))}</td><td>${q(5, pf(R.ll, 3))}</td></tr><tr><td>mean log p</td><td></td><td id="tblz">${q(6, pf(R.mean, 4))}</td></tr>`;
+  document.getElementById('sqlm').textContent = pf(R.mean, 4);
+  document.getElementById('bridgez').textContent = K.hide(6) ? '?' : pf(R.mean, 4);
+}
+function renderWalk(R) {
+  const el = document.getElementById('walk');
+  if (S.predicting) { el.innerHTML = '<li class="muted">Hidden while you predict. Press Reveal in the lab.</li>'; return; }
+  el.innerHTML = R.checks.map(c => `<li>First ${c.k}: product <span class="mono">${pe(c.pr)}</span>, log sum <span class="mono">${pf(c.ls, 3)}</span>.</li>`).join('') +
+    `<li>All ${S.N}: product <span class="mono">${pe(R.L)}</span>${R.L === 0 ? ` (it hit 0 at example ${R.under + 1})` : ''}, log sum <span class="mono">${pf(R.ll, 3)}</span>.</li>` +
+    `<li>Per example: <span class="mono">${pf(R.mean, 4)}</span>, so the geometric mean probability is <span class="mono">${pf(R.geo, 4)}</span>.</li>`;
+}
+
+// ---------- section 5: the log curve ----------
+const Q0 = { q: 0.6, r: 0.5 };
+const S3 = { ...Q0, k: 20 };
+const cv = document.getElementById('curve');
+function renderCurve() {
+  const L = 50, Rr = 380, T0 = 20, B0 = 260, LO = -6, PX = p => L + p * (Rr - L), PY = y => T0 + (0 - Math.max(LO, y)) / (0 - LO) * (B0 - T0);
+  let h = `<line class="ax" x1="${L}" x2="${Rr}" y1="${T0}" y2="${T0}"/><line class="ax" x1="${L}" x2="${L}" y1="${T0}" y2="${B0}"/>`;
+  for (const y of [0, -2, -4, -6]) h += `<text class="tk" x="${L - 6}" y="${f1(PY(y) + 5)}" text-anchor="end">${y ? '−' + -y : 0}</text>`;
+  for (const p of [0, 0.5, 1]) h += `<text class="tk" x="${f1(PX(p))}" y="${B0 + 18}" text-anchor="middle">${p}</text>`;
+  h += `<text class="tk" x="${Rr}" y="${B0 + 34}" text-anchor="end">p</text><text class="tk" x="${L + 6}" y="${B0 - 6}">log p</text>`;
+  let path = ''; for (let i = 1; i <= 100; i++) { const p = i / 100; path += `${i > 1 ? 'L' : 'M'}${f1(PX(p))} ${f1(PY(Math.log(p)))}`; }
+  h += `<path d="${path}" fill="none" stroke="${CW}" stroke-width="2" opacity=".6"/>`;
+  let p = 1; for (let k = 0; k <= S3.k; k++) { const on = k === S3.k; h += `<circle cx="${f1(PX(p))}" cy="${f1(PY(Math.log(p)))}" r="${on ? 7 : 3.5}" fill="${on ? CA : CC}" opacity="${on ? 1 : 0.7}"/>`; if (on) h += `<line x1="${f1(PX(p))}" x2="${L}" y1="${f1(PY(Math.log(p)))}" y2="${f1(PY(Math.log(p)))}" stroke="${CA}" stroke-dasharray="3 4" opacity=".6"/>`; p *= S3.q; }
+  const a = S3.q, b = S3.r;   // log(q·r) = log q + log r
+  h += `<circle cx="${f1(PX(a * b))}" cy="${f1(PY(Math.log(a * b)))}" r="6" fill="none" stroke="${CB}" stroke-width="2.5"/><text class="tk" x="${f1(PX(a * b) + 10)}" y="${f1(PY(Math.log(a * b)) + 16)}" style="fill:${CB}">q·r</text>`;
+  cv.innerHTML = h;
+  const pk = Math.pow(S3.q, S3.k), n = v => `<span class="n">${v}</span>`;
+  document.getElementById('cSentence').innerHTML = `q^${S3.k} = ${n(pe(pk))}, but log of it is just ${n(S3.k)} × ${n(show(Math.log(S3.q), 3))} = ${n(show(S3.k * Math.log(S3.q), 3))}. And log(q·r) = ${n(show(Math.log(S3.q), 3))} + ${n(show(Math.log(S3.r), 3))} = ${n(show(Math.log(S3.q * S3.r), 3))}: <mark>× became +</mark>.`;
+}
+GA.stepper('cPlay', { ms: 5000, steps: 20, frame: t => { S3.k = Math.round(t * 20); renderCurve(); }, end: () => {}, note: () => {
+  const pk = Math.pow(S3.q, S3.k);
+  return { title: `q multiplied ${S3.k} times`, rows: [['times multiplied', S3.k, 0], ['product (log10)', S3.k * Math.log10(S3.q), 3], ['log of product', S3.k * Math.log(S3.q), 3, 'mse']],
+    text: `Each step adds log q = ${show(Math.log(S3.q), 3)} to the log, the same amount every time.` };
+} });
+document.getElementById('cReset').addEventListener('click', () => { Object.assign(S3, Q0, { k: 20 }); renderCurve(); for (const sl of sliders) sl.sync(); });
+
+// ---------- practice ----------
+function renderProblems() {
+  const probs = document.getElementById('probs');
+  if (probs.dataset.built) return;
+  probs.dataset.built = '1';
+  probs.innerHTML = `
+  <div class="prob"><div class="tag">By hand</div>
+    <p>Three examples get p = 0.8, 0.5 and 0.25. Give the likelihood, the log-likelihood (log 0.8 ≈ −0.223, log 0.5 ≈ −0.693, log 0.25 ≈ −1.386) and the mean log p.</p>
+    <details><summary>Answer</summary><div class="ans">L = 0.8 × 0.5 × 0.25 = 0.1. log L = −0.223 − 0.693 − 1.386 = −2.302, which is log 0.1. Mean log p = −0.767, a geometric mean of e^−0.767 ≈ 0.464.</div></details></div>
+  <div class="prob"><div class="tag">Slider challenge</div>
+    <p>With spread 0, find the smallest c whose product of 2,000 examples does not underflow to 0. Predict it from the float64 floor first.</p>
+    <details><summary>Answer</summary><div class="ans">You need c²⁰⁰⁰ above about 5 × 10⁻³²⁴, so 2000 · log₁₀ c &gt; −323, log₁₀ c &gt; −0.16, c &gt; 0.69. On the 0.1 grid that means c = 0.7.</div></details></div>
+  <div class="prob"><div class="tag">Read the picture</div>
+    <p>On the left the running product's line is fairly straight on the log axis, then drops to 0. Why straight, and why the drop?</p>
+    <details><summary>Answer</summary><div class="ans">On a log axis, each multiplication by roughly the same p moves down by the same amount, log₁₀ p, so the line is straight. The drop is underflow: once the true product is below what a float64 can hold, it is stored as 0, and the log of 0 cannot be drawn.</div></details></div>
+  <div class="prob"><div class="tag">Code reading</div>
+    <p>What do these print?</p>
+    <pre>p = np.full(1000, 0.4)
+print(p.prod())
+print(np.log(p).sum())</pre>
+    <details><summary>Answer</summary><div class="ans"><code>0.0</code> (0.4¹⁰⁰⁰ ≈ 10⁻³⁹⁸ underflows), then about <code>-916.29</code>, which is 1000 × log 0.4. The log keeps the information the product lost.</div></details></div>
+  <div class="prob"><div class="tag">ML</div>
+    <p>Model A has mean log p −0.35 on 10,000 examples. Model B has log-likelihood −2,800 on 8,000 examples. Which fits better per example?</p>
+    <details><summary>Answer</summary><div class="ans">B's mean log p is −2,800 / 8,000 = −0.35, exactly the same as A's. Comparing the raw sums (−3,500 against −2,800) would wrongly favour B just for having fewer examples.</div></details></div>
+  <div class="prob"><div class="tag">GenAI</div>
+    <p>A language model gives the real next token an average log-probability of −2.0 nats on a test text. What is its perplexity, and what would halving the loss do to it?</p>
+    <details><summary>Answer</summary><div class="ans">Perplexity = e^2.0 ≈ 7.4. Halving the loss to 1.0 gives e^1 ≈ 2.7: much less uncertain, as if choosing among fewer than 3 tokens instead of about 7.</div></details></div>`;
+}
+
+function renderTheory(R) {
+  const set = (id, v) => { document.getElementById(id).textContent = v; };
+  set('th-geo', pf(R.geo, 3)); set('th-under', R.geo > 0 && R.geo < 1 ? String(Math.ceil(-744.4 / Math.log(R.geo))) : 'never');
+  set('th-ll', `${pf(R.ll, 3)} over ${S.N} examples`); set('th-mean', pf(R.mean, 4)); set('th-ppl', R.geo > 0 ? show(1 / R.geo, 2) : '∞');
+}
+
+// ---------- sliders + kit ----------
+const sliders = [];
+const box1 = document.getElementById('sliders'), box2 = document.getElementById('sliders2');
+const mk = (box, id, label, lo, hi, step, k) => sliders.push(GA.slider({ box, id, label, min: lo, max: hi, step, get: () => S[k], set: v => { S[k] = v; K.changed(); }, before: () => K.markGhost() }));
+const K = GA.labKit({
+  S, id: '5.3', file: 'likelihood.py', nsteps: 7, compute, draw, sentence, steps: STEPS, stepMs: 1500,
+  summary: R => [[`product ${pe(R.L)}`, R.L === 0 ? 'neg' : ''], [`Σ log p ${pf(R.ll, 2)}`, 'big'], [`mean ${pf(R.mean, 4)}`, 'big']],
+  codeLines, codeHL: { 0: [2, 7], 1: [10, 11, 12], 2: [10, 11, 12], 3: [13, 14], 4: [13], 5: [13, 14], 6: [15, 16] },
+  focusHL: () => [12],
+  output, shown: [0, 1, 2, 99, 99, 99, 99],
+  reset: () => { Object.assign(S, START); },
+  atStart: () => KEYS.every(k => S[k] === START[k]),
+  ghost: () => { const R = compute(); const st = Math.max(1, Math.floor(R.run.length / 200)); return { mean: R.mean, run: R.run.filter((_, i) => i % st === 0).map(x => x[1]) }; },
+  snap: () => Object.fromEntries(KEYS.map(k => [k, S[k]])), restore: s => { for (const k of KEYS) S[k] = s[k]; },
+  score: () => [compute().mean, 2, 'mean log p', 'It is close to log c, a bit lower because log bends down.'],
+  tol: [0.005, 0.03, 0.1], focusKey: f => f,
+  compare(out) {
+    const L = out.trim().split('\n'), v = L[L.length - 2].trim().split(/\s+/).pop(), bad = [];
+    for (const [k, id] of Object.entries({ formula: 'mathz', table: 'tblz', bridge: 'bridgez', 'read-out': 'ro3' })) { const t = document.getElementById(id).textContent.replace('−', '-'); if (t !== '?' && t !== v) bad.push(`${k} shows ${t}, Python says ${v}`); }
+    return bad;
+  },
+});
+mk(box1, 's-c', 'typical p, c', 0.1, 0.9, 0.1, 'c');
+mk(box1, 's-sp', 'spread', 0, 0.8, 0.05, 'sp');
+mk(box1, 's-N', 'examples N', 10, 2000, 10, 'N');
+for (const [id, label, k] of [['s-q-2', 'q', 'q'], ['s-r-2', 'r', 'r']])
+  sliders.push(GA.slider({ box: box2, id, label, min: 0.05, max: 0.95, step: 0.05, get: () => S3[k], set: v => { S3[k] = v; renderCurve(); } }));
+K.nudge(() => {
+  const R = compute(), p2 = probs(S.c + 0.01), m2 = psum(p2.map(Math.log)) / S.N, ratio = (m2 - R.mean) / 0.01;
+  return `<div class="nrow"><span>mean log p now</span><b>${pf(R.mean, 4)}</b></div>
+    <div class="nrow"><span>with c + 0.01</span><b>${pf(m2, 4)}</b></div>
+    <div class="nrow hl"><span>change ÷ 0.01</span><b>${Number.isFinite(ratio) ? show(ratio, 3) : 'n/a'}</b></div>
+    <p>The <b>derivative</b> of log p is 1/p, so raising every p by a little helps by about the average of 1/p: ${show(psum(R.p.filter(v => v > 0.01 && v < 0.99).map(v => 1 / v)) / Math.max(1, R.p.filter(v => v > 0.01 && v < 0.99).length), 3)} (examples stuck at the clip limits do not move). Small probabilities have big 1/p, so the log rewards fixing the worst examples most.</p>`;
+});
+K.breakIt('brkUnsure', () => { S.c = 0.2; S.sp = 0.1; }, (A, B) =>
+  `<b>c = 0.2.</b> Every factor is around 0.2, so the product loses about 0.7 orders of magnitude per example and hits 0 at example ${B.under + 1}. The log-likelihood is still a plain number: ${pf(B.ll, 2)}.`);
+K.breakIt('brkZero', () => { S.zero = 1; }, (A, B) =>
+  `<b>p₁ = 0.</b> The product is 0 at once and log 0 = −∞, so the log-likelihood is ${pf(B.ll, 1)} and the mean is ${pf(B.mean, 1)}. NumPy also prints a divide-by-zero warning. One confident mistake outweighs everything, which is why models must never output exactly 0.`);
+K.breakIt('brkMany', () => { S.N = 2000; }, (A, B) =>
+  `<b>N = 2,000.</b> ${B.L === 0 ? `The product underflowed to 0 at example ${B.under + 1}.` : `The product is ${pe(B.L)}, just above the floor.`} The log-likelihood is ${pf(B.ll, 2)}, and per example ${pf(B.mean, 4)}, about the same as with fewer examples.`);
+K.start();
+</script>
+</body>
+</html>
