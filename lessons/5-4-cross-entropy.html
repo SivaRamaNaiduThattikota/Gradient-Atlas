@@ -1,0 +1,521 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>5.4 Cross-entropy · Gradient Atlas</title>
+<meta name="description" content="The loss for classification is minus the log of the probability of the right class. It spikes when a confident prediction is wrong, and its gradient is simply p minus y.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <a class="brand" href="../index.html">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 5 Q13 34 24 5" fill="none" stroke="#ffc53d" stroke-width="2.2" stroke-linecap="round"/><circle cx="13" cy="15.6" r="3.4" fill="#edeef0"/></svg>
+    Gradient <em>Atlas</em>
+  </a>
+  <a class="crumb" href="../index.html#map">All lessons ›</a>
+</header>
+
+<section class="hero">
+  <div class="kicker">Part 5 · Probability for classification</div>
+  <h1>Cross-<em>entropy</em></h1>
+  <p class="lede">5.3 ended with the score to minimise: minus the mean log-probability of the right answers. For one example that is −log p_true, the cross-entropy loss. It is close to 0 when the model is confidently right, and it shoots up without limit as a confident prediction turns wrong. Combined with softmax, its gradient is the neatest formula in deep learning: p − y, what the model said minus what it should have said.</p>
+  <div class="meta">
+    <div><b>Time</b><span>25 min</span></div>
+    <div><b>Level</b><span>After 5.3</span></div>
+    <div class="wide"><b>You will be able to</b><span>compute cross-entropy from logits, read the gradient p − y, and explain why squared error trains classifiers badly</span></div>
+  </div>
+</section>
+
+<h2>1 · <em>Definition</em></h2>
+<div class="card defn">
+  <p>For one example with true class t and predicted probabilities p = softmax(z), the <b>cross-entropy loss</b> is ℓ = −log p_t. Written with the <b>one-hot</b> label y (1 for the true class, 0 for the rest), it is ℓ = −Σ yᵢ log pᵢ, the same thing. A batch's loss is the mean over its examples.</p>
+  <p>Its gradient with respect to the logits is <b>∂ℓ/∂z = p − y</b>: push the true class's score up by 1 − p_t, and push every other score down by its own probability.</p>
+  <p class="muted"><code>ℓ = −log p_t      ∂ℓ/∂zᵢ = pᵢ − yᵢ</code></p>
+</div>
+
+<h2>2 · Prerequisite <em>check</em></h2>
+<details><summary>From 5.3: what is −log 1, −log 0.5 and −log 0.01?</summary><div class="ans">0, about 0.693 and about 4.6. The loss is 0 for a perfect answer, and it grows quickly as the probability of the right answer falls.</div></details>
+<details><summary>From 5.2: scores (0, 0, 0) for three classes. What is p?</summary><div class="ans">1/3 each. The loss is then −log(1/3) = log 3 ≈ 1.0986, the loss of pure guessing with three classes.</div></details>
+
+<h2>3 · Every <em>symbol</em>, from scratch</h2>
+<div class="symbols">
+  <div class="sym"><div class="glyph">y</div><div><h3>One-hot label</h3><div class="say">say "one hot"</div><p class="muted" style="margin:4px 0 0">A vector with 1 at the true class and 0 elsewhere: (1, 0, 0) means cat.</p><div class="bi">a dummy-coded column</div></div></div>
+  <div class="sym"><div class="glyph">p_t</div><div><h3>Right-class probability</h3><div class="say">say "p of the true class"</div><p class="muted" style="margin:4px 0 0">What the model gave to the right answer. The only p the loss looks at.</p><div class="bi">the lookup for the real label</div></div></div>
+  <div class="sym"><div class="glyph">ℓ</div><div><h3>Cross-entropy</h3><div class="say">say "loss" or "log loss"</div><p class="muted" style="margin:4px 0 0">−log p_t. Also called negative log-likelihood or log loss.</p><div class="bi">−LN of the lookup</div></div></div>
+  <div class="sym"><div class="glyph">p − y</div><div><h3>The gradient</h3><div class="say">say "p minus y"</div><p class="muted" style="margin:4px 0 0">How much each score should move, with the sign reversed.</p><div class="bi">forecast minus actual</div></div></div>
+  <div class="sym"><div class="glyph">J</div><div><h3>Softmax Jacobian</h3><div class="say">say "the Jacobian"</div><p class="muted" style="margin:4px 0 0">How every p moves when one z moves: diag(p) − p pᵀ.</p><div class="bi">a sensitivity table</div></div></div>
+  <div class="sym"><div class="glyph">nats</div><div><h3>Units</h3><div class="say">say "nats"</div><p class="muted" style="margin:4px 0 0">Natural-log units. With log₂ the same loss is in bits.</p><div class="bi">a unit of surprise</div></div></div>
+</div>
+
+<h2>4 · The <em>lab</em></h2>
+<p class="muted">An image classifier scores three classes: cat, dog and fox. Pick the true class, then set the scores. Left: the loss for every possible p_true, cross-entropy against squared error, with your example marked. Right: p against the one-hot label, and the gradient each loss sends back to the scores. Press › to build it one step at a time.</p>
+
+<div class="lab lab2">
+  <div class="left card">
+    <p class="sentence" id="sentence" aria-live="polite"></p>
+    <div class="stage"><svg class="plot plane viz big" id="viz" style="--voff:470px;--vasp:2.05" viewBox="0 0 820 400" role="img" aria-label="The cross-entropy loss curve against p of the true class, next to the probabilities, the one-hot label and the gradients"></svg></div>
+    <div class="fpick" id="fpick" role="group" aria-label="The true class"></div>
+    <div class="lossro mini">
+      <div class="mae"><span>p_true</span><b id="ro1"></b></div>
+      <div class="mae"><span>gradient on z_true</span><b id="ro2"></b></div>
+      <div class="mse"><span>loss</span><b id="ro3"></b><i id="ro3G"></i></div>
+    </div>
+    <div class="ctrl" style="margin-top:12px">
+      <button class="primary" id="play">Play</button>
+      <button id="prev" aria-label="Previous step">‹</button>
+      <button id="next" aria-label="Next step">›</button>
+      <button id="reset" class="ghost" aria-label="Reset to the starting values">↺ Reset</button>
+      <div class="dots" id="dots"></div>
+    </div>
+    <div class="sliders three" id="sliders" style="margin-top:12px"></div>
+  </div>
+
+  <div class="right"><div class="rin">
+    <div class="math" id="math" aria-label="Softmax, the loss and the gradient with the current numbers"></div>
+    <div class="stepcard" id="stepCard" aria-live="polite"><div class="sc-h" id="stepHead"></div><div class="sc-b" id="stepBody"></div></div>
+    <details class="allsteps" id="allSteps"><summary>All 7 steps</summary><ol class="steps" id="steps" aria-label="Every step and what it gives"></ol></details>
+    <div class="tools">
+      <div class="tabs" role="tablist">
+        <button role="tab" class="tab-b" data-tab="t-pred" aria-selected="true">Predict</button>
+        <button role="tab" class="tab-b" data-tab="t-nudge" aria-selected="false">Nudge</button>
+        <button role="tab" class="tab-b" data-tab="t-break" aria-selected="false">Break it</button>
+        <button class="i-btn" data-note="n-tools" aria-label="What these tools are for">i</button>
+      </div>
+      <div class="i-note" id="n-tools" hidden>
+        <span class="t">How to use the lab</span>
+        <ul>
+          <li><b>Predict, then reveal:</b> press "Hide the loss and guess", estimate −log p_true from the scores, then press Reveal.</li>
+          <li><b>Tap to follow:</b> tap a class in the math or the table to light up its bar, its gradient and its code.</li>
+          <li><b>Nudge:</b> add 0.1 to the true class's score and see the loss fall by about 0.1 × (1 − p_true).</li>
+          <li><b>Break it:</b> "Confident and wrong", "Nearly perfect" and "All equal" show the loss at its extremes. Undo restores your values.</li>
+          <li><b>Ghost trail:</b> while you slide, the old point stays on the curve, and "was …" shows the old loss.</li>
+        </ul>
+      </div>
+      <div class="tab-p" id="t-pred" role="tabpanel">
+        <p class="muted">Set the scores and the true class, then hide the loss and estimate it.</p>
+        <div class="tool-row" id="predIdle"><button class="ghost" id="predStart">Hide the loss and guess</button></div>
+        <div class="tool-row" id="predAsk" hidden>
+          <label for="guess" class="muted">loss</label>
+          <input class="numin wide" id="guess" type="number" step="0.01" placeholder="0.00">
+          <button class="primary" id="predReveal">Reveal</button>
+        </div>
+        <p class="live" id="predOut" aria-live="polite"></p>
+      </div>
+      <div class="tab-p" id="t-nudge" role="tabpanel" hidden>
+        <p class="muted">Add 0.1 to the score of the true class and measure the change in the loss.</p>
+        <div class="tool-row"><button class="primary" id="nudgeGo">Nudge z_true +0.1</button><button class="ghost" id="nudgeUndo" hidden>↺ Undo nudge</button></div>
+        <div class="nudge-out" id="nudgeOut" aria-live="polite"></div>
+      </div>
+      <div class="tab-p" id="t-break" role="tabpanel" hidden>
+        <p class="muted">Put the prediction at an extreme.</p>
+        <div class="tool-row">
+          <button class="ghost brk" id="brkWrong">Confident and wrong</button>
+          <button class="ghost brk" id="brkRight">Nearly perfect</button>
+          <button class="ghost brk" id="brkEqual">All equal</button>
+          <button class="ghost" id="brkUndo" hidden>Undo</button>
+        </div>
+        <p class="live" id="brkOut" aria-live="polite"></p>
+      </div>
+    </div>
+    <div class="editor" id="editor">
+      <div class="bar"><span class="tab">cross_entropy.py</span><span class="sp"></span><button id="edit">Edit</button><button class="i-btn" data-note="n-code" aria-label="About this code">i</button></div>
+      <div class="i-note" id="n-code" hidden>
+        <span class="t">Reading this code</span>
+        <ul>
+          <li><b>np.eye(3)[y]</b> takes row y of the 3 × 3 identity: the one-hot label.</li>
+          <li><b>-np.log(p[y])</b> is the loss: only the true class's probability counts.</li>
+          <li><b>p - y1</b> is the gradient of that loss with respect to the scores z, already simplified through softmax.</li>
+          <li><b>J</b> says how each p moves when each z moves. Multiplying it by squared error's gradient in p gives squared error's gradient in z, for comparison.</li>
+        </ul>
+      </div>
+      <pre id="code"></pre>
+      <textarea id="area" hidden spellcheck="false" autocapitalize="off" aria-label="Edit the Python code"></textarea>
+    </div>
+    <div class="term">
+      <div class="bar"><span>Terminal</span><span class="sp"></span><button id="runpy">Run in real Python</button><button class="i-btn" data-note="n-py" aria-label="How the real Python works">i</button></div>
+      <div class="i-note" id="n-py" hidden>
+        <span class="t">How "Run in real Python" works</span>
+        <ul>
+          <li><b>Pyodide is Python compiled to WebAssembly</b>, running inside the page with NumPy.</li>
+          <li><b>It runs the exact code in the editor</b> and compares the output with the terminal line by line.</li>
+        </ul>
+        <p><b>Checked before publishing too:</b> the build runs this code for the starting values and 30 random slider states.</p>
+      </div>
+      <pre id="term"></pre>
+      <div class="check" id="check">Numbers above are computed live. Press "Run in real Python" to check them yourself.</div>
+    </div>
+    <div class="card">
+      <h3 style="display:flex;justify-content:space-between;align-items:center">Per class <button class="i-btn" data-note="n-tbl" aria-label="About the table">i</button></h3>
+      <div class="i-note" id="n-tbl" hidden>
+        <span class="t">Why a table?</span>
+        <p>One row per class: its score, its probability, the label, and the gradient from each loss. The p − y column always adds up to 0: what the true class gains, the others give up.</p>
+      </div>
+      <div class="tblwrap"><table id="tbl"></table></div>
+    </div>
+  </div></div>
+</div>
+
+<h2>5 · See the math: learning from a confident <em>mistake</em></h2>
+<p>Start with the model sure of the wrong answer: the true class has a low score. Train just that one score by gradient descent, once with cross-entropy and once with squared error, at the same learning rate. Cross-entropy pushes hardest exactly when the model is most wrong and recovers in a few steps. Squared error's gradient is almost 0 there, because softmax is flat, so it crawls. Play runs 30 steps.</p>
+<div class="card slope">
+  <p class="sentence" id="tSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="race" viewBox="0 0 400 300" role="img" aria-label="p of the true class over 30 training steps, with cross-entropy and with squared error"></svg>
+  <div class="sliders two" id="sliders2"></div>
+  <div class="vplay-row"><button class="primary vplay" id="tPlay">▶ Play: 30 training steps</button><button class="vstep" data-for="tPlay" data-dir="-1" aria-label="Step back">‹</button><button class="vstep" data-for="tPlay" data-dir="1" aria-label="Step forward">›</button><button class="ghost" id="tReset" aria-label="Reset the race">↺ Reset</button></div>
+  <div style="margin-top:12px"><button class="i-btn" data-note="n-race" aria-label="Why squared error stalls">i</button> <span class="muted" style="font-size:calc(14px * var(--ts))">Why does squared error stall?</span></div>
+  <div class="i-note" id="n-race" hidden>
+    <span class="t">Two flat things multiplied</span>
+    <p>Squared error's gradient on the score is (its slope in p) × (how fast p moves with z). When p_true is near 0, softmax barely moves: ∂p/∂z = p(1 − p) is almost 0, so the product is tiny however wrong the answer is. Cross-entropy's −log p has slope −1/p, which grows exactly as fast as softmax flattens, and the two cancel into p − y. That cancellation is the whole reason softmax and cross-entropy are used together.</p>
+  </div>
+</div>
+
+<h2>6 · Theory, in <em>depth</em></h2>
+<p class="muted">Open any card for the full story. Every number in them is computed from your sliders.</p>
+<div class="th-bar"><button class="ghost xall" data-scope="th54">Expand all</button></div>
+<div class="theory" id="th54">
+<details class="th"><summary><b>Only the true class counts</b><span>−Σ y log p = −log p_t</span></summary>
+<div class="thb">
+<p>With a one-hot y, every term but one is multiplied by 0. The loss looks only at how much probability went to the right answer, now <span class="mono" id="th-pt"></span>. The other classes matter only through softmax: giving them more leaves less for the true one.</p>
+</div></details>
+<details class="th"><summary><b>Why it spikes</b><span>−log p → ∞ as p → 0</span></summary>
+<div class="thb">
+<p>Halving p_true always adds the same log 2 ≈ 0.693 to the loss. From 0.01 to 0.005, 0.0025 and so on, the loss climbs forever. A model that is 99.9% sure of the wrong class pays about 6.9, and one that says exactly 0 pays infinity. Here: <span class="mono" id="th-loss"></span>.</p>
+</div></details>
+<details class="th"><summary><b>Deriving p − y</b><span>Two slopes cancel</span></summary>
+<div class="thb">
+<p>∂ℓ/∂p_t = −1/p_t. Softmax gives ∂p_t/∂z_t = p_t(1 − p_t) and ∂p_t/∂zᵢ = −p_t pᵢ for i ≠ t. Multiply: ∂ℓ/∂z_t = −(1 − p_t) = p_t − 1, and ∂ℓ/∂zᵢ = pᵢ. Both are pᵢ − yᵢ. Now: <span class="mono" id="th-grad"></span>.</p>
+</div></details>
+<details class="th"><summary><b>Why not squared error?</b><span>Vanishing gradients</span></summary>
+<div class="thb">
+<p>Squared error Σ(pᵢ − yᵢ)² is bounded (at most 2), so a confident mistake is never punished hard, and its gradient on z passes through the flat parts of softmax. On the true class it is now <span class="mono" id="th-mse"></span>, against cross-entropy's <span class="mono" id="th-ce"></span>. Section 5 shows what that does to training.</p>
+</div></details>
+<details class="th"><summary><b>Entropy, cross-entropy, KL</b><span>The information view</span></summary>
+<div class="thb">
+<p>The <b>entropy</b> of a distribution, −Σ y log y, is the average surprise of its outcomes. <b>Cross-entropy</b> −Σ y log p is the average surprise when you expect p but outcomes come from y. Their difference is the <b>KL divergence</b>, which is 0 only when p = y. With one-hot y the entropy is 0, so minimising cross-entropy is minimising KL: making p match the labels.</p>
+</div></details>
+<details class="th"><summary><b>In practice: from logits</b><span>log-softmax and label smoothing</span></summary>
+<div class="thb">
+<p>Libraries compute ℓ = log Σ e^zᵢ − z_t straight from the logits (with the max-shift of 5.2), never forming p and then taking its log, which avoids log 0. PyTorch's cross_entropy takes logits for that reason. <b>Label smoothing</b> replaces the one-hot 1 by, say, 0.9 and spreads 0.1 over the other classes, so the model is never pushed to infinite scores.</p>
+</div></details>
+</div>
+
+<h2>7 · Step by step, in <em>words</em></h2>
+<ol id="walk" class="walk"></ol>
+
+<h2>8 · The Power BI / SQL <em>bridge</em></h2>
+<p>Log loss is the standard metric for probability forecasts, and it is one line in a report: look up the probability given to the actual class and average −LN of it.</p>
+<div class="bridge">
+  <pre><span class="c">-- SQL: one row per (example, class); keep the true class</span>
+SELECT AVG(-LN(p)) AS log_loss
+FROM predictions
+WHERE class = true_class;     <span class="c">-- for this example: <span id="sqll"></span></span></pre>
+  <pre><span class="c">-- DAX</span>
+Log Loss = AVERAGEX ( FILTER ( Predictions, Predictions[class] = Predictions[true_class] ),
+                      -LN ( Predictions[p] ) )</pre>
+</div>
+<p class="muted" style="margin-top:10px">The loss is <b class="mono" id="bridgez"></b>, the same as the terminal.</p>
+
+<h2>9 · Common <em>mistakes</em></h2>
+<ul class="tight">
+  <li><b>Passing probabilities to a loss that expects logits</b>, so softmax runs twice (5.2).</li>
+  <li><b>Computing log(softmax(z)) in two steps</b> and getting −inf when a p underflows. Use log-softmax.</li>
+  <li><b>Reading a loss of 0.69 as "69% wrong".</b> It is −log p: 0.69 means p_true ≈ 0.5.</li>
+</ul>
+
+<h2>10 · Where this shows up in <em>ML</em></h2>
+<ul class="tight">
+  <li><b>Every classifier</b>, from logistic regression to ImageNet models, trains on cross-entropy.</li>
+  <li><b>LLM pretraining</b> is cross-entropy on the next token, averaged over trillions of tokens.</li>
+  <li><b>Knowledge distillation</b> uses cross-entropy against a teacher model's soft probabilities instead of one-hot labels.</li>
+</ul>
+
+<h2>11 · Practice <em>problems</em></h2>
+<div id="probs"></div>
+
+<h2>12 · Interview <em>questions</em></h2>
+<details><summary>Derive the gradient of softmax plus cross-entropy with respect to the logits.</summary><div class="ans">ℓ = −log p_t with pᵢ = e^zᵢ / Σⱼ e^zⱼ. Write ℓ = −z_t + log Σⱼ e^zⱼ. The derivative of the first term with respect to zᵢ is −1 if i = t and 0 otherwise, which is −yᵢ. The derivative of log Σ e^zⱼ with respect to zᵢ is e^zᵢ / Σ e^zⱼ = pᵢ. So ∂ℓ/∂zᵢ = pᵢ − yᵢ. For a batch with mean loss, it is (p − y)/N per example, which is the dZ that starts backprop in the output layer.</div></details>
+<details><summary>Why is mean squared error a poor loss for classification with softmax outputs?</summary><div class="ans">Two reasons. Its value is bounded, so a confidently wrong prediction costs at most about 2, no more than a mildly wrong one, while cross-entropy grows without limit. And its gradient with respect to the logits includes the softmax derivative p(1 − p), which is nearly 0 when the model is confidently wrong, so learning stalls exactly when it is needed most. Cross-entropy's −1/p cancels that factor and leaves p − y, a gradient that is large when the error is large. Cross-entropy is also the maximum-likelihood loss for a categorical output, so it has a sound probabilistic basis.</div></details>
+
+<h2>13 · <em>Recap</em></h2>
+<ul class="tight">
+  <li>Cross-entropy is −log p_true: near 0 when confidently right, without limit when confidently wrong.</li>
+  <li>With softmax, its gradient on the scores is p − y. It is big when the model is badly wrong.</li>
+  <li>Squared error's gradient vanishes in that case, so classifiers use cross-entropy. Next: train the digits network with it.</li>
+</ul>
+
+<nav class="lnav" id="lnav" aria-label="Lesson navigation"></nav>
+</div>
+
+<script src="../roadmap.js"></script>
+<script src="../assets/lab.js"></script>
+<script>
+const { py, show, r1, tok: T } = GA;
+const NAMES = ['cat', 'dog', 'fox'];
+const START = { z1: 2.0, z2: 0.5, z3: -1.0, y: 0 };
+const S = { ...START };
+const KEYS = Object.keys(START), ZK = ['z1', 'z2', 'z3'];
+const COLS = ['#ffc53d', '#70b8ff', '#f76b15'], CC = '#d19dff', CW = '#edeef0', CR = '#e5484d', CG = '#71d083';
+const d3 = v => show(v, 3), d4 = v => show(v, 4);
+const pf = (v, dg) => (Number.isNaN(v) ? 'nan' : v === Infinity ? 'inf' : v === -Infinity ? '-inf' : py(v, dg));
+const seqsum = a => { let r = a[0]; for (let i = 1; i < a.length; i++) r += a[i]; return r; };
+function soft(z) { const m = Math.max(...z), e = z.map(v => Math.exp(v - m)), s = seqsum(e); return e.map(v => v / s); }
+function grads(p, t) {
+  const y1 = p.map((_, i) => (i === t ? 1.0 : 0.0)), g = p.map((v, i) => v - y1[i]);
+  const J = p.map((pi, i) => p.map((pj, j) => (i === j ? pi : 0) - pi * pj)), v = p.map((x, i) => 2 * (x - y1[i]));
+  const gm = J.map(row => { let s = 0; for (let j = 0; j < 3; j++) s += row[j] * v[j]; return s; });
+  return { y1, g, gm };
+}
+function compute() {
+  const z = ZK.map(k => S[k]), t = S.y, p = soft(z), loss = -Math.log(p[t]);
+  return { z, t, p, loss, ...grads(p, t) };
+}
+const LAST = 6;
+const kNow = () => (K.live() ? S.step : LAST);
+
+// ---------- the picture ----------
+const svg = document.getElementById('viz');
+const f1 = v => v.toFixed(1);
+const pop = (st, i = 0) => (S.fresh === st ? ` class="pop" style="animation-delay:${i * 80}ms"` : '');
+function draw(R) {
+  const H = S.predicting, s = kNow(), F = S.focus, fi = F === null ? null : +F, t = R.t;
+  const g = S.ghost && !H && !K.live() && S.ghost.loss !== R.loss ? S.ghost : null;
+  // left: the loss for every p_true
+  const L0 = 60, L1 = 410, T0 = 30, B0 = 340, TOP = 5, PX = p => L0 + p * (L1 - L0), PY = l => B0 - Math.min(l, TOP) / TOP * (B0 - T0);
+  let h = `<line class="ax" x1="${L0}" x2="${L1}" y1="${B0}" y2="${B0}"/><line class="ax" x1="${L0}" x2="${L0}" y1="${T0}" y2="${B0}"/>`;
+  for (const l of [0, 1, 2, 3, 4, 5]) h += `<line class="grid" x1="${L0}" x2="${L1}" y1="${PY(l)}" y2="${PY(l)}"/><text class="tk" x="${L0 - 8}" y="${PY(l) + 5}" text-anchor="end">${l}</text>`;
+  for (const p of [0, 0.5, 1]) h += `<text class="tk" x="${PX(p)}" y="${B0 + 20}" text-anchor="middle">${p}</text>`;
+  h += `<text class="lab-t" x="${L1}" y="${B0 + 44}" text-anchor="end">p of the true class</text><text class="lab-t" x="${L0 + 8}" y="${T0 + 4}">loss</text>`;
+  let ce = '', se = ''; for (let i = 1; i <= 200; i++) { const p = i / 200; ce += `${i > 1 ? 'L' : 'M'}${f1(PX(p))} ${f1(PY(-Math.log(p)))}`; se += `${i > 1 ? 'L' : 'M'}${f1(PX(p))} ${f1(PY((1 - p) * (1 - p)))}`; }
+  h += `<path d="${ce}" fill="none" stroke="${CA0}" stroke-width="3"/><text class="elab" x="${PX(0.04) + 10}" y="${PY(4.6)}" style="fill:${CA0}">cross-entropy −log p</text>`;
+  if (s >= 6) h += `<path${pop(6)} d="${se}" fill="none" stroke="${CB0}" stroke-width="2" stroke-dasharray="6 5"/><text class="tk" x="${PX(0.05)}" y="${PY(1) - 8}" style="fill:${CB0}">squared error (1 − p)², never above 1</text>`;
+  if (g && s >= 4) h += `<circle cx="${f1(PX(g.pt))}" cy="${f1(PY(g.loss))}" r="7" fill="none" stroke="${CW}" stroke-width="2" stroke-dasharray="3 3" opacity=".6"/>`;
+  if (s >= 3) { const x = PX(R.p[t]); h += `<line${pop(3)} x1="${f1(x)}" x2="${f1(x)}" y1="${B0}" y2="${f1(s >= 4 && !H ? PY(R.loss) : B0 - 10)}" stroke="${CW}" stroke-dasharray="3 4" opacity=".7"/>`; }
+  if (s >= 4 && !H) h += `<circle${pop(4)} cx="${f1(PX(R.p[t]))}" cy="${f1(PY(R.loss))}" r="8" fill="${CA0}" stroke="#0d1520" stroke-width="2.5"/><text class="elab" x="${f1(Math.min(PX(R.p[t]) + 14, L1 - 80))}" y="${f1(PY(R.loss) - 12)}" style="fill:${CW}">${R.loss > TOP ? 'off the chart: ' : ''}${pf(R.loss, 3)}</text>`;
+  // right: p against the label, then the gradients
+  const R0 = 480, R1 = 800, bw = (R1 - R0) / 3, PT = 40, PB = 170, PY2 = v => PB - v * (PB - PT);
+  const zs = Math.max(4, ...R.z.map(Math.abs)), ZY = v => (PT + PB) / 2 - v / zs * (PB - PT) / 2;
+  h += `<text class="lab-t" x="${R0 - 10}" y="24">${s === 0 ? 'scores z' : 'p against the label y'}</text>`;
+  if (s === 0) h += `<line class="ax" x1="${R0}" x2="${R1}" y1="${f1(ZY(0))}" y2="${f1(ZY(0))}"/>`; else h += `<line class="ax" x1="${R0}" x2="${R1}" y1="${PB}" y2="${PB}"/>`;
+  for (let i = 0; i < 3; i++) {
+    const x = R0 + i * bw + 14, w = bw - 28, on = fi === null || fi === i, op = on ? 1 : 0.25;
+    if (s === 0) { const y0 = Math.min(ZY(R.z[i]), ZY(0)); h += `<rect${pop(0, i)} x="${f1(x)}" y="${f1(y0)}" width="${f1(w)}" height="${f1(Math.max(1, Math.abs(ZY(R.z[i]) - ZY(0))))}" rx="3" fill="${COLS[i]}" opacity="${op}"/><text class="tk" x="${f1(x + w / 2)}" y="${f1(R.z[i] >= 0 ? y0 - 6 : y0 + Math.abs(ZY(R.z[i]) - ZY(0)) + 16)}" text-anchor="middle">${show(R.z[i], 1)}</text>`; }
+    else {
+      h += `<rect${pop(1, i)} x="${f1(x)}" y="${f1(PY2(R.p[i]))}" width="${f1(w)}" height="${f1(Math.max(1, PB - PY2(R.p[i])))}" rx="3" fill="${COLS[i]}" opacity="${(s === 3 || s === 4) && i !== t ? 0.25 : op}"/><text class="tk" x="${f1(x + w / 2)}" y="${f1(PY2(R.p[i]) - 6)}" text-anchor="middle">${d3(R.p[i])}</text>`;
+      if (s >= 2) h += `<rect${pop(2, i)} x="${f1(x - 4)}" y="${f1(PY2(R.y1[i]))}" width="${f1(w + 8)}" height="${f1(Math.max(1, PB - PY2(R.y1[i])))}" rx="3" fill="none" stroke="${CW}" stroke-width="2" stroke-dasharray="${i === t ? '' : '3 4'}" opacity="${i === t ? 0.9 : 0.3}"/>`;
+    }
+    h += `<text class="tk" x="${f1(x + w / 2)}" y="${PB + 18}" text-anchor="middle" style="fill:${COLS[i]}">${NAMES[i]}${i === t ? ' ✓' : ''}</text>`;
+  }
+  // the gradients on the scores
+  const GT = 250, GB = 372, GZ = (GT + GB) / 2, gs = 1.05, GY = v => GZ - v / gs * (GB - GT) / 2;
+  h += `<text class="lab-t" x="${R0 - 10}" y="232">gradient on each score</text><line class="ax" x1="${R0}" x2="${R1}" y1="${GZ}" y2="${GZ}"/>`;
+  if (s >= 5 && !H) for (let i = 0; i < 3; i++) {
+    const x = R0 + i * bw + 14, w = (bw - 28) / (s >= 6 ? 2 : 1), on = fi === null || fi === i, v = R.g[i], y0 = Math.min(GY(v), GZ);
+    h += `<rect${pop(5, i)} x="${f1(x)}" y="${f1(y0)}" width="${f1(w - 2)}" height="${f1(Math.max(1, Math.abs(GY(v) - GZ)))}" rx="3" fill="${v < 0 ? CG : CR}" opacity="${on ? 0.9 : 0.25}"/><text class="tk" x="${f1(x + (w - 2) / 2)}" y="${f1(v < 0 ? GY(v) + 16 : GY(v) - 6)}" text-anchor="middle">${show(v, 2)}</text>`;
+    if (s >= 6) { const m = R.gm[i], y1 = Math.min(GY(m), GZ); h += `<rect${pop(6, i)} x="${f1(x + w)}" y="${f1(y1)}" width="${f1(w - 2)}" height="${f1(Math.max(1, Math.abs(GY(m) - GZ)))}" rx="3" fill="none" stroke="${CB0}" stroke-width="2" opacity="${on ? 0.9 : 0.25}"/><text class="tk" x="${f1(x + w + (w - 2) / 2)}" y="${f1(m < 0 ? GY(m) + 16 : GY(m) - 6)}" text-anchor="middle" style="fill:${CB0}">${show(m, 2)}</text>`; }
+  }
+  if (s >= 5 && !H) h += `<text class="tk" x="${R1}" y="${GB + 22}" text-anchor="end">${s >= 6 ? 'filled: p − y · outline: squared error' : 'p − y: green raises a score, red lowers it'}</text>`;
+  svg.innerHTML = h;
+  document.getElementById('ro1').textContent = K.hide(1) ? '?' : d4(R.p[t]);
+  document.getElementById('ro2').textContent = K.hide(5) ? '?' : d4(R.g[t]);
+  document.getElementById('ro3').textContent = K.hide(4) ? '?' : pf(R.loss, 4);
+  const gEl = document.getElementById('ro3G'), gt = g ? 'was ' + pf(g.loss, 4) : '';
+  gEl.textContent = gt; gEl.classList.remove('ghost-t'); void gEl.offsetWidth; if (gt) gEl.classList.add('ghost-t');
+  for (const b of document.querySelectorAll('#fpick [data-pick]')) b.setAttribute('aria-pressed', String(+b.dataset.pick === S.y));
+  renderMath(R); renderTable(R); renderWalk(R); renderRace(); renderProblems(); renderTheory(R);
+  for (const sl of sliders) sl.sync();
+}
+const CA0 = '#ffc53d', CB0 = '#70b8ff';
+
+function renderMath(R) {
+  const q = (st, v) => (K.hide(st) ? '?' : v), t = R.t, tap = (i, txt) => `<span class="tm tap" data-f="${i}" role="button" tabindex="0" style="color:${COLS[i]}">${txt}</span>`;
+  document.getElementById('math').innerHTML = `<div class="cap"><span>The math · step ${kNow() + 1} of 7</span><span>true class: ${NAMES[t]}</span></div>` +
+    `<div class="row">p = softmax(z) = (${R.p.map((v, i) => tap(i, q(1, d3(v)))).join(', ')})</div>` +
+    `<div class="row">y = (${R.y1.map(v => q(2, show(v, 0))).join(', ')}),  p_true = ${q(3, d4(R.p[t]))}</div>` +
+    `<div class="row">p − y = (${R.g.map(v => q(5, show(v, 3))).join(', ')})</div>` +
+    `<div class="row res">loss = −log ${q(3, d4(R.p[t]))} = <span class="tm hl" id="mathz">${q(4, pf(R.loss, 4))}</span></div>`;
+}
+function sentence(R) {
+  const n = v => `<span class="n">${v}</span>`, F = S.focus, t = R.t, top = R.p.indexOf(Math.max(...R.p));
+  if (S.predicting) return `Your turn: scores ${n(R.z.map(v => show(v, 1)).join(', '))}, and the truth is ${n(NAMES[t])}. What is the <mark>loss</mark>?`;
+  if (F !== null) { const i = +F; return `<mark>${NAMES[i]}</mark>: p = ${n(d3(R.p[i]))}, label ${n(R.y1[i])}, so its score gets pushed ${R.g[i] < 0 ? 'up' : 'down'} by ${n(show(Math.abs(R.g[i]), 3))}.`; }
+  if (K.live()) {
+    const st = S.step;
+    if (st === 0) return `The model's raw <mark>scores</mark> for cat, dog and fox.`;
+    if (st === 1) return `Softmax turns them into <mark>probabilities</mark>: ${n(R.p.map(v => d3(v)).join(', '))}.`;
+    if (st === 2) return `The truth is ${n(NAMES[t])}: the <mark>one-hot</mark> label puts all of its 1 there.`;
+    if (st === 3) return `The loss only looks at <mark>p_true</mark> = ${n(d4(R.p[t]))}.`;
+    if (st === 4) return `Loss = −log p_true = ${n(pf(R.loss, 4))}, a point on the <mark>curve</mark>.`;
+    if (st === 5) return `The gradient on the scores is <mark>p − y</mark>: raise ${NAMES[t]} by ${n(show(-R.g[t], 3))}, lower the others by their p.`;
+  }
+  if (top !== t && R.p[top] > 0.8) return `The model is ${n(show(R.p[top] * 100, 0) + '%')} sure it is a ${NAMES[top]}, but it is a ${NAMES[t]}: loss ${n(pf(R.loss, 3))} and a <mark class="neg">big push</mark> of ${n(show(-R.g[t], 3))}. Squared error would push only ${n(show(-R.gm[t], 3))}.`;
+  return `p_true = ${n(d4(R.p[t]))}, so the loss is ${n(pf(R.loss, 4))}. Cross-entropy pushes the true score up by ${n(show(-R.g[t], 3))}, squared error by ${n(show(-R.gm[t], 3))}.`;
+}
+const STEPS = [
+  ['Scores', 'Three logits from the last layer.', R => R.z.map((v, i) => [`${NAMES[i]} ${show(v, 1)}`, ''])],
+  ['Softmax', 'Exponentiate, add, divide (5.2).', R => R.p.map((v, i) => [`${NAMES[i]} ${d3(v)}`, i === R.t ? 'pos' : ''])],
+  ['One-hot label', () => `The truth is ${NAMES[S.y]}: y has a 1 there and 0 elsewhere.`, R => [[`y (${R.y1.map(v => show(v, 0)).join(', ')})`, 'blue']]],
+  ['Pick p_true', 'With a one-hot y, −Σ y log p keeps only the true class.', R => [[`p_true ${d4(R.p[R.t])}`, 'pos']]],
+  ['The loss', '−log p_true: the point on the curve on the left.', R => [[`loss ${pf(R.loss, 4)}`, 'big']]],
+  ['The gradient', 'p − y: what the model said minus what it should have said.', R => R.g.map((v, i) => [`${NAMES[i]} ${show(v, 3)}`, v < 0 ? 'pos' : 'neg'])],
+  ['Against squared error', 'Squared error\'s gradient on the same scores, through softmax\'s slope.', R => [[`CE on true ${show(R.g[R.t], 3)}`, 'big'], [`SE on true ${show(R.gm[R.t], 3)}`, 'blue']]],
+];
+
+// ---------- code + terminal ----------
+const num = (v, dg = 1) => T(v < 0 ? 'nu neg' : 'nu', v.toFixed(dg));
+function codeLines() {
+  const zl = [T('', 'z = np.'), T('f', 'array'), T('', '([')]; ZK.forEach((k, i) => { if (i) zl.push(T('', ', ')); zl.push(num(S[k])); }); zl.push(T('', '])'), T('c', '  # scores for cat, dog, fox'));
+  const sh = (nm, ex) => [T('f', 'show'), T('', '('), T('s', `"${nm}"`), T('', `, ${ex})`)];
+  return [
+    [T('k', 'import'), T('', ' numpy '), T('k', 'as'), T('', ' np')],
+    [],
+    [T('', 'names = ['), T('s', '"cat", "dog", "fox"'), T('', ']')],
+    zl,
+    [T('', 'y = '), T('nu', String(S.y)), T('c', `  # the true class: ${NAMES[S.y]}`)],
+    [],
+    [T('', 'p = np.exp(z - z.max()); p = p / p.sum()'), T('c', '  # softmax')],
+    [T('', 'y1 = np.eye('), T('nu', '3'), T('', ')[y]'), T('c', '  # one-hot')],
+    [T('', 'loss = -np.log(p[y])')],
+    [T('', 'grad = p - y1'), T('c', '  # cross-entropy gradient on z')],
+    [T('', 'J = np.diag(p) - np.outer(p, p)'), T('c', '  # how p moves with z')],
+    [T('', 'g_mse = J @ ('), T('nu', '2'), T('', ' * (p - y1))'), T('c', '  # squared error gradient on z')],
+    [T('', 'show = '), T('k', 'lambda'), T('', ' name, v: '), T('f', 'print'), T('', '('), T('s', 'f"{name:<8}"'), T('', ', '), T('s', '" ".join'), T('', '('), T('s', 'f"{x:7.4f}"'), T('k', ' for'), T('', ' x '), T('k', 'in'), T('', ' v))')],
+    sh('z', 'z'), sh('p', 'p'), sh('one-hot', 'y1'),
+    [T('f', 'print'), T('', '('), T('s', 'f"{\'loss\':<8} {loss:.4f}   true class {names[y]}, p = {p[y]:.4f}"'), T('', ')')],
+    sh('p - y', 'grad'), sh('mse grad', 'g_mse'),
+  ];
+}
+const line = (nm, v) => `${nm.padEnd(8)} ${v.map(x => py(x, 4).padStart(7)).join(' ')}`;
+function output(R) { return [line('z', R.z), line('p', R.p), line('one-hot', R.y1), `${'loss'.padEnd(8)} ${pf(R.loss, 4)}   true class ${NAMES[R.t]}, p = ${py(R.p[R.t], 4)}`, line('p - y', R.g), line('mse grad', R.gm)]; }
+
+function renderTable(R) {
+  const F = S.focus, q = (st, v) => (K.hide(st) ? '?' : v);
+  document.getElementById('tbl').innerHTML = `<tr><th>class</th><th>z</th><th>p</th><th>y</th><th>p − y</th><th>squared error</th></tr>` +
+    R.z.map((v, i) => `<tr data-f="${i}"${F === String(i) ? ' class="focus"' : ''} style="cursor:pointer"><td style="color:${COLS[i]}">${NAMES[i]}</td><td>${show(v, 1)}</td><td>${q(1, d3(R.p[i]))}</td><td>${q(2, show(R.y1[i], 0))}</td><td>${q(5, show(R.g[i], 3))}</td><td>${q(6, show(R.gm[i], 3))}</td></tr>`).join('') +
+    `<tr><td>loss</td><td></td><td></td><td></td><td id="tblz">${q(4, pf(R.loss, 4))}</td><td></td></tr>`;
+  document.getElementById('sqll').textContent = pf(R.loss, 4);
+  document.getElementById('bridgez').textContent = K.hide(4) ? '?' : pf(R.loss, 4);
+}
+function renderWalk(R) {
+  const el = document.getElementById('walk'), t = R.t;
+  if (S.predicting) { el.innerHTML = '<li class="muted">Hidden while you predict. Press Reveal in the lab.</li>'; return; }
+  el.innerHTML = `<li>Softmax of <span class="mono">(${R.z.map(v => show(v, 1)).join(', ')})</span> is <span class="mono">(${R.p.map(v => d3(v)).join(', ')})</span>.</li>` +
+    `<li>The truth is ${NAMES[t]}, so p_true = <span class="mono">${d4(R.p[t])}</span> and the loss is <span class="mono">−log ${d4(R.p[t])} = ${pf(R.loss, 4)}</span>.</li>` +
+    `<li>The gradient p − y is <span class="mono">(${R.g.map(v => show(v, 3)).join(', ')})</span>: it adds up to 0.</li>` +
+    `<li>Squared error's gradient would be <span class="mono">(${R.gm.map(v => show(v, 3)).join(', ')})</span>, ${Math.abs(R.gm[t]) < Math.abs(R.g[t]) ? `${show(Math.abs(R.g[t] / (R.gm[t] || 1e-12)), 1)} times weaker on the true class` : 'here as strong'}.</li>`;
+}
+
+// ---------- section 5: cross-entropy against squared error, training one score ----------
+const R0S = { lr: 1.0, z0: -4.0 };
+const S2 = { ...R0S, k: 30 };
+const rv = document.getElementById('race');
+function raceRun() {   // train the true class's score (class 0), the other two fixed at 0
+  const runs = { ce: [], se: [] };
+  for (const kind of ['ce', 'se']) { let z = S2.z0; for (let k = 0; k <= 30; k++) { const p = soft([z, 0, 0]); runs[kind].push(p[0]); const G = grads(p, 0); z -= S2.lr * (kind === 'ce' ? G.g[0] : G.gm[0]); } }
+  return runs;
+}
+function renderRace() {
+  const runs = raceRun(), L = 40, Rr = 390, T0 = 20, B0 = 250, X = k => L + k / 30 * (Rr - L), Y = p => B0 - p * (B0 - T0), k = S2.k;
+  let h = `<line class="ax" x1="${L}" x2="${Rr}" y1="${B0}" y2="${B0}"/><line class="ax" x1="${L}" x2="${L}" y1="${T0}" y2="${B0}"/>`;
+  h += `<text class="tk" x="${L - 6}" y="${T0 + 5}" text-anchor="end">1</text><text class="tk" x="${L - 6}" y="${B0}" text-anchor="end">0</text><text class="tk" x="${Rr}" y="${B0 + 18}" text-anchor="end">training step</text><text class="tk" x="${L + 6}" y="${T0 + 12}">p of the true class</text>`;
+  for (const [kind, col, nm] of [['ce', CA0, 'cross-entropy'], ['se', CB0, 'squared error']]) {
+    const r = runs[kind].slice(0, k + 1);
+    h += `<path d="${r.map((p, i) => `${i ? 'L' : 'M'}${f1(X(i))} ${f1(Y(p))}`).join('')}" fill="none" stroke="${col}" stroke-width="2.5"${kind === 'se' ? ' stroke-dasharray="6 4"' : ''}/><circle cx="${f1(X(k))}" cy="${f1(Y(r[k]))}" r="5" fill="${col}"/><text class="tk" x="${f1(Math.min(X(k) + 8, Rr - 90))}" y="${f1(Y(r[k]) + (kind === 'ce' ? -8 : 16))}" style="fill:${col}">${nm}</text>`;
+  }
+  rv.innerHTML = h;
+  const n = v => `<span class="n">${v}</span>`, a = runs.ce[k], b = runs.se[k];
+  document.getElementById('tSentence').innerHTML = `Step ${n(k)}: cross-entropy has p_true ${n(d3(a))}, squared error ${n(d3(b))}. ${a - b > 0.3 ? 'Cross-entropy is <mark>far ahead</mark>.' : k === 0 ? 'Both start out <mark class="neg">confidently wrong</mark>.' : 'Close together here.'}`;
+}
+GA.stepper('tPlay', { ms: 6000, steps: 30, frame: t => { S2.k = Math.round(t * 30); renderRace(); }, end: () => {}, note: () => {
+  const runs = raceRun(), k = S2.k;
+  return { title: `step ${k}`, rows: [['step', k, 0], ['p_true, cross-entropy', runs.ce[k], 3, 'mse'], ['p_true, squared error', runs.se[k], 3]],
+    text: 'Each step moves the true score by the learning rate times that loss\'s gradient.' };
+} });
+document.getElementById('tReset').addEventListener('click', () => { Object.assign(S2, R0S, { k: 30 }); renderRace(); for (const sl of sliders) sl.sync(); });
+
+// ---------- practice ----------
+function renderProblems() {
+  const probs = document.getElementById('probs');
+  if (probs.dataset.built) return;
+  probs.dataset.built = '1';
+  probs.innerHTML = `
+  <div class="prob"><div class="tag">By hand</div>
+    <p>p = (0.7, 0.2, 0.1) and the true class is the second. Give the loss (log 0.2 ≈ −1.609) and the gradient p − y.</p>
+    <details><summary>Answer</summary><div class="ans">Loss = −log 0.2 ≈ 1.609. y = (0, 1, 0), so p − y = (0.7, −0.8, 0.1): lower the first score most, raise the second, lower the third a little. The three add up to 0.</div></details></div>
+  <div class="prob"><div class="tag">Slider challenge</div>
+    <p>With cat as the truth, find scores that make the loss about 2.3. Predict what p_cat that needs first.</p>
+    <details><summary>Answer</summary><div class="ans">−log p = 2.3 means p ≈ e^−2.3 ≈ 0.1. For example cat 0, dog 2.0, fox 0.5 gives p_cat ≈ 0.10.</div></details></div>
+  <div class="prob"><div class="tag">Read the picture</div>
+    <p>On the left, at p_true = 0.5, both curves give a loss near 0.25 and 0.69. Which is which, and which one is steeper as p falls toward 0?</p>
+    <details><summary>Answer</summary><div class="ans">Squared error (1 − p)² = 0.25 and cross-entropy −log 0.5 ≈ 0.69. As p falls, cross-entropy climbs without limit, while squared error flattens toward 1.</div></details></div>
+  <div class="prob"><div class="tag">Code reading</div>
+    <p>What does this print?</p>
+    <pre>z = np.array([1.0, 2.0, 3.0])
+p = np.exp(z - z.max()); p = p / p.sum()
+print(np.round(p - np.eye(3)[0], 3))</pre>
+    <details><summary>Answer</summary><div class="ans"><code>[-0.910  0.245  0.665]</code>, roughly. p ≈ (0.090, 0.245, 0.665) and the true class is 0, so its entry becomes 0.090 − 1. The first score gets the biggest push up.</div></details></div>
+  <div class="prob"><div class="tag">ML</div>
+    <p>A batch of 4 examples has losses 0.1, 0.2, 0.1 and 6.9. What is the mean loss, and what is happening?</p>
+    <details><summary>Answer</summary><div class="ans">The mean is 1.825, almost all from one example with p_true ≈ 0.001: a confident mistake. It may be a mislabelled example, which is worth checking, since cross-entropy lets one bad label dominate a batch.</div></details></div>
+  <div class="prob"><div class="tag">GenAI</div>
+    <p>An LLM's training loss is 2.0 nats per token. Roughly how much probability does it give the real next token, on a typical token?</p>
+    <details><summary>Answer</summary><div class="ans">e^−2.0 ≈ 0.135 on the geometric average: the right token typically gets about 13.5% of the probability. That is the same as a perplexity of about 7.4 (5.3).</div></details></div>`;
+}
+
+function renderTheory(R) {
+  const set = (id, v) => { document.getElementById(id).textContent = v; }, t = R.t;
+  set('th-pt', `p_${NAMES[t]} = ${d4(R.p[t])}`); set('th-loss', `−log ${d4(R.p[t])} = ${pf(R.loss, 4)}`);
+  set('th-grad', `(${R.g.map(v => show(v, 3)).join(', ')})`); set('th-mse', show(R.gm[t], 4)); set('th-ce', show(R.g[t], 4));
+}
+
+// ---------- sliders + kit ----------
+const sliders = [];
+const box1 = document.getElementById('sliders'), box2 = document.getElementById('sliders2');
+const mk = (box, id, label, lo, hi, step, k) => sliders.push(GA.slider({ box, id, label, min: lo, max: hi, step, tint: true, get: () => S[k], set: v => { S[k] = v; K.changed(); }, before: () => K.markGhost() }));
+const K = GA.labKit({
+  S, id: '5.4', file: 'cross_entropy.py', nsteps: 7, compute, draw, sentence, steps: STEPS, stepMs: 1500,
+  summary: R => [[`loss ${pf(R.loss, 4)}`, 'big'], [`p_true ${d4(R.p[R.t])}`, ''], [`p − y on true ${show(R.g[R.t], 3)}`, 'pos']],
+  codeLines, codeHL: { 0: [3, 13], 1: [6, 14], 2: [4, 7, 15], 3: [8], 4: [8, 16], 5: [9, 17], 6: [10, 11, 18] },
+  focusHL: () => [9, 17],
+  output, shown: [1, 2, 3, 3, 4, 5, 6],
+  reset: () => { Object.assign(S, START); },
+  atStart: () => KEYS.every(k => S[k] === START[k]),
+  ghost: () => { const R = compute(); return { loss: R.loss, pt: R.p[R.t] }; },
+  snap: () => Object.fromEntries(KEYS.map(k => [k, S[k]])), restore: s => { for (const k of KEYS) S[k] = s[k]; },
+  score: () => [compute().loss, 2, 'loss', 'Work out p_true with softmax, then take minus its log.'],
+  tol: [0.005, 0.05, 0.2], focusKey: f => f,
+  compare(out) {
+    const v = out.trim().split('\n')[3].trim().split(/\s+/)[1], bad = [];
+    for (const [k, id] of Object.entries({ formula: 'mathz', table: 'tblz', bridge: 'bridgez', 'read-out': 'ro3' })) { const t = document.getElementById(id).textContent.replace('−', '-'); if (t !== '?' && t !== v) bad.push(`${k} shows ${t}, Python says ${v}`); }
+    return bad;
+  },
+});
+NAMES.forEach((nm, i) => mk(box1, `s-z${i + 1}`, `z(${nm})`, -4, 4, 0.1, ZK[i]));
+for (const [id, label, k, lo, hi, st] of [['s-lr-2', 'learning rate', 'lr', 0.1, 3, 0.1], ['s-z0-2', 'starting true score', 'z0', -6, 0, 0.5]])
+  sliders.push(GA.slider({ box: box2, id, label, min: lo, max: hi, step: st, get: () => S2[k], set: v => { S2[k] = v; renderRace(); } }));
+const fpick = document.getElementById('fpick');
+fpick.innerHTML = NAMES.map((nm, i) => `<button class="chip-b" data-pick="${i}" aria-pressed="false">truth: ${nm}</button>`).join('');
+fpick.addEventListener('click', e => { const b = e.target.closest('[data-pick]'); if (!b || +b.dataset.pick === S.y) return; K.markGhost(); S.y = +b.dataset.pick; K.changed(); });
+K.nudge(() => {
+  const R = compute(), z = [...R.z]; z[R.t] = z[R.t] + 0.1;
+  const l2 = -Math.log(soft(z)[R.t]), ratio = (l2 - R.loss) / 0.1;
+  return `<div class="nrow"><span>loss now</span><b>${pf(R.loss, 4)}</b></div>
+    <div class="nrow"><span>with z_true + 0.1</span><b>${pf(l2, 4)}</b></div>
+    <div class="nrow hl"><span>change ÷ 0.1</span><b>${show(ratio, 4)}</b></div>
+    <p>The <b>derivative</b> of the loss with respect to the true score is p_true − 1 = ${show(R.g[R.t], 4)}, and the measured slope is close to it. The further p_true is from 1, the steeper the slope, so the worst mistakes get the biggest corrections.</p>`;
+});
+K.breakIt('brkWrong', () => { ZK.forEach((k, i) => { S[k] = i === S.y ? -3 : i === (S.y + 1) % 3 ? 4 : 0; }); }, (A, B) =>
+  `<b>${show(B.p[(S.y + 1) % 3] * 100, 1)}% sure of ${NAMES[(S.y + 1) % 3]}, but it is a ${NAMES[S.y]}.</b> p_true = ${d4(B.p[S.y])}, loss ${pf(B.loss, 3)}. Cross-entropy pushes the true score up by ${show(-B.g[S.y], 3)}; squared error by only ${show(-B.gm[S.y], 3)}.`);
+K.breakIt('brkRight', () => { ZK.forEach((k, i) => { S[k] = i === S.y ? 4 : -4; }); }, (A, B) =>
+  `<b>Nearly perfect.</b> p_true = ${d4(B.p[S.y])}, so the loss is only ${pf(B.loss, 4)} and the gradient ${show(B.g[S.y], 4)} is almost 0: nothing left to learn from this example.`);
+K.breakIt('brkEqual', () => { ZK.forEach(k => { S[k] = 0; }); }, (A, B) =>
+  `<b>All scores equal.</b> Every p is 1/3, and the loss is log 3 = ${pf(B.loss, 4)}, the loss of pure guessing. A freshly initialised classifier with 3 classes starts close to this, which makes a handy check: with C classes, the first loss should be about log C.`);
+K.start();
+</script>
+</body>
+</html>
