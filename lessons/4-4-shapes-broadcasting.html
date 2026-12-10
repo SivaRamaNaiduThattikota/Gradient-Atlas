@@ -1,0 +1,597 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>4.4 Shapes, batches and broadcasting · Gradient Atlas</title>
+<meta name="description" content="Why (batch, features) @ (features, units) fits together, what happens when it does not, and how NumPy stretches a bias across a whole batch.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <a class="brand" href="../index.html">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 5 Q13 34 24 5" fill="none" stroke="#ffc53d" stroke-width="2.2" stroke-linecap="round"/><circle cx="13" cy="15.6" r="3.4" fill="#edeef0"/></svg>
+    Gradient <em>Atlas</em>
+  </a>
+  <a class="crumb" href="../index.html#map">All lessons ›</a>
+</header>
+
+<section class="hero">
+  <div class="kicker">Part 4 · Vectors and matrices, visually</div>
+  <h1>Shapes, batches and <em>broadcasting</em></h1>
+  <p class="lede">Most errors in ML code are shape errors. A layer takes a whole batch at once: a table with one row per example, multiplied by a weight matrix, plus a bias. That only works when the sizes line up, and NumPy will quietly stretch some arrays to make them fit. Here you change every size and watch the blocks snap together, or see exactly where they fail.</p>
+  <div class="meta">
+    <div><b>Time</b><span>25 min</span></div>
+    <div><b>Level</b><span>After 4.3</span></div>
+    <div class="wide"><b>You will be able to</b><span>predict the shape of X @ W + b, read NumPy's shape errors, apply the broadcasting rule, and spot the silent (n,) versus (n, 1) bug</span></div>
+  </div>
+</section>
+
+<h2>1 · <em>Definition</em></h2>
+<div class="card defn">
+  <p>An array's <b>shape</b> lists its size along each direction: (3, 2) is 3 rows and 2 columns. A <b>batch</b> X has shape (batch, features): one row per example.</p>
+  <p><b>Matrix multiplication</b> X @ W needs the inner sizes to match: (n, f) @ (f, u) gives (n, u). Each result cell is one row of X dotted with one column of W. <b>Broadcasting</b> lets NumPy add arrays of different shapes: line the shapes up from the right, and each pair of sizes must be equal or one of them must be 1. A size of 1, or a missing size, is stretched by copying.</p>
+  <p class="muted"><code>(n, f) @ (f, u) → (n, u)      (n, u) + (u,) → (n, u)      (n, u) + (1,) → (n, u)</code></p>
+</div>
+
+<h2>2 · Prerequisite <em>check</em></h2>
+<details><summary>From 4.3: a layer with 4 neurons and 2 inputs. How many weights, and in what shape here?</summary><div class="ans">8 weights. This lesson stores them as W with shape (2, 4): one row per input, one column per neuron, so that X @ W works with one example per row of X.</div></details>
+<details><summary>From 4.2: what is (0.2, 0.3) · (−0.5, 0.5)?</summary><div class="ans">−0.1 + 0.15 = 0.05. Every cell of X @ W is a dot product like this one.</div></details>
+
+<h2>3 · Every <em>symbol</em>, from scratch</h2>
+<div class="symbols">
+  <div class="sym"><div class="glyph">(n, f)</div><div><h3>Shape</h3><div class="say">say "n by f"</div><p class="muted" style="margin:4px 0 0">Rows first, then columns. NumPy: X.shape.</p><div class="bi">row count and column count</div></div></div>
+  <div class="sym"><div class="glyph">n</div><div><h3>Batch size</h3><div class="say">say "batch size"</div><p class="muted" style="margin:4px 0 0">How many examples go through at once, one per row.</p><div class="bi">the rows in the table</div></div></div>
+  <div class="sym"><div class="glyph">f, u</div><div><h3>Features, units</h3><div class="say">say "features, units"</div><p class="muted" style="margin:4px 0 0">f numbers per example go in, u neurons each give one number out.</p><div class="bi">input columns, output columns</div></div></div>
+  <div class="sym"><div class="glyph">@</div><div><h3>Matrix product</h3><div class="say">say "at" or "matmul"</div><p class="muted" style="margin:4px 0 0">Rows of the left dotted with columns of the right.</p><div class="bi">join, multiply, GROUP BY</div></div></div>
+  <div class="sym"><div class="glyph">(u,)</div><div><h3>1-D shape</h3><div class="say">say "u, comma"</div><p class="muted" style="margin:4px 0 0">A plain vector. Not the same as (1, u) or (u, 1), which are 2-D.</p><div class="bi">a single list, no table</div></div></div>
+  <div class="sym"><div class="glyph">→</div><div><h3>Broadcast</h3><div class="say">say "stretched to"</div><p class="muted" style="margin:4px 0 0">A size-1 or missing direction is copied to match the other array.</p><div class="bi">a scalar measure on every row</div></div></div>
+</div>
+
+<h2>4 · The <em>lab</em></h2>
+<p class="muted">Left: the batch <b>X</b> (amber), the weights <b>W</b> (blue) above the result, and the bias <b>b</b> (green) under it. X's columns must line up with W's rows. Change any size with the sliders and the blocks snap together or show where they break, with NumPy's real error. Press › to build it one step at a time.</p>
+
+<div class="lab lab2">
+  <div class="left card">
+    <p class="sentence" id="sentence" aria-live="polite"></p>
+    <div class="stage"><svg class="plot plane viz big" id="viz" style="--voff:450px;--vasp:1.91" viewBox="0 0 820 430" role="img" aria-label="The batch X, the weights W and the bias b drawn as blocks of cells, lined up for X @ W + b, next to a shape check"></svg></div>
+    <div class="lossro mini">
+      <div class="mae"><span>X @ W</span><b id="ro1"></b></div>
+      <div class="mae"><span>b becomes</span><b id="ro2"></b></div>
+      <div class="mse"><span>Z</span><b id="ro3"></b><i id="ro3G"></i></div>
+    </div>
+    <div class="ctrl" style="margin-top:12px">
+      <button class="primary" id="play">Play</button>
+      <button id="prev" aria-label="Previous step">‹</button>
+      <button id="next" aria-label="Next step">›</button>
+      <button id="reset" class="ghost" aria-label="Reset to the starting values">↺ Reset</button>
+      <div class="dots" id="dots"></div>
+    </div>
+    <div class="sliders three" id="sliders" style="margin-top:12px"></div>
+  </div>
+
+  <div class="right"><div class="rin">
+    <div class="math" id="math" aria-label="The shape rule and one cell of the result with the current numbers"></div>
+    <div class="stepcard" id="stepCard" aria-live="polite"><div class="sc-h" id="stepHead"></div><div class="sc-b" id="stepBody"></div></div>
+    <details class="allsteps" id="allSteps"><summary>All 7 steps</summary><ol class="steps" id="steps" aria-label="Every step and what it gives"></ol></details>
+    <div class="tools">
+      <div class="tabs" role="tablist">
+        <button role="tab" class="tab-b" data-tab="t-pred" aria-selected="true">Predict</button>
+        <button role="tab" class="tab-b" data-tab="t-nudge" aria-selected="false">Nudge</button>
+        <button role="tab" class="tab-b" data-tab="t-break" aria-selected="false">Break it</button>
+        <button class="i-btn" data-note="n-tools" aria-label="What these tools are for">i</button>
+      </div>
+      <div class="i-note" id="n-tools" hidden>
+        <span class="t">How to use the lab</span>
+        <ul>
+          <li><b>Predict, then reveal:</b> press "Hide Z and guess", work out the first cell of Z's last row from the numbers in the blocks, then press Reveal.</li>
+          <li><b>Tap to follow:</b> tap X, W, b or the Z cell in the math or the table to light it up in the blocks and the code.</li>
+          <li><b>Nudge:</b> add 0.1 to b₀ and see which cells of Z move.</li>
+          <li><b>Break it:</b> "Rows ≠ features", "Bias too short" and "Bias of one" show NumPy's two errors and one surprise that works. Undo restores your values.</li>
+          <li><b>Ghost trail:</b> while you change a size, the old outline of Z stays dashed, and "was …" shows its old shape.</li>
+        </ul>
+      </div>
+      <div class="tab-p" id="t-pred" role="tabpanel">
+        <p class="muted">Set the sizes, then hide Z and work out its last row's first cell.</p>
+        <div class="tool-row" id="predIdle"><button class="ghost" id="predStart">Hide Z and guess</button></div>
+        <div class="tool-row" id="predAsk" hidden>
+          <label for="guess" class="muted">Z[−1, 0]</label>
+          <input class="numin wide" id="guess" type="number" step="0.01" placeholder="0.00">
+          <button class="primary" id="predReveal">Reveal</button>
+        </div>
+        <p class="live" id="predOut" aria-live="polite"></p>
+      </div>
+      <div class="tab-p" id="t-nudge" role="tabpanel" hidden>
+        <p class="muted">Add 0.1 to b₀, the first bias, and measure what happens to Z.</p>
+        <div class="tool-row"><button class="primary" id="nudgeGo">Nudge b₀ +0.1</button><button class="ghost" id="nudgeUndo" hidden>↺ Undo nudge</button></div>
+        <div class="nudge-out" id="nudgeOut" aria-live="polite"></div>
+      </div>
+      <div class="tab-p" id="t-break" role="tabpanel" hidden>
+        <p class="muted">Make the shapes disagree, or nearly.</p>
+        <div class="tool-row">
+          <button class="ghost brk" id="brkRows">Rows ≠ features</button>
+          <button class="ghost brk" id="brkShort">Bias too short</button>
+          <button class="ghost brk" id="brkOne">Bias of one</button>
+          <button class="ghost" id="brkUndo" hidden>Undo</button>
+        </div>
+        <p class="live" id="brkOut" aria-live="polite"></p>
+      </div>
+    </div>
+    <div class="editor" id="editor">
+      <div class="bar"><span class="tab">shapes.py</span><span class="sp"></span><button id="edit">Edit</button><button class="i-btn" data-note="n-code" aria-label="About this code">i</button></div>
+      <div class="i-note" id="n-code" hidden>
+        <span class="t">Reading this code</span>
+        <ul>
+          <li><b>np.arange(6).reshape(3, 2)</b> makes 0, 1, …, 5 and lays them out as 3 rows of 2. Times 0.1 gives small, easy numbers.</li>
+          <li><b>% 3 - 1</b> turns 0, 1, 2, 3, … into −1, 0, 1, −1, …, so W holds −0.5, 0 and 0.5.</li>
+          <li><b>try / except ValueError</b> catches NumPy's shape errors and prints them, instead of stopping the program.</li>
+          <li><b>for i, row in enumerate(Z)</b> walks the rows of Z, one per example in the batch.</li>
+        </ul>
+      </div>
+      <pre id="code"></pre>
+      <textarea id="area" hidden spellcheck="false" autocapitalize="off" aria-label="Edit the Python code"></textarea>
+    </div>
+    <div class="term">
+      <div class="bar"><span>Terminal</span><span class="sp"></span><button id="runpy">Run in real Python</button><button class="i-btn" data-note="n-py" aria-label="How the real Python works">i</button></div>
+      <div class="i-note" id="n-py" hidden>
+        <span class="t">How "Run in real Python" works</span>
+        <ul>
+          <li><b>Pyodide is Python compiled to WebAssembly</b>, running inside the page with NumPy.</li>
+          <li><b>It runs the exact code in the editor</b> and compares the output with the terminal line by line, error messages included.</li>
+        </ul>
+        <p><b>Checked before publishing too:</b> the build runs this code for the starting values and 30 random slider states.</p>
+      </div>
+      <pre id="term"></pre>
+      <div class="check" id="check">Numbers above are computed live. Press "Run in real Python" to check them yourself.</div>
+    </div>
+    <div class="card">
+      <h3 style="display:flex;justify-content:space-between;align-items:center">Every shape <button class="i-btn" data-note="n-tbl" aria-label="About the table">i</button></h3>
+      <div class="i-note" id="n-tbl" hidden>
+        <span class="t">Why a table?</span>
+        <p>Debugging shapes is mostly writing down every array's shape in order, like this. The last row is the one cell you can predict.</p>
+      </div>
+      <div class="tblwrap"><table id="tbl"></table></div>
+    </div>
+  </div></div>
+</div>
+
+<h2>5 · See the math: the broadcasting <em>rule</em></h2>
+<p>Any two arrays, not just a bias. Write the shapes one under the other, lined up on the right. Walk from the right: each pair must be equal, or one of them 1, or missing. Sizes of 1 and missing sizes are stretched by copying. Set "B rows" to 0 to make B one-dimensional. Play steps through the cases people meet most.</p>
+<div class="card slope">
+  <p class="sentence" id="bSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="bc" viewBox="0 0 400 300" role="img" aria-label="Two arrays A and B, lined up from the right and stretched to a common shape, or the pair of sizes that does not fit"></svg>
+  <div class="sliders two" id="sliders2"></div>
+  <div class="vplay-row"><button class="primary vplay" id="bPlay">▶ Play: common cases</button><button class="vstep" data-for="bPlay" data-dir="-1" aria-label="Step back">‹</button><button class="vstep" data-for="bPlay" data-dir="1" aria-label="Step forward">›</button><button class="ghost" id="bReset" aria-label="Reset the two shapes">↺ Reset</button></div>
+  <div style="margin-top:12px"><button class="i-btn" data-note="n-bc" aria-label="The silent bug">i</button> <span class="muted" style="font-size:calc(14px * var(--ts))">Which case is a silent bug?</span></div>
+  <div class="i-note" id="n-bc" hidden>
+    <span class="t">(n, 1) minus (n,) is (n, n)</span>
+    <p>Predictions from a model often come out with shape (n, 1), while the labels are (n,). Subtracting them does not fail: lined up from the right, 1 against n stretches, and the missing size against n stretches too, so you get an n × n table of every prediction minus every label. The MSE of that is a number, it is just the wrong number, and training quietly goes nowhere. The fix is y_pred.reshape(-1) or y.reshape(-1, 1), and checking shapes with an assert.</p>
+  </div>
+</div>
+
+<h2>6 · Theory, in <em>depth</em></h2>
+<p class="muted">Open any card for the full story. Every number in them is computed from your sliders.</p>
+<div class="th-bar"><button class="ghost xall" data-scope="th44">Expand all</button></div>
+<div class="theory" id="th44">
+<details class="th"><summary><b>Inner sizes meet, outer sizes survive</b><span>(n, f) @ (f, u) → (n, u)</span></summary>
+<div class="thb">
+<p>Each cell Z[i, j] is row i of X dotted with column j of W, and a dot product needs two vectors of the same length: f = k. The row count of X and the column count of W are never compared, they become the shape of the result. Right now: <span class="mono" id="th-mm"></span>.</p>
+</div></details>
+<details class="th"><summary><b>Why whole batches</b><span>One product instead of n</span></summary>
+<div class="thb">
+<p>Stacking n examples as rows lets one matrix product do all n forward passes. The same W is used for every row, and the computer (above all a GPU) does a big product far faster than many small ones. Training in 3.3 used exactly this with mini-batches.</p>
+</div></details>
+<details class="th"><summary><b>Broadcasting, step by step</b><span>Line up from the right</span></summary>
+<div class="thb">
+<ol class="tight">
+  <li>Write the shapes right-aligned. Missing sizes on the left count as 1.</li>
+  <li>For each position: equal is fine, 1 against k is fine (stretch the 1), anything else fails.</li>
+  <li>The result takes the bigger size at every position.</li>
+</ol>
+<p>The bias here: <span class="mono" id="th-bc"></span>.</p>
+</div></details>
+<details class="th"><summary><b>Stretching costs nothing</b><span>No real copies</span></summary>
+<div class="thb">
+<p>NumPy does not actually copy b n times. It reads the same numbers again for every row, by pretending that one direction has a step of zero. So broadcasting a bias across a batch of a million rows uses no extra memory.</p>
+</div></details>
+<details class="th"><summary><b>The bias gradient sums the batch</b><span>Why db = dZ.sum(axis=0)</span></summary>
+<div class="thb">
+<p>One bias value is used in every row of the batch, so a nudge to it moves n cells (the Nudge shows it). In backprop that means its gradient is the sum of the gradients of all those cells: db = dZ.sum(axis=0), the line you met in 2.8. Broadcasting forward is summing backward.</p>
+</div></details>
+<details class="th"><summary><b>Shapes in a transformer</b><span>Three dimensions and more</span></summary>
+<div class="thb">
+<p>Language models carry arrays of shape (batch, sequence length, model width), for example (8, 1024, 768). A layer with W of shape (768, 3072) still works: @ uses the last size of the left array and the first of W, and every other size rides along. (8, 1024, 768) @ (768, 3072) → (8, 1024, 3072).</p>
+</div></details>
+</div>
+
+<h2>7 · Step by step, in <em>words</em></h2>
+<ol id="walk" class="walk"></ol>
+
+<h2>8 · The Power BI / SQL <em>bridge</em></h2>
+<p>Broadcasting is what happens when a single value meets a table: a measure like [Bias] evaluated on every row. In SQL it is a CROSS JOIN with a one-row table. The matrix product is the join and GROUP BY from 4.3.</p>
+<div class="bridge">
+  <pre><span class="c">-- SQL: add one bias per unit to every row of XW</span>
+SELECT xw.example, xw.unit, xw.value + b.value AS z
+FROM xw
+JOIN bias b ON b.unit = xw.unit;   <span class="c">-- (u,) matched on the unit</span>
+
+<span class="c">-- a bias of length 1 is a CROSS JOIN with one row</span>
+SELECT xw.example, xw.unit, xw.value + b.value AS z
+FROM xw CROSS JOIN bias_one b;</pre>
+  <pre><span class="c">-- DAX: one bias value shown on every row of a visual</span>
+Z = [XW Value] + LOOKUPVALUE ( Bias[value], Bias[unit], SELECTEDVALUE ( Units[unit] ) )</pre>
+</div>
+<p class="muted" style="margin-top:10px">Here Z[−1, 0] is <b class="mono" id="bridgez"></b>, the same as the terminal.</p>
+
+<h2>9 · Common <em>mistakes</em></h2>
+<ul class="tight">
+  <li><b>W stored as (units, features)</b> and used as X @ W. The inner sizes then only match by luck. Know your convention: PyTorch's Linear stores (out, in) and computes X @ W.T.</li>
+  <li><b>Subtracting (n, 1) and (n,)</b>: no error, an (n, n) result, and a loss that means nothing.</li>
+  <li><b>Fixing a shape error by transposing until it runs.</b> It may run and be wrong. Write the shapes down and check what each size means.</li>
+</ul>
+
+<h2>10 · Where this shows up in <em>ML</em></h2>
+<ul class="tight">
+  <li><b>Every forward pass</b> is X @ W + b on a batch, layer after layer.</li>
+  <li><b>Normalising features</b>: (X − X.mean(axis=0)) / X.std(axis=0) broadcasts a (f,) mean across all rows.</li>
+  <li><b>Attention masks</b> of shape (1, 1, seq, seq) broadcast across every batch item and every head.</li>
+</ul>
+
+<h2>11 · Practice <em>problems</em></h2>
+<div id="probs"></div>
+
+<h2>12 · Interview <em>questions</em></h2>
+<details><summary>Explain NumPy's broadcasting rule and give one case that fails and one that silently does the wrong thing.</summary><div class="ans">Line the shapes up from the right. At each position the sizes must be equal, or one of them must be 1 (a missing size counts as 1), and the result takes the larger size. (32, 10) + (10,) works and adds the vector to every row. (32, 10) + (32,) fails, because 10 and 32 meet at the right. (32, 1) − (32,) silently gives (32, 32): every prediction minus every label, so a loss computed from it is wrong without any error.</div></details>
+<details><summary>Your network raises "mismatch in its core dimension 0 … (size 64 is different from 128)". What do you check?</summary><div class="ans">It is a matrix product whose inner sizes differ: the left array's last size is 128 and the right array's first size is 64 (the message names the second operand's size first). Usually a layer's input size does not match the previous layer's output size, or a weight matrix is stored transposed, or a flatten step was skipped. Print the shape of the input to the failing layer and the layer's weight shape, and make the previous layer's output size equal to this layer's input size.</div></details>
+
+<h2>13 · <em>Recap</em></h2>
+<ul class="tight">
+  <li>(n, f) @ (f, u) → (n, u): the inner sizes must match, each cell is a dot product.</li>
+  <li>Broadcasting lines shapes up from the right: equal or 1 (or missing) is fine, and size-1 directions are copied.</li>
+  <li>One bias used on every row means its gradient sums over the batch. Next: what a stack of these layers does to space.</li>
+</ul>
+
+<nav class="lnav" id="lnav" aria-label="Lesson navigation"></nav>
+</div>
+
+<script src="../roadmap.js"></script>
+<script src="../assets/lab.js"></script>
+<script>
+const { py, show, r1, tok: T } = GA;
+const START = { b0: 0.5, n: 3, f: 2, u: 4, k: 2, L: 4 };
+const S = { ...START };
+const KEYS = Object.keys(START);
+const CA = '#ffc53d', CB = '#70b8ff', CG = '#71d083', CC = '#d19dff', CR = '#e5484d';
+const d2 = v => show(v, 2), d4 = v => show(v, 4);
+const shp = a => (a.length === 1 ? `(${a[0]},)` : `(${a.join(', ')})`);
+const MMERR = (k, f) => `matmul: Input operand 1 has a mismatch in its core dimension 0, with gufunc signature (n?,k),(k,m?)->(n?,m?) (size ${k} is different from ${f})`;
+function compute() {
+  const { n, f, k, u, L, b0 } = S;
+  const X = Array.from({ length: n }, (_, i) => Array.from({ length: f }, (_, j) => (i * f + j) * 0.1));
+  const W = Array.from({ length: k }, (_, i) => Array.from({ length: u }, (_, j) => ((i * u + j) % 3 - 1) * 0.5));
+  const b = Array.from({ length: L }, (_, j) => b0 + 0.5 * j);
+  const zu = L === u || L === 1 ? u : u === 1 ? L : null;   // u = 1 stretches XW itself across b
+  const R = { X, W, b, mmOK: f === k, bcOK: zu !== null, zu, sneaky: u === 1 && L > 1 };
+  if (R.mmOK) {
+    R.XW = X.map(row => Array.from({ length: u }, (_, j) => { let s = 0; for (let q = 0; q < f; q++) s += row[q] * W[q][j]; return s; }));   // numpy matmul: from +0, in order
+    if (R.bcOK) R.Z = R.XW.map(row => Array.from({ length: zu }, (_, j) => row[u === 1 ? 0 : j] + b[L === 1 ? 0 : j]));
+  }
+  R.err = !R.mmOK ? MMERR(k, f) : !R.bcOK ? `operands could not be broadcast together with shapes (${n},${u}) (${L},) ` : null;
+  R.z = R.Z ? R.Z[n - 1][0] : null;
+  return R;
+}
+const LAST = 6;
+const kNow = () => (K.live() ? S.step : LAST);
+
+// ---------- the picture ----------
+const svg = document.getElementById('viz');
+const CS = 38, ZL = 214, ZT = 186, f1 = v => v.toFixed(1);
+const pop = (st, i = 0) => (S.fresh === st ? ` class="pop" style="animation-delay:${i * 90}ms"` : '');
+function block(rows, cols, x0, y0, col, vals, { op = 1, fill = 0.16, dash = '', hl = () => false, dg = 1, fs = 13 } = {}) {
+  let h = '';
+  for (let i = 0; i < rows; i++) for (let j = 0; j < cols; j++) {
+    const x = x0 + j * CS, y = y0 + i * CS, on = hl(i, j);
+    h += `<rect x="${x + 1}" y="${y + 1}" width="${CS - 2}" height="${CS - 2}" rx="4" fill="${col}" fill-opacity="${on ? 0.55 : fill}" stroke="${col}" stroke-width="${on ? 2.5 : 1.2}" opacity="${op}"${dash ? ` stroke-dasharray="${dash}"` : ''}/>`;
+    if (vals) h += `<text x="${x + CS / 2}" y="${y + CS / 2 + 5}" text-anchor="middle" style="font:600 ${fs}px var(--mono);fill:${on ? '#edeef0' : '#b0b4ba'}" opacity="${op}">${vals(i, j)}</text>`;
+  }
+  return h;
+}
+function draw(R) {
+  const H = S.predicting, s = kNow(), F = S.focus, { n, f, k, u, L } = S;
+  const g = S.ghost && !H && !K.live() && (S.ghost.n !== n || S.ghost.u !== u) ? S.ghost : null;
+  const op = key => (F === null || F === key || (F === 'z' && key !== 'b') ? 1 : 0.25);
+  const XL = ZL - 14 - f * CS, WT = ZT - 14 - k * CS, cellHL = (i, j) => (s === 3 || F === 'z') && i === n - 1 && j === 0;
+  let h = '';
+  // X: one row per example
+  h += `<g${pop(0)}>${block(n, f, XL, ZT, CA, (i, j) => show(R.X[i][j], 1), { op: op('X'), hl: (i) => (s === 3 || F === 'z') && i === n - 1 })}</g>`;
+  h += `<text class="lab-t" x="${XL - 8}" y="${ZT + 16}" text-anchor="end" style="fill:${CA}">X</text><text class="tk" x="${XL + f * CS / 2}" y="${ZT + n * CS + 20}" text-anchor="middle">${shp([n, f])}</text>`;
+  // W above the result: its rows must line up with X's columns
+  if (s >= 1) {
+    h += `<g${pop(1)}>${block(k, u, ZL, WT, CB, (i, j) => show(R.W[i][j], 1), { op: op('W'), hl: (i, j) => (s === 3 || F === 'z') && j === 0 })}</g>`;
+    h += `<text class="lab-t" x="${ZL + u * CS + 10}" y="${WT + 18}" style="fill:${CB}">W</text><text class="tk" x="${ZL + u * CS + 10}" y="${WT + 38}">${shp([k, u])}</text>`;
+  }
+  // the inner sizes: X's width against W's height
+  if (s >= 2) {
+    const ok = R.mmOK, col = ok ? CG : CR;
+    h += `<g${pop(2)}><line x1="${XL}" x2="${ZL - 14}" y1="${ZT - 10}" y2="${ZT - 10}" stroke="${col}" stroke-width="2"/><text class="tk" x="${(XL + ZL - 14) / 2}" y="${ZT - 16}" text-anchor="middle" style="fill:${col}">f = ${f}</text>`;
+    h += `<line x1="${ZL - 10}" x2="${ZL - 10}" y1="${WT}" y2="${ZT - 14}" stroke="${col}" stroke-width="2"/><text class="tk" x="${ZL - 16}" y="${(WT + ZT - 14) / 2 + 5}" text-anchor="end" style="fill:${col}">k = ${k}</text>`;
+    if (!ok) h += `<text class="elab" x="${ZL + 2}" y="${ZT + 30}" style="fill:${CR}">${f} ≠ ${k}: no product</text>`;
+    h += `</g>`;
+  }
+  if (g) h += `<rect x="${ZL}" y="${ZT}" width="${g.u * CS}" height="${g.n * CS}" fill="none" stroke="${CC}" stroke-width="2" stroke-dasharray="6 5" opacity=".6"/>`;
+  // the result block
+  if (R.mmOK && s >= 3) {
+    const showVals = !H && s >= 4, src = s >= 6 && R.Z ? R.Z : R.XW, zc = s >= 6 && R.Z ? R.zu : u;
+    h += `<g${pop(4)}>${block(n, zc, ZL, ZT, CC, showVals ? (i, j) => show(src[i][j], 2) : (i, j) => (s === 3 && i === n - 1 && j === 0 && !H ? '·' : ''), { op: s >= 4 ? op('z') : 0.5, fill: s >= 4 ? 0.16 : 0.05, dash: s >= 4 ? '' : '4 4', hl: cellHL, fs: 12 })}</g>`;
+    h += `<text class="tk" x="${ZL + zc * CS + 10}" y="${ZT + 18}" style="fill:${R.sneaky && s >= 6 ? CR : CC}">${s >= 6 && R.Z ? 'Z' : 'X @ W'}</text><text class="tk" x="${ZL + zc * CS + 10}" y="${ZT + 38}">${shp([n, zc])}${R.sneaky && s >= 6 ? ' (!)' : ''}</text>`;
+  }
+  // b under the result, then copied down every row
+  if (s >= 5) {
+    const BT = ZT + 5 * CS + 22, bc = R.bcOK ? CG : CR;
+    h += `<g${pop(5)}>${block(1, L, ZL, BT, bc, j => '', { op: op('b') })}`;
+    for (let j = 0; j < L; j++) h += `<text x="${ZL + j * CS + CS / 2}" y="${BT + CS / 2 + 5}" text-anchor="middle" style="font:600 12px var(--mono);fill:#b0b4ba">${show(R.b[j], 1)}</text>`;
+    h += `<text class="lab-t" x="${ZL - 10}" y="${BT + 24}" text-anchor="end" style="fill:${bc}">+ b</text><text class="tk" x="${ZL + L * CS + 10}" y="${BT + 24}">${shp([L])}${R.bcOK ? '' : `: ${L} ≠ ${u}`}</text></g>`;
+    if (s >= 6 && R.mmOK && R.bcOK) for (let i = 0; i < n; i++) for (let j = 0; j < R.zu; j++)
+      h += `<rect${pop(6, i)} x="${ZL + j * CS + 4}" y="${ZT + i * CS + CS - 9}" width="${CS - 8}" height="4" rx="2" fill="${CG}" opacity=".8"/>`;
+  }
+  h += drawCheck(R, s, H);
+  svg.innerHTML = h;
+  document.getElementById('ro1').textContent = K.hide(4) ? '?' : R.mmOK ? shp([n, u]) : 'error';
+  document.getElementById('ro2').textContent = K.hide(5) ? '?' : !R.mmOK ? '-' : R.bcOK ? shp([n, R.zu]) : 'error';
+  document.getElementById('ro3').textContent = K.hide(6) ? '?' : R.Z ? shp([n, R.zu]) : 'error';
+  const gEl = document.getElementById('ro3G'), gt = g ? 'was ' + shp([g.n, g.u]) : '';
+  gEl.textContent = gt; gEl.classList.remove('ghost-t'); void gEl.offsetWidth; if (gt) gEl.classList.add('ghost-t');
+  renderMath(R); renderTable(R); renderWalk(R); renderBC(); renderProblems(); renderTheory(R);
+  for (const sl of sliders) sl.sync();
+}
+// right half: the shape check written out
+function drawCheck(R, s, H) {
+  const x0 = 470, { n, f, k, u, L } = S;
+  const t = (x, y, txt, col = '#b0b4ba', cls = 'tk', anchor = 'start') => `<text class="${cls}" x="${x}" y="${y}" text-anchor="${anchor}" style="fill:${col}">${txt}</text>`;
+  let h = `<text class="lab-t" x="${x0 - 10}" y="28">the matmul check</text>`;
+  h += t(x0, 64, `(${n}, <tspan style="fill:${s >= 2 ? (R.mmOK ? CG : CR) : CA}">${f}</tspan>)`, CA, 'elab') + t(x0 + 78, 64, '@', '#b0b4ba', 'elab');
+  if (s >= 1) h += t(x0 + 104, 64, `(<tspan style="fill:${s >= 2 ? (R.mmOK ? CG : CR) : CB}">${k}</tspan>, ${u})`, CB, 'elab');
+  if (s >= 2) h += t(x0 + 182, 64, R.mmOK ? `→ (${n}, ${u})` : '→ error', R.mmOK ? CC : CR, 'elab');
+  if (s >= 2) h += t(x0, 92, R.mmOK ? `inner sizes ${f} = ${k}: they meet` : `inner sizes ${f} ≠ ${k}: they cannot meet`, R.mmOK ? CG : CR);
+  if (s >= 2) h += t(x0, 114, `outer sizes ${n} and ${u} become the result`);
+  h += `<text class="lab-t" x="${x0 - 10}" y="168">the broadcast check</text>`;
+  if (s >= 5) {
+    const C1 = x0 + 190, C2 = x0 + 250, same = L === u, one = L === 1;
+    h += t(x0, 200, 'X @ W') + t(C1, 200, n, '#edeef0', 'elab', 'middle') + t(C2, 200, u, '#edeef0', 'elab', 'middle');
+    h += t(x0, 232, 'b') + t(C1, 232, '·', '#5a6169', 'elab', 'middle') + t(C2, 232, L, R.bcOK ? CG : CR, 'elab', 'middle');
+    h += `<line x1="${x0}" x2="${C2 + 30}" y1="246" y2="246" stroke="#5a6169"/>`;
+    h += t(C1, 272, n, R.bcOK ? CC : '#5a6169', 'elab', 'middle') + t(C2, 272, R.bcOK ? R.zu : '✗', R.bcOK ? CC : CR, 'elab', 'middle') + t(x0, 272, 'result');
+    h += t(x0, 304, `right: ${L} vs ${u}: ${same ? 'equal, fine' : one ? '1 stretches to ' + u : u === 1 ? 'XW stretches to ' + L + ' (!)' : 'neither is 1: fails'}`, same || one ? CG : R.sneaky ? CA : CR);
+    h += t(x0, 326, `left: none vs ${n}: b copied to ${n} rows`, R.bcOK ? CG : '#5a6169');
+  }
+  if (s >= 6) h += t(x0, 380, R.Z ? `Z has ${n} × ${R.zu} = ${n * R.zu} numbers` : (R.mmOK ? 'ValueError: b cannot be broadcast' : 'ValueError: inner sizes differ'), R.Z ? CC : CR, 'elab');
+  return h;
+}
+
+function renderMath(R) {
+  const q = (st, v) => (K.hide(st) ? '?' : v), { n, f, k, u, L } = S;
+  const tap = (fk, col, txt) => `<span class="tm tap" data-f="${fk}" role="button" tabindex="0" style="color:${col}">${txt}</span>`;
+  const cell = R.mmOK ? R.X[n - 1].map((x, q2) => `${show(x, 1)}×${show(R.W[q2][0], 1)}`).join(' + ') : '';
+  document.getElementById('math').innerHTML = `<div class="cap"><span>The math · step ${kNow() + 1} of 7</span><span>(n, f) @ (f, u) → (n, u)</span></div>` +
+    `<div class="row">${tap('X', CA, 'X ' + shp([n, f]))} @ ${tap('W', CB, 'W ' + shp([k, u]))}: ${q(2, R.mmOK ? `${f} = ${k}, gives ${shp([n, u])}` : `${f} ≠ ${k}, error`)}</div>` +
+    `<div class="row">${tap('b', CG, 'b ' + shp([L]))} against ${shp([n, u])}: ${q(5, !R.mmOK ? 'never reached' : R.sneaky ? `XW is stretched to ${shp([n, L])}, no error` : R.bcOK ? (L === 1 ? 'one value copied everywhere' : 'copied to every row') : `${L} ≠ ${u}, error`)}</div>` +
+    (R.mmOK ? `<div class="row">${tap('z', CC, `Z[${n - 1}, 0]`)} = ${cell} + ${d2(R.b[0])}</div>` : `<div class="row">no Z: NumPy stops at the product</div>`) +
+    `<div class="row res">Z[${n - 1}, 0] = <span class="tm hl" id="mathz">${q(6, R.Z ? d2(R.z) : 'error')}</span></div>`;
+}
+function sentence(R) {
+  const n = v => `<span class="n">${v}</span>`, F = S.focus, { f, k, u, L } = S, N = S.n;
+  if (S.predicting) return `Your turn: last row of X dotted with W's first column, plus b₀ = ${n(d2(S.b0))}. What is <mark>Z[${N - 1}, 0]</mark>?`;
+  if (F === 'X') return `<mark>X</mark> is the batch: ${n(N)} examples, ${n(f)} features each, one per row.`;
+  if (F === 'W') return `<mark>W</mark> has ${n(k)} rows, one per input, and ${n(u)} columns, one per unit.`;
+  if (F === 'b') return `<mark>b</mark> has ${n(L)} value${L > 1 ? 's' : ''}. ${R.bcOK ? 'It is reused for every row.' : `It cannot line up with ${u} units.`}`;
+  if (F === 'z') return R.mmOK ? `<mark>Z[${N - 1}, 0]</mark>: row ${N - 1} of X dotted with column 0 of W, plus b₀.` : `There is no <mark>Z</mark>: the product failed.`;
+  if (K.live()) {
+    const st = S.step;
+    if (st === 0) return `The batch <mark>X</mark>: ${n(N)} rows (examples) and ${n(f)} columns (features).`;
+    if (st === 1) return `The weights <mark>W</mark>: ${n(k)} rows and ${n(u)} columns, one column per unit.`;
+    if (st === 2) return R.mmOK ? `X's ${n(f)} columns meet W's ${n(k)} rows: the <mark>inner sizes match</mark>.` : `X has ${n(f)} columns but W has ${n(k)} rows: the <mark class="neg">inner sizes differ</mark>.`;
+    if (st === 3) return R.mmOK ? `One cell: row ${n(N - 1)} of X <mark>dotted</mark> with column 0 of W.` : `No row of X can be dotted with a column of W: their <mark class="neg">lengths differ</mark>.`;
+    if (st === 4) return R.mmOK ? `Every row with every column: <mark>X @ W</mark> is ${n(shp([N, u]))}.` : `NumPy raises a <mark class="neg">ValueError</mark> here.`;
+    if (st === 5) return !R.mmOK ? 'The bias is never reached.' : R.bcOK ? `b ${n(shp([L]))} lines up with ${n(shp([N, u]))} from the <mark>right</mark>.` : `b ${n(shp([L]))} does not line up with ${n(u)} units: <mark class="neg">broadcast error</mark>.`;
+  }
+  if (R.sneaky) return `${n(shp([N, f]))} @ ${n(shp([f, u]))} + ${n(shp([L]))} → <mark class="neg">${shp([N, L])}</mark>: no error, but one unit has become ${n(L)} columns. A silent bug.`;
+  if (R.Z) return `${n(shp([N, f]))} @ ${n(shp([f, u]))} + ${n(shp([L]))} → <mark>${shp([N, u])}</mark>: ${n(N * u)} numbers, and Z[${N - 1}, 0] = ${n(d2(R.z))}.`;
+  return `${n(shp([N, f]))} @ ${n(shp([k, u]))} + ${n(shp([L]))}: <mark class="neg">${R.mmOK ? 'the bias does not fit' : 'the inner sizes do not match'}</mark>, and NumPy raises an error.`;
+}
+const okc = R => (R.mmOK ? 'pos' : 'neg');
+const STEPS = [
+  ['The batch', 'X has one row per example and one column per feature.', R => [[`X ${shp([S.n, S.f])}`, 'pos']]],
+  ['The weights', 'W has one row per input feature and one column per unit (neuron).', R => [[`W ${shp([S.k, S.u])}`, 'blue']]],
+  ['Check the inner sizes', 'X\'s column count must equal W\'s row count. The outer sizes are free.', R => [[R.mmOK ? `${S.f} = ${S.k}: fits` : `${S.f} ≠ ${S.k}: error`, okc(R)]]],
+  ['Row times column', 'One cell of the result is a dot product of a row of X and a column of W (4.2).', R => [[R.mmOK ? `X[${S.n - 1}] · W[:, 0] = ${d2(R.XW[S.n - 1][0])}` : 'lengths differ', okc(R)]]],
+  ['All of X @ W', 'Every row with every column: the outer sizes make the result\'s shape.', R => [[R.mmOK ? `X @ W ${shp([S.n, S.u])}` : 'ValueError', okc(R)]]],
+  ['Line up b', 'Shapes are compared from the right. Equal or 1 is fine; a missing size counts as 1.', R => [[!R.mmOK ? 'not reached' : R.sneaky ? `XW stretched to ${shp([S.n, S.L])}` : R.bcOK ? `${shp([S.L])} fits ${shp([S.n, S.u])}` : `${S.L} ≠ ${S.u}: error`, R.mmOK && R.bcOK ? 'pos' : 'neg']]],
+  ['Broadcast and add', 'b is reused for every row (the green marks) and added: Z = X @ W + b.', R => [[R.Z ? `Z ${shp([S.n, R.zu])}` : 'error', R.Z && !R.sneaky ? 'big' : 'neg'], ...(R.Z ? [[`Z[${S.n - 1}, 0] ${d2(R.z)}`, 'big']] : [])]],
+];
+
+// ---------- code + terminal ----------
+const num = (v, dg = 1) => T(v < 0 ? 'nu neg' : 'nu', v.toFixed(dg));
+const it = v => T('nu', String(v));
+function codeLines() {
+  const { n, f, k, u, L } = S;
+  return [
+    [T('k', 'import'), T('', ' numpy '), T('k', 'as'), T('', ' np')],
+    [],
+    [T('', 'X = np.arange('), it(n), T('', ' * '), it(f), T('', ').reshape('), it(n), T('', ', '), it(f), T('', ') * '), T('nu', '0.1'), T('c', '  # the batch')],
+    [T('', 'W = (np.arange('), it(k), T('', ' * '), it(u), T('', ').reshape('), it(k), T('', ', '), it(u), T('', ') % '), T('nu', '3'), T('', ' - '), T('nu', '1'), T('', ') * '), T('nu', '0.5')],
+    [T('', 'b = '), num(S.b0), T('', ' + '), T('nu', '0.5'), T('', ' * np.arange('), it(L), T('', ')'), T('c', '  # one bias per unit')],
+    [],
+    [T('f', 'print'), T('', '('), T('s', '"X     "'), T('', ', X.shape)')],
+    [T('f', 'print'), T('', '('), T('s', '"W     "'), T('', ', W.shape)')],
+    [T('f', 'print'), T('', '('), T('s', '"b     "'), T('', ', b.shape)')],
+    [T('k', 'try'), T('', ':')],
+    [T('', '    XW = X @ W')],
+    [T('', '    '), T('f', 'print'), T('', '('), T('s', '"X @ W "'), T('', ', XW.shape)')],
+    [T('', '    Z = XW + b'), T('c', '  # b is broadcast to every row')],
+    [T('', '    '), T('f', 'print'), T('', '('), T('s', '"Z     "'), T('', ', Z.shape)')],
+    [T('', '    '), T('k', 'for'), T('', ' i, row '), T('k', 'in'), T('f', ' enumerate'), T('', '(Z):')],
+    [T('', '        '), T('f', 'print'), T('', '('), T('s', 'f"Z[{i}]  "'), T('', ', '), T('s', '" ".join'), T('', '('), T('s', 'f"{v:6.2f}"'), T('k', ' for'), T('', ' v '), T('k', 'in'), T('', ' row))')],
+    [T('k', 'except'), T('f', ' ValueError'), T('k', ' as'), T('', ' e:')],
+    [T('', '    '), T('f', 'print'), T('', '('), T('s', '"error:"'), T('', ', e)')],
+  ];
+}
+function output(R) {
+  const { n, f, k, u, L } = S, o = [`X      ${shp([n, f])}`, `W      ${shp([k, u])}`, `b      ${shp([L])}`];
+  if (R.mmOK) o.push(`X @ W  ${shp([n, u])}`);
+  if (R.Z) { o.push(`Z      ${shp([n, R.zu])}`); R.Z.forEach((row, i) => o.push(`Z[${i}]   ${row.map(v => py(v, 2).padStart(6)).join(' ')}`)); }
+  else o.push(`error: ${R.err}`);
+  return o;
+}
+
+function renderTable(R) {
+  const F = S.focus, q = (st, v) => (K.hide(st) ? '?' : v), { n, f, k, u, L } = S;
+  const rows = [['X', 'X', CA, shp([n, f]), 'the batch'], ['W', 'W', CB, shp([k, u]), R.mmOK ? 'inner sizes match' : `${f} ≠ ${k}`], ['b', 'b', CG, shp([L]), !R.mmOK ? 'not reached' : R.sneaky ? `stretches XW to ${shp([n, L])}` : R.bcOK ? `→ ${shp([n, u])}` : `${L} ≠ ${u}`]];
+  document.getElementById('tbl').innerHTML = `<tr><th>array</th><th>shape</th><th>check</th></tr>` +
+    rows.map(([key, nm, col, sh, ck]) => `<tr data-f="${key}"${F === key ? ' class="focus"' : ''} style="cursor:pointer"><td style="color:${col}">${nm}</td><td>${sh}</td><td>${ck}</td></tr>`).join('') +
+    `<tr data-f="z"${F === 'z' ? ' class="focus"' : ''} style="cursor:pointer"><td style="color:${CC}">Z[${n - 1}, 0]</td><td>${q(6, R.Z ? shp([n, R.zu]) : '-')}</td><td id="tblz">${q(6, R.Z ? d2(R.z) : 'error')}</td></tr>`;
+  document.getElementById('bridgez').textContent = K.hide(6) ? '?' : R.Z ? d2(R.z) : 'error';
+}
+function renderWalk(R) {
+  const el = document.getElementById('walk'), { n, f, k, u, L } = S;
+  if (S.predicting) { el.innerHTML = '<li class="muted">Hidden while you predict. Press Reveal in the lab.</li>'; return; }
+  let h = `<li>X is <span class="mono">${shp([n, f])}</span>: ${n} examples with ${f} features. W is <span class="mono">${shp([k, u])}</span>.</li>`;
+  if (!R.mmOK) h += `<li>The inner sizes are <span class="mono">${f}</span> and <span class="mono">${k}</span>: they differ, so NumPy raises <span class="mono">ValueError</span> and nothing after it runs.</li>`;
+  else {
+    h += `<li>Inner sizes <span class="mono">${f} = ${k}</span>, so X @ W is <span class="mono">${shp([n, u])}</span>. Its last row's first cell is <span class="mono">${R.X[n - 1].map((x, q) => `${show(x, 1)}×${show(R.W[q][0], 1)}`).join(' + ')} = ${d2(R.XW[n - 1][0])}</span>.</li>`;
+    h += R.bcOK ? `<li>b is <span class="mono">${shp([L])}</span>: lined up from the right ${R.sneaky ? `against a single unit, XW is stretched, and Z becomes <span class="mono">${shp([n, L])}</span> without any error` : `it fits <span class="mono">${shp([n, u])}</span> and is reused for all ${n} rows`}.</li><li>So Z[${n - 1}, 0] = <span class="mono">${d2(R.XW[n - 1][0])} + ${d2(R.b[0])} = ${d2(R.z)}</span>.</li>`
+      : `<li>b is <span class="mono">${shp([L])}</span>, but the right-hand sizes are ${L} and ${u}, neither of them 1: a broadcast error.</li>`;
+  }
+  el.innerHTML = h;
+}
+
+// ---------- section 5: the rule for any two shapes ----------
+const B0 = { ar: 3, ac: 4, br: 0, bc: 4 };
+const S3 = { ...B0 };
+const CASES = [[3, 4, 0, 4], [3, 4, 1, 4], [3, 4, 3, 1], [3, 1, 1, 4], [3, 4, 0, 3], [3, 1, 0, 3], [2, 4, 3, 4], [4, 4, 0, 1]];
+const bcv = document.getElementById('bc');
+function bcRule() {
+  const A = [S3.ar, S3.ac], B = S3.br ? [S3.br, S3.bc] : [S3.bc], Bp = S3.br ? B : [1, S3.bc];
+  const res = [0, 1].map(i => (A[i] === Bp[i] ? A[i] : A[i] === 1 ? Bp[i] : Bp[i] === 1 ? A[i] : null));
+  return { A, B, Bp, res, ok: res.every(v => v !== null), bad: res.findIndex(v => v === null) };
+}
+function renderBC() {
+  const r = bcRule(), cs = 22;
+  const grid = (rows, cols, x0, y0, col, rr = rows, cc = cols) => {   // real cells plus stretched copies to rr × cc
+    let h = '';
+    for (let i = 0; i < rr; i++) for (let j = 0; j < cc; j++) {
+      const real = i < rows && j < cols;
+      h += `<rect x="${x0 + j * cs + 1}" y="${y0 + i * cs + 1}" width="${cs - 2}" height="${cs - 2}" rx="3" fill="${col}" fill-opacity="${real ? 0.45 : 0.1}" stroke="${col}" stroke-width="1" stroke-dasharray="${real ? '' : '3 3'}"/>`;
+    }
+    return h;
+  };
+  const rr = r.ok ? r.res : [Math.max(r.A[0], r.Bp[0]), Math.max(r.A[1], r.Bp[1])];
+  let h = `<text class="tk" x="20" y="22" style="fill:${CA}">A ${shp(r.A)}</text>` + grid(r.A[0], r.A[1], 20, 32, CA, r.ok ? rr[0] : r.A[0], r.ok ? rr[1] : r.A[1]);
+  h += `<text class="tk" x="140" y="22" style="fill:${CB}">B ${shp(r.B)}</text>` + grid(r.Bp[0], r.Bp[1], 140, 32, CB, r.ok ? rr[0] : r.Bp[0], r.ok ? rr[1] : r.Bp[1]);
+  if (r.ok) h += `<text class="tk" x="260" y="22" style="fill:${CC}">A + B ${shp(r.res)}</text>` + grid(r.res[0], r.res[1], 260, 32, CC);
+  else h += `<text class="elab" x="260" y="60" style="fill:${CR}">error</text>`;
+  // the shapes written right-aligned
+  const C1 = 300, C2 = 350, row = (y, nm, a, b, col) => `<text class="tk" x="190" y="${y}" style="fill:${col}">${nm}</text><text class="elab" x="${C1}" y="${y}" text-anchor="middle" style="fill:${col}">${a}</text><text class="elab" x="${C2}" y="${y}" text-anchor="middle" style="fill:${col}">${b}</text>`;
+  h += row(200, 'A', r.A[0], r.A[1], CA) + row(228, 'B', S3.br ? r.B[0] : '·', r.B[r.B.length - 1], CB);
+  h += `<line x1="190" x2="370" y1="240" y2="240" stroke="#5a6169"/>` + row(266, 'result', r.res[0] ?? '✗', r.res[1] ?? '✗', r.ok ? CC : CR);
+  if (!r.ok) h += `<rect x="${(r.bad ? C2 : C1) - 18}" y="183" width="36" height="92" rx="6" fill="none" stroke="${CR}" stroke-width="2"/>`;
+  bcv.innerHTML = h;
+  const n = v => `<span class="n">${v}</span>`;
+  document.getElementById('bSentence').innerHTML = r.ok ? `${n(shp(r.A))} with ${n(shp(r.B))} gives <mark>${shp(r.res)}</mark>${r.res[0] * r.res[1] > r.A[0] * r.A[1] ? ': A is stretched too' : ''}.` : `${n(shp(r.A))} with ${n(shp(r.B))}: <mark class="neg">${r.A[r.bad]} against ${r.Bp[r.bad]}</mark> fails, neither is 1.`;
+}
+GA.stepper('bPlay', { ms: 8000, steps: CASES.length - 1, frame: t => { const c = CASES[Math.round(t * (CASES.length - 1))]; [S3.ar, S3.ac, S3.br, S3.bc] = c; renderBC(); for (const sl of sliders) sl.sync(); }, end: () => {}, note: () => {
+  const r = bcRule();
+  return { title: `${shp(r.A)} with ${shp(r.B)}`, rows: [['A cells', r.A[0] * r.A[1], 0], ['B cells', r.B.reduce((p, v) => p * v, 1), 0], ['result cells', r.ok ? r.res[0] * r.res[1] : 0, 0, 'mse']],
+    text: r.ok ? 'Size-1 and missing directions are copied until both shapes agree.' : 'A pair of sizes that are different and neither 1: NumPy refuses.' };
+} });
+document.getElementById('bReset').addEventListener('click', () => { Object.assign(S3, B0); renderBC(); for (const sl of sliders) sl.sync(); });
+
+// ---------- practice ----------
+function renderProblems() {
+  const probs = document.getElementById('probs');
+  if (probs.dataset.built) return;
+  probs.dataset.built = '1';
+  probs.innerHTML = `
+  <div class="prob"><div class="tag">By hand</div>
+    <p>Give the result shape or say "error": (5, 3) @ (3, 2); (5, 3) @ (2, 3); (5, 2) + (2,); (5, 2) + (5,); (5, 1) + (1, 4).</p>
+    <details><summary>Answer</summary><div class="ans">(5, 2); error (3 ≠ 2); (5, 2); error (2 against 5 on the right); (5, 4), both arrays stretched.</div></details></div>
+  <div class="prob"><div class="tag">Slider challenge</div>
+    <p>With the defaults, find every bias length that works, and predict each Z shape before trying.</p>
+    <details><summary>Answer</summary><div class="ans">Length 4 (one bias per unit) and length 1 (one value for every cell). Both give Z with shape (3, 4). Lengths 2 and 3 fail, because they are neither 4 nor 1.</div></details></div>
+  <div class="prob"><div class="tag">Read the picture</div>
+    <p>The f bracket over X is red and W has 3 rows. What single slider move fixes it, and which other sizes can stay as they are?</p>
+    <details><summary>Answer</summary><div class="ans">Make the two inner sizes equal: set W's rows to X's features or the other way round. The batch size and the number of units never take part in the check, so they can stay.</div></details></div>
+  <div class="prob"><div class="tag">Code reading</div>
+    <p>What does this print, and is it what the author wanted?</p>
+    <pre>y_pred = np.zeros((4, 1))
+y = np.array([1.0, 2.0, 3.0, 4.0])
+print((y_pred - y).shape)</pre>
+    <details><summary>Answer</summary><div class="ans"><code>(4, 4)</code>. Almost certainly not wanted: the author meant 4 errors, one per example. Use <code>y_pred[:, 0] - y</code> or <code>y_pred.reshape(-1) - y</code> to get shape (4,).</div></details></div>
+  <div class="prob"><div class="tag">ML</div>
+    <p>A network has layers 784 → 128 → 10. A batch of 32 images comes in as (32, 28, 28). What shapes do the two weight matrices have, and what must happen to the images first?</p>
+    <details><summary>Answer</summary><div class="ans">W₁ is (784, 128) and W₂ is (128, 10). Each image must be flattened from 28 × 28 to 784 numbers, giving X of shape (32, 784). Then (32, 784) @ (784, 128) → (32, 128) and (32, 128) @ (128, 10) → (32, 10).</div></details></div>
+  <div class="prob"><div class="tag">GenAI</div>
+    <p>An attention mask has shape (seq, seq) = (6, 6) and the scores have shape (batch, heads, seq, seq) = (2, 8, 6, 6). Does scores + mask work, and what does it do?</p>
+    <details><summary>Answer</summary><div class="ans">Yes. From the right, 6 = 6 and 6 = 6, and the mask's missing sizes are stretched to 8 heads and 2 batch items. The same mask is reused for all 16 score tables at no memory cost.</div></details></div>`;
+}
+
+function renderTheory(R) {
+  const set = (id, v) => { document.getElementById(id).textContent = v; }, { n, f, k, u, L } = S;
+  set('th-mm', R.mmOK ? `${shp([n, f])} @ ${shp([k, u])} → ${shp([n, u])}` : `${shp([n, f])} @ ${shp([k, u])}: ${f} ≠ ${k}, error`);
+  set('th-bc', !R.mmOK ? 'not reached, the product failed first' : R.bcOK ? `${shp([n, u])} + ${shp([L])} → ${shp([n, R.zu])}` : `${shp([n, u])} + ${shp([L])}: ${L} ≠ ${u}, error`);
+}
+
+// ---------- sliders + kit ----------
+const sliders = [];
+const box1 = document.getElementById('sliders'), box2 = document.getElementById('sliders2');
+const mk = (box, id, label, lo, hi, step, k, tint = false) => sliders.push(GA.slider({ box, id, label, min: lo, max: hi, step, tint, get: () => S[k], set: v => { S[k] = v; K.changed(); }, before: () => K.markGhost() }));
+const K = GA.labKit({
+  S, id: '4.4', file: 'shapes.py', nsteps: 7, compute, draw, sentence, steps: STEPS, stepMs: 1500,
+  summary: R => (R.Z ? [[`Z ${shp([S.n, R.zu])}`, R.sneaky ? 'neg' : 'big'], [`Z[${S.n - 1}, 0] ${d2(R.z)}`, 'big']] : [[R.mmOK ? 'broadcast error' : 'matmul error', 'neg']]),
+  codeLines, codeHL: { 0: [2, 6], 1: [3, 7], 2: [10], 3: [10], 4: [10, 11], 5: [4, 8, 12], 6: [12, 13, 14, 15] },
+  focusHL: f => ({ X: [2, 6], W: [3, 7], b: [4, 8, 12], z: [10, 12, 15] })[f],
+  output, shown: [1, 2, 2, 2, 4, 4, 99],
+  reset: () => { Object.assign(S, START); },
+  atStart: () => KEYS.every(k => S[k] === START[k]),
+  ghost: () => ({ n: S.n, u: S.u }),
+  snap: () => Object.fromEntries(KEYS.map(k => [k, S[k]])), restore: s => { for (const k of KEYS) S[k] = s[k]; },
+  score: () => { const R = compute(); return [R.Z ? R.z : 0, 2, `Z[${S.n - 1}, 0]`, R.Z ? 'Dot the last row of X with the first column of W, then add b₀.' : 'There is no Z: the shapes do not fit.']; },
+  tol: [0.005, 0.03, 0.1], focusKey: f => f,
+  compare(out) {
+    const line = out.trim().split('\n').find(l => l.startsWith(`Z[${S.n - 1}]`)), bad = [];
+    const v = line ? line.slice(line.indexOf(']') + 1).trim().split(/\s+/)[0] : 'error';
+    for (const [k, id] of Object.entries({ formula: 'mathz', table: 'tblz', bridge: 'bridgez' })) { const t = document.getElementById(id).textContent.replace('−', '-'); if (t !== '?' && t !== v) bad.push(`${k} shows ${t}, Python says ${v}`); }
+    return bad;
+  },
+});
+mk(box1, 's-b0', 'b₀ (first bias)', -2, 2, 0.1, 'b0', true);
+mk(box1, 's-n', 'batch n', 1, 5, 1, 'n');
+mk(box1, 's-f', 'X features f', 1, 4, 1, 'f');
+mk(box1, 's-k', 'W rows k', 1, 4, 1, 'k');
+mk(box1, 's-u', 'W units u', 1, 4, 1, 'u');
+mk(box1, 's-L', 'b length', 1, 4, 1, 'L');
+for (const [id, label, k, lo] of [['s-ar-2', 'A rows', 'ar', 1], ['s-ac-2', 'A cols', 'ac', 1], ['s-br-2', 'B rows (0 = none)', 'br', 0], ['s-bc-2', 'B cols', 'bc', 1]])
+  sliders.push(GA.slider({ box: box2, id, label, min: lo, max: 4, step: 1, get: () => S3[k], set: v => { S3[k] = v; renderBC(); } }));
+K.nudge(() => {
+  const R = compute();
+  if (!R.Z) return `<p>There is no Z to nudge: the shapes do not fit. Fix them first. (The <b>derivative</b> needs a result to measure.)</p>`;
+  const z2 = R.XW[S.n - 1][0] + (S.b0 + 0.1), ratio = (z2 - R.z) / 0.1, moved = S.L === 1 ? S.n * S.u : S.n;
+  return `<div class="nrow"><span>Z[${S.n - 1}, 0] now</span><b>${d4(R.z)}</b></div>
+    <div class="nrow"><span>with b₀ + 0.1</span><b>${d4(z2)}</b></div>
+    <div class="nrow hl"><span>change ÷ 0.1</span><b>${show(ratio, 4)}</b></div>
+    <p>The <b>derivative</b> of each affected cell with respect to b₀ is 1, and ${moved} cells are affected: ${S.L === 1 ? 'with a bias of length 1, every cell of Z' : `the whole first column, one per row of the batch`}. So in backprop the gradient of b₀ adds up the gradients of those ${moved} cells, which is why the bias gradient is a sum over the batch.</p>`;
+});
+K.breakIt('brkRows', () => { S.k = S.f === 4 ? 3 : S.f + 1; }, (A, B) =>
+  `<b>W now has ${S.k} rows, X has ${S.f} features.</b> A row of X and a column of W have different lengths, so no dot product exists and NumPy raises: <span class="mono">${B.err.slice(0, 64)}…</span>`);
+K.breakIt('brkShort', () => { if (S.f !== S.k) S.k = S.f; if (S.u === 1) S.u = 2; S.L = S.u === 2 ? 3 : S.u - 1; }, (A, B) =>
+  `<b>b has ${S.L} values for ${S.u} units.</b> From the right, ${S.L} meets ${S.u} and neither is 1, so: <span class="mono">${B.err}</span>`);
+K.breakIt('brkOne', () => { if (S.f !== S.k) S.k = S.f; S.L = 1; }, (A, B) =>
+  `<b>b has one value.</b> No error: a size of 1 stretches to ${S.u}, so the same ${d2(S.b0)} is added to every cell of Z. Handy when you mean it, a hidden bug when you meant one bias per unit.`);
+K.start();
+</script>
+</body>
+</html>

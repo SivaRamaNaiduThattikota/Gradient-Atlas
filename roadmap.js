@@ -60,7 +60,7 @@ window.ROADMAP = [
       'Two arrows with their angle and projection shown live; the dot product drops to 0 as they turn apart.'],
     ['4.3', 'Matrices transform space', 'A matrix as a way to stretch, turn and shear.', 'lessons/4-3-matrices-transform.html',
       'A grid warps live as you edit a 2×2 matrix.'],
-    ['4.4', 'Shapes, batches and broadcasting', 'Why shapes must line up.', null,
+    ['4.4', 'Shapes, batches and broadcasting', 'Why shapes must line up.', 'lessons/4-4-shapes-broadcasting.html',
       'A shape checker: (batch, features) @ (features, units) snaps together or shows exactly where it fails.'],
     ['4.5', 'What a layer really does', 'Layers bend space until classes separate.', null,
       'Two tangled spirals get untangled step by step as they pass through each layer.'],
