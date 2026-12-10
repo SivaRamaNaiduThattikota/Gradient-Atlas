@@ -1,0 +1,550 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>7.1 Convolution · Gradient Atlas</title>
+<meta name="description" content="A 3×3 filter slides across an 8×8 digit. At every position it takes a dot product with the pixels under it, and the results fill a feature map that shows where the pattern is.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <a class="brand" href="../index.html">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 5 Q13 34 24 5" fill="none" stroke="#ffc53d" stroke-width="2.2" stroke-linecap="round"/><circle cx="13" cy="15.6" r="3.4" fill="#edeef0"/></svg>
+    Gradient <em>Atlas</em>
+  </a>
+  <a class="crumb" href="../index.html#map">All lessons ›</a>
+</header>
+
+<section class="hero">
+  <div class="kicker">Part 7 · Capstone: CNN and attention</div>
+  <h1><em>Convolution</em></h1>
+  <p class="lede">The digits MLP flattened each image into 64 numbers and gave every pixel its own weights, as if a stroke in the top-left corner had nothing to do with the same stroke one pixel lower. A convolution looks at images the way you do: through a small window. A 3×3 filter of 9 weights slides across the image, and at every position it asks the same question, "does this patch look like my pattern?". The answers form a new image, the feature map, that lights up wherever the pattern is.</p>
+  <div class="meta">
+    <div><b>Time</b><span>25 min</span></div>
+    <div><b>Level</b><span>After Part 6</span></div>
+    <div class="wide"><b>You will be able to</b><span>compute a convolution by hand, predict a feature map's size from stride and padding, and read what an edge or blur filter detects</span></div>
+  </div>
+</section>
+
+<h2>1 · <em>Definition</em></h2>
+<div class="card defn">
+  <p>A <b>convolution</b> slides a small grid of weights, the <b>filter</b> (or kernel) k, over the image x. At each position it multiplies the 3×3 <b>patch</b> under the filter by the filter, element by element, and adds up the 9 products: a dot product (4.2). Adding a bias and applying ReLU gives one cell of the <b>feature map</b>.</p>
+  <p>The <b>stride</b> s is how many pixels the filter moves each step. <b>Padding</b> p adds a border of zeros so the filter can be centred on edge pixels too. The feature map of an n×n image is (n + 2p − 3) / s + 1 cells wide.</p>
+  <p class="muted"><code>out[i, j] = ReLU( Σ x[i·s + u, j·s + v] · k[u, v] + b )</code></p>
+</div>
+
+<h2>2 · Prerequisite <em>check</em></h2>
+<details><summary>From 4.2: what is the dot product of (1, 0, −1) and (0.5, 0.5, 0.5)?</summary><div class="ans">0.5 + 0 − 0.5 = 0. A filter of (−1, 0, 1) gives 0 on a flat patch and a big number where the values change from left to right: an edge detector.</div></details>
+<details><summary>From 3.7: what does the first layer of the digits MLP do with a stroke that moves one pixel to the right?</summary><div class="ans">It sees completely different inputs, because every pixel has its own weights. A convolution uses the same 9 weights everywhere, so a moved stroke gives the same response, just moved.</div></details>
+
+<h2>3 · Every <em>symbol</em>, from scratch</h2>
+<div class="symbols">
+  <div class="sym"><div class="glyph">k</div><div><h3>Filter</h3><div class="say">say "kernel" or "filter"</div><p class="muted" style="margin:4px 0 0">A 3×3 grid of weights: the pattern it looks for.</p><div class="bi">a template</div></div></div>
+  <div class="sym"><div class="glyph">patch</div><div><h3>Window</h3><div class="say">say "patch"</div><p class="muted" style="margin:4px 0 0">The 3×3 pixels under the filter at one position.</p><div class="bi">a moving window</div></div></div>
+  <div class="sym"><div class="glyph">s</div><div><h3>Stride</h3><div class="say">say "stride"</div><p class="muted" style="margin:4px 0 0">How far the filter moves each step. 2 halves the map.</p><div class="bi">every s-th row</div></div></div>
+  <div class="sym"><div class="glyph">p</div><div><h3>Padding</h3><div class="say">say "padding"</div><p class="muted" style="margin:4px 0 0">A border of zeros around the image, so edges get full windows.</p><div class="bi">blank rows around a table</div></div></div>
+  <div class="sym"><div class="glyph">map</div><div><h3>Feature map</h3><div class="say">say "feature map"</div><p class="muted" style="margin:4px 0 0">The grid of responses: bright where the patch matches the filter.</p><div class="bi">a heat-map of matches</div></div></div>
+  <div class="sym"><div class="glyph">Σ</div><div><h3>Patch · filter</h3><div class="say">say "the sum of products"</div><p class="muted" style="margin:4px 0 0">9 products added: the dot product of the patch and the filter.</p><div class="bi">SUMX over 9 cells</div></div></div>
+</div>
+
+<h2>4 · The <em>lab</em></h2>
+<p class="muted">Left: a handwritten digit, 8×8 pixels. <b>Draw on it</b> with your mouse or finger to add or rub out strokes. Middle: the filter, picked with the buttons. Right: the feature map. Press › to lay the filter on the first patch, add up, apply ReLU and slide it across.</p>
+
+<div class="lab lab2">
+  <div class="left card">
+    <p class="sentence" id="sentence" aria-live="polite"></p>
+    <div class="stage"><svg class="plot plane viz big" id="viz" style="--voff:480px;--vasp:2.05" viewBox="0 0 820 400" role="img" aria-label="An 8 by 8 digit you can draw on, a 3 by 3 filter, and the feature map it produces"></svg></div>
+    <div class="fpick" id="fpick" role="group" aria-label="Filter"></div>
+    <div class="lossro mini">
+      <div class="mae"><span>map size</span><b id="ro1"></b></div>
+      <div class="mae"><span>strongest</span><b id="ro2"></b></div>
+      <div class="mse"><span>first window</span><b id="ro3"></b><i id="ro3G"></i></div>
+    </div>
+    <div class="ctrl" style="margin-top:12px">
+      <button class="primary" id="play">Play</button>
+      <button id="prev" aria-label="Previous step">‹</button>
+      <button id="next" aria-label="Next step">›</button>
+      <button id="reset" class="ghost" aria-label="Reset to the starting values">↺ Reset</button>
+      <div class="dots" id="dots"></div>
+    </div>
+    <div class="sliders four" id="sliders" style="margin-top:12px"></div>
+  </div>
+
+  <div class="right"><div class="rin">
+    <div class="math" id="math" aria-label="The first window's products and sum with the current numbers"></div>
+    <div class="stepcard" id="stepCard" aria-live="polite"><div class="sc-h" id="stepHead"></div><div class="sc-b" id="stepBody"></div></div>
+    <details class="allsteps" id="allSteps"><summary>All 9 steps</summary><ol class="steps" id="steps" aria-label="Every step and what it gives"></ol></details>
+    <div class="tools">
+      <div class="tabs" role="tablist">
+        <button role="tab" class="tab-b" data-tab="t-pred" aria-selected="true">Predict</button>
+        <button role="tab" class="tab-b" data-tab="t-nudge" aria-selected="false">Nudge</button>
+        <button role="tab" class="tab-b" data-tab="t-break" aria-selected="false">Break it</button>
+        <button class="i-btn" data-note="n-tools" aria-label="What these tools are for">i</button>
+      </div>
+      <div class="i-note" id="n-tools" hidden>
+        <span class="t">How to use the lab</span>
+        <ul>
+          <li><b>Predict, then reveal:</b> press "Hide the map and guess", work out the first window from the 9 pixels and 9 weights, then press Reveal.</li>
+          <li><b>Tap to follow:</b> tap one of the 9 products in the math or the table to light up its pixel and its weight.</li>
+          <li><b>Nudge:</b> add 0.1 to the bias and see which cells of the map move.</li>
+          <li><b>Break it:</b> "Very negative bias", "Stride 2" and "Flip the filter" show a dead map, a smaller map and the opposite pattern. Undo restores your values.</li>
+          <li><b>Ghost trail:</b> while you draw or slide, "was …" shows the old first-window value.</li>
+        </ul>
+      </div>
+      <div class="tab-p" id="t-pred" role="tabpanel">
+        <p class="muted">Pick a digit and a filter, then hide the map and work out the first window.</p>
+        <div class="tool-row" id="predIdle"><button class="ghost" id="predStart">Hide the map and guess</button></div>
+        <div class="tool-row" id="predAsk" hidden>
+          <label for="guess" class="muted">first window</label>
+          <input class="numin wide" id="guess" type="number" step="0.01" placeholder="0.00">
+          <button class="primary" id="predReveal">Reveal</button>
+        </div>
+        <p class="live" id="predOut" aria-live="polite"></p>
+      </div>
+      <div class="tab-p" id="t-nudge" role="tabpanel" hidden>
+        <p class="muted">Add 0.1 to the bias and measure the change in the map.</p>
+        <div class="tool-row"><button class="primary" id="nudgeGo">Nudge b +0.1</button><button class="ghost" id="nudgeUndo" hidden>↺ Undo nudge</button></div>
+        <div class="nudge-out" id="nudgeOut" aria-live="polite"></div>
+      </div>
+      <div class="tab-p" id="t-break" role="tabpanel" hidden>
+        <p class="muted">Push the layer to an extreme.</p>
+        <div class="tool-row">
+          <button class="ghost brk" id="brkBias">Very negative bias</button>
+          <button class="ghost brk" id="brkStride">Stride 2</button>
+          <button class="ghost brk" id="brkFlip">Flip the filter</button>
+          <button class="ghost" id="brkUndo" hidden>Undo</button>
+        </div>
+        <p class="live" id="brkOut" aria-live="polite"></p>
+      </div>
+    </div>
+    <div class="editor" id="editor">
+      <div class="bar"><span class="tab">conv.py</span><span class="sp"></span><button id="edit">Edit</button><button class="i-btn" data-note="n-code" aria-label="About this code">i</button></div>
+      <div class="i-note" id="n-code" hidden>
+        <span class="t">Reading this code</span>
+        <ul>
+          <li><b>img</b> is the digit you see, including your drawing, as whole numbers 0 to 16, divided by 16.</li>
+          <li><b>np.pad(img, pad)</b> adds pad rows and columns of zeros on every side.</li>
+          <li><b>x[i * stride:i * stride + 3, …]</b> cuts out the 3×3 patch at output position (i, j).</li>
+          <li><b>(patch * k).sum()</b> is the dot product of the patch and the filter. Real libraries do all positions at once, but compute exactly this.</li>
+        </ul>
+      </div>
+      <pre id="code"></pre>
+      <textarea id="area" hidden spellcheck="false" autocapitalize="off" aria-label="Edit the Python code"></textarea>
+    </div>
+    <div class="term">
+      <div class="bar"><span>Terminal</span><span class="sp"></span><button id="runpy">Run in real Python</button><button class="i-btn" data-note="n-py" aria-label="How the real Python works">i</button></div>
+      <div class="i-note" id="n-py" hidden>
+        <span class="t">How "Run in real Python" works</span>
+        <ul>
+          <li><b>Pyodide is Python compiled to WebAssembly</b>, running inside the page with NumPy.</li>
+          <li><b>It runs the exact code in the editor</b> and compares the output with the terminal line by line.</li>
+        </ul>
+        <p><b>Checked before publishing too:</b> the build runs this code for the starting values and 30 random slider and filter settings.</p>
+      </div>
+      <pre id="term"></pre>
+      <div class="check" id="check">Numbers above are computed live. Press "Run in real Python" to check them yourself.</div>
+    </div>
+    <div class="card">
+      <h3 style="display:flex;justify-content:space-between;align-items:center">The first window, cell by cell <button class="i-btn" data-note="n-tbl" aria-label="About the table">i</button></h3>
+      <div class="i-note" id="n-tbl" hidden>
+        <span class="t">Why a table?</span>
+        <p>One row per cell of the top-left patch: the pixel, the filter weight on top of it and their product. The last row adds them up and adds the bias. Every cell of the map is a table like this.</p>
+      </div>
+      <div class="tblwrap"><table id="tbl"></table></div>
+    </div>
+  </div></div>
+</div>
+
+<h2>5 · See the math: the filter <em>slides</em></h2>
+<p>Every cell of the map comes from one position of the window. Play slides the filter across the whole image, left to right and top to bottom, one stride at a time, and fills the map cell by cell. The same 9 weights are used at every position: that is the whole idea of a convolution.</p>
+<div class="card slope">
+  <p class="sentence" id="sSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="slide" viewBox="0 0 400 300" role="img" aria-label="The filter window moving across the image and the feature map filling in"></svg>
+  <div class="sliders two" id="sliders2"></div>
+  <div class="vplay-row"><button class="primary vplay" id="sPlay">▶ Play: slide the filter</button><button class="vstep" data-for="sPlay" data-dir="-1" aria-label="Step back">‹</button><button class="vstep" data-for="sPlay" data-dir="1" aria-label="Step forward">›</button><button class="ghost reset2" aria-label="Reset to the starting values">↺ Reset</button></div>
+  <div style="margin-top:12px"><button class="i-btn" data-note="n-slide" aria-label="Why sharing weights matters">i</button> <span class="muted" style="font-size:calc(14px * var(--ts))">Why use the same weights everywhere?</span></div>
+  <div class="i-note" id="n-slide" hidden>
+    <span class="t">A stroke is a stroke, wherever it is</span>
+    <p>A vertical stroke means the same thing in the left half of a digit as in the right half. Sharing the 9 weights across all positions builds that in: the filter detects the pattern anywhere, and it needs 9 numbers instead of the 64 × 36 = 2,304 a dense layer would need to map 64 pixels to a 6 × 6 output. Moving the digit moves the feature map with it, which is called translation equivariance.</p>
+  </div>
+</div>
+
+<h2>6 · Theory, in <em>depth</em></h2>
+<p class="muted">Open any card for the full story. Every number in them is computed from your sliders.</p>
+<div class="th-bar"><button class="ghost xall" data-scope="th71">Expand all</button></div>
+<div class="theory" id="th71">
+<details class="th"><summary><b>A dot product at every position</b><span>The link to 4.2</span></summary>
+<div class="thb">
+<p>Flatten the patch and the filter into 9 numbers each, and a cell of the map is their dot product plus the bias. It is big when the patch points the same way as the filter, near 0 when they have nothing in common, and negative (then 0 after ReLU) when the patch is the filter's opposite. Here the first window gives <span class="mono" id="th-first"></span>.</p>
+</div></details>
+<details class="th"><summary><b>The output size</b><span>(n + 2p − f) / s + 1</span></summary>
+<div class="thb">
+<p>For an n × n image, an f × f filter, padding p and stride s, the map is ⌊(n + 2p − f) / s⌋ + 1 cells wide. Here: <span class="mono" id="th-size"></span>. Padding 1 with a 3 × 3 filter and stride 1 keeps the size, which is why it is so common: "same" padding.</p>
+</div></details>
+<details class="th"><summary><b>What the five filters look for</b><span>Edges, blur, sharpen</span></summary>
+<div class="thb">
+<ul class="tight">
+  <li><b>Vertical edge</b> (−1 0 1 in each row): dark on the left, bright on the right.</li>
+  <li><b>Horizontal edge</b>: dark above, bright below.</li>
+  <li><b>Diagonal</b>: a stroke from bottom left to top right.</li>
+  <li><b>Blur</b>: every weight 1/9, the average of the patch.</li>
+  <li><b>Sharpen</b>: 5 in the centre, −1 around it: the centre minus its neighbours.</li>
+</ul>
+<p>The current filter, <span class="mono" id="th-k"></span>, responds most at row and column <span class="mono" id="th-where"></span>.</p>
+</div></details>
+<details class="th"><summary><b>Convolution or cross-correlation?</b><span>A naming detail</span></summary>
+<div class="thb">
+<p>In mathematics, convolution flips the filter before sliding it. Deep-learning libraries skip the flip and compute what mathematicians call cross-correlation, but still call it convolution. Since the filter is learned, it makes no difference: training would just learn the flipped weights. "Flip the filter" shows what flipping does to a fixed filter.</p>
+</div></details>
+<details class="th"><summary><b>A convolution is a matrix</b><span>A sparse one, with shared weights</span></summary>
+<div class="thb">
+<p>The map is a linear function of the pixels, so it can be written as a matrix times the flattened image (4.3): a 36 × 64 matrix here, but with only 9 different numbers in it, most entries 0, and the same 9 repeated on every row in shifted places. That is far fewer weights than a dense layer and a built-in assumption that nearby pixels matter together.</p>
+</div></details>
+<details class="th"><summary><b>Learned, not chosen</b><span>Where 7.3 is going</span></summary>
+<div class="thb">
+<p>Here you pick the filter by hand. A convolutional network learns its filters by gradient descent, exactly like the MLP's weights, and early layers usually end up with edge and blob detectors much like these. 7.2 stacks several filters into channels, 7.3 trains them.</p>
+</div></details>
+</div>
+
+<h2>7 · Step by step, in <em>words</em></h2>
+<ol id="walk" class="walk"></ol>
+
+<h2>8 · The Power BI / SQL <em>bridge</em></h2>
+<p>A convolution is a rolling window over a grid: like a 3-month moving average, but in two directions at once and with a weight for each neighbour. Store the image as (row, col, value) and the filter as (du, dv, weight), and it is a join and a GROUP BY.</p>
+<div class="bridge">
+  <pre><span class="c">-- SQL: every output cell is a weighted sum of its 3×3 neighbours</span>
+SELECT o.i, o.j, GREATEST(0, SUM(x.value * k.weight) + <span id="sqlb"></span>) AS fmap
+FROM out_cells o
+CROSS JOIN filter k
+JOIN image x ON x.row_idx = o.i * <span id="sqls"></span> + k.du AND x.col_idx = o.j * <span id="sqls2"></span> + k.dv
+GROUP BY o.i, o.j;</pre>
+  <pre><span class="c">-- DAX: the same idea as a rolling window over dates</span>
+Rolling 3 = AVERAGEX ( DATESINPERIOD ( Dates[Date], MAX ( Dates[Date] ), -3, MONTH ), [Sales] )</pre>
+</div>
+<p class="muted" style="margin-top:10px">The first window is <b class="mono" id="bridgez"></b>, the same as the terminal.</p>
+
+<h2>9 · Common <em>mistakes</em></h2>
+<ul class="tight">
+  <li><b>Getting the output size wrong</b> and the next layer's shapes with it. Use (n + 2p − f) / s + 1.</li>
+  <li><b>Forgetting the bias and ReLU</b>: a conv layer is filter, plus bias, then activation, like a dense layer.</li>
+  <li><b>Thinking each position has its own weights.</b> All positions share the same 9.</li>
+</ul>
+
+<h2>10 · Where this shows up in <em>ML</em></h2>
+<ul class="tight">
+  <li><b>Image models</b> from LeNet to ResNet are stacks of convolutions.</li>
+  <li><b>Audio and time series</b> use 1-D convolutions sliding along time.</li>
+  <li><b>Vision transformers</b> start by cutting the image into patches with a stride-16 convolution.</li>
+</ul>
+
+<h2>11 · Practice <em>problems</em></h2>
+<div id="probs"></div>
+
+<h2>12 · Interview <em>questions</em></h2>
+<details><summary>Why do convolutional layers work better than dense layers for images?</summary><div class="ans">Two built-in assumptions match images. Locality: each output looks only at a small neighbourhood, because nearby pixels form strokes and edges. Weight sharing: the same filter is used at every position, because a pattern means the same thing wherever it appears, which also makes the response move with the input (translation equivariance). Together they cut the number of weights enormously (9 per filter instead of one per pixel pair), so the model needs less data and generalises better. Stacking layers then combines small patterns into larger ones.</div></details>
+<details><summary>A 32 × 32 image goes through a 5 × 5 convolution with stride 1 and no padding, then a 3 × 3 with stride 2 and padding 1. What is the output size?</summary><div class="ans">First layer: (32 − 5)/1 + 1 = 28, so 28 × 28. Second: ⌊(28 + 2 − 3)/2⌋ + 1 = ⌊13.5⌋ + 1 = 14, so 14 × 14. The number of channels depends on how many filters each layer has (7.2).</div></details>
+
+<h2>13 · <em>Recap</em></h2>
+<ul class="tight">
+  <li>A convolution slides one small filter over the image and takes a dot product with the patch at every position.</li>
+  <li>The map's size is (n + 2p − f) / s + 1. Bias and ReLU follow, as in a dense layer.</li>
+  <li>Bright cells mean "the pattern is here". Next: several filters at once, and pooling to shrink the maps.</li>
+</ul>
+
+<nav class="lnav" id="lnav" aria-label="Lesson navigation"></nav>
+</div>
+
+<script src="../roadmap.js"></script>
+<script src="../assets/lab.js"></script>
+<script>
+const PX = "aafnjbaaaanpkpfaadpcaliaaemaaiiaafiaajiaaelabmhaacofkmaaaagnkaaaaaamnfaaaaalqjaaaadpqgaaahpqqcaaaabqqdaaaabqqgaaaabqqgaaaaalqkaaaaaepmaaaadqpoaaaainiqaaaabgplaaabinpbaaajqqfaaaadnqqlfaaaadlqjaaahpnbaaaingpeaaacbnnaaaaacplbaaaaabmmbaaaaabkiaaaiefojaaahnnjaaaaablaaaaaahiaaaaabngccaaahpajiaafqkaqgaaepqnqbaaaadpkaaaaacqeaaaamkaaaaaaoqqoaaaanqpkbaaalqqhaaaaaehqhaaaaaeqjaaafemqeaaajqqkaaaaamnaaaaafqiaaaaanqdaaaaaonaaaaaapmhcaaaanqnqdaaahqlpiaaabjpldaaahinqpbaahhelmaaaaainbaaeiippgaaclppeaaaaaqfaaaaajpbaaaaanfaaaaaajoibaaaamoomaaaajkapeaaadqmocaaaeqqcaaadqikncaabpbdqiaaalqplbaaalmaaaaacqqqnaaadqmkoaaabqbmpaaaanqjpcaaaadajlaaaaajpeaaajmndaaaabjplaaaalqiogaacqkajjaabqeaiiaaeqeaiiaabqfbldaaammkkaaaabkndaaaaaaonbaaaafqqcaaaaoqmaaabkqqmaaadmoqjaaaaafqpaaaaaeqoaaaaabnqbaaafmbaaaaapohaaaaanbmaaaackaoaaaaacaqbaaaaagpaaaaajqpjicaadlinmeacjpojdaaenijqiaaaagopdaaaalocaaaaacplaaaaaacpeaabfgnqgaacmmnlaaaaaipbaaaabonbbaaakpdplaahqhbqiaajqnoqfaabkpqoaaaaabqkaaaaakpeaaafmnqqcaalqpieaaaiolbaaaaiqqoaaaabggqaaaaaafqdaaabfpnaaaaepqcaaaaaaipbaaaaamoaaaaadqhaaaaagqcaaaaahqqnfaaapqjjoaaadojcqcaaahpqlaaabipkaaadnpooaaafkakmaaaadfpkcaaaqqqqmaabimoidaaaaknaaaaaaljaaaaakhnjaaaajkmpcaaaelklaaaabqkbaaaamneaaaaambmaaaabkcoaaaaalofaaaaagoeaaaaalqkaaaaaioqcaaaabmmlaaaaaaaldaaaaaaflaaabeehqcaahqqnlbaadnlhaaaalqqqcaaeqjbocaaeqaaqcaaaqbamiaaapjangaaajojobaaacmneaaaaacqqcaaaaeqqcaabemqmaaahqqqmaaaadkqoaaaaaiqmaaaaagqqcaaaacmpeaaaiqfaaaabnlqaaaaakandaaaadbqbaaaaajmaaaaadpfaaaaaopiidaaahmmmnbabimpoeaadliimmaaaaacnhaaaacpmbaaaaanfaaaaaajnaaaahiopaaaaoplcaaaaaamcaaaaagobaaaaeqhiaaaanjaqgaagqklqaaaafknqaaaaaagqaaaaaamiaaaamiihaaadqqlhaaacobaaaaafofaaaaacpqjaaaaaacqcaaaaeiqeaaaalojaaaaabnodaaaaiqncaaacqqdaaaadqmbaaaafqofaaaadqqqqgaaboqqqmaaadmpohaaaaioocaaaagkplaaaaaaokaacilmqiaaiqqqqhaaaaalpbaaaajqhaaaaamnbaaaakleaaaaakpnnbaaailaoeaaaanpnaaablqqaaaabpdjkaaaaogpkaaaaiohbaaaajnhaaaaamqqcaaaamnqgaaaagqqoaaaaaacqdaaaaaajkaaadhmoqcaahmmmlaaakoldaaaeqngobaaeqcalhaaiqaakfaaiqaaoeaaiqabqbaaeqblpaaaalqmdaaaacniaaaaagqqgaaaafpnlaaaaahqpaaaaaaaodaaaaaahlaaaadeeqcaacpnoncacnqqqlaafqkfebaagqhdaaaajqqqgaaadielpaaaaabmpaaaaenqgaaacqpiaaaagnfiibaaiqqqqgaagqjgeaaagqqpfaaaaefpmaaaaadqjaaabinpdaaaeqpdaaaaaafocaaaabnlaaaaafqcaaaaagpfaaaabpqplbaacnobmjaaaeqhnjaaaafqpdaadpiigaaaeqqqncaadqjcaaaacqqpdaaaahgmjaaaaabokaaaafopcaaabpobaaaaagokcaaaappnpdaacqkanjaabqfamfaaaqdangaabpfgnbaaaqlokaaaahqlbaaaankbaaaafqohaaaaeqioaaaacoqqgaaaabejnbaaaaaangaaafifjoaaannpqnaaahhnqeaaanngmhaaakeklbaaaiqkaaaadoqaaaaaiilfaaaaekjiaaaablqgaaaabjqnhaaahoekmaaagpjqlaaaajlhoaaaaaaapcaaaaaalgaadnifofaaajonkbaaalkmeaaaamnjqbaaahnlqaaaabqoeaaaakqnaaaaaohmhaaaeoemnaaablomeaaaaajpbaaaaeqmaaaaapocldaaeqjeqkaajqlnqcaaajqqoaaaaaiqgaaaaajqcaaaaaamfaaaaacqmaaaabmqlaaacmqqkaaaglfpgaaaaabqjaaaaacqlaaaaadqiaaaaajpmaaaaehhoaaaaaaandaaejiknbaaeqpqqgaaaaaodaaaaajmaaaaaalhaaaaajqqqfaabokiqiaaaaahqdaadilpqlaaiqqpldaaacqhaaaaaiqbaaaaankaaaaaajqngaaaagfqqaaaaaipfaaaaafodaaaaaajpcaaaaaalmaaaeilpmaaalomiaaabpeaaaaacqqqocaagqliidaafqlfaaaaaloobaaaaafqhaaaagqqeaaaaooeaaaaaabljaaaaahqnaaaaeoqjaaakqlqiaaaaadqgaaaaadqiaaaaafqkaaaaacogaaaacpndaaaakplpaaadqgakaaaeqiadiaaiodaeiaadpbadhaaaolgofaaaempgaaaabpnbaaaahqoiaaaimjcncaahjbaggaafjaadjaaapcaimaaajpnqgaaaanoiaaaaafomcaaahpioeaaagcdnbaaaabneaaaabljaaaaiqnaaaaafoqlcaaaaagmndaaaadpkbaaaalkqeaaaambpgaaaadepeaaaagpgaaaepqjaaaaanqpjdaaaaejohaaadmqqgaaaklhqlaaaaacokaaflijqdaajqqqqjaabejqgaaaaaloaaaaaeqfaaaaaeiqfaaaajqilaaaafkancaaaanepcaaaajqiaaaaipofaaaaqfoeaaaagqmbaaaaaboodaaaaklniaaaahaniaaaaahpbaaeimpeaaagqqgaaaaacmmecaaaabnqfaaacopfaaaakqqpbaadqkkqeaafqaaogaafqgamhaabpnengaaalqqpaaaaclneaaaaaamnbaaaaiqpcaaakqqmaaaeqqqnaaaeheqgaaaaabqiaaaaabqiaaaaaammaaaaabjlaaaaanqqaaaaamhoaaaaaaohaaaafmmaaaahqqgaaaaejnqleaaaaajndaaaaknbaaablmhaaaacqmaaaaaeqlaaaaaeqpieaaaeqqnqgaaahqhnoaaaahppfaabkplbaaadiilmaaaaafopbaaaalpcaaaaaepcaaaaaamkaaaadekqbaaanqpkaa";
+const { py, show, r1, tok: T } = GA;
+const KERNELS = {
+  vert: { name: 'vertical edge', k: [[-1, 0, 1], [-1, 0, 1], [-1, 0, 1]], code: '[[-1, 0, 1], [-1, 0, 1], [-1, 0, 1]]' },
+  horiz: { name: 'horizontal edge', k: [[-1, -1, -1], [0, 0, 0], [1, 1, 1]], code: '[[-1, -1, -1], [0, 0, 0], [1, 1, 1]]' },
+  diag: { name: 'diagonal', k: [[0, 1, 1], [-1, 0, 1], [-1, -1, 0]], code: '[[0, 1, 1], [-1, 0, 1], [-1, -1, 0]]' },
+  blur: { name: 'blur', k: [[1, 1, 1], [1, 1, 1], [1, 1, 1]].map(r => r.map(v => v / 9)), code: null },
+  sharp: { name: 'sharpen', k: [[0, -1, 0], [-1, 5, -1], [0, -1, 0]], code: '[[0, -1, 0], [-1, 5, -1], [0, -1, 0]]' },
+};
+const START = { b: -0.5, sel: 0, stride: 1, pad: 0, kern: 'vert', flip: 0, edits: {} };
+const S = { ...START, edits: {} };
+const KEYS = ['b', 'sel', 'stride', 'pad', 'kern', 'flip'];
+const CA = '#ffc53d', CB = '#70b8ff', CC = '#d19dff', CW = '#edeef0', CR = '#e5484d', CG = '#71d083';
+const d2 = v => show(v, 2), d4 = v => show(v, 4);
+const sum9 = a => { const r = a.slice(0, 8); return ((r[0] + r[1]) + (r[2] + r[3])) + ((r[4] + r[5]) + (r[6] + r[7])) + a[8]; };   // numpy's sum of 9 numbers
+const ints = () => Array.from({ length: 64 }, (_, j) => (S.edits[j] !== undefined ? S.edits[j] : PX.charCodeAt(S.sel * 64 + j) - 97));
+const kern = () => { const k = KERNELS[S.kern].k; return S.flip ? k.map(r => r.map(v => -v)) : k; };
+function compute() {
+  const n0 = ints(), img = Array.from({ length: 8 }, (_, i) => n0.slice(i * 8, i * 8 + 8).map(v => v / 16)), p = S.pad, s = S.stride, k = kern();
+  const N = 8 + 2 * p, x = Array.from({ length: N }, (_, i) => Array.from({ length: N }, (_, j) => (i >= p && i < 8 + p && j >= p && j < 8 + p ? img[i - p][j - p] : 0)));
+  const n = Math.floor((N - 3) / s) + 1, prods = (i, j) => { const a = []; for (let u = 0; u < 3; u++) for (let v = 0; v < 3; v++) a.push(x[i * s + u][j * s + v] * k[u][v]); return a; };
+  const raw = Array.from({ length: n }, (_, i) => Array.from({ length: n }, (_, j) => sum9(prods(i, j)) + S.b));
+  const fmap = raw.map(r => r.map(v => Math.max(0, v))), flat = fmap.flat(); let am = 0; flat.forEach((v, i) => { if (v > flat[am]) am = i; });
+  return { n0, img, x, N, n, k, raw, fmap, p0: prods(0, 0), first: sum9(prods(0, 0)), max: flat[am], at: [Math.floor(am / n), am % n] };
+}
+const LAST = 8;
+const kNow = () => (K.live() ? S.step : LAST);
+// how much of the map is filled at each step
+const filled = (s, n) => (s <= 3 ? 0 : s <= 4 ? 1 : s === 5 ? 2 : s === 6 ? n : n * n);
+const winAt = (s, n) => (s < 2 ? null : s <= 4 ? 0 : s === 5 ? 1 : s === 6 ? n - 1 : null);
+
+// ---------- the picture ----------
+const svg = document.getElementById('viz');
+const f1 = v => v.toFixed(1);
+const pop = (st, i = 0) => (S.fresh === st ? ` class="pop" style="animation-delay:${i * 25}ms"` : '');
+const gray = v => `rgb(${Math.round(13 + v * 224)},${Math.round(21 + v * 217)},${Math.round(32 + v * 208)})`;
+const IX = 18, IY = 44;
+let ICS = 30;
+function draw(R) {
+  const H = S.predicting, s = kNow(), F = S.focus, fi = F === null ? null : +F, n = R.n, cs = ICS = Math.min(34, 300 / R.N);
+  const g = S.ghost && !H && !K.live() && S.ghost.first !== R.first ? S.ghost : null;
+  let h = `<text class="lab-t" x="${IX}" y="26">image${S.pad ? ' (padded with zeros)' : ''}</text>`;
+  for (let i = 0; i < R.N; i++) for (let j = 0; j < R.N; j++) {
+    const padc = i < S.pad || j < S.pad || i >= 8 + S.pad || j >= 8 + S.pad;
+    h += `<rect x="${f1(IX + j * cs)}" y="${f1(IY + i * cs)}" width="${f1(cs - 1)}" height="${f1(cs - 1)}" fill="${padc ? '#0d1520' : gray(R.x[i][j])}" stroke="${padc ? '#3a3f45' : 'none'}" stroke-dasharray="${padc ? '2 3' : ''}"/>`;
+  }
+  // the window
+  const wi = K.live() ? winAt(s, n) : F !== null ? 0 : null;
+  if (wi !== null) {
+    const i = Math.floor(wi / n), j = wi % n, x0 = IX + j * S.stride * cs, y0 = IY + i * S.stride * cs;
+    h += `<rect${pop(s)} x="${f1(x0 - 2)}" y="${f1(y0 - 2)}" width="${f1(3 * cs + 3)}" height="${f1(3 * cs + 3)}" fill="none" stroke="${CA}" stroke-width="3"/>`;
+    if (wi === 0 && (s === 2 || F !== null)) R.p0.forEach((v, q) => { const u = Math.floor(q / 3), w = q % 3; h += `<text x="${f1(x0 + w * cs + cs / 2)}" y="${f1(y0 + u * cs + cs / 2 + 4)}" text-anchor="middle" style="font:600 ${cs > 28 ? 11 : 9}px var(--mono);fill:${fi === q ? CA : CC}">${show(v + 0, 2)}</text>`; });
+  }
+  // the filter
+  const KX = 352, KY = 120, KS = 36, k = R.k;
+  h += `<text class="lab-t" x="${KX - 4}" y="${KY - 38}">filter</text><text class="tk" x="${KX - 4}" y="${KY - 16}">${KERNELS[S.kern].name}${S.flip ? ', flipped' : ''}</text>`;
+  k.forEach((r, u) => r.forEach((v, w) => { const q = u * 3 + w; h += `<rect x="${KX + w * KS}" y="${KY + u * KS}" width="${KS - 2}" height="${KS - 2}" rx="4" fill="${v > 0 ? CA : v < 0 ? CB : '#161b22'}" opacity="${s >= 1 ? (fi === null || fi === q ? 0.25 + 0.6 * Math.min(1, Math.abs(v) / 2) : 0.15) : 0.15}" stroke="${fi === q ? CW : '#26292e'}"/><text x="${KX + w * KS + KS / 2 - 1}" y="${KY + u * KS + KS / 2 + 4}" text-anchor="middle" style="font:600 11px var(--mono);fill:${CW}">${S.kern === 'blur' ? '1/9' : show(v, 0)}</text>`; }));
+  h += `<text class="tk" x="${KX + 54}" y="${KY + 3 * KS + 22}" text-anchor="middle">b = ${show(S.b, 1)}</text>`;
+  if (s >= 2 && s <= 4 && !H) h += `<text${pop(3)} class="elab" x="${KX + 54}" y="${KY + 3 * KS + 50}" text-anchor="middle" style="fill:${CW}">${s === 2 ? 'multiply' : s === 3 ? `Σ + b = ${d2(R.raw[0][0])}` : `ReLU → ${d2(R.fmap[0][0])}`}</text>`;
+  // the feature map
+  const MX = 520, MY = 44, ms = Math.min(36, 290 / n), nf = filled(s, n), mx = Math.max(1e-9, R.max);
+  h += `<text class="lab-t" x="${MX}" y="26">feature map ${n}×${n}</text>`;
+  for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
+    const idx = i * n + j, done = idx < nf && !H, v = R.fmap[i][j], best = s >= 8 && i === R.at[0] && j === R.at[1];
+    h += `<rect${done && S.fresh === s && idx >= nf - (s === 7 ? n * n : 1) ? ` class="pop" style="animation-delay:${(idx % 40) * 12}ms"` : ''} x="${f1(MX + j * ms)}" y="${f1(MY + i * ms)}" width="${f1(ms - 2)}" height="${f1(ms - 2)}" rx="3" fill="${done ? CG : '#161b22'}" opacity="${done ? 0.12 + 0.88 * v / mx : 1}" stroke="${best ? CW : '#26292e'}" stroke-width="${best ? 2.5 : 1}"/>`;
+    if (done && ms >= 30) h += `<text x="${f1(MX + j * ms + ms / 2 - 1)}" y="${f1(MY + i * ms + ms / 2 + 4)}" text-anchor="middle" style="font:600 10px var(--mono);fill:${v / mx > 0.6 ? '#0d1520' : CW}">${show(v, 1)}</text>`;
+  }
+  if (s >= 8 && !H) { const [i, j] = R.at; h += `<rect x="${f1(IX + j * S.stride * cs - 2)}" y="${f1(IY + i * S.stride * cs - 2)}" width="${f1(3 * cs + 3)}" height="${f1(3 * cs + 3)}" fill="none" stroke="${CG}" stroke-width="3" stroke-dasharray="6 4"/>`; }
+  svg.innerHTML = h;
+  document.getElementById('ro1').textContent = `${n}×${n}`;
+  document.getElementById('ro2').textContent = K.hide(7) ? '?' : d4(R.max);
+  document.getElementById('ro3').textContent = K.hide(3) ? '?' : d4(R.raw[0][0]);
+  const gEl = document.getElementById('ro3G'), gt = g ? 'was ' + d4(g.first) : '';
+  gEl.textContent = gt; gEl.classList.remove('ghost-t'); void gEl.offsetWidth; if (gt) gEl.classList.add('ghost-t');
+  for (const btn of document.querySelectorAll('#fpick [data-pick]')) btn.setAttribute('aria-pressed', String(btn.dataset.pick === S.kern));
+  renderMath(R); renderTable(R); renderWalk(R); renderSlide(); renderProblems(); renderTheory(R);
+  for (const sl of sliders) sl.sync();
+}
+(function paint() {   // draw on the digit: the first cell decides draw or rub out
+  let mode = null;
+  const cell = e => { const pt = svg.createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY; const q = pt.matrixTransform(svg.getScreenCTM().inverse()); const i = Math.floor((q.y - IY) / ICS) - S.pad, j = Math.floor((q.x - IX) / ICS) - S.pad; return i >= 0 && i < 8 && j >= 0 && j < 8 ? i * 8 + j : -1; };
+  svg.addEventListener('pointerdown', e => { const c = cell(e); if (c < 0) return; mode = ints()[c] < 8 ? 16 : 0; svg.setPointerCapture(e.pointerId); move(e); });
+  function move(e) { const c = cell(e); if (c < 0 || mode === null || ints()[c] === mode) return; K.markGhost(); S.edits = { ...S.edits, [c]: mode }; K.changed(); }
+  svg.addEventListener('pointermove', e => { if (mode !== null) move(e); });
+  svg.addEventListener('pointerup', () => { mode = null; });
+})();
+
+function renderMath(R) {
+  const q = (st, v) => (K.hide(st) ? '?' : v), tap = (i, txt) => `<span class="tm tap" data-f="${i}" role="button" tabindex="0">${txt}</span>`;
+  const terms = R.p0.map((v, i) => tap(i, show(v + 0, 2)));
+  document.getElementById('math').innerHTML = `<div class="cap"><span>The math · step ${kNow() + 1} of 9</span><span>stride ${S.stride}, padding ${S.pad}</span></div>` +
+    `<div class="row">products: ${terms.slice(0, 3).join(' ')} | ${terms.slice(3, 6).join(' ')} | ${terms.slice(6).join(' ')}</div>` +
+    `<div class="row">Σ = ${q(3, d4(R.first))}, + b (${show(S.b, 1)}) = ${q(3, d4(R.raw[0][0]))}, ReLU → ${q(4, d4(R.fmap[0][0]))}</div>` +
+    `<div class="row">map size (8 + 2·${S.pad} − 3) / ${S.stride} + 1 = ${R.n}</div>` +
+    `<div class="row res">first window = <span class="tm hl" id="mathz">${q(3, d4(R.raw[0][0]))}</span></div>`;
+}
+function sentence(R) {
+  const n = v => `<span class="n">${v}</span>`, F = S.focus, kn = KERNELS[S.kern].name;
+  if (S.predicting) return `Your turn: the 9 pixels in the top-left corner times the ${n(kn)} filter, plus b = ${n(show(S.b, 1))}. What is the <mark>first window</mark>?`;
+  if (F !== null) { const i = +F, u = Math.floor(i / 3), w = i % 3; return `Cell (${u}, ${w}) of the first patch: pixel ${n(d2(R.x[u][w]))} × weight ${n(S.kern === 'blur' ? '1/9' : show(R.k[u][w], 0))} = ${n(d4(R.p0[i]))}.`; }
+  if (K.live()) {
+    const st = S.step;
+    const m = [`A handwritten digit, 8 × 8 pixels from 0 (dark) to 1 (bright). <mark>Draw</mark> on it to change it.`,
+      `The ${n(kn)} filter: 9 weights, the <mark>pattern</mark> it looks for.`,
+      `Lay the filter on the top-left patch and <mark>multiply</mark> each pixel by the weight on top of it.`,
+      `Add the 9 products and the bias: ${n(d4(R.first))} + ${n(show(S.b, 1))} = ${n(d4(R.raw[0][0]))}.`,
+      `<mark>ReLU</mark> keeps it if positive: the first cell of the map is ${n(d4(R.fmap[0][0]))}.`,
+      `<mark>Slide</mark> ${n(S.stride)} pixel${S.stride > 1 ? 's' : ''} to the right and do it again: ${n(d4(R.fmap[0][1]))}.`,
+      `Across the whole first <mark>row</mark>: ${n(R.n)} cells from the same 9 weights.`,
+      `Row after row: the whole ${n(`${R.n}×${R.n}`)} <mark>feature map</mark>.`];
+    if (st <= 7) return m[st];
+  }
+  if (R.max === 0) return `Every cell is <mark class="neg">0</mark>: the bias ${n(show(S.b, 1))} is so negative that no patch gets past ReLU.`;
+  return `The ${n(kn)} filter responds most strongly, ${n(d4(R.max))}, at row ${n(R.at[0])}, column ${n(R.at[1])}: the dashed patch is the one that looks <mark>most like the filter</mark>.`;
+}
+const STEPS = [
+  ['The image', 'An 8 × 8 digit. Draw on it to change it.', R => [[`digit ${S.sel + 1}`, '']]],
+  ['The filter', () => `${KERNELS[S.kern].name}: 9 weights${S.flip ? ', flipped' : ''}.`, R => [[`${KERNELS[S.kern].name}`, 'pos']]],
+  ['Multiply', 'Lay the filter on the top-left patch and multiply cell by cell.', R => [[`${R.p0.filter(v => v !== 0).length} non-zero products`, '']]],
+  ['Add up', 'The 9 products plus the bias: a dot product, then + b.', R => [[`Σ + b ${d4(R.raw[0][0])}`, 'big']]],
+  ['ReLU', 'Negative becomes 0. The first cell of the map.', R => [[`map[0,0] ${d4(R.fmap[0][0])}`, 'pos']]],
+  ['Slide', () => `Move ${S.stride} pixel${S.stride > 1 ? 's' : ''} right, same 9 weights.`, R => [[`map[0,1] ${d4(R.fmap[0][1])}`, 'pos']]],
+  ['First row', 'Keep sliding to the end of the row.', R => [[`row 0 max ${d4(Math.max(...R.fmap[0]))}`, 'pos']]],
+  ['Whole map', 'Down a stride, back to the left, and again.', R => [[`${R.n}×${R.n} map`, 'big']]],
+  ['What it found', 'The brightest cell: where the image looks most like the filter.', R => [[`max ${d4(R.max)} at (${R.at[0]}, ${R.at[1]})`, 'big']]],
+];
+
+// ---------- code + terminal ----------
+const num = (v, dg = 1) => T(v < 0 ? 'nu neg' : 'nu', v.toFixed(dg));
+function codeLines() {
+  const n0 = ints(), rows = Array.from({ length: 8 }, (_, i) => n0.slice(i * 8, i * 8 + 8).map(v => String(v).padStart(2)).join(', '));
+  const kl = S.kern === 'blur' ? [T('', 'k = '), ...(S.flip ? [T('', '-')] : []), T('', 'np.ones(('), T('nu', '3'), T('', ', '), T('nu', '3'), T('', ')) / '), T('nu', '9')]
+    : [T('', `k = ${S.flip ? '-' : ''}np.`), T('f', 'array'), T('', `(${KERNELS[S.kern].code})`)];
+  return [
+    [T('k', 'import'), T('', ' numpy '), T('k', 'as'), T('', ' np')],
+    [],
+    [T('', 'img = np.'), T('f', 'array'), T('', '([')],
+    ...rows.map(r => [T('', `    [${r}],`)]),
+    [T('', ']) / '), T('nu', '16'), T('c', '  # the digit, 0 (dark) to 1 (bright)')],
+    [...kl, T('c', `  # ${KERNELS[S.kern].name} filter${S.flip ? ', flipped' : ''}`)],
+    [T('', 'b, stride, pad = '), num(S.b), T('', ', '), T('nu', String(S.stride)), T('', ', '), T('nu', String(S.pad))],
+    [],
+    [T('', 'x = np.pad(img, pad)'), T('c', '  # zeros around the edge')],
+    [T('', 'n = (x.shape['), T('nu', '0'), T('', '] - '), T('nu', '3'), T('', ') // stride + '), T('nu', '1')],
+    [T('', 'out = np.zeros((n, n))')],
+    [T('k', 'for'), T('', ' i '), T('k', 'in'), T('f', ' range'), T('', '(n):')],
+    [T('', '    '), T('k', 'for'), T('', ' j '), T('k', 'in'), T('f', ' range'), T('', '(n):')],
+    [T('', '        patch = x[i * stride:i * stride + '), T('nu', '3'), T('', ', j * stride:j * stride + '), T('nu', '3'), T('', ']')],
+    [T('', '        out[i, j] = (patch * k).sum() + b'), T('c', '  # dot product, plus bias')],
+    [T('', 'fmap = np.maximum('), T('nu', '0'), T('', ', out)'), T('c', '  # ReLU')],
+    [T('f', 'print'), T('', '('), T('s', 'f"input {img.shape}, padded {x.shape}, output {fmap.shape}"'), T('', ')')],
+    [T('f', 'print'), T('', '('), T('s', 'f"first window: sum {(x[0:3, 0:3] * k).sum():.4f} + b = {out[0, 0]:.4f}"'), T('', ')')],
+    [T('k', 'for'), T('', ' row '), T('k', 'in'), T('', ' fmap: '), T('f', 'print'), T('', '('), T('s', '" ".join'), T('', '('), T('s', 'f"{v:5.2f}"'), T('k', ' for'), T('', ' v '), T('k', 'in'), T('', ' row))')],
+    [T('', 'r, c = '), T('f', 'divmod'), T('', '('), T('f', 'int'), T('', '(fmap.argmax()), n)')],
+    [T('f', 'print'), T('', '('), T('s', 'f"strongest response {fmap.max():.4f} at row {r}, col {c}"'), T('', ')')],
+  ];
+}
+function output(R) {
+  return [`input (8, 8), padded (${R.N}, ${R.N}), output (${R.n}, ${R.n})`, `first window: sum ${py(R.first, 4)} + b = ${py(R.raw[0][0], 4)}`,
+    ...R.fmap.map(r => r.map(v => py(v, 2).padStart(5)).join(' ')), `strongest response ${py(R.max, 4)} at row ${R.at[0]}, col ${R.at[1]}`];
+}
+
+function renderTable(R) {
+  const F = S.focus, q = (st, v) => (K.hide(st) ? '?' : v);
+  document.getElementById('tbl').innerHTML = `<tr><th>cell</th><th>pixel</th><th>weight</th><th>product</th></tr>` +
+    R.p0.map((v, i) => { const u = Math.floor(i / 3), w = i % 3; return `<tr data-f="${i}"${F === String(i) ? ' class="focus"' : ''} style="cursor:pointer"><td>(${u}, ${w})</td><td>${d4(R.x[u][w])}</td><td>${S.kern === 'blur' ? (S.flip ? '−1/9' : '1/9') : show(R.k[u][w], 0)}</td><td>${q(2, d4(v + 0))}</td></tr>`; }).join('') +
+    `<tr><td>Σ + b</td><td></td><td>${show(S.b, 1)}</td><td id="tblz">${q(3, d4(R.raw[0][0]))}</td></tr>`;
+  document.getElementById('sqlb').textContent = show(S.b, 1).replace('−', '-');
+  document.getElementById('sqls').textContent = S.stride; document.getElementById('sqls2').textContent = S.stride;
+  document.getElementById('bridgez').textContent = K.hide(3) ? '?' : d4(R.raw[0][0]);
+}
+function renderWalk(R) {
+  const el = document.getElementById('walk');
+  if (S.predicting) { el.innerHTML = '<li class="muted">Hidden while you predict. Press Reveal in the lab.</li>'; return; }
+  el.innerHTML = `<li>The image is 8 × 8${S.pad ? `, padded to ${R.N} × ${R.N}` : ''}. With a 3 × 3 filter and stride ${S.stride}, the map is <span class="mono">(${R.N} − 3) / ${S.stride} + 1 = ${R.n}</span> cells wide.</li>` +
+    `<li>Top-left patch × filter: the 9 products add up to <span class="mono">${d4(R.first)}</span>, plus b gives <span class="mono">${d4(R.raw[0][0])}</span>, and ReLU <span class="mono">${d4(R.fmap[0][0])}</span>.</li>` +
+    `<li>The same 9 weights at all ${R.n * R.n} positions fill the map. ${R.fmap.flat().filter(v => v > 0).length} cells are above 0.</li>` +
+    `<li>The strongest response is <span class="mono">${d4(R.max)}</span> at row ${R.at[0]}, column ${R.at[1]}.</li>`;
+}
+
+// ---------- section 5: the sliding window ----------
+const sv = document.getElementById('slide');
+const S2 = { t: 1 };
+function renderSlide() {
+  const R = compute(), n = R.n, idx = Math.round(S2.t * (n * n - 1)), cs = Math.min(18, 170 / R.N), ms = Math.min(20, 170 / n), IX2 = 16, IY2 = 40, MX2 = 220, mx = Math.max(1e-9, R.max);
+  let h = `<text class="tk" x="${IX2}" y="26">image</text><text class="tk" x="${MX2}" y="26">feature map</text>`;
+  for (let i = 0; i < R.N; i++) for (let j = 0; j < R.N; j++) h += `<rect x="${f1(IX2 + j * cs)}" y="${f1(IY2 + i * cs)}" width="${f1(cs - 1)}" height="${f1(cs - 1)}" fill="${gray(R.x[i][j])}"/>`;
+  const i0 = Math.floor(idx / n), j0 = idx % n;
+  h += `<rect x="${f1(IX2 + j0 * S.stride * cs - 1.5)}" y="${f1(IY2 + i0 * S.stride * cs - 1.5)}" width="${f1(3 * cs + 2)}" height="${f1(3 * cs + 2)}" fill="none" stroke="${CA}" stroke-width="2.5"/>`;
+  for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) { const q = i * n + j, done = q <= idx, v = R.fmap[i][j]; h += `<rect x="${f1(MX2 + j * ms)}" y="${f1(IY2 + i * ms)}" width="${f1(ms - 1.5)}" height="${f1(ms - 1.5)}" rx="2" fill="${done ? CG : '#161b22'}" opacity="${done ? 0.12 + 0.88 * v / mx : 1}" stroke="${q === idx ? CA : 'none'}" stroke-width="2"/>`; }
+  h += `<text class="tk" x="${IX2}" y="270">same 9 weights at every position</text>`;
+  sv.innerHTML = h;
+  const nn = v => `<span class="n">${v}</span>`;
+  document.getElementById('sSentence').innerHTML = `Position ${nn(idx + 1)} of ${nn(n * n)}: row ${nn(i0)}, column ${nn(j0)} gives ${nn(d2(R.fmap[i0][j0]))}. ${idx === n * n - 1 ? 'The <mark>whole map</mark> is filled.' : ''}`;
+}
+GA.stepper('sPlay', { ms: 7000, steps: 35, frame: t => { S2.t = t; renderSlide(); }, end: () => {}, note: () => {
+  const R = compute(), n = R.n, idx = Math.round(S2.t * (n * n - 1)), i = Math.floor(idx / n), j = idx % n;
+  return { title: `position (${i}, ${j})`, rows: [['position', idx + 1, 0], ['this cell', R.fmap[i][j], 4, 'mse'], ['strongest so far', Math.max(...R.fmap.flat().slice(0, idx + 1)), 4]],
+    text: `Slide ${S.stride} pixel${S.stride > 1 ? 's' : ''}; at the end of a row, back to the left and ${S.stride} down.` };
+} });
+
+// ---------- practice ----------
+function renderProblems() {
+  const probs = document.getElementById('probs');
+  if (probs.dataset.built) return;
+  probs.dataset.built = '1';
+  probs.innerHTML = `
+  <div class="prob"><div class="tag">By hand</div>
+    <p>The patch [[0, 0, 1], [0, 0, 1], [0, 0, 1]] meets the vertical-edge filter [[−1, 0, 1], [−1, 0, 1], [−1, 0, 1]]. What is the sum? And for the patch flipped left to right?</p>
+    <details><summary>Answer</summary><div class="ans">0 + 0 + 1, three times: 3. Flipped, the bright column meets the −1s: −3, which ReLU turns into 0. The filter answers "dark on the left, bright on the right" and nothing else.</div></details></div>
+  <div class="prob"><div class="tag">Slider challenge</div>
+    <p>Find the stride and padding that give a 4 × 4 map. Predict with the size formula first.</p>
+    <details><summary>Answer</summary><div class="ans">Stride 2 with padding 1: ⌊(8 + 2 − 3)/2⌋ + 1 = 3 + 1 = 4. Stride 2 without padding gives 3 × 3, stride 1 gives 6 × 6 or 8 × 8.</div></details></div>
+  <div class="prob"><div class="tag">Read the picture</div>
+    <p>With the blur filter and b = 0, the feature map looks like a soft copy of the digit. Why?</p>
+    <details><summary>Answer</summary><div class="ans">Each cell is the average of a 3 × 3 patch, so bright strokes stay bright but spread over their neighbours, and fine detail is smoothed out. Blur is a low-pass filter.</div></details></div>
+  <div class="prob"><div class="tag">Code reading</div>
+    <p>What shape does this print?</p>
+    <pre>x = np.pad(np.zeros((28, 28)), 2)
+n = (x.shape[0] - 5) // 1 + 1
+print(x.shape, n)</pre>
+    <details><summary>Answer</summary><div class="ans"><code>(32, 32) 28</code>. Padding 2 on each side turns 28 into 32, and a 5 × 5 filter with stride 1 brings it back to 28: padding 2 is "same" padding for 5 × 5 filters.</div></details></div>
+  <div class="prob"><div class="tag">ML</div>
+    <p>A dense layer maps a 28 × 28 image to a 26 × 26 output. How many weights does it need, and how many does a single 3 × 3 convolution need for the same shapes?</p>
+    <details><summary>Answer</summary><div class="ans">Dense: 784 × 676 = 529,984 weights (plus 676 biases). Convolution: 9 weights and 1 bias. Sharing and locality cut it by a factor of about 50,000.</div></details></div>
+  <div class="prob"><div class="tag">GenAI</div>
+    <p>A vision transformer cuts a 224 × 224 image into 16 × 16 patches with a 16 × 16 convolution of stride 16 and 768 filters. How many patches, and how long is each patch's vector?</p>
+    <details><summary>Answer</summary><div class="ans">(224 − 16)/16 + 1 = 14 per side, so 196 patches, each a vector of 768 numbers, one per filter. These become the "tokens" the attention layers of 7.5 work on.</div></details></div>`;
+}
+
+function renderTheory(R) {
+  const set = (id, v) => { document.getElementById(id).textContent = v; };
+  set('th-first', `${d4(R.first)} (plus b = ${d4(R.raw[0][0])})`); set('th-size', `⌊(8 + 2·${S.pad} − 3) / ${S.stride}⌋ + 1 = ${R.n}`);
+  set('th-k', KERNELS[S.kern].name + (S.flip ? ', flipped' : '')); set('th-where', `${R.at[0]}, ${R.at[1]} (${d4(R.max)})`);
+}
+
+// ---------- sliders + kit ----------
+const sliders = [];
+const box1 = document.getElementById('sliders'), box2 = document.getElementById('sliders2');
+const mk = (box, id, label, lo, hi, step, k, extra) => sliders.push(GA.slider({ box, id, label, min: lo, max: hi, step, get: () => S[k], set: v => { S[k] = v; if (extra) extra(); K.changed(); }, before: () => K.markGhost() }));
+const K = GA.labKit({
+  S, id: '7.1', file: 'conv.py', nsteps: 9, compute, draw, sentence, steps: STEPS, stepMs: 1300,
+  summary: R => [[`${R.n}×${R.n} map`, ''], [`max ${d4(R.max)}`, 'big']],
+  codeLines, codeHL: { 0: [2, 3, 4, 5, 6, 7, 8, 9, 10, 11], 1: [12], 2: [20], 3: [21], 4: [22], 5: [18, 19], 6: [18, 19, 20, 21], 7: [18, 19, 20, 21, 22], 8: [26, 27] },
+  focusHL: () => [20, 21],
+  output, shown: [1, 1, 1, 2, 2, 2, 2, 99, 99],
+  reset: () => { Object.assign(S, START, { edits: {} }); S2.t = 1; },
+  atStart: () => KEYS.every(k => S[k] === START[k]) && !Object.keys(S.edits).length,
+  ghost: () => ({ first: compute().raw[0][0] }),
+  snap: () => ({ ...Object.fromEntries(KEYS.map(k => [k, S[k]])), edits: { ...S.edits } }), restore: s => { for (const k of KEYS) S[k] = s[k]; S.edits = { ...s.edits }; },
+  score: () => [compute().raw[0][0], 2, 'first window', 'Multiply each of the 9 pixels by its weight, add them up, then add b.'],
+  tol: [0.005, 0.05, 0.2], focusKey: f => f,
+  compare(out) {
+    const m = out.match(/\+ b = (\S+)/), v = m ? m[1] : '', bad = [];
+    for (const [k, id] of Object.entries({ formula: 'mathz', table: 'tblz', bridge: 'bridgez', 'read-out': 'ro3' })) { const t = document.getElementById(id).textContent.replace('−', '-'); if (t !== '?' && t !== v) bad.push(`${k} shows ${t}, Python says ${v}`); }
+    return bad;
+  },
+});
+const clearEdits = () => { S.edits = {}; };
+mk(box1, 's-b', 'bias b', -2, 1, 0.1, 'b');
+mk(box1, 's-sel', 'digit', 0, 59, 1, 'sel', clearEdits);
+mk(box1, 's-stride', 'stride', 1, 2, 1, 'stride');
+mk(box1, 's-pad', 'padding', 0, 1, 1, 'pad');
+mk(box2, 's-b-2', 'bias b', -2, 1, 0.1, 'b');
+mk(box2, 's-sel-2', 'digit', 0, 59, 1, 'sel', clearEdits);
+const fpick = document.getElementById('fpick');
+fpick.innerHTML = Object.entries(KERNELS).map(([k, v]) => `<button class="chip-b" data-pick="${k}" aria-pressed="false">${v.name}</button>`).join('');
+fpick.addEventListener('click', e => { const btn = e.target.closest('[data-pick]'); if (!btn || btn.dataset.pick === S.kern) return; K.markGhost(); S.kern = btn.dataset.pick; K.changed(); });
+K.nudge(() => {
+  const R = compute(), alive = R.raw.flat().filter(v => v > 0).length, edge = R.raw.flat().filter(v => v <= 0 && v > -0.1).length;
+  return `<div class="nrow"><span>cells above 0 now</span><b>${alive} of ${R.n * R.n}</b></div>
+    <div class="nrow"><span>cells that b + 0.1 would wake up</span><b>${edge}</b></div>
+    <div class="nrow hl"><span>change ÷ 0.1, for a live cell</span><b>1.0000</b></div>
+    <p>The <b>derivative</b> of every live cell with respect to the bias is 1, and of every cell held at 0 by ReLU it is 0. The bias is shared by all ${R.n * R.n} positions, so in training its gradient is the sum over the ${alive} live cells, just as a dense layer's bias sums over the batch (4.4).</p>`;
+});
+K.breakIt('brkBias', () => { S.b = -2; }, (A, B) =>
+  `<b>b = −2.</b> ${B.max === 0 ? 'No patch' : `Only ${B.fmap.flat().filter(v => v > 0).length} patches`} beat the bias, so the map is ${B.max === 0 ? 'all 0: a dead filter that passes no signal and, after ReLU, gets no gradient either' : 'almost empty'}. Strongest response ${d4(B.max)}, against ${d4(A.max)} before.`);
+K.breakIt('brkStride', () => { S.stride = 2; }, (A, B) =>
+  `<b>Stride 2.</b> The filter jumps 2 pixels at a time, so the map shrinks from ${A.n} × ${A.n} to ${B.n} × ${B.n}: a quarter of the work, and a coarser picture of where the pattern is. Pooling (7.2) is another way to shrink.`);
+K.breakIt('brkFlip', () => { S.flip = S.flip ? 0 : 1; }, (A, B) =>
+  `<b>Every weight's sign flipped.</b> The filter now looks for the opposite pattern${S.kern === 'vert' ? ', bright on the left and dark on the right' : S.kern === 'horiz' ? ', bright above and dark below' : ''}, and the map lights up in different places: strongest at row ${B.at[0]}, column ${B.at[1]} instead of ${A.at[0]}, ${A.at[1]}.`);
+K.start();
+</script>
+</body>
+</html>

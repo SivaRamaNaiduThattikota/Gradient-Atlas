@@ -87,7 +87,7 @@ window.ROADMAP = [
       'Gradients from NumPy, PyTorch and TensorFlow lined up, matching to the last shown digit.'],
   ]},
   { part: 7, title: 'Capstone: CNN and', accent: 'attention', blurb: 'The two ideas behind modern vision and language models.', lessons: [
-    ['7.1', 'Convolution', 'A small filter slid across an image.', null,
+    ['7.1', 'Convolution', 'A small filter slid across an image.', 'lessons/7-1-convolution.html',
       'Draw a digit with your finger and watch a filter slide over it as the feature map fills in.'],
     ['7.2', 'Pooling and channels', 'Shrinking and stacking feature maps.', null, 'Feature maps shrink through pooling and stack into channels.'],
     ['7.3', 'Training a tiny CNN in NumPy', 'A CNN against your MLP on the same digits.', null,
