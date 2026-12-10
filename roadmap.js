@@ -49,7 +49,7 @@ window.ROADMAP = [
       'Signal and gradient sizes as bars through ten layers, shrinking or exploding as you change the starting scale.'],
     ['3.5', 'Overfitting', 'When the model memorises instead of learning, and the fixes.', 'lessons/3-5-overfitting.html',
       'Train and validation curves split apart; switch on L2, early stopping or dropout and watch them pull back together.'],
-    ['3.6', 'Optimisers', 'SGD, momentum and Adam.', null,
+    ['3.6', 'Optimisers', 'SGD, momentum and Adam.', 'lessons/3-6-optimisers.html',
       'Three optimisers race on the same 3D loss surface, leaving trails.'],
     ['3.7', 'Capstone: an MLP from scratch', 'Train a real network in NumPy on handwritten digits.', null,
       'Train on 8×8 digits live: accuracy climbs, and the digits it still gets wrong are shown.'],

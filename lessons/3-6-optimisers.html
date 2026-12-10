@@ -1,0 +1,553 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>3.6 Optimisers · Gradient Atlas</title>
+<meta name="description" content="SGD, momentum and Adam race on the same 3D loss surface, leaving trails.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <a class="brand" href="../index.html">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 5 Q13 34 24 5" fill="none" stroke="#ffc53d" stroke-width="2.2" stroke-linecap="round"/><circle cx="13" cy="15.6" r="3.4" fill="#edeef0"/></svg>
+    Gradient <em>Atlas</em>
+  </a>
+  <a class="crumb" href="../index.html#map">All lessons ›</a>
+</header>
+
+<section class="hero">
+  <div class="kicker">Part 3 · Training for real</div>
+  <h1><em>Optimisers</em>: SGD, momentum and Adam</h1>
+  <p class="lede">Plain gradient descent zig-zags across long valleys and crawls along them. Two ideas fix most of that: remember which way you have been going (momentum), and give every weight its own step size (Adam). Here three optimisers start in the same spot on the same loss surface and race to the bottom.</p>
+  <div class="meta">
+    <div><b>Time</b><span>35 min</span></div>
+    <div><b>Level</b><span>After 3.5</span></div>
+    <div class="wide"><b>You will be able to</b><span>write the update rules of SGD, momentum and Adam, say what each extra number does, and choose between them</span></div>
+  </div>
+</section>
+
+<h2>1 · <em>Definition</em></h2>
+<div class="card defn">
+  <p>An <b>optimiser</b> is the rule that turns gradients into weight updates. <b>SGD</b> steps straight against the current gradient. <b>Momentum</b> keeps a running "velocity", a decaying sum of past gradients, and steps along it, so consistent directions speed up and back-and-forth wobbles cancel. <b>Adam</b> keeps a running average of the gradient and of its square for every weight, and divides one by the square root of the other, so every weight takes steps of a similar size however steep its own direction is.</p>
+  <p class="muted"><code>SGD: w ← w − η g</code>   <code>momentum: v ← βv + g, w ← w − η v</code>   <code>Adam: w ← w − η m̂ / (√ŝ + ε)</code></p>
+</div>
+
+<h2>2 · Prerequisite <em>check</em></h2>
+<details><summary>In 3.3, why did the paths zig-zag across the valley?</summary><div class="ans">The valley is long and thin: steep across, gentle along. The gradient points mostly across it, so each step overshoots the floor sideways and the next comes back. Momentum and Adam both attack exactly this.</div></details>
+<details><summary>A running average with weight 0.9: avg ← 0.9 avg + 0.1 x. Starting from 0, what is it after one value x = 10?</summary><div class="ans" id="pre2"></div></details>
+
+<h2>3 · Every <em>symbol</em>, from scratch</h2>
+<div class="symbols">
+  <div class="sym"><div class="glyph">v</div><div><h3>Velocity</h3><div class="say">say "v"</div><p class="muted" style="margin:4px 0 0">Momentum's memory: v ← βv + g. Directions that keep coming back add up, directions that flip sign cancel.</p><div class="bi">a decaying running total</div></div></div>
+  <div class="sym"><div class="glyph">β</div><div><h3>Momentum factor</h3><div class="say">say "beta"</div><p class="muted" style="margin:4px 0 0">How much of the old velocity to keep each step, usually 0.9. β = 0 is plain SGD.</p><div class="bi">the decay weight of a moving average</div></div></div>
+  <div class="sym"><div class="glyph">m, s</div><div><h3>Adam's two averages</h3><div class="say">say "m" and "s"</div><p class="muted" style="margin:4px 0 0">m averages the gradient (direction), s averages the squared gradient (typical size), one pair per weight.</p><div class="bi">a running mean and a running mean of squares</div></div></div>
+  <div class="sym"><div class="glyph">m̂</div><div><h3>Bias correction</h3><div class="say">say "m hat"</div><p class="muted" style="margin:4px 0 0">m and s start at 0, so early on they are too small. Dividing by 1 − βᵗ fixes that.</p><div class="bi">rescaling an average that has few periods in it</div></div></div>
+  <div class="sym"><div class="glyph">√ŝ</div><div><h3>Per-weight scale</h3><div class="say">say "root s hat"</div><p class="muted" style="margin:4px 0 0">The typical size of this weight's gradient. Dividing by it makes steep and flat directions take similar steps.</p><div class="bi">normalising by a standard deviation</div></div></div>
+  <div class="sym"><div class="glyph">ε</div><div><h3>Epsilon</h3><div class="say">say "epsilon"</div><p class="muted" style="margin:4px 0 0">A tiny number (10⁻⁸) added so the division never divides by 0.</p><div class="bi">DIVIDE's alternate result, in spirit</div></div></div>
+</div>
+
+<h2>4 · The <em>lab</em></h2>
+<p class="muted">The loss surface of 3.3 (fitting a line to 24 points): a long thin valley. Left: the surface in 3D, drag it to turn it. Right: the contour map. Yellow is SGD, blue is momentum, green is Adam, each taking 40 steps from the same start. Press › to advance 5 steps at a time.</p>
+
+<div class="lab lab2">
+  <div class="left card">
+    <p class="sentence" id="sentence" aria-live="polite"></p>
+    <div class="stage"><svg class="plot plane viz big" id="viz" style="--voff:400px;--vasp:2.0" viewBox="0 0 800 400" role="img" aria-label="Three optimiser trails on a 3D loss surface and on its contour map"></svg></div>
+    <div class="lossro mini">
+      <div class="mse"><span>SGD</span><b id="ro0"></b></div>
+      <div class="mae"><span>momentum</span><b id="ro1"></b></div>
+      <div class="mae"><span>Adam</span><b id="ro2"></b><i id="ro2G"></i></div>
+    </div>
+    <div class="ctrl" style="margin-top:12px">
+      <button class="primary" id="play">Play</button>
+      <button id="prev" aria-label="Previous step">‹</button>
+      <button id="next" aria-label="Next step">›</button>
+      <button id="reset" class="ghost" aria-label="Reset to the starting values">↺ Reset</button>
+      <div class="dots" id="dots"></div>
+    </div>
+    <div class="sliders four" id="sliders" style="margin-top:12px"></div>
+  </div>
+
+  <div class="right"><div class="rin">
+    <div class="math" id="math" aria-label="The three update rules with the current numbers"></div>
+    <div class="stepcard" id="stepCard" aria-live="polite"><div class="sc-h" id="stepHead"></div><div class="sc-b" id="stepBody"></div></div>
+    <details class="allsteps" id="allSteps"><summary>All 9 steps</summary><ol class="steps" id="steps" aria-label="Every step and what it gives"></ol></details>
+    <div class="tools">
+      <div class="tabs" role="tablist">
+        <button role="tab" class="tab-b" data-tab="t-pred" aria-selected="true">Predict</button>
+        <button role="tab" class="tab-b" data-tab="t-nudge" aria-selected="false">Nudge</button>
+        <button role="tab" class="tab-b" data-tab="t-break" aria-selected="false">Break it</button>
+        <button class="i-btn" data-note="n-tools" aria-label="What these tools are for">i</button>
+      </div>
+      <div class="i-note" id="n-tools" hidden>
+        <span class="t">How to use the lab</span>
+        <ul>
+          <li><b>Predict, then reveal:</b> press "Hide the race and guess". Adam's very first step has a surprising size. Guess how far it moves w, then press Reveal.</li>
+          <li><b>Tap to follow:</b> tap an optimiser's name in the formula or its row in the table to light up its trail.</li>
+          <li><b>Nudge:</b> add 0.01 to β and see how momentum's final loss changes.</li>
+          <li><b>Break it:</b> "No momentum" sets β = 0, so blue becomes plain SGD. "Too much momentum" sets β = 0.95, and blue overshoots in long swings. "Timid Adam" gives Adam a tiny rate. Undo restores your values.</li>
+          <li><b>Ghost trail:</b> after a change the old trails stay faded on the map for about 2 seconds.</li>
+        </ul>
+      </div>
+      <div class="tab-p" id="t-pred" role="tabpanel">
+        <p class="muted">Pick Adam's rate, then hide the race and guess its first step in w.</p>
+        <div class="tool-row" id="predIdle"><button class="ghost" id="predStart">Hide the race and guess</button></div>
+        <div class="tool-row" id="predAsk" hidden>
+          <label for="guess" class="muted">Adam's first step in w</label>
+          <input class="numin wide" id="guess" type="number" step="0.01" placeholder="0.00">
+          <button class="primary" id="predReveal">Reveal</button>
+        </div>
+        <p class="live" id="predOut" aria-live="polite"></p>
+      </div>
+      <div class="tab-p" id="t-nudge" role="tabpanel" hidden>
+        <p class="muted">Add 0.01 to β and measure momentum's final loss.</p>
+        <div class="tool-row"><button class="primary" id="nudgeGo">Nudge β +0.01</button><button class="ghost" id="nudgeUndo" hidden>↺ Undo nudge</button></div>
+        <div class="nudge-out" id="nudgeOut" aria-live="polite"></div>
+      </div>
+      <div class="tab-p" id="t-break" role="tabpanel" hidden>
+        <p class="muted">Push one optimiser's setting to an extreme.</p>
+        <div class="tool-row">
+          <button class="ghost brk" id="brkNo">No momentum</button>
+          <button class="ghost brk" id="brkHeavy">Too much momentum</button>
+          <button class="ghost brk" id="brkTimid">Timid Adam</button>
+          <button class="ghost" id="brkUndo" hidden>Undo</button>
+        </div>
+        <p class="live" id="brkOut" aria-live="polite"></p>
+      </div>
+    </div>
+    <div class="editor" id="editor">
+      <div class="bar"><span class="tab">optimisers.py</span><span class="sp"></span><button id="edit">Edit</button><button class="i-btn" data-note="n-code" aria-label="About this code">i</button></div>
+      <div class="i-note" id="n-code" hidden>
+        <span class="t">Reading this code</span>
+        <ul>
+          <li><b>grad(p)</b> returns the gradient of the full-data MSE at p = (w, b), as in 2.4.</li>
+          <li><b>Each optimiser keeps its own state</b>: momentum a velocity v, Adam the averages m and s and the running powers b1t, b2t used for bias correction.</li>
+          <li><b>b1t *= 0.9</b> builds 0.9ᵗ one step at a time, so no power function is needed.</li>
+          <li><b>All three use the same gradient function</b>: the only difference is what they do with it.</li>
+        </ul>
+      </div>
+      <pre id="code"></pre>
+      <textarea id="area" hidden spellcheck="false" autocapitalize="off" aria-label="Edit the Python code"></textarea>
+    </div>
+    <div class="term">
+      <div class="bar"><span>Terminal</span><span class="sp"></span><button id="runpy">Run in real Python</button><button class="i-btn" data-note="n-py" aria-label="How the real Python works">i</button></div>
+      <div class="i-note" id="n-py" hidden>
+        <span class="t">How "Run in real Python" works</span>
+        <ul>
+          <li><b>Pyodide is Python compiled to WebAssembly</b>, running inside the page with NumPy.</li>
+          <li><b>It runs the exact code in the editor</b> and compares the output with the terminal line by line.</li>
+        </ul>
+        <p><b>Checked before publishing too:</b> the build runs this code for the starting values and 30 random slider states.</p>
+      </div>
+      <pre id="term"></pre>
+      <div class="check" id="check">Numbers above are computed live. Press "Run in real Python" to check them yourself.</div>
+    </div>
+    <div class="card">
+      <h3 style="display:flex;justify-content:space-between;align-items:center">The race so far <button class="i-btn" data-note="n-tbl" aria-label="About the table">i</button></h3>
+      <div class="i-note" id="n-tbl" hidden>
+        <span class="t">Why a table?</span>
+        <p>One row per optimiser: where it is now, its loss, and how far it has travelled. Like comparing three scenarios of the same process, side by side.</p>
+      </div>
+      <div class="tblwrap"><table id="tbl"></table></div>
+    </div>
+  </div></div>
+</div>
+
+<h2>5 · See the math: how big is each <em>step</em>?</h2>
+<p>Plot the size of every step in w and in b, for SGD and for Adam. SGD's steps follow the gradient: huge in the steep b direction at first, tiny in w later. Adam's steps stay close to η in both directions, because it divides each weight's gradient by that weight's own typical size. Play draws the 40 steps one by one.</p>
+<div class="card slope">
+  <p class="sentence" id="aSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="steps5" viewBox="0 0 400 260" role="img" aria-label="Step sizes in w and b for SGD and Adam"></svg>
+  <div class="sliders two" id="sliders2"></div>
+  <div class="vplay-row"><button class="primary vplay" id="aPlay">▶ Play: draw the steps</button><button class="vstep" data-for="aPlay" data-dir="-1" aria-label="Step back">‹</button><button class="vstep" data-for="aPlay" data-dir="1" aria-label="Step forward">›</button><button class="ghost reset2" aria-label="Reset to the starting values">↺ Reset</button></div>
+  <div style="margin-top:12px"><button class="i-btn" data-note="n-adam" aria-label="Why Adam's steps are about eta">i</button> <span class="muted" style="font-size:calc(14px * var(--ts))">Why are Adam's steps about η?</span></div>
+  <div class="i-note" id="n-adam" hidden>
+    <span class="t">Dividing a number by its own size</span>
+    <p>If a weight's gradient keeps roughly the same value g, then m̂ ≈ g and √ŝ ≈ |g|, so the step is η · g / |g| = ±η. A steep direction and a flat one get the same step size. Only when the gradient's sign keeps flipping (m̂ small next to √ŝ) does Adam take smaller steps, which is exactly what you want near a minimum.</p>
+  </div>
+</div>
+
+<h2>6 · Theory, in <em>depth</em></h2>
+<p class="muted">Open any card for the full story. Every number in them is computed from your sliders.</p>
+<div class="th-bar"><button class="ghost xall" data-scope="th36">Expand all</button></div>
+<div class="theory" id="th36">
+<details class="th"><summary><b>Momentum, the heavy ball</b><span>Polyak, 1964</span></summary>
+<div class="thb">
+<p>Boris Polyak described a ball rolling down the loss surface with inertia: it keeps part of its old velocity and adds the new slope. Unrolled, the velocity is a weighted sum of all past gradients:</p>
+<div class="deriv">v_t = g_t + β g_{t−1} + β² g_{t−2} + …</div>
+<p>In a steady direction that sum approaches g / (1 − β), so momentum speeds up by a factor 1/(1 − β) = <span class="mono" id="th-speed"></span> with your β. Gradients that alternate in sign mostly cancel. Nesterov's variant (1983) looks ahead before computing the gradient and is a little more stable.</p>
+</div></details>
+<details class="th"><summary><b>RMSprop and Adam</b><span>Hinton 2012, Kingma and Ba 2014</span></summary>
+<div class="thb">
+<p>Geoffrey Hinton's RMSprop (from a 2012 lecture) divided each weight's gradient by a running root-mean-square of its recent gradients. Diederik Kingma and Jimmy Ba's Adam (2014) combined that with momentum:</p>
+<div class="deriv">m ← β₁ m + (1 − β₁) g          (β₁ = 0.9)
+s ← β₂ s + (1 − β₂) g²         (β₂ = 0.999)
+m̂ = m / (1 − β₁ᵗ),  ŝ = s / (1 − β₂ᵗ)
+w ← w − η m̂ / (√ŝ + ε)</div>
+<p>It became the default for deep learning because it works reasonably well with little tuning.</p>
+</div></details>
+<details class="th"><summary><b>Why bias correction</b><span>Averages that start at zero</span></summary>
+<div class="thb">
+<p>After one step m = 0.1 g, ten times too small, because it started at 0. Dividing by 1 − β₁¹ = 0.1 gives back g. For s with β₂ = 0.999 the correction after one step is a factor of 1000. Without it Adam's first steps would be wildly off. With your Adam η the first step in w is <span class="mono" id="th-first"></span>, almost exactly η.</p>
+</div></details>
+<details class="th"><summary><b>Why Adam suits long valleys</b><span>Per-weight step sizes</span></summary>
+<div class="thb">
+<p>On this surface the curvature across the valley is about <span class="mono" id="th-cond"></span> times the curvature along it. SGD must use a learning rate safe for the steep direction, and then crawls along the flat one. Adam divides by each direction's own gradient size, which roughly equalises them, so it moves along the floor at a useful speed.</p>
+<p>It does not fix everything: when the valley is tilted relative to the axes (as here), per-weight scaling helps less than a full curvature correction would.</p>
+</div></details>
+<details class="th"><summary><b>AdamW and weight decay</b><span>Loshchilov and Hutter, 2017</span></summary>
+<div class="thb">
+<p>Adding L2 to the loss (3.5) and then using Adam means the decay gets divided by √ŝ too, so weights with big gradients barely decay. AdamW applies the decay directly to the weights instead: w ← w − η(m̂/(√ŝ + ε) + λw). It is the standard optimiser for transformers and LLMs.</p>
+</div></details>
+<details class="th"><summary><b>Which one to use</b><span>What practitioners do</span></summary>
+<div class="thb">
+<ul class="tight">
+  <li><b>Transformers, LLMs:</b> AdamW, with warm-up and decay, η around 10⁻⁴ for training and 10⁻⁵ for fine-tuning.</li>
+  <li><b>CNNs for images:</b> SGD with momentum 0.9 is still common and often generalises a little better, with careful tuning.</li>
+  <li><b>Quick experiments:</b> Adam with η = 10⁻³ is a safe first try almost everywhere.</li>
+  <li><b>Memory:</b> Adam stores two extra numbers per weight. For a 7B model that is 14 billion extra values, which is why memory-saving optimisers exist.</li>
+</ul>
+</div></details>
+<details class="th"><summary><b>The same thing in PyTorch</b><span>One line each</span></summary>
+<div class="thb">
+<div class="deriv">torch.optim.SGD(model.parameters(), lr=0.05)
+torch.optim.SGD(model.parameters(), lr=0.05, momentum=0.9)
+torch.optim.AdamW(model.parameters(), lr=1e-3, weight_decay=0.01)</div>
+<p>PyTorch's momentum uses exactly this lab's form, v ← βv + g, w ← w − ηv. Swapping optimisers changes nothing else in the training loop of 3.1.</p>
+</div></details>
+</div>
+
+<h2>7 · Step by step, in <em>words</em></h2>
+<ol id="walk" class="walk"></ol>
+
+<h2>8 · The Power BI / SQL <em>bridge</em></h2>
+<p>Momentum and Adam are built from exponentially weighted moving averages, the same smoothing used on noisy KPI lines. Momentum smooths the gradient, Adam also smooths its square.</p>
+<div class="bridge">
+  <pre><span class="c">-- DAX-style recursive smoothing (one row per step)</span>
+Velocity[t] = <span id="dbeta"></span> * Velocity[t-1] + Gradient[t]
+Step[t]     = - <span id="dlr"></span> * Velocity[t]</pre>
+  <pre><span class="c">-- SQL: an exponential moving average of the gradient</span>
+WITH RECURSIVE ema(t, m) AS (
+  SELECT 1, 0.1 * g FROM grads WHERE t = 1
+  UNION ALL
+  SELECT g.t, 0.9 * e.m + 0.1 * g.g
+  FROM ema e JOIN grads g ON g.t = e.t + 1)
+SELECT * FROM ema;</pre>
+</div>
+<p class="muted" style="margin-top:10px">After 40 steps Adam's loss is <b class="mono" id="bridgez"></b>, the same as the terminal.</p>
+
+<h2>9 · Common <em>mistakes</em></h2>
+<ul class="tight">
+  <li><b>Reusing SGD's learning rate for Adam.</b> Adam's step is about η per weight whatever the gradient size, so good rates differ a lot between the two.</li>
+  <li><b>Using L2 in the loss with Adam and expecting weight decay.</b> Use AdamW for true decoupled weight decay.</li>
+  <li><b>Expecting momentum to settle quickly.</b> With high β it overshoots and swings before settling. Lower β or the learning rate if the loss oscillates.</li>
+</ul>
+
+<h2>10 · Where this shows up in <em>ML</em></h2>
+<ul class="tight">
+  <li><b>Every training script</b> picks one of these in a single line, and it is usually the second hyperparameter tuned after the learning rate.</li>
+  <li><b>LLM training</b> uses AdamW with β₂ often lowered to 0.95 for stability at large scale.</li>
+  <li><b>Optimiser state</b> is saved in checkpoints, so a resumed run continues with the same velocities and averages.</li>
+</ul>
+
+<h2>11 · Practice <em>problems</em></h2>
+<div id="probs"></div>
+
+<h2>12 · Interview <em>questions</em></h2>
+<details><summary>Explain how Adam works and why it is popular.</summary><div class="ans">Adam keeps two exponential moving averages per parameter: m of the gradient (a momentum term giving a smoothed direction) and s of the squared gradient (a running estimate of its size). Both start at 0, so they are bias-corrected by dividing by 1 − βᵗ. The update is w ← w − η m̂ / (√ŝ + ε): each parameter's step is its smoothed gradient divided by its own typical gradient size, so steep and flat directions take comparable steps of about η. That makes it robust to badly scaled problems and needs less tuning than SGD, which is why it (or AdamW) is the default for transformers.</div></details>
+<details><summary>What does momentum do, and what happens if β is too large?</summary><div class="ans">Momentum accumulates a velocity v ← βv + g and steps along it. In directions where the gradient is consistent the velocity builds up to about g / (1 − β), so progress speeds up, and in directions where the gradient flips sign the contributions cancel, damping zig-zags. If β is too close to 1 the ball has too much inertia: it overshoots the minimum and oscillates in long swings before settling, or can be unstable together with a large learning rate. β = 0.9 is the common default.</div></details>
+
+<h2>13 · <em>Recap</em></h2>
+<ul class="tight">
+  <li>SGD steps against the gradient. Momentum steps along a decaying sum of past gradients, speeding up steady directions and cancelling wobbles.</li>
+  <li>Adam adds per-weight scaling by the root of a running average of squared gradients, so every weight steps about η. Bias correction fixes the start.</li>
+  <li>AdamW is the default for transformers, SGD with momentum still common for CNNs. Next: train a real network on handwritten digits.</li>
+</ul>
+
+<nav class="lnav" id="lnav" aria-label="Lesson navigation"></nav>
+</div>
+
+<script src="../roadmap.js"></script>
+<script src="../assets/lab.js"></script>
+<script>
+const { py, show, r1, sgn, col, tok: T } = GA;
+const X = [0.0, 0.2, 0.4, 0.6, 0.8, 1.0, 1.2, 1.4, 1.6, 1.8, 2.0, 2.2, 2.4, 2.6, 2.8, 3.0, 3.2, 3.4, 3.6, 3.8, 4.0, 4.2, 4.4, 4.6];
+const Y = [1.1, 1.2, 1.9, 1.1, 1.2, 0.7, 1.8, 1.9, 2.6, 1.9, 2.0, 1.5, 2.4, 2.6, 3.3, 2.7, 2.7, 2.2, 3.0, 3.3, 4.0, 3.6, 3.5, 3.0];
+const N = X.length, NS = 40, B0 = -0.2;
+const START = { w0: -0.4, lr: 0.02, beta: 0.8, lra: 0.08 };
+const S = { ...START };
+const NAMES = ['SGD', 'momentum', 'Adam'], COLS = ['#ffc53d', '#70b8ff', '#71d083'];
+const d2 = v => show(v, 2), d4 = v => show(v, 4);
+const seqsum = a => {
+  if (a.length < 8) { let r = a[0]; for (let i = 1; i < a.length; i++) r += a[i]; return r; }
+  const r = a.slice(0, 8), m = a.length - (a.length % 8); let i = 8;
+  for (; i < m; i += 8) for (let j = 0; j < 8; j++) r[j] += a[i + j];
+  let res = ((r[0] + r[1]) + (r[2] + r[3])) + ((r[4] + r[5]) + (r[6] + r[7]));
+  for (; i < a.length; i++) res += a[i];
+  return res;
+};
+const mean = a => seqsum(a) / a.length;
+const loss = (w, b) => mean(X.map((x, i) => { const e = Y[i] - (w * x + b); return e * e; }));
+const grad = (w, b) => { const e = X.map((x, i) => Y[i] - (w * x + b)); return [-2 * mean(e.map((v, i) => v * X[i])), -2 * mean(e)]; };
+const MX = mean(X), MY = mean(Y), WS = seqsum(X.map((x, i) => (x - MX) * (Y[i] - MY))) / seqsum(X.map(x => (x - MX) ** 2)), BS = MY - WS * MX, LS = loss(WS, BS);
+function race(P = S) {
+  const paths = [[[P.w0, B0]], [[P.w0, B0]], [[P.w0, B0]]];
+  let p0 = [P.w0, B0], p1 = [P.w0, B0], v = [0, 0], p2 = [P.w0, B0], m = [0, 0], s = [0, 0], b1t = 1, b2t = 1;
+  for (let t = 1; t <= NS; t++) {
+    let g = grad(...p0); p0 = [p0[0] - P.lr * g[0], p0[1] - P.lr * g[1]]; paths[0].push(p0);
+    g = grad(...p1); v = [P.beta * v[0] + g[0], P.beta * v[1] + g[1]]; p1 = [p1[0] - P.lr * v[0], p1[1] - P.lr * v[1]]; paths[1].push(p1);
+    g = grad(...p2); m = [0.9 * m[0] + 0.1 * g[0], 0.9 * m[1] + 0.1 * g[1]]; s = [0.999 * s[0] + 0.001 * g[0] * g[0], 0.999 * s[1] + 0.001 * g[1] * g[1]];
+    b1t = b1t * 0.9; b2t = b2t * 0.999;
+    p2 = [0, 1].map(k => p2[k] - P.lra * (m[k] / (1 - b1t)) / (Math.sqrt(s[k] / (1 - b2t)) + 1e-8)); paths[2].push(p2);
+  }
+  return paths;
+}
+function compute() { const paths = race(); return { paths, L: paths.map(p => p.map(([w, b]) => loss(w, b))) }; }
+const kNow = () => (K.live() ? S.step * 5 : NS);
+
+// ---------- 3D surface + contour map ----------
+const svg = document.getElementById('viz');
+const W0 = -0.7, W1 = 1.5, BB0 = -0.6, BB1 = 2.4, LCAP = 8;
+const S3 = { turn: 35 };
+function proj(w, b, L) {
+  const t = S3.turn * Math.PI / 180, X3 = (w - 0.4) * 110, Y3 = (b - 0.9) * 80, Z = Math.min(L, LCAP) * 22;
+  const u = X3 * Math.cos(t) - Y3 * Math.sin(t), dpt = X3 * Math.sin(t) + Y3 * Math.cos(t);
+  return [200 + u, 255 + dpt * 0.4 - Z, dpt];
+}
+const P2 = p => `${p[0].toFixed(1)} ${p[1].toFixed(1)}`;
+const CL = 440, CT = 20, CS = 340, CX = w => CL + (w - W0) / (W1 - W0) * CS, CY = b => CT + CS - (b - BB0) / (BB1 - BB0) * CS;
+const Qm = [[mean(X.map(x => x * x)), MX], [MX, 1]];
+function ellipse(c) {
+  const a = Qm[0][0], bq = Qm[0][1], d = Qm[1][1], tr = a + d, det = a * d - bq * bq, l1 = tr / 2 + Math.sqrt(tr * tr / 4 - det), l2 = tr / 2 - Math.sqrt(tr * tr / 4 - det);
+  const v1 = [bq, l1 - a], n1 = Math.hypot(...v1), u1 = [v1[0] / n1, v1[1] / n1], u2 = [-u1[1], u1[0]];
+  let p = ''; for (let k = 0; k <= 90; k++) { const t = 2 * Math.PI * k / 90, ra = Math.sqrt(c / l1) * Math.cos(t), rb = Math.sqrt(c / l2) * Math.sin(t); p += `${k ? 'L' : 'M'}${CX(WS + ra * u1[0] + rb * u2[0]).toFixed(1)} ${CY(BS + ra * u1[1] + rb * u2[1]).toFixed(1)}`; }
+  return p;
+}
+const ELL = [0.05, 0.15, 0.35, 0.7, 1.4, 2.8, 5.6, 11].map(ellipse);
+const pop = (k, i = 0, c = 'pop') => (S.fresh === k ? ` class="${c}" style="animation-delay:${i * 80}ms"` : '');
+function draw(R) {
+  const H = S.predicting, k = kNow(), F = S.focus, fo = F === null || F === '' ? null : +F;
+  let h = `<defs><clipPath id="cm"><rect x="${CL}" y="${CT}" width="${CS}" height="${CS}"/></clipPath></defs>`;
+  const lines = [];
+  for (let i = 0; i <= 12; i++) {
+    const b = BB0 + (BB1 - BB0) * i / 12, w = W0 + (W1 - W0) * i / 12, pb = [], pw = [];
+    for (let j = 0; j <= 24; j++) { const ww = W0 + (W1 - W0) * j / 24, bb = BB0 + (BB1 - BB0) * j / 24; pb.push(proj(ww, b, loss(ww, b))); pw.push(proj(w, bb, loss(w, bb))); }
+    lines.push(pb, pw);
+  }
+  for (const ln of lines) h += `<path d="M${ln.map(P2).join(' L')}" fill="none" stroke="#70b8ff" stroke-width="1" opacity=".22"/>`;
+  const bot = proj(WS, BS, LS); h += `<circle cx="${bot[0]}" cy="${bot[1]}" r="5" fill="#edeef0"/>`;
+  if (!H) R.paths.forEach((pts, o) => { const on = fo === null || fo === o; h += `<path d="M${pts.slice(0, k + 1).map(([w, b]) => P2(proj(w, b, loss(w, b)))).join(' L')}" fill="none" stroke="${COLS[o]}" stroke-width="2.5" opacity="${on ? 1 : 0.2}"/>`; });
+  h += `<text class="tk" x="14" y="${CT + 12}">drag to turn · ${S3.turn}°</text><rect id="turnpad" x="0" y="0" width="${CL - 30}" height="400" fill="transparent" style="cursor:ew-resize"/>`;
+  h += `<rect x="${CL}" y="${CT}" width="${CS}" height="${CS}" fill="#0d1520" stroke="#363a3f"/><g clip-path="url(#cm)">${ELL.map((p, i) => `<path d="${p}" fill="none" stroke="#ffc53d" stroke-width="1.1" opacity="${0.2 + i * 0.06}"/>`).join('')}`;
+  h += `<circle cx="${CX(WS)}" cy="${CY(BS)}" r="5" fill="#edeef0"/>`;
+  if (S.ghost && !H) S.ghost.paths.forEach(pts => { h += `<path class="trail" d="M${pts.map(([w, b]) => `${CX(w).toFixed(1)} ${CY(b).toFixed(1)}`).join(' L')}" fill="none" stroke="#b0b4ba" stroke-width="1.5" stroke-dasharray="4 4"/>`; });
+  if (!H) R.paths.forEach((pts, o) => {
+    const on = fo === null || fo === o;
+    h += `<path d="M${pts.slice(0, k + 1).map(([w, b]) => `${CX(w).toFixed(1)} ${CY(b).toFixed(1)}`).join(' L')}" fill="none" stroke="${COLS[o]}" stroke-width="2.4" opacity="${on ? 1 : 0.2}"/>`;
+    const [w, b] = pts[k]; h += `<circle${pop(S.step, o)} cx="${CX(w)}" cy="${CY(b)}" r="6" fill="${COLS[o]}" stroke="#0d1520" stroke-width="2" opacity="${on ? 1 : 0.25}"/>`;
+  });
+  h += `</g><circle cx="${CX(S.w0)}" cy="${CY(B0)}" r="6" fill="none" stroke="#edeef0" stroke-width="2"/>`;
+  for (const w of [-0.5, 0, 0.5, 1, 1.5]) h += `<text class="tk" x="${CX(w)}" y="${CT + CS + 18}" text-anchor="middle">${show(w, 1)}</text>`;
+  for (const b of [0, 1, 2]) h += `<text class="tk" x="${CL - 8}" y="${CY(b) + 5}" text-anchor="end">${b}</text>`;
+  h += `<text class="lab-t" x="${CL + CS}" y="${CT + CS + 40}" text-anchor="end">w</text><text class="lab-t" x="${CL - 10}" y="${CT + 16}" text-anchor="end">b</text>`;
+  h += `<text class="tk" x="${CL + 6}" y="${CT + 14}">step ${k} of ${NS}</text>`;
+  svg.innerHTML = h;
+  R.L.forEach((Ls, o) => { document.getElementById('ro' + o).textContent = H ? '?' : d4(Ls[k]); });
+  const g = document.getElementById('ro2G'), gt = S.ghost && !H && !K.live() && S.ghost.L2 !== R.L[2][NS] ? 'was ' + d4(S.ghost.L2) : '';
+  g.textContent = gt; g.classList.remove('ghost-t'); void g.offsetWidth; if (gt) g.classList.add('ghost-t');
+  renderMath(R); renderTable(R); renderWalk(R); renderSteps5(); renderProblems(); renderTheory(R);
+  for (const s of sliders) s.sync();
+}
+(function drag() {
+  let d = null;
+  const user = e => { const pt = svg.createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY; return pt.matrixTransform(svg.getScreenCTM().inverse()); };
+  svg.addEventListener('pointerdown', e => { const q = user(e); if (q.x < CL - 20) { d = { x0: q.x, t0: S3.turn }; svg.setPointerCapture(e.pointerId); } });
+  svg.addEventListener('pointermove', e => { if (!d) return; const v = Math.round((d.t0 + (user(e).x - d.x0) * 0.6) / 15) * 15; if (v !== S3.turn) { S3.turn = v; K.render(); } });
+  svg.addEventListener('pointerup', () => { d = null; });
+})();
+
+function renderMath(R) {
+  const H = S.predicting, k = kNow(), q = v => (H ? '?' : v), tm = (o, t) => `<span class="tm tap${S.focus === String(o) ? ' hl' : ''}" data-f="${o}" role="button" tabindex="0" style="color:${COLS[o]}">${t}</span>`;
+  document.getElementById('math').innerHTML = `<div class="cap"><span>The math · after ${k} steps</span><span>same gradient, three rules</span></div>
+    <div class="row formula">${tm(0, 'SGD')}: w ← w − ${show(S.lr, 2)} g</div><div class="row">loss ${q(d4(R.L[0][k]))}</div>
+    <div class="row formula">${tm(1, 'momentum')}: v ← ${show(S.beta, 2)} v + g,  w ← w − ${show(S.lr, 2)} v</div><div class="row">loss ${q(d4(R.L[1][k]))}</div>
+    <div class="row formula">${tm(2, 'Adam')}: w ← w − ${show(S.lra, 2)} m̂ / (√ŝ + ε)</div><div class="row res">loss <span id="mathz">${q(d4(R.L[2][k]))}</span></div>`;
+}
+function sentence(R) {
+  const n = v => `<span class="n">${v}</span>`, F = S.focus, k = kNow();
+  if (S.predicting) return `Your turn: Adam's first step divides g by |g|. How far does it move <mark>w</mark> on step 1?`;
+  if (F !== null && F !== '') { const o = +F, [w, b] = R.paths[o][k]; return `<mark style="color:${COLS[o]}">${NAMES[o]}</mark> after ${n(k)} steps: (${n(d2(w))}, ${n(d2(b))}), loss ${n(d4(R.L[o][k]))}.`; }
+  if (k === 0) return `Three optimisers start at (${n(show(S.w0, 1))}, ${n(show(B0, 1))}), loss ${n(d4(R.L[0][0]))}. The bottom is at loss ${n(d4(LS))}.`;
+  const best = [0, 1, 2].reduce((a, b) => (R.L[b][k] < R.L[a][k] ? b : a), 0);
+  return `After ${n(k)} steps <mark style="color:${COLS[best]}">${NAMES[best]}</mark> leads: SGD ${n(d4(R.L[0][k]))}, momentum ${n(d4(R.L[1][k]))}, Adam ${n(d4(R.L[2][k]))}.`;
+}
+const STEPS = Array.from({ length: 9 }, (_, i) => [i ? `Steps ${i * 5 - 4}–${i * 5}` : 'Start', i ? 'five more updates for each optimiser' : 'all three at the start',
+  R => R.L.map((Ls, o) => [`${NAMES[o]} ${d4(Ls[i * 5])}`, o === 0 ? 'pos' : o === 1 ? 'blue' : 'muted'])]);
+
+// ---------- code + terminal ----------
+const num = (v, dg = 1) => T(v < 0 ? 'nu neg' : 'nu', v.toFixed(dg));
+const list = a => { const t = [T('', 'np.'), T('f', 'array'), T('', '([')]; a.forEach((v, i) => { if (i) t.push(T('', ', ')); t.push(num(v)); }); t.push(T('', '])')); return t; };
+function codeLines() {
+  return [
+    [T('k', 'import'), T('', ' numpy '), T('k', 'as'), T('', ' np')],
+    [],
+    [T('', 'x = '), ...list(X)], [T('', 'y = '), ...list(Y)],
+    [T('', 'loss = '), T('k', 'lambda'), T('', ' p: ((y - (p[0] * x + p[1])) ** '), T('nu', '2'), T('', ').mean()')],
+    [T('k', 'def'), T('f', ' grad'), T('', '(p):')],
+    [T('', '    e = y - (p[0] * x + p[1])')],
+    [T('k', '    return'), T('', ' np.'), T('f', 'array'), T('', '(['), T('nu', '-2'), T('', ' * (e * x).mean(), '), T('nu', '-2'), T('', ' * e.mean()])')],
+    [],
+    [T('', 'lr, beta, lr_adam = '), num(S.lr, 2), T('', ', '), num(S.beta, 2), T('', ', '), num(S.lra, 2)],
+    [T('', 'p_sgd = np.'), T('f', 'array'), T('', '(['), num(S.w0), T('', ', '), num(B0), T('', ']); p_mom = p_sgd.copy(); p_adam = p_sgd.copy()')],
+    [T('', 'v = np.zeros('), T('nu', '2'), T('', '); m = np.zeros('), T('nu', '2'), T('', '); s = np.zeros('), T('nu', '2'), T('', '); b1t = b2t = '), T('nu', '1.0')],
+    [T('', 'L = '), T('k', 'lambda'), T('', ': '), T('s', 'f"sgd {loss(p_sgd):.4f}  momentum {loss(p_mom):.4f}  adam {loss(p_adam):.4f}"')],
+    [T('f', 'print'), T('', '('), T('s', 'f"step  0: {L()}"'), T('', ')')],
+    [T('k', 'for'), T('', ' t '), T('k', 'in'), T('f', ' range'), T('', '('), T('nu', '1'), T('', ', '), T('nu', '41'), T('', '):')],
+    [T('', '    p_sgd = p_sgd - lr * grad(p_sgd)'), T('c', '  # SGD')],
+    [T('', '    v = beta * v + grad(p_mom); p_mom = p_mom - lr * v'), T('c', '  # momentum')],
+    [T('', '    g = grad(p_adam)'), T('c', '  # Adam')],
+    [T('', '    m = '), T('nu', '0.9'), T('', ' * m + '), T('nu', '0.1'), T('', ' * g; s = '), T('nu', '0.999'), T('', ' * s + '), T('nu', '0.001'), T('', ' * g * g')],
+    [T('', '    b1t = b1t * '), T('nu', '0.9'), T('', '; b2t = b2t * '), T('nu', '0.999')],
+    [T('', '    p_adam = p_adam - lr_adam * (m / ('), T('nu', '1'), T('', ' - b1t)) / (np.sqrt(s / ('), T('nu', '1'), T('', ' - b2t)) + '), T('nu', '1e-8'), T('', ')')],
+    [T('k', '    if'), T('', ' t % '), T('nu', '5'), T('', ' == '), T('nu', '0'), T('', ':')],
+    [T('', '        '), T('f', 'print'), T('', '('), T('s', 'f"step {t:2}: {L()}"'), T('', ')')],
+  ];
+}
+function output(R) {
+  return Array.from({ length: 9 }, (_, i) => `step ${String(i * 5).padStart(2)}: sgd ${py(R.L[0][i * 5], 4)}  momentum ${py(R.L[1][i * 5], 4)}  adam ${py(R.L[2][i * 5], 4)}`);
+}
+
+function renderTable(R) {
+  const H = S.predicting, F = S.focus, k = kNow(), q = v => (H ? '?' : v);
+  document.getElementById('tbl').innerHTML = `<tr><th>optimiser</th><th>w</th><th>b</th><th>loss</th><th>distance travelled</th></tr>` +
+    R.paths.map((pts, o) => { let dist = 0; for (let i = 1; i <= k; i++) dist += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); return `<tr data-f="${o}"${F === String(o) ? ' class="focus"' : ''} style="cursor:pointer"><td style="color:${COLS[o]}">${NAMES[o]}</td><td>${q(d4(pts[k][0]))}</td><td>${q(d4(pts[k][1]))}</td><td${o === 2 ? ' id="tblz"' : ''}>${q(d4(R.L[o][k]))}</td><td>${q(d2(dist))}</td></tr>`; }).join('');
+  document.getElementById('dbeta').textContent = S.beta.toFixed(2); document.getElementById('dlr').textContent = S.lr.toFixed(2);
+  document.getElementById('bridgez').textContent = H ? '?' : d4(R.L[2][NS]);
+}
+function renderWalk(R) {
+  const el = document.getElementById('walk');
+  if (S.predicting) { el.innerHTML = '<li class="muted">Hidden while you predict. Press Reveal in the lab.</li>'; return; }
+  const g = grad(S.w0, B0), a1 = R.paths[2][1];
+  el.innerHTML = `<li>Start at <span class="mono">(${show(S.w0, 1)}, ${show(B0, 1)})</span>, where the gradient is <span class="mono">(${d4(g[0])}, ${d4(g[1])})</span>.</li>` +
+    `<li>SGD's first step: <span class="mono">−${show(S.lr, 2)} × g = (${d4(-S.lr * g[0])}, ${d4(-S.lr * g[1])})</span>, much bigger in b than in w.</li>` +
+    `<li>Momentum's first step is the same (v starts at 0). From then on v remembers: by step 40 it is at loss <span class="mono">${d4(R.L[1][NS])}</span>.</li>` +
+    `<li>Adam's first step: about <span class="mono">±${show(S.lra, 2)}</span> in each direction, exactly <span class="mono">(${d4(a1[0] - S.w0)}, ${d4(a1[1] - B0)})</span>, whatever the gradient's size.</li>` +
+    `<li>After 40 steps: SGD <span class="mono">${d4(R.L[0][NS])}</span>, momentum <span class="mono">${d4(R.L[1][NS])}</span>, Adam <span class="mono">${d4(R.L[2][NS])}</span>. The bottom is <span class="mono">${d4(LS)}</span>.</li>`;
+}
+
+// ---------- section 5: step sizes ----------
+const s5 = document.getElementById('steps5');
+const S2 = { k: 40 };
+function renderSteps5() {
+  const R = race(), L = 44, Rr = 390, Tp = 14, B = 216, lo = -5, hi = 0;
+  const size = (pts, i, c) => Math.abs(pts[i][c] - pts[i - 1][c]);
+  const XX = i => L + (i - 1) / (NS - 1) * (Rr - L), YY = v => B - (Math.max(lo, Math.min(hi, Math.log10(Math.max(v, 1e-12)))) - lo) / (hi - lo) * (B - Tp);
+  let h = `<line class="ax" x1="${L}" x2="${Rr}" y1="${B}" y2="${B}"/><line class="ax" x1="${L}" x2="${L}" y1="${Tp}" y2="${B}"/>`;
+  for (const p of [-4, -3, -2, -1, 0]) h += `<line class="grid" x1="${L}" x2="${Rr}" y1="${YY(Math.pow(10, p))}" y2="${YY(Math.pow(10, p))}"/><text class="tk" x="${L - 4}" y="${YY(Math.pow(10, p)) + 3}" text-anchor="end">1e${p}</text>`;
+  h += `<line x1="${L}" x2="${Rr}" y1="${YY(S.lra)}" y2="${YY(S.lra)}" stroke="#71d083" stroke-dasharray="4 4" opacity=".7"/><text class="tk" x="${Rr}" y="${YY(S.lra) - 4}" text-anchor="end" style="fill:#71d083">Adam's η</text>`;
+  for (const [o, c, dash] of [[0, 0, ''], [0, 1, '5 4'], [2, 0, ''], [2, 1, '5 4']]) {
+    const pts = R[o]; h += `<path d="${Array.from({ length: S2.k }, (_, j) => `${j ? 'L' : 'M'}${XX(j + 1)} ${YY(size(pts, j + 1, c))}`).join('')}" fill="none" stroke="${COLS[o]}" stroke-width="2" stroke-dasharray="${dash}"/>`;
+  }
+  for (let i = 0; i <= 40; i += 10) if (i) h += `<text class="tk" x="${XX(i)}" y="${B + 15}" text-anchor="middle">${i}</text>`;
+  h += `<text class="lab-t" x="${Rr}" y="${B + 32}" text-anchor="end">step</text><text class="tk" x="${L + 6}" y="${B - 6}">solid: step in w, dashed: step in b</text>`;
+  s5.innerHTML = h;
+  const k = Math.max(1, S2.k), n = v => `<span class="n">${v}</span>`;
+  document.getElementById('aSentence').innerHTML = `Step ${n(k)}: SGD moves w by ${n(size(R[0], k, 0).toExponential(1))} and b by ${n(size(R[0], k, 1).toExponential(1))}. <mark>Adam</mark> moves them by ${n(size(R[2], k, 0).toExponential(1))} and ${n(size(R[2], k, 1).toExponential(1))}.`;
+}
+GA.stepper('aPlay', { ms: 6000, steps: 39, frame: t => { S2.k = 1 + Math.round(t * 39); renderSteps5(); }, end: () => { S2.k = 40; renderSteps5(); }, note: () => {
+  const R = race(), k = S2.k, sz = (o, c) => Math.abs(R[o][k][c] - R[o][k - 1][c]);
+  return { title: `step ${k}`, rows: [['SGD step in w', sz(0, 0), 5], ['SGD step in b', sz(0, 1), 5], ['Adam step in w', sz(2, 0), 5, 'mae'], ['Adam step in b', sz(2, 1), 5, 'mae']],
+    text: 'SGD steps shrink as its gradients shrink. Adam keeps stepping near η until the gradients start flipping sign.' };
+} });
+
+// ---------- practice ----------
+function renderProblems() {
+  const probs = document.getElementById('probs');
+  if (probs.dataset.built) return;
+  probs.dataset.built = '1';
+  probs.innerHTML = `
+  <div class="prob"><div class="tag">By hand: momentum</div>
+    <p>β = 0.9, η = 0.1, and the gradient is 2 at every step. Give v and the step size for steps 1, 2 and 3. What does v approach?</p>
+    <details><summary>Answer</summary><div class="ans">v₁ = 2, v₂ = 0.9 × 2 + 2 = 3.8, v₃ = 0.9 × 3.8 + 2 = ${show(0.9 * 3.8 + 2, 2)}. Steps: 0.2, 0.38, ${show(0.1 * (0.9 * 3.8 + 2), 3)}. v approaches 2 / (1 − 0.9) = 20, so steps grow towards 2: ten times plain SGD.</div></details></div>
+  <div class="prob"><div class="tag">By hand: Adam</div>
+    <p>First Adam step with g = 50, η = 0.01. Compute m, s, m̂, ŝ and the step.</p>
+    <details><summary>Answer</summary><div class="ans">m = 0.1 × 50 = 5, s = 0.001 × 2500 = 2.5. m̂ = 5 / 0.1 = 50, ŝ = 2.5 / 0.001 = 2500, √ŝ = 50. Step = 0.01 × 50 / 50 = 0.01. The size of g did not matter at all.</div></details></div>
+  <div class="prob"><div class="tag">Slider challenge</div>
+    <p>Find a β where momentum ends below Adam after 40 steps. Then raise β until momentum gets worse again. Why?</p>
+    <details><summary>Answer</summary><div class="ans">Moderate β speeds momentum along the valley. Too close to 1 and the stored velocity carries it past the bottom in long swings, so at step 40 it may be out on a swing.</div></details></div>
+  <div class="prob"><div class="tag">Code reading</div>
+    <p>What does this print?</p>
+    <pre>m, b1t = 0.0, 1.0
+for g in [1.0, 1.0]:
+    m = 0.9 * m + 0.1 * g
+    b1t *= 0.9
+print(round(m, 2), round(m / (1 - b1t), 2))</pre>
+    <details><summary>Answer</summary><div class="ans"><code>0.19 1.0</code>. The raw average is still far below the true gradient 1 after two steps. Bias correction divides by 1 − 0.81 = 0.19 and recovers exactly 1.</div></details></div>
+  <div class="prob"><div class="tag">ML</div>
+    <p>Your CNN reaches 93% with SGD + momentum and 91.5% with Adam at their best settings. Is that surprising?</p>
+    <details><summary>Answer</summary><div class="ans">No. It is a common finding for image CNNs: well-tuned SGD with momentum often generalises slightly better, while Adam trains faster and with less tuning. Try AdamW with weight decay and a schedule before concluding.</div></details></div>
+  <div class="prob"><div class="tag">GenAI</div>
+    <p>Fine-tuning a 7-billion-parameter model with AdamW in 32-bit floats: roughly how much memory do the weights, gradients and optimiser state take?</p>
+    <details><summary>Answer</summary><div class="ans">4 bytes per number: weights 28 GB, gradients 28 GB, Adam's m and s 56 GB, so about 112 GB before activations. That is why people use 16-bit weights, 8-bit optimisers, or LoRA, which trains only a small set of extra weights.</div></details></div>`;
+}
+
+function renderTheory(R) {
+  const set = (id, v) => { document.getElementById(id).textContent = v; };
+  set('th-speed', S.beta < 1 ? show(1 / (1 - S.beta), 1) : '∞');
+  set('th-first', d4(Math.abs(R.paths[2][1][0] - S.w0)));
+  const a = 2 * Qm[0][0], bq = 2 * Qm[0][1], d = 2 * Qm[1][1], tr = a + d, det = a * d - bq * bq, l1 = tr / 2 + Math.sqrt(tr * tr / 4 - det), l2 = tr / 2 - Math.sqrt(tr * tr / 4 - det);
+  set('th-cond', show(l1 / l2, 0));
+}
+
+// ---------- sliders + kit ----------
+const sliders = [];
+const box1 = document.getElementById('sliders'), box2 = document.getElementById('sliders2');
+const mk = (box, id, label, lo, hi, step, k, tint = false) => sliders.push(GA.slider({ box, id, label, min: lo, max: hi, step, tint, get: () => S[k], set: v => { S[k] = v; K.changed(); }, before: () => K.markGhost() }));
+const K = GA.labKit({
+  S, id: '3.6', file: 'optimisers.py', nsteps: 9, compute, draw, sentence, steps: STEPS, stepMs: 1100,
+  summary: R => R.L.map((Ls, o) => [`${NAMES[o]} ${d4(Ls[NS])}`, o === 0 ? 'pos' : o === 1 ? 'blue' : 'muted']),
+  codeLines, codeHL: Object.fromEntries(Array.from({ length: 9 }, (_, i) => [i, i ? [15, 16, 17, 18, 19, 20] : [9, 10, 11, 13]])), focusHL: f => ({ 0: [15], 1: [16], 2: [17, 18, 19, 20] }[f] || []),
+  output, shown: Array.from({ length: 9 }, (_, i) => i + 1),
+  reset: () => { Object.assign(S, START); S3.turn = 35; S2.k = 40; },
+  atStart: () => Object.keys(START).every(k => S[k] === START[k]),
+  ghost: () => { const R = compute(); return { paths: R.paths, L2: R.L[2][NS] }; },
+  snap: () => Object.fromEntries(Object.keys(START).map(k => [k, S[k]])), restore: s => { Object.assign(S, s); },
+  score: () => [Math.abs(race()[2][1][0] - S.w0), 4, 'size of Adam\'s first step in w', 'Adam divides the gradient by its own size, so the first step is almost exactly η.'],
+  tol: [0.0005, 0.005, 0.03], focusKey: f => f,
+  compare(out) {
+    const L = out.trim().split('\n'), v = L[8].split('adam ').pop(), bad = [];
+    for (const [k, id] of Object.entries({ formula: 'mathz', table: 'tblz', bridge: 'bridgez', 'read-out': 'ro2' })) { const t = document.getElementById(id).textContent.replace('−', '-'); if (t !== '?' && t !== v) bad.push(`${k} shows ${t}, Python says ${v}`); }
+    return bad;
+  },
+});
+mk(box1, 's-w0', 'start w', -0.6, 1.4, 0.1, 'w0', true);
+mk(box1, 's-lr', 'η (SGD, momentum)', 0.01, 0.1, 0.01, 'lr');
+mk(box1, 's-beta', 'β (momentum)', 0, 0.95, 0.05, 'beta');
+mk(box1, 's-lra', 'η (Adam)', 0.01, 0.3, 0.01, 'lra');
+mk(box2, 's-lra-2', 'η (Adam)', 0.01, 0.3, 0.01, 'lra');
+mk(box2, 's-w0-2', 'start w', -0.6, 1.4, 0.1, 'w0', true);
+K.nudge(() => {
+  const R = compute(), P = { ...S, beta: S.beta + 0.01 }, p = race(P)[1][NS], L2 = loss(...p), ratio = (L2 - R.L[1][NS]) / 0.01;
+  return `<div class="nrow"><span>momentum's loss after 40 steps</span><b>${d4(R.L[1][NS])}</b></div>
+    <div class="nrow"><span>with β + 0.01</span><b>${d4(L2)}</b></div>
+    <div class="nrow hl"><span>change ÷ 0.01</span><b>${show(ratio, 4)}</b></div>
+    <p>A <b>derivative</b> of the result of training with respect to an optimiser setting. ${ratio < 0 ? 'Negative: a bit more momentum would help.' : 'Positive: more momentum would hurt here, it is already overshooting.'}</p>`;
+});
+K.breakIt('brkNo', () => { S.beta = 0; }, (A, B) =>
+  `<b>β = 0.</b> The velocity forgets everything, v = g, so blue now follows exactly the same path as yellow SGD: both end at ${d4(B.L[0][NS])}. Momentum is SGD plus memory.`);
+K.breakIt('brkHeavy', () => { S.beta = 0.95; }, (A, B) =>
+  `<b>β = 0.95.</b> The velocity keeps 95% of itself each step, up to 20 times the gradient. Blue overshoots and swings back and forth along the valley: loss ${d4(B.L[1][NS])} after 40 steps, against ${d4(A.L[1][NS])} before.`);
+K.breakIt('brkTimid', () => { S.lra = 0.01; }, (A, B) =>
+  `<b>Adam with η = 0.01.</b> Each step is only about 0.01 per weight, so 40 steps cover at most about 0.4. Adam ends at ${d4(B.L[2][NS])}. Adam's η sets its step size directly, so it needs its own value.`);
+
+document.getElementById('pre2').textContent = `${show(0.9 * 0 + 0.1 * 10, 0)}. The average has only seen one value and is ten times too small. Adam's bias correction (section 6) fixes exactly this.`;
+K.start();
+</script>
+</body>
+</html>
