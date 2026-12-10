@@ -54,7 +54,7 @@
 </div>
 
 <h2>4 · The <em>lab</em></h2>
-<p class="muted">Twenty short sentences, 19 different words. Every word is a point: its 2 embedding numbers. Pick a word with the slider, or <b>drag its point</b> somewhere else, and see its three nearest neighbours. Right: the training loss, and what the selected word's embedding predicts will come next. Press › to train the embeddings one step of the story at a time.</p>
+<p class="muted">Twenty short sentences, 19 different words. Every word is a point: each word gets d = 2 numbers, so dimension 1 is the x axis and dimension 2 the y axis. Pick a word with the slider, or <b>drag its point</b> somewhere else, and see its three nearest neighbours. Right: the training loss, and what the selected word's embedding predicts will come next. Press › to train the embeddings one step of the story at a time.</p>
 
 <div class="lab lab2">
   <div class="left card">
@@ -311,13 +311,22 @@ const kNow = () => (K.live() ? S.step : LAST);
 
 // ---------- the picture ----------
 const svg = document.getElementById('viz');
-const f1 = v => v.toFixed(1), PL = 20, PR = 440, PT = 20, PB = 390;
+const f1 = v => v.toFixed(1), PL = 58, PR = 440, PT = 20, PB = 352;
 let VIEW = { x0: -3, x1: 3, y0: -3, y1: 3 };
 const PX = x => PL + (x - VIEW.x0) / (VIEW.x1 - VIEW.x0) * (PR - PL), PY = y => PB - (y - VIEW.y0) / (VIEW.y1 - VIEW.y0) * (PB - PT);
 const pop = (st, i = 0) => (S.fresh === st ? ` class="pop" style="animation-delay:${i * 30}ms"` : '');
 // push labels apart so words in a tight cluster stay readable
 function spread(items, gap = 13) { const placed = []; return items.map(it => { let y = it.y; for (let tries = 0; tries < 8; tries++) { if (!placed.some(p => Math.abs(p.x - it.x) < it.w && Math.abs(p.y - y) < gap)) break; y += gap; } placed.push({ x: it.x, y }); return y; }); }
 const GROUP = w => (['cat', 'dog'].includes(w) ? CA : ['king', 'queen'].includes(w) ? CC : ['man', 'woman'].includes(w) ? CB : ['fish', 'meat', 'milk', 'water'].includes(w) ? CG : '#b0b4ba');
+// grid, tick values and titles for the two embedding dimensions
+function axes(v, X, Y, l, r, t, b) {
+  const span = Math.max(v.x1 - v.x0, v.y1 - v.y0), step = [0.05, 0.1, 0.2, 0.25, 0.5, 1, 2, 5].find(z => span / z <= 7), dg = step < 0.1 ? 2 : step < 1 ? 1 : 0;
+  let h = '';
+  for (let k = Math.ceil(v.x0 / step); k * step <= v.x1 + 1e-9; k++) { const x = X(k * step); h += `<line x1="${f1(x)}" x2="${f1(x)}" y1="${t}" y2="${b}" stroke="#1a2130"/><text class="tk" x="${f1(x)}" y="${b + 15}" text-anchor="middle">${(k * step).toFixed(dg)}</text>`; }
+  for (let k = Math.ceil(v.y0 / step); k * step <= v.y1 + 1e-9; k++) { const y = Y(k * step); h += `<line x1="${l}" x2="${r}" y1="${f1(y)}" y2="${f1(y)}" stroke="#1a2130"/><text class="tk" x="${l - 5}" y="${f1(y + 4)}" text-anchor="end">${(k * step).toFixed(dg)}</text>`; }
+  const my = Math.max((t + b) / 2, 80);
+  return h + `<text class="tk" x="${(l + r) / 2}" y="${b + 33}" text-anchor="middle" style="fill:#b0b4ba">dimension 1 = E[word, 0]</text><text class="tk" x="12" y="${my}" text-anchor="middle" style="fill:#b0b4ba" transform="rotate(-90 12 ${my})">dimension 2 = E[word, 1]</text>`;
+}
 function fitView(pts) {
   const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]), cx = (Math.max(...xs) + Math.min(...xs)) / 2, cy = (Math.max(...ys) + Math.min(...ys)) / 2;
   const half = Math.max(Math.max(...xs) - Math.min(...xs), (Math.max(...ys) - Math.min(...ys)) * (PR - PL) / (PB - PT), 0.5) / 2 * 1.15;
@@ -328,7 +337,7 @@ function draw(R) {
   const g = S.ghost && !H && !K.live() && S.ghost.d !== R.dist[R.nn[0]] ? S.ghost : null;
   const pts = s <= 2 ? R.E0 : R.E;
   fitView([...pts, ...(g ? [g.at] : [])]);
-  let h = `<rect x="${PL}" y="${PT}" width="${PR - PL}" height="${PB - PT}" fill="#0d1520" stroke="#26292e"/>`;
+  let h = `<rect x="${PL}" y="${PT}" width="${PR - PL}" height="${PB - PT}" fill="#0d1520" stroke="#26292e"/>` + axes(VIEW, PX, PY, PL, PR, PT, PB);
   h += `<text class="tk" x="${PL + 8}" y="${PT + 16}">${s <= 2 ? 'epoch 0: random' : `epoch ${S.ep}`}</text>`;
   if (s >= 6 && !H) R.nn.forEach((k, j) => { const on = fi === null || fi === k; h += `<line x1="${f1(PX(pts[S.sel][0]))}" y1="${f1(PY(pts[S.sel][1]))}" x2="${f1(PX(pts[k][0]))}" y2="${f1(PY(pts[k][1]))}" stroke="${CW}" stroke-width="${j ? 1.2 : 2.5}" stroke-dasharray="${j ? '4 4' : ''}" opacity="${on ? 0.8 : 0.2}"/>`; });
   if (g) h += `<circle cx="${f1(PX(g.at[0]))}" cy="${f1(PY(g.at[1]))}" r="9" fill="none" stroke="${CW}" stroke-dasharray="3 3" opacity=".6"/>`;
@@ -455,9 +464,9 @@ const tv = document.getElementById('trail');
 const S2 = { k: 8 };
 function renderTrail() {
   const Hs = history(), k = S2.k, all = Hs.snaps.slice(0, k + 1).flatMap(sn => sn.E);
-  const xs = all.map(p => p[0]), ys = all.map(p => p[1]), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), sc = Math.min(360 / (x1 - x0 || 1), 260 / (y1 - y0 || 1));
-  const Q = p => [20 + (p[0] - x0) * sc, 280 - (p[1] - y0) * sc];
-  let h = '';
+  const xs = all.map(p => p[0]), ys = all.map(p => p[1]), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), sc = Math.min(320 / (x1 - x0 || 1), 220 / (y1 - y0 || 1));
+  const Q = p => [58 + (p[0] - x0) * sc, 240 - (p[1] - y0) * sc];
+  let h = axes({ x0, x1, y0, y1 }, x => 58 + (x - x0) * sc, y => 240 - (y - y0) * sc, 58, 58 + (x1 - x0) * sc, 240 - (y1 - y0) * sc, 240);
   const ends = VOC.map((_, i) => Q(Hs.snaps[k].E[i])), ly = spread(ends.map((p, i) => ({ x: p[0] + 6, y: p[1] - 5, w: VOC[i].length * 6.2 })), 11);
   for (let i = 0; i < V; i++) {
     const path = Hs.snaps.slice(0, k + 1).map(sn => Q(sn.E[i]));
