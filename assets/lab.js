@@ -234,6 +234,132 @@ const GA = (() => {
     document.addEventListener('click', e => { if (!wrap.contains(e.target)) set(false); });
     document.addEventListener('keydown', e => { if (e.key === 'Escape') set(false); });
     toTop();
+    drawer(id, root);
+    if (id) contents(right);
+    reveal();
+  }
+
+  // ---------- progress: which lessons you marked done, kept in this browser ----------
+  const DONE_KEY = 'ga-done';
+  const progress = {
+    get() { try { return new Set(JSON.parse(localStorage.getItem(DONE_KEY)) || []); } catch { return new Set(); } },
+    set(id, on) {
+      const s = progress.get(); if (on) s.add(id); else s.delete(id);
+      localStorage.setItem(DONE_KEY, JSON.stringify([...s]));
+      document.dispatchEvent(new CustomEvent('ga-progress'));
+    },
+    export() {
+      const data = { done: [...progress.get()], quiz: JSON.parse(localStorage.getItem('ga-quiz') || '{}'), saved: new Date().toISOString().slice(0, 10) };
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 1)], { type: 'application/json' }));
+      a.download = 'gradient-atlas-progress.json'; a.click(); URL.revokeObjectURL(a.href);
+    },
+    import(file, then) {
+      file.text().then(t => {
+        const d = JSON.parse(t);
+        if (Array.isArray(d.done)) localStorage.setItem(DONE_KEY, JSON.stringify(d.done));
+        if (d.quiz && typeof d.quiz === 'object') localStorage.setItem('ga-quiz', JSON.stringify(d.quiz));
+        document.dispatchEvent(new CustomEvent('ga-progress')); then && then(true);
+      }).catch(() => then && then(false));
+    },
+  };
+
+  // ---------- the drawer: every lesson, search, progress. Slides out over the page ----------
+  function drawer(id, root) {
+    const top = document.querySelector('.top');
+    if (!top || document.querySelector('.drawer')) return;
+    const all = ROADMAP.flatMap(p => p.lessons.map(l => ({ id: l[0], title: l[1], what: l[2], href: l[3], part: p.part })));
+    const btn = document.createElement('button');
+    btn.className = 'dr-btn'; btn.setAttribute('aria-label', 'All lessons, search and progress'); btn.setAttribute('aria-expanded', 'false');
+    btn.innerHTML = '<svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M2 4h14M2 9h14M2 14h14" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>';
+    top.prepend(btn);
+    const dr = document.createElement('div');
+    dr.className = 'drawer';
+    dr.innerHTML = `<div class="dr-back"></div><nav class="dr-in" aria-label="All lessons">
+      <div class="dr-head"><b>Gradient <em>Atlas</em></b><button class="dr-x" aria-label="Close">×</button></div>
+      <label class="dr-search"><svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M11 11l3.5 3.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg><input type="search" placeholder="Search lessons" aria-label="Search lessons"><kbd>Ctrl K</kbd></label>
+      <div class="dr-prog"><div class="bar"><i></i></div><span></span></div>
+      <div class="dr-links"><a href="${root}index.html">Home</a><a href="${root}formulas.html">Formula sheet</a><a href="${root}quiz.html">Quiz</a></div>
+      <div class="dr-list"></div>
+      <div class="dr-foot"><span>Progress is kept in this browser.</span><button class="dr-exp">Export</button><label class="dr-imp">Import<input type="file" accept=".json,application/json" hidden></label></div>
+    </nav>`;
+    document.body.appendChild(dr);
+    const list = dr.querySelector('.dr-list'), input = dr.querySelector('input[type=search]');
+    const draw = (q = '') => {
+      const done = progress.get(), terms = q.toLowerCase().split(/\s+/).filter(Boolean);
+      const hit = l => terms.every(t => `${l.id} ${l.title} ${l.what}`.toLowerCase().includes(t));
+      list.innerHTML = ROADMAP.map(p => {
+        const ls = all.filter(l => l.part === p.part && hit(l));
+        if (!ls.length) return '';
+        const nd = ls.filter(l => done.has(l.id)).length;
+        return `<div class="dr-part"><div class="dr-pn"><span>Part ${p.part} · ${p.title} <em>${p.accent}</em></span><i>${nd}/${p.lessons.length}</i></div>` +
+          ls.map(l => {
+            const cls = `dr-l${l.id === id ? ' here' : ''}${done.has(l.id) ? ' done' : ''}${l.href ? '' : ' soon'}`, inner = `<i class="dot" aria-hidden="true"></i><span class="id">${l.id}</span><span class="t">${l.title}</span>`;
+            return l.href ? `<a class="${cls}" href="${root}${l.href}">${inner}</a>` : `<span class="${cls}">${inner}</span>`;
+          }).join('') + '</div>';
+      }).join('') || '<p class="dr-none">No lesson matches. Try "softmax", "gradient" or "attention".</p>';
+      const n = done.size, tot = all.length;
+      dr.querySelector('.dr-prog i').style.width = `${(100 * n / tot).toFixed(1)}%`;
+      dr.querySelector('.dr-prog span').textContent = `${n} of ${tot} lessons done`;
+    };
+    const dock = !id && window.matchMedia('(min-width: 1280px)').matches;
+    const open = (on, focus) => {
+      if (dock) { if (focus) input.focus(); return; }
+      dr.classList.toggle('open', on); btn.setAttribute('aria-expanded', String(on));
+      document.documentElement.classList.toggle('dr-lock', on);
+      if (on) { draw(input.value); setTimeout(() => (focus ? input : dr.querySelector('.here') || input).focus({ preventScroll: true }), 60); dr.querySelector('.here')?.scrollIntoView({ block: 'center' }); }
+    };
+    if (dock) { document.body.classList.add('dock'); dr.classList.add('open', 'docked'); }
+    btn.addEventListener('click', () => open(!dr.classList.contains('open')));
+    dr.querySelector('.dr-x').addEventListener('click', () => open(false));
+    dr.querySelector('.dr-back').addEventListener('click', () => open(false));
+    input.addEventListener('input', () => draw(input.value));
+    input.addEventListener('keydown', e => { if (e.key === 'Enter') { const a = list.querySelector('a.dr-l'); if (a) a.click(); } });
+    document.addEventListener('keydown', e => {
+      const typing = /input|textarea|select/i.test(document.activeElement?.tagName || '');
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); open(true, true); }
+      else if (e.key === '/' && !typing) { e.preventDefault(); open(true, true); }
+      else if (e.key === 'Escape' && dr.classList.contains('open')) open(false);
+    });
+    dr.querySelector('.dr-exp').addEventListener('click', () => progress.export());
+    dr.querySelector('.dr-imp input').addEventListener('change', e => { const f = e.target.files[0]; if (f) progress.import(f, ok => { dr.querySelector('.dr-foot span').textContent = ok ? 'Progress imported.' : 'That file could not be read.'; }); });
+    document.addEventListener('ga-progress', () => draw(input.value));
+    draw();
+  }
+
+  // ---------- "On this page": the lesson's sections, plus mark as done ----------
+  function contents(right) {
+    const hs = [...document.querySelectorAll('.wrap > h2')];
+    if (!hs.length) return;
+    hs.forEach((h, i) => { if (!h.id) h.id = `sec-${i + 1}`; });
+    const id = document.querySelector('script[data-lesson]')?.dataset.lesson || (document.title.match(/^(\d+\.\d+)/) || [])[1];
+    const box = document.createElement('div');
+    box.className = 'toc';
+    box.innerHTML = `<button class="toc-btn" aria-label="On this page" aria-expanded="false" aria-haspopup="true"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 3.5h1M6 3.5h8M2 8h1M6 8h8M2 12.5h1M6 12.5h8" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></button>
+      <div class="toc-panel" hidden><b>On this page</b>${hs.map(h => `<a href="#${h.id}">${h.textContent.replace(/\s+/g, ' ').trim()}</a>`).join('')}
+      ${id ? '<button class="done-btn" aria-pressed="false"></button>' : ''}</div>`;
+    right.prepend(box);
+    const btn = box.querySelector('.toc-btn'), panel = box.querySelector('.toc-panel');
+    const set = open => { panel.hidden = !open; btn.setAttribute('aria-expanded', String(open)); };
+    btn.addEventListener('click', e => { e.stopPropagation(); set(panel.hidden); });
+    panel.addEventListener('click', e => { if (e.target.closest('a')) set(false); });
+    document.addEventListener('click', e => { if (!box.contains(e.target)) set(false); });
+    document.addEventListener('keydown', e => { if (e.key === 'Escape') set(false); });
+    if (id) {
+      const mark = () => { const on = progress.get().has(id); for (const b of document.querySelectorAll('.done-btn')) { b.setAttribute('aria-pressed', String(on)); b.innerHTML = on ? '✓ Done · tap to undo' : 'Mark this lesson done'; } };
+      const nav = document.getElementById('lnav');
+      if (nav) { const d = document.createElement('div'); d.className = 'ldone'; d.innerHTML = '<button class="done-btn" aria-pressed="false"></button><span class="muted">Your progress shows on the home page and in the lesson list.</span>'; nav.before(d); }
+      document.addEventListener('click', e => { const b = e.target.closest('.done-btn'); if (b) progress.set(id, b.getAttribute('aria-pressed') !== 'true'); });
+      document.addEventListener('ga-progress', mark); mark();
+    }
+  }
+
+  // ---------- soft reveals as sections scroll into view ----------
+  function reveal() {
+    if (!('IntersectionObserver' in window) || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const els = [...document.querySelectorAll('.wrap > h2, .walk li, .prob, details.th, .sym, .bridge pre, .lessons li, .qz, .fx-row, .std')];
+    const io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); } }), { rootMargin: '0px 0px -6% 0px' });
+    els.forEach((el, i) => { el.classList.add('rv'); el.style.setProperty('--rv-d', `${(i % 4) * 60}ms`); io.observe(el); });
   }
 
   // text size: Small / Standard / Large / Extra large, saved in this browser
@@ -524,5 +650,5 @@ const GA = (() => {
     return k;
   }
 
-  return { npexp, labKit, menu, anim, playButton, stepper, stepView, chips, zoomable, theory, slider, lessonNav, py, show, r1, sgn, col, esc, notes, tok, plain, codeHTML, runPython, codePanel };
+  return { npexp, labKit, menu, progress, anim, playButton, stepper, stepView, chips, zoomable, theory, slider, lessonNav, py, show, r1, sgn, col, esc, notes, tok, plain, codeHTML, runPython, codePanel };
 })();

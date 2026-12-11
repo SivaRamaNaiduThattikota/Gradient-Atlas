@@ -15,6 +15,16 @@
 .done-links .btn-start { margin: 0; }
 .done-links .alt { background: transparent; color: var(--amber-9); border: 1px solid var(--amber-6); }
 .done-links .alt:hover { background: var(--amber-3); }
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; margin-top: 18px; max-width: 900px; }
+.stat { display: flex; align-items: center; gap: 12px; background: var(--navy-2); border: 1px solid #ffffff14; border-radius: var(--r); padding: 12px 14px; color: var(--slate-12); text-decoration: none; }
+.stat span { display: block; font-size: calc(12.5px * var(--ts)); color: var(--slate-9); }
+.stat b { font: 600 calc(24px * var(--ts)) var(--mono); }
+.stat b i { font-style: normal; font-size: .6em; color: var(--slate-9); }
+.stat b.sm { font: 600 calc(14px * var(--ts))/1.35 var(--sans); color: var(--amber-9); }
+a.stat.go:hover { border-color: var(--amber-9); }
+.stat .ring { transition: stroke-dasharray .9s cubic-bezier(.32, 1.28, .5, 1); }
+.lessons li.done .chip.built { background: #13261a; color: #71d083; border-color: #71d083; }
+.lessons li.done .chip.built::before { content: '✓ '; }
 </style>
 </head>
 <body>
@@ -33,6 +43,7 @@
   <p class="lede">From one neuron to a GPT you train yourself, every idea is something you can move, watch and run. Along the way you build a neural network from scratch in NumPy, rebuild it in PyTorch and TensorFlow, and finish by training, sampling from and fine-tuning a tiny language model.</p>
   <a class="btn-start" id="start" href="#map">Start learning ›</a>
   <div class="progress" aria-hidden="true" style="margin-top:18px"><i id="bar"></i></div>
+  <div class="stats" id="stats"></div>
   <div class="card done-card" id="done" hidden>
     <p style="margin:0 0 10px"><b id="doneN"></b> Already been through them? Two ways to review:</p>
     <div class="done-links"><a class="btn-start" href="formulas.html">Formula sheet ›</a><a class="btn-start alt" href="quiz.html">Review quiz ›</a></div>
@@ -78,7 +89,7 @@ document.getElementById('map').innerHTML = ROADMAP.map(p => `
     <h3>${p.title} <em>${p.accent}</em></h3>
     <p class="muted" style="margin:0">${p.blurb}</p>
     <ul class="lessons">${p.lessons.map(([id, t, d, href, sig]) => `
-      <li class="${href ? 'built' : ''}"><span class="id">${id}</span>
+      <li class="${href ? 'built' : ''}" data-id="${id}"><span class="id">${id}</span>
         <div><div class="tt">${href ? `<a href="${href}">${t}</a>` : t}</div><div class="ds">${d}</div><div class="sig"><span>Signature visual</span> ${sig}</div></div>
         <span class="chip ${href ? 'built' : ''}">${href ? 'open' : 'soon'}</span></li>`).join('')}
     </ul>
@@ -86,6 +97,22 @@ document.getElementById('map').innerHTML = ROADMAP.map(p => `
 document.getElementById('stds').innerHTML = STANDARDS.map(([t, d], i) => `<div class="std"><b><i>${i + 1}</i> ${t}</b><span>${d}</span></div>`).join('');
 const first = all.find(l => l[3]);
 if (first) { const a = document.getElementById('start'); a.href = first[3]; a.textContent = `Start with ${first[0]} · ${first[1].split(':')[0]} ›`; }
+// your progress: tiles under the hero and ticks on the roadmap
+function stats() {
+  const done = GA.progress.get(), n = all.filter(l => done.has(l[0])).length, pct = Math.round(100 * n / all.length);
+  const next = all.find(l => l[3] && !done.has(l[0])), part = next ? ROADMAP.find(p => p.lessons.includes(next)) : null;
+  const R = 22, C = 2 * Math.PI * R;
+  document.getElementById('stats').innerHTML = `
+    <div class="stat"><svg width="56" height="56" viewBox="0 0 56 56" aria-hidden="true"><circle cx="28" cy="28" r="${R}" fill="none" stroke="#ffffff14" stroke-width="6"/><circle cx="28" cy="28" r="${R}" fill="none" stroke="#ffc53d" stroke-width="6" stroke-linecap="round" stroke-dasharray="${(C * pct / 100).toFixed(1)} ${C.toFixed(1)}" transform="rotate(-90 28 28)" class="ring"/></svg><div><span>Completed</span><b>${pct}%</b></div></div>
+    <div class="stat"><div><span>Lessons done</span><b>${n} <i>of ${all.length}</i></b></div></div>
+    <div class="stat"><div><span>Current part</span><b>${part ? `${part.part} <i>of ${ROADMAP.length}</i>` : 'all done'}</b></div></div>
+    <a class="stat go" href="${next ? next[3] : 'quiz.html'}"><div><span>${n ? 'Continue with' : 'Start with'}</span><b class="sm">${next ? `${next[0]} · ${next[1]}` : 'the review quiz'} ›</b></div></a>`;
+  for (const li of document.querySelectorAll('.lessons li[data-id]')) li.classList.toggle('done', done.has(li.dataset.id));
+  for (const s of document.querySelectorAll('.part')) { const id = s.querySelector('li[data-id]')?.dataset.id.split('.')[0], p = ROADMAP.find(q => String(q.part) === id); if (!p) continue; const k = p.lessons.filter(l => done.has(l[0])).length; s.querySelector('.pn').textContent = `Part ${p.part} · ${k ? `${k} of ${p.lessons.length} done` : `${p.lessons.length} lessons`}`; }
+  if (n) { const a = document.getElementById('start'); a.href = next ? next[3] : 'quiz.html'; a.textContent = next ? `Continue with ${next[0]} · ${next[1].split(':')[0]} ›` : 'Take the review quiz ›'; }
+}
+stats();
+document.addEventListener('ga-progress', stats);
 GA.notes();
 GA.menu(null, '');
 </script>
