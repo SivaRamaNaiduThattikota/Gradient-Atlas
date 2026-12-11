@@ -9,6 +9,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="../assets/site.css">
+<script src="../assets/boot.js"></script>
 </head>
 <body>
 <div class="wrap">
@@ -46,7 +47,7 @@
 <h2>3 · Every <em>symbol</em>, from scratch</h2>
 <div class="symbols">
   <div class="sym"><div class="glyph">d</div><div><h3>Degree</h3><div class="say">say "degree"</div><p class="muted" style="margin:4px 0 0">The highest power in the polynomial w₀ + w₁x + … + w_d x^d. Higher degree means more freedom, d + 1 weights.</p><div class="bi">how many terms a trend line may use</div></div></div>
-  <div class="sym"><div class="glyph">train</div><div><h3>Training set</h3><div class="say">say "training set"</div><p class="muted" style="margin:4px 0 0">The 10 white points. Gradient descent only ever sees these.</p><div class="bi">the history you fit on</div></div></div>
+  <div class="sym"><div class="glyph">train</div><div><h3>Training set</h3><div class="say">say "training set"</div><p class="muted" style="margin:4px 0 0">The 10 <span class="cw">white</span><span class="cb">black</span> points. Gradient descent only ever sees these.</p><div class="bi">the history you fit on</div></div></div>
   <div class="sym"><div class="glyph">val</div><div><h3>Validation set</h3><div class="say">say "validation set"</div><p class="muted" style="margin:4px 0 0">The 10 yellow rings, held back. Their loss is the honest estimate of how the model does on new data.</p><div class="bi">a hold-out period</div></div></div>
   <div class="sym"><div class="glyph">λ</div><div><h3>L2 strength</h3><div class="say">say "lambda"</div><p class="muted" style="margin:4px 0 0">How much the loss charges for big weights: loss + λ Σ w². Bigger λ forces a smoother curve.</p><div class="bi">a penalty for complexity</div></div></div>
   <div class="sym"><div class="glyph">gap</div><div><h3>Generalisation gap</h3><div class="say">say "the gap"</div><p class="muted" style="margin:4px 0 0">Validation loss minus training loss. Small means the model generalises, big means it memorised.</p><div class="bi">in-sample against out-of-sample error</div></div></div>
@@ -54,7 +55,7 @@
 </div>
 
 <h2>4 · The <em>lab</em></h2>
-<p class="muted">A polynomial of degree d trained by gradient descent on the 10 white points. The yellow rings are held back. Left: the fitted curve after the chosen number of epochs. Right: training loss (blue) and validation loss (yellow) for every epoch. Raise the degree and the epochs and watch the curves split. Drag a white point to see how much one noisy point moves the fit.</p>
+<p class="muted">A polynomial of degree d trained by gradient descent on the 10 <span class="cw">white</span><span class="cb">black</span> points. The yellow rings are held back. Left: the fitted curve after the chosen number of epochs. Right: training loss (blue) and validation loss (yellow) for every epoch. Raise the degree and the epochs and watch the curves split. Drag a <span class="cw">white</span><span class="cb">black</span> point to see how much one noisy point moves the fit.</p>
 
 <div class="lab lab2">
   <div class="left card">
@@ -516,7 +517,7 @@ const K = GA.labKit({
   atStart: () => Object.keys(START).every(k => S[k] === START[k]),
   ghost: () => { const R = compute(); return { w: R.w, V: R.V }; },
   snap: () => Object.fromEntries(Object.keys(START).map(k => [k, S[k]])), restore: s => { Object.assign(S, s); },
-  score: () => [compute().gap, 2, 'gap', 'Compare how far the curve misses the yellow rings with how far it misses the white points.'],
+  score: () => [compute().gap, 2, 'gap', 'Compare how far the curve misses the yellow rings with how far it misses the <span class="cw">white</span><span class="cb">black</span> points.'],
   tol: [0.01, 0.03, 0.08], focusKey: f => f,
   compare(out) {
     const L = out.trim().split('\n'), v = L[2].split(/\s+/).pop(), bad = [];
@@ -538,7 +539,7 @@ K.nudge(() => {
     <p>This is the <b>derivative</b> of the validation loss with respect to one training label: how much one noisy point drives the model. Try it at degree 3 and degree 9: the flexible model reacts much more, which is exactly what high variance means.</p>`;
 });
 K.breakIt('brkMem', () => { S.deg = 9; S.lam = 0; S.ep = 3000; }, (A, B) =>
-  `<b>Degree 9, no L2, 3000 epochs.</b> Training loss ${d4(B.T)}, validation ${d4(B.V)}: a gap of ${d4(B.gap)}. The curve threads through the white points and swings between them. The best validation loss was back at epoch ${B.best}.`);
+  `<b>Degree 9, no L2, 3000 epochs.</b> Training loss ${d4(B.T)}, validation ${d4(B.V)}: a gap of ${d4(B.gap)}. The curve threads through the <span class="cw">white</span><span class="cb">black</span> points and swings between them. The best validation loss was back at epoch ${B.best}.`);
 K.breakIt('brkStop', () => { S.ep = train(S.deg, Math.max(S.ep, 100)).best; }, (A, B) =>
   `<b>Stopped at epoch ${S.ep}</b>, where the validation loss was lowest: ${d4(B.V)}, against ${d4(A.V)} before. The training loss is higher (${d4(B.T)}), but that is the point: the noise has not been learned yet.`);
 K.breakIt('brkL2', () => { S.lam = 3; }, (A, B) =>

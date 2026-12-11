@@ -39,8 +39,9 @@ const page = `<!doctype html>
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="assets/site.css">
+<script src="assets/boot.js"></script>
 <style>
-.fx-row { display: grid; grid-template-columns: 46px 1fr; gap: 12px; padding: 12px 0; border-bottom: 1px solid #ffffff10; }
+.fx-row { display: grid; grid-template-columns: 46px 1fr; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--line); }
 .fx-id { font: 600 calc(13px * var(--ts)) var(--mono); color: var(--amber-9); text-decoration: none; padding-top: 2px; }
 .fx-t { font-weight: 600; color: var(--slate-12); text-decoration: none; margin-right: 8px; }
 .fx-t:hover, .fx-id:hover { text-decoration: underline; }
@@ -48,7 +49,7 @@ const page = `<!doctype html>
 .fx-f { margin: 6px 0 0; color: var(--slate-11); overflow-wrap: anywhere; }
 .fx-f code { font-size: calc(14px * var(--ts)); line-height: 1.9; }
 .fx-jump { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
-.fx-jump a { font: 600 calc(12px * var(--ts)) var(--mono); color: var(--navy-11); border: 1px solid #ffffff1c; border-radius: 999px; padding: 4px 12px; text-decoration: none; }
+.fx-jump a { font: 600 calc(12px * var(--ts)) var(--mono); color: var(--navy-11); border: 1px solid var(--line2); border-radius: 999px; padding: 4px 12px; text-decoration: none; }
 @media print { body { background: #fff; color: #000; } .top, .fx-jump, .note { display: none; } .fx-f code { background: none; color: #000; } a { color: #000; } }
 </style>
 </head>
@@ -66,7 +67,7 @@ const page = `<!doctype html>
   <div class="kicker">Formula sheet</div>
   <h1>Every formula, <em>one page</em></h1>
   <p class="lede">The key formula of each lesson, taken from its definition card. Tap a lesson to see the formula move. It prints cleanly too, if you want it on paper next to you.</p>
-  <div class="fx-jump">${win.ROADMAP.map(p => `<a href="#part-${p.part}">Part ${p.part}</a>`).join('')}<a href="quiz.html">Review quiz ›</a></div>
+  <div class="fx-jump">${win.ROADMAP.map(p => `<a href="#part-${p.part}">Part ${p.part}</a>`).join('')}<a href="glossary.html">Glossary ›</a><a href="quiz.html">Review quiz ›</a></div>
 </section>
 ${parts}
 <p class="note">Gradient Atlas · built by Siva Rama Naidu Thattikota. Generated from the lessons by build/cheatsheet.mjs.</p>

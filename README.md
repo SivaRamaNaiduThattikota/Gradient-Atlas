@@ -38,3 +38,10 @@ It runs the lesson's TensorFlow and PyTorch code for every slider setting and wr
 from the live NumPy output by one character or if the framework code changed since the run.
 Needs Python with `tensorflow-cpu` and `torch`.
 
+
+## Look and feel
+
+- Themes: Auto, Light and Dark use Apple's iOS colours; Atlas is the original navy. `assets/boot.js` applies the saved theme in `<head>` before the first paint, so every page loads it there.
+- Lesson diagrams draw with fixed hex colours. In the iOS themes `assets/site.css` swaps each of those colours for a theme variable with attribute selectors, so lessons need no changes. Add any new diagram colour to that list.
+- Glossary terms live in `assets/terms.js`. They feed `glossary.html` and the dotted, tappable words in each lesson.
+- Progress (lessons marked done, quiz answers) is kept in localStorage and can be exported and imported from the drawer or the settings panel.

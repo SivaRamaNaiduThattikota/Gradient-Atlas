@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Glossary · Gradient Atlas</title>
+<meta name="description" content="Every term in Gradient Atlas in plain words, from neuron and gradient to attention, LayerNorm and LoRA, each linked to the lesson that explains it.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/site.css">
+<script src="assets/boot.js"></script>
+<style>
+.gl-search { display: flex; align-items: center; gap: 8px; max-width: 520px; margin-top: 16px; padding: 0 12px; border: 1px solid var(--navy-6); border-radius: 12px; background: var(--navy-2); color: var(--slate-9); }
+.gl-search:focus-within { border-color: var(--amber-9); }
+.gl-search input { flex: 1; min-width: 0; padding: 11px 0; border: 0; outline: 0; background: transparent; color: var(--slate-12); font: calc(15px * var(--ts)) var(--sans); }
+.gl-letters { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 14px; }
+.gl-letters a { font: 600 calc(12px * var(--ts)) var(--mono); color: var(--navy-11); text-decoration: none; border: 1px solid var(--line2); border-radius: 8px; padding: 3px 9px; }
+.gl-letters a:hover { border-color: var(--amber-9); color: var(--amber-9); }
+.gl-group { margin-top: 26px; }
+.gl-group h2 { margin: 0 0 8px; font-size: calc(26px * var(--ts)); }
+.gl-grid { display: grid; gap: 10px; }
+@media (min-width: 900px) { .gl-grid { grid-template-columns: 1fr 1fr; } }
+.gl-term { background: var(--navy-2); border: 1px solid var(--line); border-radius: var(--r); padding: 14px 16px; }
+.gl-term b { display: block; font-size: calc(16px * var(--ts)); color: var(--slate-12); }
+.gl-term p { margin: 4px 0 8px; color: var(--slate-11); }
+.gl-term a { font-weight: 600; font-size: calc(13px * var(--ts)); text-decoration: none; }
+.gl-term a:hover { text-decoration: underline; }
+.gl-none { color: var(--slate-9); margin-top: 20px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+<header class="top">
+  <a class="brand" href="index.html">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 5 Q13 34 24 5" fill="none" stroke="#ffc53d" stroke-width="2.2" stroke-linecap="round"/><circle cx="13" cy="15.6" r="3.4" fill="#edeef0"/></svg>
+    Gradient <em>Atlas</em>
+  </a>
+  <a class="crumb" href="index.html#map">All lessons ›</a>
+</header>
+
+<section class="hero">
+  <div class="kicker">Glossary</div>
+  <h1>Every term, in <em>plain words</em></h1>
+  <p class="lede">The words the course uses, each in a sentence or two, with the lesson that explains it properly. In the lessons themselves, words with a dotted underline open the same definition when you tap them.</p>
+  <label class="gl-search"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M11 11l3.5 3.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg><input type="search" id="q" placeholder="Find a term, for example softmax" aria-label="Find a term"></label>
+  <div class="gl-letters" id="letters"></div>
+</section>
+
+<div id="list"></div>
+
+<p class="note">Gradient Atlas · built by Siva Rama Naidu Thattikota.</p>
+</div>
+<script src="roadmap.js"></script>
+<script src="assets/terms.js"></script>
+<script src="assets/lab.js"></script>
+<script>
+const lessons = Object.fromEntries(ROADMAP.flatMap(p => p.lessons).map(l => [l[0], l]));
+const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+const sorted = [...TERMS].sort((a, b) => a[0].localeCompare(b[0], 'en', { sensitivity: 'base' }));
+function render(q = '') {
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+  const hit = t => words.every(w => `${t[0]} ${t[1]} ${t[3].join(' ')}`.toLowerCase().includes(w));
+  const groups = {};
+  for (const t of sorted.filter(hit)) (groups[t[0][0].toUpperCase()] ||= []).push(t);
+  const keys = Object.keys(groups);
+  document.getElementById('letters').innerHTML = keys.map(k => `<a href="#g-${k}">${k}</a>`).join('');
+  document.getElementById('list').innerHTML = keys.length ? keys.map(k => `<section class="gl-group" id="g-${k}"><h2>${k}</h2><div class="gl-grid">${groups[k].map(([name, def, lid]) => {
+    const l = lessons[lid];
+    return `<div class="gl-term"><b>${esc(name)}</b><p>${esc(def)}</p>${l && l[3] ? `<a href="${l[3]}">Lesson ${lid} · ${esc(l[1])} ›</a>` : ''}</div>`;
+  }).join('')}</div></section>`).join('') : '<p class="gl-none">No term matches. Try a shorter word.</p>';
+}
+const q = document.getElementById('q');
+q.addEventListener('input', () => render(q.value));
+render();
+GA.menu(null, '');
+</script>
+</body>
+</html>

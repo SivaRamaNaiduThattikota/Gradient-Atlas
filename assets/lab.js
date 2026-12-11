@@ -227,7 +227,7 @@ const GA = (() => {
     const right = document.createElement('div');
     right.className = 'top-right';
     spot.replaceWith(right);
-    right.append(textSize(), wrap);
+    right.append(settings(), textSize(), wrap);
     const btn = wrap.querySelector('.lm-btn'), panel = wrap.querySelector('.lm-panel');
     const set = open => { pop(panel, btn, open); if (open) panel.querySelector('.here')?.scrollIntoView({ block: 'center' }); };
     btn.addEventListener('click', e => { e.stopPropagation(); set(panel.hidden); });
@@ -237,6 +237,69 @@ const GA = (() => {
     drawer(id, root);
     if (id) contents(right);
     reveal(); springDetails(); topBar(); transitions();
+    if (id) setTimeout(() => words(id, root), 0);
+  }
+
+  // ---------- tap a word: glossary terms in a lesson's prose show their definition ----------
+  const PLAIN = new Set(['Weight', 'Bias', 'Loss', 'Token', 'Attention', 'Rank', 'Channel', 'Filter', 'Vocabulary']);
+  function words(id, root) {
+    const s = document.createElement('script');
+    s.src = root + 'assets/terms.js';
+    s.onload = () => linkWords(id, root);
+    document.head.appendChild(s);
+  }
+  function linkWords(id, root) {
+    const terms = window.TERMS || [], esc = x => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const alts = [];
+    terms.forEach(([name, , lid, more], i) => {
+      if (lid === id || PLAIN.has(name)) return;
+      const low = name.toLowerCase();
+      [name, ...more.filter(m => m.toLowerCase().includes(low) || /[\s-]/.test(m) || m === m.toUpperCase())].forEach(w => alts.push([w, i]));
+    });
+    alts.sort((x, y) => y[0].length - x[0].length);
+    const left = new Set(alts.map(x => x[1]));
+    const skip = 'code, pre, a, button, summary, h1, h2, h3, svg, .mono, .chip, .lab, #walk, .math, .tm, .def-word, table, .kicker, .meta';
+    const scope = [...document.querySelectorAll('.wrap > p, .wrap > ul li, .defn p, .thb p, .ans, .prob p, .hero .lede, .i-note p, .i-note li')];
+    const nodes = [];
+    for (const el of scope) {
+      if (el.closest('.lab')) continue;
+      const tw = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, { acceptNode: n => (!n.parentElement.closest(skip) && n.data.trim().length > 2 ? 1 : 2) });
+      while (tw.nextNode()) nodes.push(tw.currentNode);
+    }
+    const make = () => { const live = alts.filter(x => left.has(x[1])); return live.length ? new RegExp('(^|[^\\w-])(' + live.map(x => esc(x[0])).join('|') + ')(?![\\w-])', 'i') : null; };
+    let re = make();
+    for (let node of nodes) {
+      while (re && node) {
+        const m = re.exec(node.data);
+        if (!m) break;
+        const at = m.index + m[1].length, word = m[2], hit = alts.find(x => left.has(x[1]) && x[0].toLowerCase() === word.toLowerCase());
+        if (!hit || (hit[0] === hit[0].toUpperCase() && word !== hit[0])) { node = node.splitText(at + word.length); continue; }
+        const w = node.splitText(at), rest = w.splitText(word.length);
+        const span = document.createElement('span');
+        span.className = 'def-word'; span.tabIndex = 0; span.setAttribute('role', 'button'); span.dataset.i = hit[1]; span.textContent = w.data;
+        w.replaceWith(span);
+        left.delete(hit[1]); re = make(); node = rest;
+      }
+    }
+    const tip = document.createElement('div');
+    tip.className = 'def-tip'; tip.hidden = true; tip.setAttribute('role', 'dialog');
+    document.body.appendChild(tip);
+    const all = ROADMAP.flatMap(p => p.lessons);
+    let on = null;
+    const hide = () => { if (tip.hidden) return; on?.classList.remove('on'); on = null; popOut(tip); };
+    const show = w => {
+      const [name, def, lid] = terms[w.dataset.i], l = all.find(x => x[0] === lid);
+      tip.innerHTML = `<b>${name}</b><span>${def}</span><div class="dt-links">${l && l[3] ? `<a href="${root}${l[3]}">From ${lid} · ${l[1]} ›</a>` : ''}<a href="${root}glossary.html">All terms ›</a></div>`;
+      on?.classList.remove('on'); on = w; w.classList.add('on');
+      tip.getAnimations().forEach(x => x.cancel()); tip.hidden = false;
+      const r = w.getBoundingClientRect(), h = tip.offsetHeight, wd = tip.offsetWidth, below = r.bottom + 10 + h < innerHeight - 20;
+      const left = Math.max(10, Math.min(r.left + r.width / 2 - wd / 2, innerWidth - wd - 10));
+      tip.style.left = left + 'px'; tip.style.top = (below ? r.bottom + 8 : r.top - h - 8) + scrollY + 'px';
+      popIn(tip, `${r.left + r.width / 2 - left}px ${below ? '0' : '100%'}`);
+    };
+    document.addEventListener('click', e => { const w = e.target.closest('.def-word'); if (w) { if (on === w) hide(); else show(w); } else if (!tip.contains(e.target)) hide(); });
+    document.addEventListener('keydown', e => { const w = e.target.closest?.('.def-word'); if (w && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); show(w); } else if (e.key === 'Escape') hide(); });
+    addEventListener('resize', hide);
   }
 
   // ---------- motion: the same springs as iOS. Popovers open with a slow, soft bounce and close fast ----------
@@ -321,7 +384,7 @@ const GA = (() => {
   }
   // page transitions: like an iOS navigation stack. Going on in the course pushes in from the right, going back pops
   function transitions() {
-    const order = ['index.html', ...ROADMAP.flatMap(p => p.lessons).filter(l => l[3]).map(l => l[3]), 'formulas.html', 'quiz.html'];
+    const order = ['index.html', ...ROADMAP.flatMap(p => p.lessons).filter(l => l[3]).map(l => l[3]), 'formulas.html', 'glossary.html', 'quiz.html'];
     const rank = url => { const f = decodeURIComponent(new URL(url, location.href).pathname); if (/\/$/.test(f)) return 0; const i = order.findIndex(o => f.endsWith('/' + o)); return i < 0 ? 0 : i; };
     document.addEventListener('click', e => {
       const a = e.target.closest('a[href]');
@@ -375,7 +438,7 @@ const GA = (() => {
       <div class="dr-head"><b>Gradient <em>Atlas</em></b><button class="dr-x" aria-label="Close">×</button></div>
       <label class="dr-search"><svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M11 11l3.5 3.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg><input type="search" placeholder="Search lessons" aria-label="Search lessons"><kbd>Ctrl K</kbd></label>
       <div class="dr-prog"><div class="bar"><i></i></div><span></span></div>
-      <div class="dr-links"><a href="${root}index.html">Home</a><a href="${root}formulas.html">Formula sheet</a><a href="${root}quiz.html">Quiz</a></div>
+      <div class="dr-links"><a href="${root}index.html">Home</a><a href="${root}formulas.html">Formula sheet</a><a href="${root}glossary.html">Glossary</a><a href="${root}quiz.html">Quiz</a></div>
       <div class="dr-list"></div>
       <div class="dr-foot"><span>Progress is kept in this browser.</span><button class="dr-exp">Export</button><label class="dr-imp">Import<input type="file" accept=".json,application/json" hidden></label></div>
     </nav>`;
@@ -462,6 +525,57 @@ const GA = (() => {
     const els = [...document.querySelectorAll(heads + '.walk li, .prob, details.th, .sym, .bridge pre, .lessons li, .qz, .fx-row, .std')];
     const io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); } }), { rootMargin: '0px 0px -6% 0px' });
     els.forEach((el, i) => { el.classList.add('rv'); el.style.setProperty('--rv-d', `${(i % 4) * 60}ms`); io.observe(el); });
+  }
+
+  // ---------- settings: theme, brightness, progress. Opens from the gear in the top bar ----------
+  const THEMES = [['auto', 'Auto', 'Auto follows your system: iOS light by day, iOS dark at night.'], ['light', 'Light', 'Apple iOS light: a #F2F2F7 page with white cards.'],
+    ['dark', 'Dark', 'Apple iOS dark: a true black page with #1C1C1E cards.'], ['atlas', 'Atlas', 'The original Gradient Atlas look: deep navy with amber.']];
+  function settings() {
+    const box = document.createElement('div');
+    box.className = 'setwrap';
+    box.innerHTML = `<button class="set-btn" aria-label="Settings" aria-expanded="false" aria-haspopup="true"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Z" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg></button>
+      <div class="set-panel" hidden role="dialog" aria-label="Settings">
+        <div class="sp-h"><b>Settings</b><button class="sp-reset">Reset to standard</button></div>
+        <div class="sp-sec"><div class="sp-t">Theme</div><div class="seg" role="radiogroup" aria-label="Theme"><span class="thumb"></span>${THEMES.map(([k, n]) => `<button role="radio" data-v="${k}" aria-checked="false">${n}</button>`).join('')}</div><p class="sp-desc"></p></div>
+        <div class="sp-sec sp-l"><div class="sp-t">Light mode brightness <i hidden>in use now</i></div><div class="sp-range"><span>Soft</span><input type="range" min="0" max="100" step="1" aria-label="Light mode brightness"><span>Bright</span></div><div class="sp-now"></div><p>100 is Apple's standard. Lower it to cut glare on a bright screen.</p></div>
+        <div class="sp-sec sp-d"><div class="sp-t">Dark mode depth <i hidden>in use now</i></div><div class="sp-range"><span>Dim grey</span><input type="range" min="0" max="100" step="1" aria-label="Dark mode depth"><span>True black</span></div><div class="sp-now"></div><p>100 is Apple's true black. Lower is easier on the eyes on screens that are not OLED. Dragging it switches to dark.</p></div>
+        <div class="sp-sec"><div class="sp-t">Progress</div><p class="sp-count" style="margin:0 0 8px"></p><div class="sp-row"><button class="sp-exp">Export progress</button><label class="sp-imp">Import<input type="file" accept=".json,application/json" hidden></label></div></div>
+      </div>`;
+    const btn = box.querySelector('.set-btn'), panel = box.querySelector('.set-panel'), seg = panel.querySelector('.seg'), thumb = seg.querySelector('.thumb');
+    const lr = panel.querySelector('.sp-l input'), dr = panel.querySelector('.sp-d input');
+    const mq = matchMedia('(prefers-color-scheme: dark)');
+    lr.value = localStorage.getItem('ga-light') || 100; dr.value = localStorage.getItem('ga-dark') || 100;
+    const place = () => { const on = seg.querySelector('[aria-checked="true"]'); if (on) { thumb.style.left = on.offsetLeft + 'px'; thumb.style.width = on.offsetWidth + 'px'; } };
+    const show = () => {
+      const v = window.gaTheme ? gaTheme() : 'atlas', look = window.gaLook ? gaLook() : {}, th = document.documentElement.dataset.theme;
+      for (const b of seg.querySelectorAll('button')) b.setAttribute('aria-checked', String(b.dataset.v === v));
+      panel.querySelector('.sp-desc').textContent = THEMES.find(x => x[0] === v)[2];
+      panel.querySelector('.sp-l i').hidden = th !== 'light'; panel.querySelector('.sp-d i').hidden = th !== 'dark';
+      const std = x => (+x === 100 ? ' · standard' : '');
+      panel.querySelector('.sp-l .sp-now').textContent = `${lr.value}${std(lr.value)}${th === 'light' ? ` · page ${look.bg}, cards ${look.card}` : ''}`;
+      panel.querySelector('.sp-d .sp-now').textContent = `${dr.value}${std(dr.value)}${th === 'dark' ? ` · page ${look.bg}, cards ${look.card}` : ''}`;
+      const n = progress.get().size, tot = ROADMAP.flatMap(p => p.lessons).length;
+      panel.querySelector('.sp-count').textContent = `${n} of ${tot} lessons marked done.`;
+      place();
+    };
+    const setTheme = v => { localStorage.setItem('ga-theme', v); show(); };
+    seg.addEventListener('click', e => {
+      const b = e.target.closest('button[data-v]'); if (!b) return;
+      setTheme(b.dataset.v);
+      if (moves(b)) b.animate([{ transform: 'scale(1)' }, { transform: 'scale(.88)' }, { transform: 'scale(1.05)' }, { transform: 'scale(1)' }], { duration: 520, easing: BOUNCE });
+    });
+    lr.addEventListener('input', () => { localStorage.setItem('ga-light', lr.value); if (document.documentElement.dataset.theme !== 'light') localStorage.setItem('ga-theme', 'light'); show(); });
+    dr.addEventListener('input', () => { localStorage.setItem('ga-dark', dr.value); if (document.documentElement.dataset.theme !== 'dark') localStorage.setItem('ga-theme', 'dark'); show(); });
+    panel.querySelector('.sp-reset').addEventListener('click', () => { ['ga-theme', 'ga-light', 'ga-dark'].forEach(k => localStorage.removeItem(k)); lr.value = dr.value = 100; show(); });
+    panel.querySelector('.sp-exp').addEventListener('click', () => progress.export());
+    panel.querySelector('.sp-imp input').addEventListener('change', e => { const f = e.target.files[0]; if (f) progress.import(f, ok => { panel.querySelector('.sp-count').textContent = ok ? 'Progress imported.' : 'That file could not be read.'; }); });
+    mq.addEventListener('change', show);
+    document.addEventListener('ga-progress', () => { if (!panel.hidden) show(); });
+    const set = open => { pop(panel, btn, open); if (open) { show(); requestAnimationFrame(place); } };
+    btn.addEventListener('click', e => { e.stopPropagation(); set(panel.hidden); });
+    document.addEventListener('click', e => { if (!box.contains(e.target)) set(false); });
+    document.addEventListener('keydown', e => { if (e.key === 'Escape') set(false); });
+    return box;
   }
 
   // text size: Small / Standard / Large / Extra large, saved in this browser

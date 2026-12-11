@@ -9,6 +9,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="assets/site.css">
+<script src="assets/boot.js"></script>
 <style>
 .done-card { margin-top: 18px; max-width: 640px; }
 .done-links { display: flex; gap: 10px; flex-wrap: wrap; }
@@ -16,14 +17,14 @@
 .done-links .alt { background: transparent; color: var(--amber-9); border: 1px solid var(--amber-6); }
 .done-links .alt:hover { background: var(--amber-3); }
 .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; margin-top: 18px; max-width: 900px; }
-.stat { display: flex; align-items: center; gap: 12px; background: var(--navy-2); border: 1px solid #ffffff14; border-radius: var(--r); padding: 12px 14px; color: var(--slate-12); text-decoration: none; }
+.stat { display: flex; align-items: center; gap: 12px; background: var(--navy-2); border: 1px solid var(--line); border-radius: var(--r); padding: 12px 14px; color: var(--slate-12); text-decoration: none; }
 .stat span { display: block; font-size: calc(12.5px * var(--ts)); color: var(--slate-9); }
 .stat b { font: 600 calc(24px * var(--ts)) var(--mono); }
 .stat b i { font-style: normal; font-size: .6em; color: var(--slate-9); }
 .stat b.sm { font: 600 calc(14px * var(--ts))/1.35 var(--sans); color: var(--amber-9); }
 a.stat.go:hover { border-color: var(--amber-9); }
 .stat .ring { transition: stroke-dasharray .9s cubic-bezier(.32, 1.28, .5, 1); }
-.lessons li.done .chip.built { background: #13261a; color: #71d083; border-color: #71d083; }
+.lessons li.done .chip.built { background: var(--ok-bg); color: var(--ok); border-color: var(--ok); }
 .lessons li.done .chip.built::before { content: '✓ '; }
 </style>
 </head>
@@ -45,8 +46,8 @@ a.stat.go:hover { border-color: var(--amber-9); }
   <div class="progress" aria-hidden="true" style="margin-top:18px"><i id="bar"></i></div>
   <div class="stats" id="stats"></div>
   <div class="card done-card" id="done" hidden>
-    <p style="margin:0 0 10px"><b id="doneN"></b> Already been through them? Two ways to review:</p>
-    <div class="done-links"><a class="btn-start" href="formulas.html">Formula sheet ›</a><a class="btn-start alt" href="quiz.html">Review quiz ›</a></div>
+    <p style="margin:0 0 10px"><b id="doneN"></b> Already been through them? Three ways to review:</p>
+    <div class="done-links"><a class="btn-start" href="formulas.html">Formula sheet ›</a><a class="btn-start alt" href="glossary.html">Glossary ›</a><a class="btn-start alt" href="quiz.html">Review quiz ›</a></div>
   </div>
 </section>
 
@@ -103,7 +104,7 @@ function stats() {
   const next = all.find(l => l[3] && !done.has(l[0])), part = next ? ROADMAP.find(p => p.lessons.includes(next)) : null;
   const R = 22, C = 2 * Math.PI * R;
   document.getElementById('stats').innerHTML = `
-    <div class="stat"><svg width="56" height="56" viewBox="0 0 56 56" aria-hidden="true"><circle cx="28" cy="28" r="${R}" fill="none" stroke="#ffffff14" stroke-width="6"/><circle cx="28" cy="28" r="${R}" fill="none" stroke="#ffc53d" stroke-width="6" stroke-linecap="round" stroke-dasharray="${(C * pct / 100).toFixed(1)} ${C.toFixed(1)}" transform="rotate(-90 28 28)" class="ring"/></svg><div><span>Completed</span><b>${pct}%</b></div></div>
+    <div class="stat"><svg width="56" height="56" viewBox="0 0 56 56" aria-hidden="true"><circle cx="28" cy="28" r="${R}" fill="none" style="stroke:var(--line2)" stroke-width="6"/><circle cx="28" cy="28" r="${R}" fill="none" stroke="#ffc53d" stroke-width="6" stroke-linecap="round" stroke-dasharray="${(C * pct / 100).toFixed(1)} ${C.toFixed(1)}" transform="rotate(-90 28 28)" class="ring"/></svg><div><span>Completed</span><b>${pct}%</b></div></div>
     <div class="stat"><div><span>Lessons done</span><b>${n} <i>of ${all.length}</i></b></div></div>
     <div class="stat"><div><span>Current part</span><b>${part ? `${part.part} <i>of ${ROADMAP.length}</i>` : 'all done'}</b></div></div>
     <a class="stat go" href="${next ? next[3] : 'quiz.html'}"><div><span>${n ? 'Continue with' : 'Start with'}</span><b class="sm">${next ? `${next[0]} · ${next[1]}` : 'the review quiz'} ›</b></div></a>`;

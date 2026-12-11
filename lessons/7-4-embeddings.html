@@ -9,6 +9,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="../assets/site.css">
+<script src="../assets/boot.js"></script>
 </head>
 <body>
 <div class="wrap">
@@ -532,7 +533,7 @@ const K = GA.labKit({
   atStart: () => KEYS.every(k => S[k] === START[k]),
   ghost: () => { const R = compute(); return { d: R.dist[R.nn[0]], at: [...R.E[S.sel]] }; },
   snap: () => ({ ...Object.fromEntries(KEYS.map(k => [k, S[k]])) }), restore: s => { for (const k of KEYS) S[k] = s[k]; },
-  score: () => { const R = compute(); return [R.dist[R.nn[0]], 2, 'distance', 'Find the closest dot to the white one and estimate the gap with the axis scale.']; },
+  score: () => { const R = compute(); return [R.dist[R.nn[0]], 2, 'distance', 'Find the closest dot to the selected one and estimate the gap with the axis scale.']; },
   tol: [0.01, 0.1, 0.3], focusKey: f => f,
   compare(out) {
     const m = out.match(/distance (\S+)/), v = m ? m[1] : '', bad = [];
