@@ -23,7 +23,7 @@ const only = process.env.GA_ONLY ? process.env.GA_ONLY.split(',') : null;
 const lessons = ctx.window.ROADMAP.flatMap(p => p.lessons).filter(l => l[3] && (!only || only.includes(l[0])));
 
 const pyo = await loadPyodide();
-await pyo.loadPackage('numpy', { messageCallback: () => {} });
+await pyo.loadPackage(['numpy', 'scikit-learn'], { messageCallback: () => {} });   // Parts 9+ check scikit-learn too
 const runPy = code => {
   const out = [];
   pyo.setStdout({ batched: s => out.push(s) });

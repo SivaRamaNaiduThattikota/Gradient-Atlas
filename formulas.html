@@ -18,6 +18,7 @@
 .fx-w { color: var(--slate-9); font-size: calc(14px * var(--ts)); }
 .fx-f { margin: 6px 0 0; color: var(--slate-11); overflow-wrap: anywhere; }
 .fx-f code { font-size: calc(14px * var(--ts)); line-height: 1.9; }
+.fx-n { font: 600 calc(12px * var(--ts)) var(--mono); color: var(--amber-9); }
 .fx-jump { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
 .fx-jump a { font: 600 calc(12px * var(--ts)) var(--mono); color: var(--navy-11); border: 1px solid var(--line2); border-radius: 999px; padding: 4px 12px; text-decoration: none; }
 @media print { body { background: #fff; color: #000; } .top, .fx-jump, .note { display: none; } .fx-f code { background: none; color: #000; } a { color: #000; } }
@@ -37,7 +38,7 @@
   <div class="kicker">Formula sheet</div>
   <h1>Every formula, <em>one page</em></h1>
   <p class="lede">The key formula of each lesson, taken from its definition card. Tap a lesson to see the formula move. It prints cleanly too, if you want it on paper next to you.</p>
-  <div class="fx-jump"><a href="#part-1">Part 1</a><a href="#part-2">Part 2</a><a href="#part-3">Part 3</a><a href="#part-4">Part 4</a><a href="#part-5">Part 5</a><a href="#part-6">Part 6</a><a href="#part-7">Part 7</a><a href="#part-8">Part 8</a><a href="glossary.html">Glossary ›</a><a href="quiz.html">Review quiz ›</a></div>
+  <div class="fx-jump"><a href="#part-1">Part 1</a><a href="#part-2">Part 2</a><a href="#part-3">Part 3</a><a href="#part-4">Part 4</a><a href="#part-5">Part 5</a><a href="#part-6">Part 6</a><a href="#part-7">Part 7</a><a href="#part-8">Part 8</a><a href="#part-9">Part 9</a><a href="#part-10">Part 10</a><a href="#part-11">Part 11</a><a href="#part-12">Part 12</a><a href="#part-13">Part 13</a><a href="#part-14">Part 14</a><a href="glossary.html">Glossary ›</a><a href="quiz.html">Review quiz ›</a></div>
 </section>
 
 <section class="part fx-part" id="part-1">
@@ -119,6 +120,31 @@
     <div class="fx-row"><a class="fx-id" href="lessons/8-5-tiny-gpt.html">8.5</a><div><a class="fx-t" href="lessons/8-5-tiny-gpt.html">Training a tiny GPT</a><span class="fx-w">A character-level GPT trained in NumPy.</span><p class="fx-f"><code>X = E[x] + P,   H = X + softmax(mask(Q Kᵀ / √d)) V,   p = softmax(H W_o),   loss = mean of −ln p(next)</code></p></div></div>
     <div class="fx-row"><a class="fx-id" href="lessons/8-6-sampling.html">8.6</a><div><a class="fx-t" href="lessons/8-6-sampling.html">Sampling</a><span class="fx-w">Temperature, top-k and top-p.</span><p class="fx-f"><code>p = softmax(z / τ) → keep top-k and top-p → q = p / Σ kept p → token = first i with q₀ + … + qᵢ ≥ u</code></p></div></div>
     <div class="fx-row"><a class="fx-id" href="lessons/8-7-lora.html">8.7</a><div><a class="fx-t" href="lessons/8-7-lora.html">Fine-tuning and LoRA</a><span class="fx-w">A low-rank update you can see.</span><p class="fx-f"><code>y = (W + B A) x,   W frozen,   B: d × r (starts at 0),   A: r × d,   trainable = 2 d r</code></p></div></div>
+</section>
+<section class="part fx-part" id="part-9">
+  <div class="pn">Part 9</div>
+  <h3>Classical ML: <em>linear models</em></h3>
+    <div class="fx-row"><a class="fx-id" href="lessons/9-1-normal-equation.html">9.1</a><div><a class="fx-t" href="lessons/9-1-normal-equation.html">Linear regression: the normal equation</a><span class="fx-w">The best line in one formula, derived and solved.</span><p class="fx-f"><span class="fx-n">(1)</span> The model: <code>ŷ = w₀ + w₁x &nbsp;·&nbsp; all at once: ŷ = Xw</code><br><span class="fx-n">(2)</span> The residual: <code>eᵢ = yᵢ − ŷᵢ</code><br><span class="fx-n">(3)</span> The loss: mean squared error: <code>L(w) = (1/n) Σᵢ eᵢ² = (1/n) ‖y − Xw‖²</code><br><span class="fx-n">(4)</span> The gradient of the loss: <code>∇L(w) = (2/n) Xᵀ(Xw − y)</code><br><span class="fx-n">(5)</span> The normal equation: <code>XᵀX w = Xᵀy &nbsp;⇒&nbsp; w = (XᵀX)⁻¹ Xᵀy</code><br><span class="fx-n">(6)</span> One feature: slope and intercept directly: <code>w₁ = Σ(xᵢ − x̄)(yᵢ − ȳ) / Σ(xᵢ − x̄)² &nbsp;·&nbsp; w₀ = ȳ − w₁x̄</code><br><span class="fx-n">(7)</span> R², the share explained: <code>R² = 1 − Σ eᵢ² / Σ (yᵢ − ȳ)²</code><br><span class="fx-n">(8)</span> The residuals are orthogonal to the columns: <code>Xᵀe = 0 &nbsp;⇔&nbsp; Σ eᵢ = 0 and Σ xᵢeᵢ = 0</code></p></div></div>
+</section>
+<section class="part fx-part" id="part-10">
+  <div class="pn">Part 10</div>
+  <h3>Distance, probability and <em>margins</em></h3>
+</section>
+<section class="part fx-part" id="part-11">
+  <div class="pn">Part 11</div>
+  <h3>Trees and <em>ensembles</em></h3>
+</section>
+<section class="part fx-part" id="part-12">
+  <div class="pn">Part 12</div>
+  <h3>Finding <em>clusters</em></h3>
+</section>
+<section class="part fx-part" id="part-13">
+  <div class="pn">Part 13</div>
+  <h3>Dimensions and <em>factors</em></h3>
+</section>
+<section class="part fx-part" id="part-14">
+  <div class="pn">Part 14</div>
+  <h3>Anomalies and <em>evaluation</em></h3>
 </section>
 <p class="note">Gradient Atlas · built by Siva Rama Naidu Thattikota. Generated from the lessons by build/cheatsheet.mjs.</p>
 </div>

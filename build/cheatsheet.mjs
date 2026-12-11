@@ -11,6 +11,8 @@ new Function('window', fs.readFileSync(path.join(SITE, 'roadmap.js'), 'utf8'))(w
 const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
 function formula(href) {
   const html = fs.readFileSync(path.join(SITE, href), 'utf8');
+  const sheet = [...html.matchAll(/<div class="fn">(\d+)<\/div><div><h3>([^<]*)<\/h3><p class="feq">([\s\S]*?)<\/p>/g)];
+  if (sheet.length) return sheet.map(([, n, name, eq]) => `<span class="fx-n">(${n})</span> ${name}: <code>${eq.trim()}</code>`).join('<br>');
   const card = html.match(/<div class="card defn">([\s\S]*?)<\/div>/);
   if (!card) throw new Error(`${href}: no definition card`);
   const lines = [...card[1].matchAll(/<p class="muted">([\s\S]*?)<\/p>/g)].map(m => m[1].trim());
@@ -48,6 +50,7 @@ const page = `<!doctype html>
 .fx-w { color: var(--slate-9); font-size: calc(14px * var(--ts)); }
 .fx-f { margin: 6px 0 0; color: var(--slate-11); overflow-wrap: anywhere; }
 .fx-f code { font-size: calc(14px * var(--ts)); line-height: 1.9; }
+.fx-n { font: 600 calc(12px * var(--ts)) var(--mono); color: var(--amber-9); }
 .fx-jump { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
 .fx-jump a { font: 600 calc(12px * var(--ts)) var(--mono); color: var(--navy-11); border: 1px solid var(--line2); border-radius: 999px; padding: 4px 12px; text-decoration: none; }
 @media print { body { background: #fff; color: #000; } .top, .fx-jump, .note { display: none; } .fx-f code { background: none; color: #000; } a { color: #000; } }

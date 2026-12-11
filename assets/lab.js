@@ -79,6 +79,7 @@ const GA = (() => {
   }
   async function runPython(code) {
     const pyo = await loadPython(), out = [];
+    if (/^\s*(from|import)\s+sklearn/m.test(code)) await pyo.loadPackage('scikit-learn');   // about 10 MB more, the first time only
     pyo.setStdout({ batched: s => out.push(s) });
     pyo.setStderr({ batched: s => out.push(s) });
     try { pyo.runPython(code); } catch (e) { out.push(String(e.message || e).trim().split('\n').slice(-1)[0]); }

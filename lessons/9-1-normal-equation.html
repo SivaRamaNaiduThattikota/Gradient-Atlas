@@ -1,0 +1,609 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>9.1 Linear regression: the normal equation · Gradient Atlas</title>
+<meta name="description" content="Every formula of least-squares linear regression, derived step by step, worked by hand, built in NumPy and matched with scikit-learn.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+<script src="../assets/boot.js"></script>
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <a class="brand" href="../index.html">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 5 Q13 34 24 5" fill="none" stroke="#ffc53d" stroke-width="2.2" stroke-linecap="round"/><circle cx="13" cy="15.6" r="3.4" fill="#edeef0"/></svg>
+    Gradient <em>Atlas</em>
+  </a>
+  <a class="crumb" href="../index.html#map">All lessons ›</a>
+</header>
+
+<section class="hero">
+  <div class="kicker">Part 9 · Classical ML: linear models</div>
+  <h1>Linear regression: the normal <em>equation</em></h1>
+  <p class="lede">Fit the best straight line through data, exactly, in one formula. This lesson gives every formula of least squares, derives the normal equation from the squared error, works it by hand on three points, and then runs it on eight houses in NumPy and in scikit-learn, with the code and the output switching together.</p>
+  <div class="meta">
+    <div><b>Time</b><span>40 min</span></div>
+    <div><b>Level</b><span>After 4.3 and 2.4</span></div>
+    <div class="wide"><b>You will be able to</b><span>write and derive every least-squares formula, solve the normal equation by hand and in NumPy, read every line of the scikit-learn version, and explain when the method fails</span></div>
+  </div>
+</section>
+
+<h2>1 · The <em>formulas</em></h2>
+<p class="muted">Every formula of least-squares linear regression, numbered. The rest of the lesson refers to them by number. The last line of each card is its value for the lab's data, live: move a house in the lab and these change.</p>
+<div class="fsheet" id="fsheet">
+  <div class="fcard"><div class="fn">1</div><div><h3>The model</h3><p class="feq">ŷ = w₀ + w₁x &nbsp;·&nbsp; all at once: ŷ = Xw</p><p class="fw">ŷ (y hat) is the prediction, x the input, w₀ the intercept, w₁ the slope. X is the design matrix: one row per example, a 1 then x.</p><div class="fcode"><span>NumPy</span><code>y_hat = X @ w</code><span>scikit-learn</span><code>model.predict(x.reshape(-1, 1))</code></div><p class="fv" id="fv1"></p></div></div>
+  <div class="fcard"><div class="fn">2</div><div><h3>The residual</h3><p class="feq">eᵢ = yᵢ − ŷᵢ</p><p class="fw">How far example i is from the line: positive above it, negative below.</p><div class="fcode"><span>NumPy</span><code>e = y - y_hat</code><span>scikit-learn</span><code>y - model.predict(X)</code></div><p class="fv" id="fv2"></p></div></div>
+  <div class="fcard"><div class="fn">3</div><div><h3>The loss: mean squared error</h3><p class="feq">L(w) = (1/n) Σᵢ eᵢ² = (1/n) ‖y − Xw‖²</p><p class="fw">n is the number of examples, ‖v‖² the sum of the squares of v. Least squares means: choose w to make L as small as possible.</p><div class="fcode"><span>NumPy</span><code>np.mean((y - X @ w) ** 2)</code><span>scikit-learn</span><code>mean_squared_error(y, y_hat)</code></div><p class="fv" id="fv3"></p></div></div>
+  <div class="fcard"><div class="fn">4</div><div><h3>The gradient of the loss</h3><p class="feq">∇L(w) = (2/n) Xᵀ(Xw − y)</p><p class="fw">One partial derivative per weight. Xᵀ is X transposed. At the best w every component is 0.</p><div class="fcode"><span>NumPy</span><code>2 / n * X.T @ (X @ w - y)</code><span>scikit-learn</span><code>not exposed: fit() solves ∇L = 0 directly</code></div><p class="fv" id="fv4"></p></div></div>
+  <div class="fcard"><div class="fn">5</div><div><h3>The normal equation</h3><p class="feq">XᵀX w = Xᵀy &nbsp;⇒&nbsp; w = (XᵀX)⁻¹ Xᵀy</p><p class="fw">Setting formula 4 to 0. XᵀX is a small square matrix, 2 × 2 here; when it can be inverted there is exactly one best w.</p><div class="fcode"><span>NumPy</span><code>w = np.linalg.solve(X.T @ X, X.T @ y)</code><span>scikit-learn</span><code>LinearRegression().fit(x.reshape(-1, 1), y)</code></div><p class="fv" id="fv5"></p></div></div>
+  <div class="fcard"><div class="fn">6</div><div><h3>One feature: slope and intercept directly</h3><p class="feq">w₁ = Σ(xᵢ − x̄)(yᵢ − ȳ) / Σ(xᵢ − x̄)² &nbsp;·&nbsp; w₀ = ȳ − w₁x̄</p><p class="fw">x̄ and ȳ are the averages. The slope is the covariance of x and y divided by the variance of x; the line passes through (x̄, ȳ).</p><div class="fcode"><span>NumPy</span><code>w1 = np.sum((x - x.mean()) * (y - y.mean())) / np.sum((x - x.mean()) ** 2)</code><span>scikit-learn</span><code>model.coef_[0], model.intercept_</code></div><p class="fv" id="fv6"></p></div></div>
+  <div class="fcard"><div class="fn">7</div><div><h3>R², the share explained</h3><p class="feq">R² = 1 − Σ eᵢ² / Σ (yᵢ − ȳ)²</p><p class="fw">1 means every point is on the line, 0 means the line does no better than predicting the average ȳ everywhere.</p><div class="fcode"><span>NumPy</span><code>1 - np.sum(e ** 2) / np.sum((y - y.mean()) ** 2)</code><span>scikit-learn</span><code>r2_score(y, y_hat)  or  model.score(X, y)</code></div><p class="fv" id="fv7"></p></div></div>
+  <div class="fcard"><div class="fn">8</div><div><h3>The residuals are orthogonal to the columns</h3><p class="feq">Xᵀe = 0 &nbsp;⇔&nbsp; Σ eᵢ = 0 and Σ xᵢeᵢ = 0</p><p class="fw">Formula 5 rewritten: at the best line the residuals add up to 0 and are uncorrelated with x.</p><div class="fcode"><span>NumPy</span><code>X.T @ (y - X @ w)</code><span>scikit-learn</span><code>X.T @ (y - model.predict(X))</code></div><p class="fv" id="fv8"></p></div></div>
+</div>
+
+<h2>2 · Where it is <em>used</em></h2>
+<div class="uses">
+  <div class="card"><h3>Used for</h3><ul class="tight">
+    <li><b>Predicting a number</b> from a few features: price from size, demand from price, sales from advertising spend, energy use from temperature.</li>
+    <li><b>The baseline</b> on every regression problem: the model any fancier one has to beat.</li>
+    <li><b>Explaining</b>: each weight says how much the prediction moves per unit of its feature, which is why finance, medicine and policy still rely on it.</li>
+    <li><b>Inside other algorithms</b>: Newton steps of logistic regression, leaves of some boosted trees and linear probes on neural-network features all solve least squares.</li>
+  </ul></div>
+  <div class="card"><h3>Not for</h3><ul class="tight">
+    <li><b>Curved relationships</b>, unless you add curved features (x², log x) yourself.</li>
+    <li><b>Data with big outliers</b>: squaring lets one wild point drag the line (Break it → Outlier).</li>
+    <li><b>Many correlated features or more features than examples</b>: XᵀX cannot be inverted or is close to it. Use ridge (9.3) or lasso (9.4).</li>
+    <li><b>Yes/no targets</b>: use logistic regression (9.5).</li>
+  </ul></div>
+</div>
+
+<h2>3 · The theory, <em>visually</em></h2>
+<p>"Least squares" is literal. Each residual (formula 2) is drawn as a square whose side is the residual, so its area is the residual squared, and the loss (formula 3) is the average area. Move the trial line with the sliders and watch the total area. There is exactly one line where it is smallest, the one formula 5 finds; press the button to jump to it.</p>
+<div class="card slope">
+  <p class="sentence" id="sqSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="squares" viewBox="0 0 400 300" role="img" aria-label="The houses, a trial line, and each residual drawn as a square"></svg>
+  <div class="sliders two" id="sliders3"></div>
+  <div class="vplay-row"><button class="primary" id="sqBest">Jump to the best line</button><button class="ghost" id="sqOff">Move it off again</button></div>
+</div>
+<div class="th-bar" style="margin-top:18px"><button class="ghost xall" data-scope="th91">Expand all</button></div>
+<div class="theory" id="th91">
+<details class="th"><summary><b>Why squares?</b><span>One smooth bowl, one bottom</span></summary>
+<div class="thb">
+<p>Squaring makes every miss count as positive, punishes big misses much more than small ones, and makes the loss a quadratic function of w. A quadratic in two weights is a bowl with exactly one lowest point and a gradient (formula 4) you can write down, so setting it to zero gives an exact answer. Absolute errors have no such formula. With the lab's data the lowest mean squared error is <span class="mono" id="th-mse"></span>.</p>
+</div></details>
+<details class="th"><summary><b>A projection</b><span>Why the residuals come out orthogonal</span></summary>
+<div class="thb">
+<p>Treat the 8 prices as one vector y with 8 numbers. Every possible prediction Xw is a combination of X's two columns (the 1s and the sizes), so all of them lie on a flat plane inside 8-dimensional space. The best prediction is the point of that plane closest to y, its projection, and the residual from it points straight out of the plane, at right angles to both columns. That is formula 8, Xᵀe = 0, and it is the normal equation in another form. For the lab's data Xᵀe = <span class="mono" id="th-xe"></span>.</p>
+</div></details>
+<details class="th"><summary><b>The assumptions behind it</b><span>When the numbers can be trusted</span></summary>
+<div class="thb">
+<p>Least squares always returns a line. Reading that line as "the truth" needs four things: the relationship really is linear; the errors are independent of each other; they have the same spread everywhere (no fan shape in the residual plot); and, for confidence intervals and p-values, they are roughly normal. When the errors are normal, least squares is also the maximum-likelihood fit (5.3): minimising squared error is the same as maximising the probability of the data.</p>
+</div></details>
+<details class="th"><summary><b>When XᵀX cannot be inverted</b><span>Collinearity</span></summary>
+<div class="thb">
+<p>If one column of X is a combination of the others (all sizes equal, a feature repeated in two units, more features than rows), XᵀX has determinant 0 and formula 5 has infinitely many solutions. The lab's data has det(XᵀX) = <span class="mono" id="th-det"></span>. NumPy's solve then refuses or returns nonsense, while scikit-learn returns the solution with the smallest weights. Columns that are only nearly dependent are worse: the answer exists but swings wildly with tiny changes in the data.</p>
+</div></details>
+<details class="th"><summary><b>What scikit-learn does instead</b><span>Least squares without forming XᵀX</span></summary>
+<div class="thb">
+<p>LinearRegression subtracts the means of x and y, which removes the intercept, then calls scipy's lstsq on the centred X. lstsq uses the singular value decomposition (13.2) and never forms XᵀX, because forming it squares the condition number, the factor by which rounding errors can grow: <span class="mono" id="th-cond"></span>. For 8 houses it makes no difference, which is why the two toggles print the same numbers; for thousands of correlated features it can.</p>
+</div></details>
+<details class="th"><summary><b>The cost</b><span>When to switch to gradient descent</span></summary>
+<div class="thb">
+<p>Forming XᵀX takes about n·d² multiplications for n examples and d features, and solving it about d³. For d = 2 that is nothing. For 10,000 features XᵀX has 100 million entries, and stepping downhill along formula 4 with mini-batches (9.2) is cheaper and gives the same w.</p>
+</div></details>
+</div>
+
+<h2>4 · Derivation, step by <em>step</em></h2>
+<p>From the loss (formula 3) to the normal equation (formula 5), then to the one-feature formulas (6) and the orthogonality (8). The chart is a slice of the loss bowl: the loss as the slope changes with the intercept held at its best value. Move the trial slope and watch the gradient, the slope of the tangent, reach 0 exactly at the answer.</p>
+<div class="card slope">
+  <p class="sentence" id="cSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="bowl" viewBox="0 0 400 300" role="img" aria-label="The loss as a function of the slope, with the tangent at the trial slope"></svg>
+  <div class="sliders two" id="sliders2"></div>
+  <div class="vplay-row"><button class="primary vplay" id="cPlay">▶ Play: derive it</button><button class="vstep" data-for="cPlay" data-dir="-1" aria-label="Step back">‹</button><button class="vstep" data-for="cPlay" data-dir="1" aria-label="Step forward">›</button><button class="ghost reset2" aria-label="Reset to the starting values">↺ Reset</button></div>
+</div>
+<ol class="deriv" id="deriv"></ol>
+
+<h2>5 · A worked example, by <em>hand</em></h2>
+<p>Three points, small enough to do on paper: (1, 2), (2, 3), (3, 5).</p>
+<ol class="deriv">
+  <li><b>Design matrix.</b> X has rows (1, 1), (1, 2), (1, 3) and y = (2, 3, 5).</li>
+  <li><b>XᵀX and Xᵀy.</b> XᵀX = [[1+1+1, 1+2+3], [1+2+3, 1+4+9]] = [[3, 6], [6, 14]] and Xᵀy = [2+3+5, 2+6+15] = [10, 23].</li>
+  <li><b>Formula 5.</b> 3w₀ + 6w₁ = 10 and 6w₀ + 14w₁ = 23. Double the first: 6w₀ + 12w₁ = 20. Subtract it from the second: 2w₁ = 3, so <b>w₁ = 1.5</b>, and then 3w₀ = 10 − 9, so <b>w₀ = 1/3 ≈ 0.333</b>.</li>
+  <li><b>Check with formula 6.</b> x̄ = 2, ȳ = 10/3. Σ(x − x̄)(y − ȳ) = (−1)(−4/3) + 0 + (1)(5/3) = 3 and Σ(x − x̄)² = 2, so w₁ = 3/2 = 1.5 and w₀ = 10/3 − 1.5 × 2 = 1/3. The same.</li>
+  <li><b>Predictions and residuals (1, 2).</b> ŷ = (1.833, 3.333, 4.833) and e = (0.167, −0.333, 0.167). They add up to 0, as formula 8 says.</li>
+  <li><b>Loss and R² (3, 7).</b> L = (0.0278 + 0.1111 + 0.0278) / 3 = 0.0556. Σ(y − ȳ)² = 16/9 + 1/9 + 25/9 = 4.667, so R² = 1 − 0.1667 / 4.667 = 0.964.</li>
+</ol>
+<p class="muted">The same in code: <code>np.linalg.solve([[3, 6], [6, 14]], [10, 23])</code> gives <code>[0.3333, 1.5]</code>, and <code>LinearRegression().fit([[1], [2], [3]], [2, 3, 5])</code> gives intercept_ 0.3333 and coef_ [1.5].</p>
+
+<h2>6 · The <em>lab</em></h2>
+<p class="muted">Eight houses: size in 100 m² across, price in 100k up. Pick a house with the slider and change its price, and the best line moves. Red: the residuals. Right: the normal equation with the current numbers. The toggle on the code switches between NumPy by hand and scikit-learn, and the terminal follows. Press › to build the fit one step at a time.</p>
+
+<div class="lab lab2">
+  <div class="left card">
+    <p class="sentence" id="sentence" aria-live="polite"></p>
+    <div class="stage"><svg class="plot plane viz big" id="viz" style="--voff:470px;--vasp:2.05" viewBox="0 0 820 400" role="img" aria-label="Eight houses as points, the least-squares line with its residuals, and the normal equation with the current numbers"></svg></div>
+    <div class="lossro mini">
+      <div class="mae"><span>intercept w₀</span><b id="ro1"></b></div>
+      <div class="mae"><span>slope w₁</span><b id="ro2"></b></div>
+      <div class="mse"><span>mean squared error</span><b id="ro3"></b><i id="ro3G"></i></div>
+    </div>
+    <div class="ctrl" style="margin-top:12px">
+      <button class="primary" id="play">Play</button>
+      <button id="prev" aria-label="Previous step">‹</button>
+      <button id="next" aria-label="Next step">›</button>
+      <button id="reset" class="ghost" aria-label="Reset to the starting values">↺ Reset</button>
+      <div class="dots" id="dots"></div>
+    </div>
+    <div class="sliders two" id="sliders" style="margin-top:12px"></div>
+  </div>
+
+  <div class="right"><div class="rin">
+    <div class="math" id="math" aria-label="The normal equation with the current numbers"></div>
+    <div class="stepcard" id="stepCard" aria-live="polite"><div class="sc-h" id="stepHead"></div><div class="sc-b" id="stepBody"></div></div>
+    <details class="allsteps" id="allSteps"><summary>All 8 steps</summary><ol class="steps" id="steps" aria-label="Every step and what it gives"></ol></details>
+    <div class="tools">
+      <div class="tabs" role="tablist">
+        <button role="tab" class="tab-b" data-tab="t-pred" aria-selected="true">Predict</button>
+        <button role="tab" class="tab-b" data-tab="t-nudge" aria-selected="false">Nudge</button>
+        <button role="tab" class="tab-b" data-tab="t-break" aria-selected="false">Break it</button>
+        <button class="i-btn" data-note="n-tools" aria-label="What these tools are for">i</button>
+      </div>
+      <div class="i-note" id="n-tools" hidden>
+        <span class="t">How to use the lab</span>
+        <ul>
+          <li><b>Predict, then reveal:</b> press "Hide the fit and guess", estimate the slope of the best line, then press Reveal.</li>
+          <li><b>Tap to follow:</b> tap a house in the math or a row of the table to light up its point and its residual.</li>
+          <li><b>Nudge:</b> raise the chosen house's price by 0.1 and see how much the slope moves. Houses far from the average size move it most.</li>
+          <li><b>Break it:</b> "Outlier", "Same size" and "Perfect line" add a wild point, make XᵀX impossible to invert, or leave no error at all. Undo restores your values.</li>
+          <li><b>Ghost trail:</b> while you slide, the old line stays faintly, and "was …" shows the old error.</li>
+        </ul>
+      </div>
+      <div class="tab-p" id="t-pred" role="tabpanel">
+        <p class="muted">Move the data, then hide the fit and estimate the slope of the best line.</p>
+        <div class="tool-row" id="predIdle"><button class="ghost" id="predStart">Hide the fit and guess</button></div>
+        <div class="tool-row" id="predAsk" hidden>
+          <label for="guess" class="muted">slope w₁</label>
+          <input class="numin wide" id="guess" type="number" step="0.01" placeholder="0.00">
+          <button class="primary" id="predReveal">Reveal</button>
+        </div>
+        <p class="live" id="predOut" aria-live="polite"></p>
+      </div>
+      <div class="tab-p" id="t-nudge" role="tabpanel" hidden>
+        <p class="muted">Add 0.1 to the chosen house's price and measure the change in the slope.</p>
+        <div class="tool-row"><button class="primary" id="nudgeGo">Nudge price +0.1</button><button class="ghost" id="nudgeUndo" hidden>↺ Undo nudge</button></div>
+        <div class="nudge-out" id="nudgeOut" aria-live="polite"></div>
+      </div>
+      <div class="tab-p" id="t-break" role="tabpanel" hidden>
+        <p class="muted">Push the data to an extreme.</p>
+        <div class="tool-row">
+          <button class="ghost brk" id="brkOutlier">Outlier</button>
+          <button class="ghost brk" id="brkSame">Same size</button>
+          <button class="ghost brk" id="brkLine">Perfect line</button>
+          <button class="ghost" id="brkUndo" hidden>Undo</button>
+        </div>
+        <p class="live" id="brkOut" aria-live="polite"></p>
+      </div>
+    </div>
+    <div class="editor" id="editor">
+      <div class="bar"><span class="tab" id="codetab">normal_equation.py</span><span class="impl" id="fpick" role="group" aria-label="Write it with"></span><span class="sp"></span><button id="edit">Edit</button><button class="i-btn" data-note="n-code" aria-label="About this code">i</button></div>
+      <div class="i-note" id="n-code" hidden>
+        <span class="t">Reading this code</span>
+        <p>Every line is explained in section 7, next to the formula it computes.</p>
+      </div>
+      <pre id="code"></pre>
+      <textarea id="area" hidden spellcheck="false" autocapitalize="off" aria-label="Edit the Python code"></textarea>
+    </div>
+    <div class="term">
+      <div class="bar"><span>Terminal</span><span class="sp"></span><button id="runpy">Run in real Python</button><button class="i-btn" data-note="n-py" aria-label="How the real Python works">i</button></div>
+      <div class="i-note" id="n-py" hidden>
+        <span class="t">How "Run in real Python" works</span>
+        <ul>
+          <li><b>Pyodide is Python compiled to WebAssembly</b>, running inside the page with NumPy, and with scikit-learn when the code imports it (about 10 MB more the first time).</li>
+          <li><b>It runs the exact code in the editor</b>, NumPy or scikit-learn, and compares the output with the terminal line by line.</li>
+        </ul>
+        <p><b>Checked before publishing too:</b> the build runs both versions for the starting values and 30 random settings.</p>
+      </div>
+      <pre id="term"></pre>
+      <div class="check" id="check">Numbers above are computed live. Press "Run in real Python" to check them yourself.</div>
+    </div>
+    <div class="card">
+      <h3 style="display:flex;justify-content:space-between;align-items:center">Every house, against the line <button class="i-btn" data-note="n-tbl" aria-label="About the table">i</button></h3>
+      <div class="i-note" id="n-tbl" hidden>
+        <span class="t">Why a table?</span>
+        <p>Each house's size and price, the line's prediction for it (formula 1) and the residual (formula 2). The residuals add up to 0 (formula 8).</p>
+      </div>
+      <div class="tblwrap"><table id="tbl"></table></div>
+    </div>
+  </div></div>
+</div>
+
+<h2>7 · The code, <em>line by line</em></h2>
+<p class="muted">Both versions of the lab's code, each line with what it does and the formula it computes. The toggle in the lab switches which one runs.</p>
+<div class="codex">
+  <div class="card"><h3>NumPy, by hand</h3><table class="cx" id="cxNumpy"></table></div>
+  <div class="card"><h3>scikit-learn</h3><table class="cx" id="cxSklearn"></table></div>
+</div>
+
+<h2>8 · Interview <em>questions</em></h2>
+<details><summary>Derive the closed-form solution of linear regression.</summary><div class="ans">With the design matrix X (a column of 1s for the intercept) the predictions are Xw and the loss is L(w) = (1/n)‖y − Xw‖² = (1/n)(yᵀy − 2wᵀXᵀy + wᵀXᵀXw). Its gradient is ∇L = (2/n)(XᵀXw − Xᵀy). The loss is a convex quadratic, so its minimum is where the gradient is zero: XᵀXw = Xᵀy, the normal equation. If XᵀX is invertible, which needs the columns of X to be linearly independent, the unique solution is w = (XᵀX)⁻¹Xᵀy. In practice you solve the system or use a QR or SVD-based least-squares routine instead of forming the inverse, because forming XᵀX squares the condition number.</div></details>
+<details><summary>Why do the residuals of a least-squares fit with an intercept add up to zero?</summary><div class="ans">The normal equation can be written Xᵀ(y − Xw) = 0. The first column of X is all 1s, so the first row of that equation is the sum of the residuals, which must be 0. A consequence is that the fitted line passes through the point of averages (x̄, ȳ). Without an intercept column there is no such constraint, and the residuals need not add up to 0.</div></details>
+<details><summary>When would you not use the normal equation?</summary><div class="ans">When there are many features, since forming XᵀX costs O(n d²) time and d² memory and solving it O(d³); gradient descent with mini-batches scales better. When features are collinear or nearly so, XᵀX is singular or ill-conditioned, and you need regularisation (ridge) or an SVD-based solver. When the data does not fit in memory, iterative methods update the model batch by batch. And when the loss is not squared error, for example logistic or absolute error, there is no closed form at all.</div></details>
+
+<h2>9 · <em>Recap</em></h2>
+<ul class="tight">
+  <li>Model ŷ = Xw (1), loss (1/n)‖y − Xw‖² (3), gradient (2/n)Xᵀ(Xw − y) (4). Setting the gradient to 0 gives XᵀXw = Xᵀy (5).</li>
+  <li>For one feature: slope = cov(x, y) / var(x), and the line passes through (x̄, ȳ) (6). The residuals are orthogonal to the columns and add up to 0 (8).</li>
+  <li>NumPy solves formula 5 directly; scikit-learn solves the same least-squares problem with an SVD-based routine. Next: the same w by gradient descent.</li>
+</ul>
+
+<nav class="lnav" id="lnav" aria-label="Lesson navigation"></nav>
+</div>
+
+<script src="../roadmap.js"></script>
+<script src="../assets/lab.js"></script>
+<script>
+const { py, show, tok: T } = GA;
+const X0 = [0.62, 0.81, 1.03, 1.12, 1.29, 1.51, 1.78, 2.04], Y0 = [1.9, 2.4, 2.6, 3.1, 3.4, 3.9, 4.6, 5.0], N = 8;
+const START = { k: 2, impl: 'numpy', same: false };
+const S = { ...START, ys: [...Y0] };
+const KEYS = ['k', 'impl', 'same'];
+const CA = '#ffc53d', CB = '#70b8ff', CC = '#d19dff', CW = '#edeef0', CR = '#e5484d', CG = '#71d083';
+const sh = dg => v => (Number.isFinite(v) ? show(v, dg) : 'nan'), d2 = sh(2), d3 = sh(3), d4 = sh(4);
+const z4 = v => show(Math.abs(v) < 5e-5 ? 0 : v, 4);   // sums that are 0 up to rounding
+const pf = (v, dg) => (Number.isNaN(v) ? 'nan' : v === Infinity ? 'inf' : v === -Infinity ? '-inf' : py(v, dg));
+function npsum(a) {   // numpy's pairwise sum of a contiguous float64 array
+  const n = a.length;
+  if (n < 8) { let r = 0; for (const v of a) r += v; return r; }
+  const r = a.slice(0, 8); let i = 8; for (; i < n - (n % 8); i += 8) for (let j = 0; j < 8; j++) r[j] += a[i + j];
+  let res = ((r[0] + r[1]) + (r[2] + r[3])) + ((r[4] + r[5]) + (r[6] + r[7])); for (; i < n; i++) res += a[i]; return res;
+}
+// LAPACK's 2 x 2 LU with partial pivoting, as np.linalg.solve does it
+function solve2(A, b) {
+  let [[a, c], [d, e]] = A, [p, q] = b;
+  if (Math.abs(d) > Math.abs(a)) { [a, c, d, e] = [d, e, a, c]; [p, q] = [q, p]; }
+  const l = d * (1 / a), u = e - l * c, w1 = (q - l * p) / u;
+  return [(p - c * w1) / a, w1];
+}
+const xs = () => (S.same ? Array(N).fill(2.0) : X0);
+function fit(ys = S.ys, same = S.same, impl = S.impl) {
+  const x = same ? Array(N).fill(2.0) : X0;
+  let a00 = 0, a01 = 0, a11 = 0, b0 = 0, b1 = 0;
+  for (let i = 0; i < N; i++) { a00 += 1 * 1; a01 += 1 * x[i]; a11 += x[i] * x[i]; b0 += 1 * ys[i]; b1 += x[i] * ys[i]; }
+  const A = [[a00, a01], [a01, a11]], b = [b0, b1], ybar = npsum(ys) / N;
+  // rank 1 when every size is equal: NumPy cannot solve, scikit-learn's lstsq gives the smallest weights, slope 0
+  const w = !same ? solve2(A, b) : impl === 'sklearn' ? [ybar, 0] : null;
+  const yh = w ? x.map(v => w[0] * 1 + w[1] * v) : null, e = yh ? ys.map((v, i) => v - yh[i]) : null;
+  const sse = e ? npsum(e.map(v => v * v)) : NaN, sst = npsum(ys.map(v => (v - ybar) * (v - ybar)));
+  return { x, ys, A, b, w, yh, e, mse: sse / N, r2: 1 - sse / sst, ybar, det: a00 * a11 - a01 * a01 };
+}
+const compute = () => fit();
+const LAST = 7;
+const kNow = () => (K.live() ? S.step : LAST);
+
+// ---------- the lab picture ----------
+const svg = document.getElementById('viz');
+const f1 = v => v.toFixed(1);
+const pop = (st, i = 0) => (S.fresh === st ? ` class="pop" style="animation-delay:${i * 40}ms"` : '');
+const PL = 58, PR = 430, PT = 24, PB = 340, XL = 0.4, XR = 2.2, YT = 8;
+const PX = v => PL + (v - XL) / (XR - XL) * (PR - PL), PY = v => PB - v / YT * (PB - PT);
+function mat(M, x, y, title, col) {
+  const rows = M.length, cols = M[0].length, cw = 70, ch = 24;
+  let h = `<text class="tk" x="${x}" y="${y - 8}" style="fill:#b0b4ba">${title}</text><path d="M${x - 4} ${y} h-4 v${rows * ch} h4 M${x + cols * cw + 4} ${y} h4 v${rows * ch} h-4" fill="none" stroke="#5a6169"/>`;
+  M.forEach((r, i) => r.forEach((v, j) => { h += `<text x="${x + j * cw + cw / 2}" y="${y + i * ch + 17}" text-anchor="middle" style="font:600 12px var(--mono);fill:${col}">${show(v, 3)}</text>`; }));
+  return h;
+}
+function axes(pl, pr, pt, pb, X, Y) {
+  let h = `<rect x="${pl}" y="${pt}" width="${pr - pl}" height="${pb - pt}" fill="#0d1520" stroke="#26292e"/>`;
+  for (let v = 0.5; v <= 2.0001; v += 0.5) h += `<line x1="${f1(X(v))}" x2="${f1(X(v))}" y1="${pt}" y2="${pb}" stroke="#1a2130"/><text class="tk" x="${f1(X(v))}" y="${pb + 15}" text-anchor="middle">${v.toFixed(1)}</text>`;
+  for (let v = 0; v <= 8; v += 2) h += `<line x1="${pl}" x2="${pr}" y1="${f1(Y(v))}" y2="${f1(Y(v))}" stroke="#1a2130"/><text class="tk" x="${pl - 6}" y="${f1(Y(v) + 4)}" text-anchor="end">${v}</text>`;
+  return h + `<text class="tk" x="${(pl + pr) / 2}" y="${pb + 31}" text-anchor="middle" style="fill:#b0b4ba">size x, 100 m²</text><text class="tk" x="12" y="${(pt + pb) / 2}" text-anchor="middle" style="fill:#b0b4ba" transform="rotate(-90 12 ${(pt + pb) / 2})">price y, 100k</text>`;
+}
+function draw(R) {
+  const H = S.predicting, s = kNow(), F = S.focus, fi = F === null ? null : +F, sk = S.impl === 'sklearn';
+  const g = S.ghost && !H && !K.live() && S.ghost.mse !== R.mse ? S.ghost : null;
+  let h = axes(PL, PR, PT, PB, PX, PY);
+  const line = (w, col, op, wd, extra = '') => `<line x1="${f1(PX(XL))}" y1="${f1(PY(w[0] + w[1] * XL))}" x2="${f1(PX(XR))}" y2="${f1(PY(w[0] + w[1] * XR))}" stroke="${col}" stroke-width="${wd}" opacity="${op}"${extra}/>`;
+  h += `<clipPath id="pc"><rect x="${PL}" y="${PT}" width="${PR - PL}" height="${PB - PT}"/></clipPath><g clip-path="url(#pc)">`;
+  if (g && g.w && s >= 4) h += line(g.w, CW, 0.3, 2, ' stroke-dasharray="5 4"');
+  if (R.w && s >= 4 && !H) h += `<g${pop(4)}>${line(R.w, CA, 1, 3)}</g>`;
+  if (R.w && s >= 6 && !H) R.x.forEach((x, i) => { h += `<line${pop(6, i)} x1="${f1(PX(x))}" x2="${f1(PX(x))}" y1="${f1(PY(R.ys[i]))}" y2="${f1(PY(R.yh[i]))}" stroke="${CR}" stroke-width="${fi === i ? 3 : 2}" opacity="${fi === null || fi === i ? 0.9 : 0.3}"/>`; });
+  if (R.w && s >= 5 && !H) R.x.forEach((x, i) => { h += `<circle${pop(5, i)} cx="${f1(PX(x))}" cy="${f1(PY(R.yh[i]))}" r="3" fill="${CA}"/>`; });
+  R.x.forEach((x, i) => { const me = i === S.k, lit = fi === i; h += `<circle cx="${f1(PX(x))}" cy="${f1(PY(R.ys[i]))}" r="${me || lit ? 7 : 5}" fill="${me ? CW : CB}" stroke="${lit ? CA : '#0d1520'}" stroke-width="2"/>`; });
+  h += '</g>';
+  if (S.same) h += `<text class="tk" x="${PL + 8}" y="${PT + 16}" style="fill:${CR}">every house the same size</text>`;
+  const MX = 474;
+  h += `<text class="lab-t" x="${MX}" y="30">${sk ? 'what fit() solves inside' : 'the normal equation, formula 5'}</text>`;
+  if (s >= 1) h += `<g${pop(1)}><text class="tk" x="${MX}" y="56" style="fill:${CW}">X = [1, x] for each house: 8 × 2</text></g>`;
+  if (s >= 2) h += `<g${pop(2)}>${mat(R.A, MX + 12, 92, 'XᵀX', CB)}</g>`;
+  if (s >= 3) h += `<g${pop(3)}><text x="${MX + 170}" y="124" style="font:600 14px var(--mono);fill:#8b8d98">w =</text>${mat(R.b.map(v => [v]), MX + 222, 92, 'Xᵀy', CG)}</g>`;
+  if (s >= 4) {
+    h += `<g${pop(4)}><text class="tk" x="${MX}" y="182" style="fill:#b0b4ba">${sk ? 'LinearRegression().fit(X, y)' : 'w = np.linalg.solve(XᵀX, Xᵀy)'}</text>`;
+    if (R.w && !H) h += `<text x="${MX}" y="210" style="font:600 15px var(--mono);fill:${CA}">w₀ = ${d4(R.w[0])}</text><text x="${MX + 170}" y="210" style="font:600 15px var(--mono);fill:${CA}">w₁ = ${d4(R.w[1])}</text>`;
+    else if (!R.w) h += `<text x="${MX}" y="210" style="font:600 13px var(--mono);fill:${CR}">det(XᵀX) = 0: no single answer</text>`;
+    else h += `<text x="${MX}" y="210" style="font:600 15px var(--mono);fill:${CA}">w = ?</text>`;
+    if (sk && S.same && R.w) h += `<text class="tk" x="${MX}" y="230" style="fill:${CR}">lstsq picks the smallest weights that fit</text>`;
+    h += '</g>';
+  }
+  if (s >= 7 && R.w && !H) h += `<g${pop(7)}><line class="ax" x1="${MX}" x2="806" y1="252" y2="252"/><text x="${MX}" y="282" style="font:600 13px var(--mono);fill:${CW}">mse = ${d4(R.mse)}</text><text x="${MX + 170}" y="282" style="font:600 13px var(--mono);fill:${CW}">R² = ${d4(R.r2)}</text><text class="tk" x="${MX}" y="306">residuals add up to ${z4(npsum(R.e))}</text></g>`;
+  if (H) h += `<text class="tk" x="${MX}" y="300" style="fill:${CA}">what slope gives the smallest error?</text>`;
+  svg.innerHTML = h;
+  document.getElementById('ro1').textContent = K.hide(4) || !R.w ? '?' : d4(R.w[0]);
+  document.getElementById('ro2').textContent = K.hide(4) || !R.w ? '?' : d4(R.w[1]);
+  document.getElementById('ro3').textContent = K.hide(7) || !R.w ? '?' : d4(R.mse);
+  const gEl = document.getElementById('ro3G'), gt = g && Number.isFinite(g.mse) ? 'was ' + d4(g.mse) : '';
+  gEl.textContent = gt; gEl.classList.remove('ghost-t'); void gEl.offsetWidth; if (gt) gEl.classList.add('ghost-t');
+  for (const b of document.querySelectorAll('#fpick [data-pick]')) b.setAttribute('aria-pressed', String(b.dataset.pick === S.impl));
+  document.getElementById('codetab').textContent = sk ? 'with_sklearn.py' : 'normal_equation.py';
+  renderMath(R); renderTable(R); renderSheet(); renderSquares(); renderBowl(); renderTheory(R);
+  for (const sl of sliders) sl.sync();
+}
+
+function renderMath(R) {
+  const q = (st, v) => (K.hide(st) || !R.w ? '?' : v), tap = i => `<span class="tm tap" data-f="${i}" role="button" tabindex="0">${i + 1}</span>`;
+  document.getElementById('math').innerHTML = `<div class="cap"><span>The math · step ${kNow() + 1} of 8</span><span>XᵀX w = Xᵀy (5)</span></div>` +
+    `<div class="row">houses: ${R.x.map((_, i) => tap(i)).join(' ')} · chosen ${S.k + 1}</div>` +
+    `<div class="row">XᵀX = [[${d2(R.A[0][0])}, ${d2(R.A[0][1])}], [${d2(R.A[1][0])}, ${d2(R.A[1][1])}]] · Xᵀy = [${d2(R.b[0])}, ${d2(R.b[1])}]</div>` +
+    `<div class="row">w₀ = ${q(4, d4(R.w ? R.w[0] : 0))} · mse (3) = ${q(7, d4(R.mse))}</div>` +
+    `<div class="row res">slope w₁ = <span class="tm hl" id="mathz">${q(4, d4(R.w ? R.w[1] : 0))}</span></div>`;
+}
+function sentence(R) {
+  const n = v => `<span class="n">${v}</span>`, F = S.focus;
+  if (S.predicting) return `Your turn: what <mark>slope</mark> does the best line through these eight houses have?`;
+  if (F !== null) { const i = +F; return R.w ? `House ${n(i + 1)}: size ${n(d2(R.x[i]))}, price ${n(d2(R.ys[i]))}, the line says ${n(d2(R.yh[i]))}, a <mark>residual</mark> of ${n(d2(R.e[i]))}.` : `House ${n(i + 1)}: size ${n(d2(R.x[i]))}, price ${n(d2(R.ys[i]))}.`; }
+  if (K.live()) {
+    const st = S.step;
+    const m = [`Eight houses: <mark>size</mark> across, <mark>price</mark> up.`, `The <mark>design matrix</mark> X: a 1 and the size for each house, so ŷ = Xw (formula 1) gives every prediction at once.`, `<mark>XᵀX</mark>: the count ${n(d2(R.A[0][0]))}, the sum of sizes ${n(d2(R.A[0][1]))}, the sum of squared sizes ${n(d2(R.A[1][1]))}.`, `<mark>Xᵀy</mark>: the sum of prices ${n(d2(R.b[0]))} and the sum of size × price ${n(d2(R.b[1]))}.`,
+      R.w ? `<mark>Solve</mark> formula 5: intercept ${n(d4(R.w[0]))}, slope ${n(d4(R.w[1]))}.` : `XᵀX has determinant ${n('0')}: <mark>no single answer</mark>, NumPy refuses to solve.`,
+      R.w ? `<mark>Predictions</mark> ŷ = Xw: the line's value at every house.` : `No line, no predictions.`, R.w ? `<mark>Residuals</mark> y − ŷ (formula 2), in red. Some above, some below.` : `No residuals either.`];
+    if (st <= 6) return m[st];
+  }
+  if (!R.w) return `Every house has the same size, so <mark>XᵀX cannot be inverted</mark> and NumPy refuses. Switch the code to scikit-learn to see its fallback.`;
+  return `The best line is ŷ = ${n(d2(R.w[0]))} + ${n(d2(R.w[1]))}x, with mean squared error ${n(d4(R.mse))} and R² ${n(d3(R.r2))}${S.impl === 'sklearn' ? ', the same line scikit-learn finds' : ''}.`;
+}
+const STEPS = [
+  ['The data', 'Eight houses, size and price.', R => [['n = 8', '']]],
+  ['Design matrix', 'X = [1, x]: a column of 1s for the intercept.', R => [['8 × 2', '']]],
+  ['XᵀX', 'Sums of products of the columns of X.', R => [[`[[${d2(R.A[0][0])}, ${d2(R.A[0][1])}], [${d2(R.A[1][0])}, ${d2(R.A[1][1])}]]`, 'blue']]],
+  ['Xᵀy', 'The columns of X dotted with the prices.', R => [[`[${d2(R.b[0])}, ${d2(R.b[1])}]`, 'pos']]],
+  ['Solve', () => (S.impl === 'sklearn' ? 'LinearRegression().fit solves least squares.' : 'np.linalg.solve(XᵀX, Xᵀy), formula 5.'), R => [[R.w ? `w₁ ${d4(R.w[1])}` : 'singular', 'big']]],
+  ['Predict', 'ŷ = Xw for every house, formula 1.', R => [[R.w ? `ŷ₁ ${d2(R.yh[0])}` : '–', '']]],
+  ['Residuals', 'e = y − ŷ, formula 2.', R => [[R.w ? `sum ${z4(npsum(R.e))}` : '–', '']]],
+  ['Error', 'Mean squared error (3) and R² (7).', R => [[R.w ? `mse ${d4(R.mse)}` : '–', 'big']]],
+];
+
+// ---------- code + terminal: NumPy by hand, or scikit-learn ----------
+const L = s => [T('', s)];
+const K_ = w => T('k', w);
+const fs = s => T('s', s);
+const arr = a => `np.array([${a.map(v => v.toFixed(2)).join(', ')}])`;
+function codeLines() {
+  const xl = [T('', `x = ${arr(xs())}`), T('c', '  # size, 100 m²')], yl = [T('', `y = ${arr(S.ys)}`), T('c', '  # price, 100k')];
+  if (S.impl === 'sklearn') return [
+    [K_('import'), T('', ' numpy '), K_('as'), T('', ' np')],
+    [K_('from'), T('', ' sklearn.linear_model '), K_('import'), T('', ' LinearRegression')],
+    [K_('from'), T('', ' sklearn.metrics '), K_('import'), T('', ' mean_squared_error, r2_score')],
+    [],
+    xl, yl,
+    [],
+    [T('', 'model = LinearRegression().fit(x.reshape(-1, 1), y)'), T('c', '  # formula 5, solved for you')],
+    [T('', 'print(f'), fs('"intercept {model.intercept_:.4f}  slope {model.coef_[0]:.4f}"'), T('', ')')],
+    [T('', 'y_hat = model.predict(x.reshape(-1, 1))'), T('c', '  # formula 1')],
+    [T('', 'print('), fs('"predictions:"'), T('', ', '), fs('" "'), T('', '.join(f'), fs('"{v:.2f}"'), T('', ' '), K_('for'), T('', ' v '), K_('in'), T('', ' y_hat))')],
+    [T('', 'print(f'), fs('"mse {mean_squared_error(y, y_hat):.4f}  r2 {r2_score(y, y_hat):.4f}"'), T('', ')'), T('c', '  # formulas 3 and 7')],
+  ];
+  return [
+    [K_('import'), T('', ' numpy '), K_('as'), T('', ' np')],
+    [],
+    xl, yl,
+    [T('', 'X = np.column_stack([np.ones(len(x)), x])'), T('c', '  # a column of 1s gives the intercept')],
+    [],
+    [T('', 'A, b = X.T @ X, X.T @ y'), T('c', '  # the two sides of formula 5')],
+    [T('', 'print(f'), fs('"XtX = [[{A[0, 0]:.4f}, {A[0, 1]:.4f}], [{A[1, 0]:.4f}, {A[1, 1]:.4f}]]"'), T('', ')')],
+    [T('', 'print(f'), fs('"Xty = [{b[0]:.4f}, {b[1]:.4f}]"'), T('', ')')],
+    [K_('if'), T('', ' np.linalg.matrix_rank(X) < X.shape[1]:'), T('c', '  # two columns carry the same information')],
+    [T('', '    print('), fs('"cannot solve: XtX is singular"'), T('', ')')],
+    [K_('else'), T('', ':')],
+    [T('', '    w = np.linalg.solve(A, b)'), T('c', '  # formula 5, without forming the inverse')],
+    [T('', '    print(f'), fs('"intercept {w[0]:.4f}  slope {w[1]:.4f}"'), T('', ')')],
+    [T('', '    y_hat = X @ w'), T('c', '  # formula 1')],
+    [T('', '    print('), fs('"predictions:"'), T('', ', '), fs('" "'), T('', '.join(f'), fs('"{v:.2f}"'), T('', ' '), K_('for'), T('', ' v '), K_('in'), T('', ' y_hat))')],
+    [T('', '    e = y - y_hat'), T('c', '  # formula 2')],
+    [T('', '    mse = np.mean(e ** 2)'), T('c', '  # formula 3')],
+    [T('', '    r2 = '), T('nu', '1'), T('', ' - np.sum(e ** 2) / np.sum((y - y.mean()) ** 2)'), T('c', '  # formula 7')],
+    [T('', '    print(f'), fs('"mse {mse:.4f}  r2 {r2:.4f}"'), T('', ')')],
+  ];
+}
+const HL = {
+  numpy: { 0: [2, 3], 1: [4], 2: [6, 7], 3: [6, 8], 4: [9, 10, 11, 12, 13], 5: [14, 15], 6: [16], 7: [17, 18, 19] },
+  sklearn: { 0: [4, 5], 1: [7], 2: [7], 3: [7], 4: [7, 8], 5: [9, 10], 6: [11], 7: [11] },
+};
+function output(R) {
+  const res = R.w ? [`intercept ${pf(R.w[0], 4)}  slope ${pf(R.w[1], 4)}`, `predictions: ${R.yh.map(v => pf(v, 2)).join(' ')}`, `mse ${pf(R.mse, 4)}  r2 ${pf(R.r2, 4)}`] : ['cannot solve: XtX is singular'];
+  if (S.impl === 'sklearn') return res;
+  return [`XtX = [[${pf(R.A[0][0], 4)}, ${pf(R.A[0][1], 4)}], [${pf(R.A[1][0], 4)}, ${pf(R.A[1][1], 4)}]]`, `Xty = [${pf(R.b[0], 4)}, ${pf(R.b[1], 4)}]`, ...res];
+}
+const CX = {
+  numpy: [
+    ['import numpy as np', 'NumPy: arrays and the matrix product @.', ''],
+    ['x = np.array([...]); y = np.array([...])', 'The 8 sizes and the 8 prices.', ''],
+    ['X = np.column_stack([np.ones(len(x)), x])', 'The design matrix: a column of 1s beside the sizes, so X @ w adds the intercept.', '1'],
+    ['A, b = X.T @ X, X.T @ y', 'The left and right sides of the normal equation: a 2 × 2 matrix and 2 numbers.', '5'],
+    ['np.linalg.matrix_rank(X) < X.shape[1]', 'Are the columns independent? If not, XᵀX cannot be inverted and formula 5 has no single answer.', '5'],
+    ['w = np.linalg.solve(A, b)', 'Solves A w = b by elimination. Faster and more accurate than np.linalg.inv(A) @ b.', '5'],
+    ['y_hat = X @ w', 'Every prediction at once.', '1'],
+    ['e = y - y_hat', 'Every residual.', '2'],
+    ['mse = np.mean(e ** 2)', 'The mean of the squared residuals: the loss at the best w.', '3'],
+    ['r2 = 1 - np.sum(e ** 2) / np.sum((y - y.mean()) ** 2)', 'The share of the variation in price the line explains.', '7'],
+  ],
+  sklearn: [
+    ['from sklearn.linear_model import LinearRegression', 'The least-squares model class.', ''],
+    ['from sklearn.metrics import mean_squared_error, r2_score', 'The two scores, as functions of the true and predicted values.', '3, 7'],
+    ['x.reshape(-1, 1)', 'scikit-learn wants a 2-D table of features, one row per example: 8 × 1 here.', ''],
+    ['model = LinearRegression().fit(X, y)', 'Centres x and y, solves least squares with an SVD-based routine, and stores the result. No column of 1s needed: fit_intercept=True is the default.', '5'],
+    ['model.intercept_, model.coef_[0]', 'w₀ and w₁. The trailing underscore marks values learned by fit().', '6'],
+    ['model.predict(X)', 'X @ coef_ + intercept_ for every row.', '1'],
+    ['mean_squared_error(y, y_hat)', 'np.mean((y - y_hat) ** 2).', '3'],
+    ['r2_score(y, y_hat)', '1 − SSE / SST. model.score(X, y) computes the same number.', '7'],
+  ],
+};
+function renderCodex() {
+  const esc = GA.esc, row = ([c, w, f]) => `<tr><td><code>${esc(c)}</code></td><td>${w}</td><td class="cf">${f ? `(${f})` : ''}</td></tr>`;
+  document.getElementById('cxNumpy').innerHTML = '<tr><th>line</th><th>what it does</th><th>formula</th></tr>' + CX.numpy.map(row).join('');
+  document.getElementById('cxSklearn').innerHTML = '<tr><th>line</th><th>what it does</th><th>formula</th></tr>' + CX.sklearn.map(row).join('');
+}
+
+function renderTable(R) {
+  const F = S.focus, q = (st, v) => (K.hide(st) || !R.w ? '?' : v);
+  document.getElementById('tbl').innerHTML = `<tr><th>house</th><th>size x</th><th>price y</th><th>ŷ (1)</th><th>e (2)</th></tr>` +
+    R.x.map((x, i) => `<tr data-f="${i}"${F === String(i) ? ' class="focus"' : ''} style="cursor:pointer"><td>${i + 1}${i === S.k ? ' ●' : ''}</td><td>${d2(x)}</td><td>${d2(R.ys[i])}</td><td>${q(5, R.yh ? d2(R.yh[i]) : '')}</td><td>${q(6, R.e ? d3(R.e[i]) : '')}</td></tr>`).join('') +
+    `<tr><td>slope</td><td></td><td></td><td></td><td id="tblz">${q(4, R.w ? d4(R.w[1]) : '')}</td></tr>`;
+}
+
+// ---------- section 1: the formula sheet, live ----------
+function renderSheet() {
+  const R = fit(S.ys, false, 'numpy'), [w0, w1] = R.w, xb = npsum(R.x) / N, set = (id, v) => { document.getElementById(id).innerHTML = `with the lab's data: ${v}`; };
+  const g = [2 / N * ((R.A[0][0] * w0 + R.A[0][1] * w1) - R.b[0]), 2 / N * ((R.A[1][0] * w0 + R.A[1][1] * w1) - R.b[1])];
+  set('fv1', `ŷ for house 1 = ${d2(w0)} + ${d2(w1)} × ${d2(R.x[0])} = ${d3(R.yh[0])}`);
+  set('fv2', `e₁ = ${d2(R.ys[0])} − ${d3(R.yh[0])} = ${d3(R.e[0])}`);
+  set('fv3', `L = ${d4(R.mse)}`);
+  set('fv4', `∇L at the best w = (${z4(g[0])}, ${z4(g[1])})`);
+  set('fv5', `XᵀX = [[${d2(R.A[0][0])}, ${d2(R.A[0][1])}], [${d2(R.A[1][0])}, ${d2(R.A[1][1])}]], Xᵀy = [${d2(R.b[0])}, ${d2(R.b[1])}] → w = (${d4(w0)}, ${d4(w1)})`);
+  set('fv6', `x̄ = ${d3(xb)}, ȳ = ${d3(R.ybar)} → w₁ = ${d4(w1)}, w₀ = ${d4(R.ybar - w1 * xb)}`);
+  set('fv7', `R² = ${d4(R.r2)}`);
+  set('fv8', `Σe = ${z4(npsum(R.e))}, Σxe = ${z4(npsum(R.e.map((v, i) => v * R.x[i])))}`);
+}
+
+// ---------- section 3: least squares, literally ----------
+const sqv = document.getElementById('squares');
+const SQ = { w0: 1.0, w1: 1.5 };
+function renderSquares() {
+  const R = fit(S.ys, false, 'numpy'), w = [SQ.w0, SQ.w1];
+  const L0 = 46, R0 = 390, T0 = 12, B0 = 262, X = v => L0 + (v - XL) / (XR - XL) * (R0 - L0), Y = v => B0 - v / YT * (B0 - T0), u = (B0 - T0) / YT;
+  let h = axes(L0, R0, T0, B0, X, Y).replace('size x, 100 m²', 'size x').replace('price y, 100k', 'price y');
+  const e = R.ys.map((v, i) => v - (w[0] + w[1] * R.x[i])), sse = npsum(e.map(v => v * v)), best = npsum(R.e.map(v => v * v));
+  h += `<clipPath id="sc"><rect x="${L0}" y="${T0}" width="${R0 - L0}" height="${B0 - T0}"/></clipPath><g clip-path="url(#sc)">`;
+  R.x.forEach((x, i) => { const s = Math.abs(e[i]) * u, top = Math.min(Y(R.ys[i]), Y(R.ys[i] - e[i])); h += `<rect x="${f1(X(x))}" y="${f1(top)}" width="${f1(s)}" height="${f1(s)}" fill="${CR}" opacity=".22" stroke="${CR}" stroke-opacity=".7"/>`; });
+  h += `<line x1="${f1(X(XL))}" y1="${f1(Y(w[0] + w[1] * XL))}" x2="${f1(X(XR))}" y2="${f1(Y(w[0] + w[1] * XR))}" stroke="${CA}" stroke-width="2.5"/>`;
+  R.x.forEach((x, i) => { h += `<circle cx="${f1(X(x))}" cy="${f1(Y(R.ys[i]))}" r="4.5" fill="${CB}"/>`; });
+  h += '</g>';
+  sqv.innerHTML = h;
+  const n = v => `<span class="n">${v}</span>`;
+  document.getElementById('sqSentence').innerHTML = `Total area of the squares ${n(d3(sse))}, the smallest possible is ${n(d3(best))}. ${sse - best < 1e-3 ? 'This <mark>is</mark> the least-squares line.' : `The trial line is ${n(show(sse / best, 1))} times <mark>worse</mark>.`}`;
+}
+document.getElementById('sqBest').addEventListener('click', () => { const R = fit(S.ys, false, 'numpy'); SQ.w0 = Math.round(R.w[0] * 10) / 10; SQ.w1 = Math.round(R.w[1] * 10) / 10; renderSquares(); for (const sl of sliders) sl.sync(); document.getElementById('sqSentence').innerHTML += ` <span class="muted" style="font-size:.6em">(the sliders round to 0.1; exact: ${d4(R.w[0])}, ${d4(R.w[1])})</span>`; K.render(); });
+document.getElementById('sqOff').addEventListener('click', () => { SQ.w0 = 1.0; SQ.w1 = 1.5; K.render(); });
+
+// ---------- section 4: derive it ----------
+const bv = document.getElementById('bowl');
+const S2 = { k: 7, tw: 1.0 };
+const DER = [
+  ['Write the loss', '(3)', 'L(w) = (1/n) ‖y − Xw‖² = (1/n)(y − Xw)ᵀ(y − Xw)', 'np.mean((y - X @ w) ** 2)', 'Start from formula 3 and write the squared length as a vector times itself.'],
+  ['Expand the product', '(3)', 'L = (1/n)(yᵀy − 2wᵀXᵀy + wᵀXᵀXw)', '(y @ y - 2 * w @ X.T @ y + w @ X.T @ X @ w) / n', 'Multiply out like (a − b)² = a² − 2ab + b². yᵀXw and wᵀXᵀy are the same single number, so they combine into −2wᵀXᵀy.'],
+  ['Take the gradient', '(4)', '∇L = (1/n)(−2Xᵀy + 2XᵀXw) = (2/n)Xᵀ(Xw − y)', '2 / n * X.T @ (X @ w - y)', 'Two matrix rules: the gradient of wᵀb is b, and of wᵀAw is 2Aw when A is symmetric (XᵀX is). yᵀy has no w, so its gradient is 0.'],
+  ['Set it to zero', '(5)', 'XᵀX w = Xᵀy  ⇒  w = (XᵀX)⁻¹Xᵀy', 'w = np.linalg.solve(X.T @ X, X.T @ y)', 'The lowest point of a bowl is where every slope is flat. Two equations, two unknowns.'],
+  ['Read the first row', '(6)', 'n w₀ + w₁ Σx = Σy  ⇒  w₀ = ȳ − w₁x̄', 'w0 = y.mean() - w1 * x.mean()', 'Divide the first row of formula 5 by n: the line passes through the average point.'],
+  ['Substitute into the second row', '(6)', 'w₁ = Σ(x − x̄)(y − ȳ) / Σ(x − x̄)²', 'np.sum((x - x.mean()) * (y - y.mean())) / np.sum((x - x.mean()) ** 2)', 'Put w₀ = ȳ − w₁x̄ into w₀Σx + w₁Σx² = Σxy and collect terms: covariance over variance.'],
+  ['Check it is the minimum', '(4)', 'curvature ∇²L = (2/n)XᵀX, positive definite when det(XᵀX) > 0', 'np.linalg.det(X.T @ X) > 0', 'The second derivative is the same matrix everywhere. Positive definite means the bowl opens upward, so the flat point is the bottom.'],
+  ['Rewrite as orthogonality', '(8)', 'Xᵀ(y − Xw) = Xᵀe = 0', 'X.T @ (y - X @ w)', 'Formula 5 moved to one side: the residuals are at right angles to every column of X.'],
+];
+function lossAt(R, w) { const e = R.ys.map((v, i) => v - (w[0] + w[1] * R.x[i])); return npsum(e.map(v => v * v)) / N; }
+function gradAt(R, w) { return [2 / N * ((R.A[0][0] * w[0] + R.A[0][1] * w[1]) - R.b[0]), 2 / N * ((R.A[1][0] * w[0] + R.A[1][1] * w[1]) - R.b[1])]; }
+function renderDeriv() {
+  const k = S2.k;
+  document.getElementById('deriv').innerHTML = DER.map(([name, f, eq, code, why], i) => `<li class="${i < k ? 'done' : i === k ? 'on' : 'todo'}"><b>${name} ${f}</b><span class="deq">${eq}</span><code>${GA.esc(code)}</code><span class="muted">${why}</span></li>`).join('');
+}
+function renderBowl() {
+  const R = fit(S.ys, false, 'numpy'), w0 = R.w[0], ws = R.w[1], k = S2.k;
+  const L0 = 50, R0 = 390, T0 = 20, B0 = 240, W0 = 0, W1 = 4, top = Math.max(lossAt(R, [w0, W0]), lossAt(R, [w0, W1])) * 1.05;
+  const X = w => L0 + (w - W0) / (W1 - W0) * (R0 - L0), Y = l => B0 - l / top * (B0 - T0);
+  let h = `<line class="ax" x1="${L0}" x2="${R0}" y1="${B0}" y2="${B0}"/><line class="ax" x1="${L0}" x2="${L0}" y1="${T0}" y2="${B0}"/>`;
+  for (let v = 0; v <= 4; v++) h += `<text class="tk" x="${f1(X(v))}" y="${B0 + 15}" text-anchor="middle">${v}</text>`;
+  h += `<text class="tk" x="${(L0 + R0) / 2}" y="${B0 + 33}" text-anchor="middle" style="fill:#b0b4ba">slope w₁, intercept at its best</text><text class="tk" x="14" y="${(T0 + B0) / 2}" text-anchor="middle" style="fill:#b0b4ba" transform="rotate(-90 14 ${(T0 + B0) / 2})">loss L (3)</text>`;
+  const pts = Array.from({ length: 81 }, (_, i) => W0 + i * (W1 - W0) / 80), tw = S2.tw, lt = lossAt(R, [w0, tw]), gt = gradAt(R, [w0, tw])[1];
+  h += `<path d="${pts.map((w, i) => `${i ? 'L' : 'M'}${f1(X(w))} ${f1(Y(lossAt(R, [w0, w])))}`).join('')}" fill="none" stroke="${CC}" stroke-width="2.4"/><circle cx="${f1(X(tw))}" cy="${f1(Y(lt))}" r="5" fill="${CW}"/>`;
+  if (k >= 2) { const dx = 0.6; h += `<line x1="${f1(X(tw - dx))}" y1="${f1(Y(lt - gt * dx))}" x2="${f1(X(tw + dx))}" y2="${f1(Y(lt + gt * dx))}" stroke="${CB}" stroke-width="2"/><text class="tk" x="${f1(X(tw) + 8)}" y="${f1(Y(lt) - 10)}" style="fill:${CB}">∂L/∂w₁ = ${show(gt, 3)}</text>`; }
+  if (k >= 3) h += `<line x1="${f1(X(ws))}" x2="${f1(X(ws))}" y1="${T0}" y2="${B0}" stroke="${CA}" stroke-dasharray="4 3"/><circle cx="${f1(X(ws))}" cy="${f1(Y(lossAt(R, [w0, ws])))}" r="5" fill="${CA}"/><text class="tk" x="${f1(X(ws) + 6)}" y="${T0 + 12}" style="fill:${CA}">w₁ = ${show(ws, 3)}</text>`;
+  bv.innerHTML = h;
+  const n = v => `<span class="n">${v}</span>`, st = DER[Math.min(k, 7)];
+  document.getElementById('cSentence').innerHTML = `Step ${n(Math.min(k, 7) + 1)}: <mark>${st[0].toLowerCase()}</mark> ${st[1]}. At slope ${n(show(tw, 1))} the gradient is ${n(show(gt, 3))}${Math.abs(tw - ws) < 0.05 ? ', almost exactly 0' : ''}.`;
+  renderDeriv();
+}
+GA.stepper('cPlay', { ms: 12000, steps: 7, frame: t => { S2.k = Math.round(t * 7); renderBowl(); }, end: () => {}, note: () => {
+  const R = fit(S.ys, false, 'numpy'), i = Math.min(S2.k, 7), tw = [R.w[0], S2.tw], g = gradAt(R, tw);
+  const rows = [
+    [['L at the trial slope', lossAt(R, tw), 4, 'mse']],
+    [['L, from the expanded form', (npsum(R.ys.map(v => v * v)) - 2 * (tw[0] * R.b[0] + tw[1] * R.b[1]) + (tw[0] * (R.A[0][0] * tw[0] + R.A[0][1] * tw[1]) + tw[1] * (R.A[1][0] * tw[0] + R.A[1][1] * tw[1]))) / N, 4, 'mse']],
+    [['∂L/∂w₀', g[0], 4], ['∂L/∂w₁', g[1], 4, 'mse']],
+    [['w₀', R.w[0], 4], ['w₁', R.w[1], 4, 'mse']],
+    [['ȳ − w₁x̄', R.ybar - R.w[1] * npsum(R.x) / N, 4, 'mse']],
+    [['cov / var', R.w[1], 4, 'mse']],
+    [['det(XᵀX)', R.det, 4, 'mse']],
+    [['Σe', npsum(R.e), 4], ['Σxe', npsum(R.e.map((v, j) => v * R.x[j])), 4, 'mse']],
+  ][i];
+  return { title: DER[i][0], rows, text: `<b>${DER[i][2]}</b><br><code>${GA.esc(DER[i][3])}</code>` };
+} });
+
+function renderTheory(R) {
+  const set = (id, v) => { document.getElementById(id).textContent = v; }, F = fit(S.ys, false, 'numpy'), e = F.e;
+  set('th-mse', d4(F.mse));
+  set('th-xe', `(${z4(npsum(e))}, ${z4(npsum(e.map((v, j) => v * F.x[j])))})`);
+  set('th-det', show(R.det, 4));
+  const a = F.A[0][0], b = F.A[0][1], c = F.A[1][1], tr = a + c, dt = a * c - b * b, s = Math.sqrt(tr * tr / 4 - dt), cond = (tr / 2 + s) / (tr / 2 - s);
+  set('th-cond', `about ${show(Math.sqrt(cond), 1)} for X here, but ${show(cond, 1)} for XᵀX`);
+}
+
+// ---------- sliders + kit ----------
+const sliders = [];
+const box1 = document.getElementById('sliders'), box2 = document.getElementById('sliders2'), box3 = document.getElementById('sliders3');
+const K = GA.labKit({
+  S, id: '9.1', get file() { return S.impl === 'sklearn' ? 'with_sklearn.py' : 'normal_equation.py'; }, nsteps: 8, compute, draw, sentence, steps: STEPS, stepMs: 1500,
+  summary: R => [[R.w ? `ŷ = ${d2(R.w[0])} + ${d2(R.w[1])}x` : 'XᵀX is singular', 'big']],
+  codeLines, codeHL: new Proxy({}, { get: (_, k) => HL[S.impl][k] }),
+  focusHL: () => (S.impl === 'sklearn' ? [9, 10] : [14, 16]),
+  output, get shown() { return S.impl === 'sklearn' ? [0, 0, 0, 0, 1, 2, 2, 99] : [0, 0, 1, 2, 3, 4, 4, 99]; },
+  reset: () => { Object.assign(S, START, { ys: [...Y0] }); S2.k = 7; S2.tw = 1.0; SQ.w0 = 1.0; SQ.w1 = 1.5; },
+  atStart: () => KEYS.every(k => S[k] === START[k]) && S.ys.every((v, i) => v === Y0[i]) && S2.tw === 1.0 && SQ.w0 === 1.0 && SQ.w1 === 1.5,
+  ghost: () => { const R = compute(); return { mse: R.mse, w: R.w }; },
+  snap: () => ({ k: S.k, impl: S.impl, same: S.same, ys: [...S.ys] }), restore: s => { Object.assign(S, s, { ys: [...s.ys] }); },
+  score: () => { const R = compute(); return [R.w ? R.w[1] : 0, 2, 'slope', 'The line passes through the average house; the slope is cov(x, y) / var(x), formula 6.']; },
+  tol: [0.01, 0.05, 0.2], focusKey: f => f,
+  compare(out) {
+    const m = out.match(/slope (\S+)/), v = m ? m[1] : '?', bad = [];
+    for (const [k, id] of Object.entries({ formula: 'mathz', table: 'tblz', 'read-out': 'ro2' })) { const t = document.getElementById(id).textContent.replace('−', '-'); if (t !== '?' && t !== v) bad.push(`${k} shows ${t}, Python says ${v}`); }
+    return bad;
+  },
+});
+sliders.push(GA.slider({ box: box1, id: 's-y', label: 'price of the chosen house', min: 0, max: 8, step: 0.1, get: () => S.ys[S.k], set: v => { S.ys[S.k] = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: box1, id: 's-k', label: 'chosen house', min: 0, max: 7, step: 1, get: () => S.k, set: v => { S.k = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: box2, id: 's-tw', label: 'trial slope w₁', min: 0, max: 4, step: 0.1, get: () => S2.tw, set: v => { S2.tw = v; K.render(); } }));
+sliders.push(GA.slider({ box: box2, id: 's-y-2', label: 'price of the chosen house', min: 0, max: 8, step: 0.1, get: () => S.ys[S.k], set: v => { S.ys[S.k] = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: box3, id: 's-w0', label: 'trial intercept w₀', min: -2, max: 4, step: 0.1, get: () => SQ.w0, set: v => { SQ.w0 = v; K.render(); } }));
+sliders.push(GA.slider({ box: box3, id: 's-w1', label: 'trial slope w₁', min: 0, max: 4, step: 0.1, get: () => SQ.w1, set: v => { SQ.w1 = v; K.render(); } }));
+const fpick = document.getElementById('fpick');
+fpick.innerHTML = [['numpy', 'NumPy'], ['sklearn', 'scikit-learn']].map(([k, t]) => `<button class="chip-b" data-pick="${k}" aria-pressed="false">${t}</button>`).join('');
+fpick.addEventListener('click', e => { const b = e.target.closest('[data-pick]'); if (!b || b.dataset.pick === S.impl) return; S.impl = b.dataset.pick; K.changed(); });
+K.nudge(() => {
+  const R = compute(), ys2 = [...S.ys]; ys2[S.k] += 0.1;
+  if (!R.w || S.same) return `<p>With every house the same size there is no slope to nudge: the <b>derivative</b> does not exist here.</p>`;
+  const R2 = fit(ys2), ratio = (R2.w[1] - R.w[1]) / 0.1, xb = npsum(R.x) / N, sxx = npsum(R.x.map(v => (v - xb) * (v - xb)));
+  return `<div class="nrow"><span>slope now</span><b>${d4(R.w[1])}</b></div>
+    <div class="nrow"><span>with house ${S.k + 1}'s price + 0.1</span><b>${d4(R2.w[1])}</b></div>
+    <div class="nrow hl"><span>change ÷ 0.1</span><b>${show(ratio, 4)}</b></div>
+    <p>The <b>derivative</b> of the slope with respect to one price. Formula 6 is linear in y, so this is exact for any nudge: (xₖ − x̄) / Σ(x − x̄)² = ${show((R.x[S.k] - xb) / sxx, 4)}. Houses far from the average size, ${show(xb, 2)}, pull hardest: that is leverage.</p>`;
+});
+K.breakIt('brkOutlier', () => { S.same = false; S.k = 0; S.ys[0] = 8; }, (A, B) =>
+  `<b>Outlier.</b> House 1, the smallest, now costs 8. The slope goes from ${A.w ? d4(A.w[1]) : '–'} to ${d4(B.w[1])} and the error jumps to ${d4(B.mse)}: squaring makes one big miss dominate.`);
+K.breakIt('brkSame', () => { S.same = true; }, (A, B) =>
+  `<b>Same size.</b> Every house is 2.0, so the two columns of X are copies of each other and det(XᵀX) = ${show(B.det, 4)}. ${S.impl === 'sklearn' ? `scikit-learn returns slope ${d4(B.w[1])} and intercept ${d4(B.w[0])}, the average price: the smallest weights that fit as well as any other.` : 'NumPy has no single answer to give. Switch the code to scikit-learn to see its fallback.'}`);
+K.breakIt('brkLine', () => { S.same = false; S.ys = X0.map(x => +(1 + 2 * x).toFixed(2)); }, (A, B) =>
+  `<b>Perfect line.</b> Every price is exactly 1 + 2 × size, so the fit recovers intercept ${d4(B.w[0])} and slope ${d4(B.w[1])}, every residual is 0 and R² = ${d4(B.r2)}. On real data a perfect fit usually means a leak.`);
+renderCodex();
+K.start();
+</script>
+</body>
+</html>
