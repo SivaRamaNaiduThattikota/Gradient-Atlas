@@ -229,14 +229,110 @@ const GA = (() => {
     spot.replaceWith(right);
     right.append(textSize(), wrap);
     const btn = wrap.querySelector('.lm-btn'), panel = wrap.querySelector('.lm-panel');
-    const set = open => { panel.hidden = !open; btn.setAttribute('aria-expanded', String(open)); if (open) panel.querySelector('.here')?.scrollIntoView({ block: 'center' }); };
+    const set = open => { pop(panel, btn, open); if (open) panel.querySelector('.here')?.scrollIntoView({ block: 'center' }); };
     btn.addEventListener('click', e => { e.stopPropagation(); set(panel.hidden); });
     document.addEventListener('click', e => { if (!wrap.contains(e.target)) set(false); });
     document.addEventListener('keydown', e => { if (e.key === 'Escape') set(false); });
     toTop();
     drawer(id, root);
     if (id) contents(right);
-    reveal();
+    reveal(); springDetails(); topBar(); transitions();
+  }
+
+  // ---------- motion: the same springs as iOS. Popovers open with a slow, soft bounce and close fast ----------
+  const still = matchMedia('(prefers-reduced-motion: reduce)');
+  const BOUNCE = 'linear(0,.04,.143,.285,.445,.606,.756,.886,.991,1.069,1.122,1.152,1.163,1.158,1.143,1.12,1.095,1.068,1.043,1.022,1.004,.99,.981,.976,.974,.974,.976,.98,.984,.988,.992,.996,.999,1.001,1.003,1.004,1.004,1.003,1.002,1.001,1)';
+  const SETTLE = 'linear(0,.048,.166,.32,.483,.637,.772,.882,.965,1.023,1.06,1.078,1.084,1.079,1.07,1.057,1.043,1.03,1.019,1.01,1.003,.998,.995,.993,.993,.993,.994,.995,.996,.997,.998,.999,1)';
+  const moves = el => !still.matches && el && el.animate;
+  function popIn(el, origin = 'top right') {
+    if (!moves(el)) return;
+    el.style.transformOrigin = origin;
+    el.animate([{ opacity: 0, transform: 'scale(.82)' }, { opacity: 1, offset: .3 }, { opacity: 1, transform: 'scale(1)' }], { duration: 760, easing: BOUNCE });
+    [...el.children].slice(0, 14).forEach((c, i) => c.animate([{ opacity: 0, transform: 'translateY(10px)' }, { opacity: 1, transform: 'none' }], { duration: 560, delay: 30 + i * 28, easing: SETTLE, fill: 'backwards' }));
+  }
+  function popOut(el) {
+    if (!moves(el)) { el.hidden = true; return; }
+    el.getAnimations().forEach(a => a.cancel());
+    el.animate([{ opacity: 1, transform: 'scale(1)' }, { opacity: 0, transform: 'scale(.92)' }], { duration: 170, easing: 'ease-in' }).onfinish = () => { el.hidden = true; };
+  }
+  // open or close a popover panel from its button
+  function pop(panel, btn, open) {
+    btn.setAttribute('aria-expanded', String(open));
+    if (open) { panel.getAnimations().forEach(a => a.cancel()); panel.hidden = false; popIn(panel); }
+    else if (!panel.hidden && !panel.dataset.closing) { panel.dataset.closing = '1'; popOut(panel); setTimeout(() => { delete panel.dataset.closing; }, 200); }
+  }
+  // <details> open with a springy height, and their content settles in with a little blur
+  function springDetails() {
+    for (const d of document.querySelectorAll('.wrap > details, details.th, .prob details')) {
+      const sum = d.querySelector('summary');
+      if (!sum || d.dataset.spring) continue;
+      d.dataset.spring = '1';
+      sum.addEventListener('click', e => {
+        if (!moves(d)) return;
+        e.preventDefault();
+        const opening = !d.open || d.dataset.closing, from = d.offsetHeight, kids = [...d.children].filter(c => c !== sum);
+        d.anim?.cancel(); delete d.dataset.closing; d.style.overflow = 'hidden';
+        if (opening) {
+          kids.forEach(c => c.getAnimations().forEach(a => a.cancel()));
+          d.open = true;
+          d.anim = d.animate({ height: [from + 'px', d.offsetHeight + 'px'] }, { duration: 900, easing: BOUNCE });
+          kids.forEach(c => c.animate([{ opacity: 0, transform: 'translateY(-10px) scale(.97)', filter: 'blur(3px)' }, { opacity: 1, transform: 'none', filter: 'blur(0)' }], { duration: 620, easing: SETTLE }));
+        } else {
+          d.open = false; const to = d.offsetHeight; d.open = true; d.dataset.closing = '1';
+          d.anim = d.animate({ height: [from + 'px', to + 'px'] }, { duration: 560, easing: SETTLE });
+          kids.forEach(c => c.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 220, fill: 'forwards' }));
+        }
+        d.anim.onfinish = () => {
+          if (d.dataset.closing) { d.open = false; delete d.dataset.closing; kids.forEach(c => c.getAnimations().forEach(a => a.cancel())); }
+          d.style.overflow = ''; d.anim = null;
+        };
+      });
+    }
+  }
+  // the top bar: frosted once you scroll, with a thin reading-progress line. Section headings rise word by word
+  function topBar() {
+    const top = document.querySelector('.top');
+    if (!top || top.querySelector('.readbar')) return;
+    const bar = document.createElement('i'); bar.className = 'readbar'; top.appendChild(bar);
+    let ticking = false;
+    const tick = () => {
+      const y = scrollY, h = document.documentElement.scrollHeight - innerHeight;
+      top.classList.toggle('scrolled', y > 8);
+      bar.style.transform = `scaleX(${h > 0 ? Math.min(1, y / h) : 0})`;
+      ticking = false;
+    };
+    addEventListener('scroll', () => { if (!ticking) { ticking = true; requestAnimationFrame(tick); } }, { passive: true });
+    tick();
+    for (const h of document.querySelectorAll('.wrap > h2')) {
+      let k = 0;
+      const walk = node => [...node.childNodes].forEach(n => {
+        if (n.nodeType === 3) {
+          const frag = document.createDocumentFragment();
+          n.data.split(/(\s+)/).forEach(part => {
+            if (!part) return;
+            if (/^\s+$/.test(part)) { frag.append(part); return; }
+            const s = document.createElement('span'); s.className = 'w'; s.style.setProperty('--i', k++); s.textContent = part; frag.append(s);
+          });
+          n.replaceWith(frag);
+        } else if (n.nodeType === 1 && !n.classList.contains('w')) walk(n);
+      });
+      walk(h);
+    }
+  }
+  // page transitions: like an iOS navigation stack. Going on in the course pushes in from the right, going back pops
+  function transitions() {
+    const order = ['index.html', ...ROADMAP.flatMap(p => p.lessons).filter(l => l[3]).map(l => l[3]), 'formulas.html', 'quiz.html'];
+    const rank = url => { const f = decodeURIComponent(new URL(url, location.href).pathname); if (/\/$/.test(f)) return 0; const i = order.findIndex(o => f.endsWith('/' + o)); return i < 0 ? 0 : i; };
+    document.addEventListener('click', e => {
+      const a = e.target.closest('a[href]');
+      if (!a || e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || a.target) return;
+      const url = new URL(a.href, location.href);
+      if (url.origin !== location.origin || url.pathname === location.pathname) return;
+      sessionStorage.setItem('ga-dir', rank(url.href) < rank(location.href) ? 'back' : 'forward');
+    });
+    const dir = () => sessionStorage.getItem('ga-dir');
+    addEventListener('pageswap', e => { if (e.viewTransition && dir()) e.viewTransition.types.add(dir()); });
+    addEventListener('pagereveal', e => { if (e.viewTransition && dir()) e.viewTransition.types.add(dir()); sessionStorage.removeItem('ga-dir'); });
   }
 
   // ---------- progress: which lessons you marked done, kept in this browser ----------
@@ -314,6 +410,11 @@ const GA = (() => {
     dr.querySelector('.dr-x').addEventListener('click', () => open(false));
     dr.querySelector('.dr-back').addEventListener('click', () => open(false));
     input.addEventListener('input', () => draw(input.value));
+    const sheet = dr.querySelector('.dr-in');
+    let x0 = null, dx = 0;
+    sheet.addEventListener('touchstart', e => { if (!dock) { x0 = e.touches[0].clientX; dx = 0; } }, { passive: true });
+    sheet.addEventListener('touchmove', e => { if (x0 === null) return; dx = Math.min(0, e.touches[0].clientX - x0); sheet.style.transition = 'none'; sheet.style.transform = `translateX(${dx}px)`; }, { passive: true });
+    sheet.addEventListener('touchend', () => { if (x0 === null) return; sheet.style.transition = ''; sheet.style.transform = ''; if (dx < -80) open(false); x0 = null; });
     input.addEventListener('keydown', e => { if (e.key === 'Enter') { const a = list.querySelector('a.dr-l'); if (a) a.click(); } });
     document.addEventListener('keydown', e => {
       const typing = /input|textarea|select/i.test(document.activeElement?.tagName || '');
@@ -340,7 +441,7 @@ const GA = (() => {
       ${id ? '<button class="done-btn" aria-pressed="false"></button>' : ''}</div>`;
     right.prepend(box);
     const btn = box.querySelector('.toc-btn'), panel = box.querySelector('.toc-panel');
-    const set = open => { panel.hidden = !open; btn.setAttribute('aria-expanded', String(open)); };
+    const set = open => pop(panel, btn, open);
     btn.addEventListener('click', e => { e.stopPropagation(); set(panel.hidden); });
     panel.addEventListener('click', e => { if (e.target.closest('a')) set(false); });
     document.addEventListener('click', e => { if (!box.contains(e.target)) set(false); });
@@ -357,7 +458,8 @@ const GA = (() => {
   // ---------- soft reveals as sections scroll into view ----------
   function reveal() {
     if (!('IntersectionObserver' in window) || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    const els = [...document.querySelectorAll('.wrap > h2, .walk li, .prob, details.th, .sym, .bridge pre, .lessons li, .qz, .fx-row, .std')];
+    const heads = CSS.supports('animation-timeline: view()') ? '' : '.wrap > h2, ';
+    const els = [...document.querySelectorAll(heads + '.walk li, .prob, details.th, .sym, .bridge pre, .lessons li, .qz, .fx-row, .std')];
     const io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); } }), { rootMargin: '0px 0px -6% 0px' });
     els.forEach((el, i) => { el.classList.add('rv'); el.style.setProperty('--rv-d', `${(i % 4) * 60}ms`); io.observe(el); });
   }
@@ -375,7 +477,7 @@ const GA = (() => {
       SIZES.map(([n, v]) => `<button class="ts-opt" role="radio" data-size="${v}" aria-checked="false">${n}<span style="font-size:${Math.round(15 * v)}px">Aa</span></button>`).join('') + '</div>';
     const btn = box.querySelector('.ts-btn'), panel = box.querySelector('.ts-panel');
     const mark = () => { for (const o of panel.querySelectorAll('.ts-opt')) o.setAttribute('aria-checked', String(+o.dataset.size === savedSize())); };
-    const set = open => { panel.hidden = !open; btn.setAttribute('aria-expanded', String(open)); };
+    const set = open => pop(panel, btn, open);
     btn.addEventListener('click', e => { e.stopPropagation(); mark(); set(panel.hidden); });
     panel.addEventListener('click', e => {
       const o = e.target.closest('.ts-opt'); if (!o) return;

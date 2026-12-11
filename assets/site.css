@@ -658,19 +658,65 @@ body.dock .dr-btn { display: none; }
 .ldone .muted { font-size: calc(13px * var(--ts)); }
 .wrap > h2 { scroll-margin-top: 16px; }
 
-/* ---------- motion: menus and notes open with a soft spring, sections drift in ---------- */
-@keyframes ga-pop { 0% { opacity: 0; transform: translateY(-8px) scale(.96); } 55% { opacity: 1; transform: translateY(2px) scale(1.012); } 100% { opacity: 1; transform: none; } }
-@keyframes ga-unfold { 0% { opacity: 0; transform: translateY(-6px); } 60% { opacity: 1; transform: translateY(1.5px); } 100% { transform: none; } }
-.lm-panel:not([hidden]), .ts-panel:not([hidden]), .toc-panel:not([hidden]) { animation: ga-pop .46s cubic-bezier(.32, 1.28, .5, 1) both; transform-origin: top right; }
-.i-note:not([hidden]) { animation: ga-unfold .42s cubic-bezier(.32, 1.28, .5, 1) both; }
-details[open] > .ans, details[open] > .thb { animation: ga-unfold .42s cubic-bezier(.32, 1.28, .5, 1) both; }
-.rv { opacity: 0; transform: translateY(16px); transition: opacity .55s ease var(--rv-d, 0ms), transform .75s cubic-bezier(.32, 1.28, .5, 1) var(--rv-d, 0ms); }
-.rv.in { opacity: 1; transform: none; }
-button, .chip-b, a.lcard { transition: transform .25s cubic-bezier(.32, 1.6, .5, 1), border-color .15s, background .15s, color .15s; }
-button:active:not(:disabled) { transform: scale(.96); }
+/* ---------- motion, after iOS: springs, a frosted bar, push and pop between pages ---------- */
+:root {
+  --spring: linear(0,.04,.143,.285,.445,.606,.756,.886,.991,1.069,1.122,1.152,1.163,1.158,1.143,1.12,1.095,1.068,1.043,1.022,1.004,.99,.981,.976,.974,.974,.976,.98,.984,.988,.992,.996,.999,1.001,1.003,1.004,1.004,1.003,1.002,1.001,1);
+  --settle: linear(0,.048,.166,.32,.483,.637,.772,.882,.965,1.023,1.06,1.078,1.084,1.079,1.07,1.057,1.043,1.03,1.019,1.01,1.003,.998,.995,.993,.993,.993,.994,.995,.996,.997,.998,.999,1);
+  --ios: cubic-bezier(.32, .72, 0, 1);
+}
+html { scroll-behavior: smooth; }
+/* the top bar sticks, and turns to frosted glass once the page scrolls under it */
+.top { position: sticky; top: 0; z-index: 70; margin: 0 calc(-1 * clamp(16px, 3vw, 56px)); padding: 12px clamp(16px, 3vw, 56px);
+  background: transparent; border-bottom-color: transparent; transition: background .35s var(--ios), border-color .35s var(--ios), backdrop-filter .35s var(--ios); }
+.top.scrolled { background: color-mix(in srgb, var(--navy-1) 72%, transparent); border-bottom-color: #ffffff14;
+  -webkit-backdrop-filter: saturate(180%) blur(22px); backdrop-filter: saturate(180%) blur(22px); }
+.top .readbar { position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; background: var(--amber-9); transform: scaleX(0); transform-origin: left; opacity: 0; transition: opacity .3s; pointer-events: none; }
+.top.scrolled .readbar { opacity: 1; }
+.wrap > h2, .lab, .slope { scroll-margin-top: 76px; }
+.i-note:not([hidden]) { animation: ga-unfold .62s var(--settle) both; }
+@keyframes ga-unfold { 0% { opacity: 0; transform: translateY(-8px) scale(.98); filter: blur(3px); } 100% { opacity: 1; transform: none; filter: blur(0); } }
+.dr-in { transition: transform .7s var(--settle); }
+.dr-prog .bar i, .stat .ring { transition-timing-function: var(--settle); }
+.rv { opacity: 0; transform: translateY(18px) scale(.985); filter: blur(4px); transition: opacity .6s var(--ios) var(--rv-d, 0ms), transform .9s var(--settle) var(--rv-d, 0ms), filter .6s var(--ios) var(--rv-d, 0ms); }
+.rv.in { opacity: 1; transform: none; filter: none; }
+button, .chip-b, a.lcard, a.stat, .dr-l, .lessons li { transition: transform .45s var(--spring), border-color .15s, background .15s, color .15s; }
+button:active:not(:disabled), .chip-b:active, a.lcard:active, a.stat:active { transform: scale(.95); transition-duration: .08s; }
+a.lcard:hover, a.stat:hover { transform: translateY(-2px); }
+
+/* page transitions: forward pushes the new page in from the right, back slides it in from the left */
+@view-transition { navigation: auto; }
+.wrap { view-transition-name: page; }
+::view-transition-group(page) { animation-duration: .5s; animation-timing-function: var(--ios); }
+::view-transition-old(page) { animation: ga-fade-out .22s ease-in both; }
+::view-transition-new(page) { animation: ga-fade-in .45s var(--ios) both; }
+html:active-view-transition-type(forward)::view-transition-old(page) { animation: ga-out-left .32s var(--ios) both; }
+html:active-view-transition-type(forward)::view-transition-new(page) { animation: ga-in-right .55s var(--ios) both; }
+html:active-view-transition-type(back)::view-transition-old(page) { animation: ga-out-right .32s var(--ios) both; }
+html:active-view-transition-type(back)::view-transition-new(page) { animation: ga-in-left .55s var(--ios) both; }
+@keyframes ga-in-right { from { transform: translateX(30%); opacity: 0; } 40% { opacity: 1; } to { transform: none; opacity: 1; } }
+@keyframes ga-in-left { from { transform: translateX(-30%); opacity: 0; } 40% { opacity: 1; } to { transform: none; opacity: 1; } }
+@keyframes ga-out-left { to { transform: translateX(-12%); opacity: 0; } }
+@keyframes ga-out-right { to { transform: translateX(12%); opacity: 0; } }
+@keyframes ga-fade-in { from { opacity: 0; } }
+@keyframes ga-fade-out { to { opacity: 0; } }
+
+/* scroll-driven: the hero drifts away as you scroll, headings rise one word after another */
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .hero > h1, .hero > .lede, .hero > .kicker { animation: ga-drift linear both; animation-timeline: scroll(root); animation-range: 0 480px; }
+    .hero > h1 { animation-name: ga-drift-title; }
+    @keyframes ga-drift { to { translate: 0 40px; opacity: .3; } }
+    @keyframes ga-drift-title { to { translate: 0 64px; opacity: .15; } }
+    .wrap > h2 .w { display: inline-block; animation: ga-word linear both; animation-timeline: view();
+      animation-range: entry calc(4% + var(--i, 0) * 7%) entry calc(62% + var(--i, 0) * 7%); }
+    @keyframes ga-word { from { opacity: 0; translate: 0 .55em; filter: blur(5px); } to { opacity: 1; translate: 0 0; filter: blur(0); } }
+  }
+}
 @media (prefers-reduced-motion: reduce) {
-  .rv { opacity: 1; transform: none; transition: none; }
-  .lm-panel, .ts-panel, .toc-panel, .i-note, details > .ans, details > .thb { animation: none !important; }
-  .dr-in, .dr-back { transition: none; }
+  html { scroll-behavior: auto; }
+  .rv { opacity: 1; transform: none; filter: none; transition: none; }
+  .i-note, details > .ans, details > .thb { animation: none !important; }
+  .dr-in, .dr-back, .top { transition: none; }
+  ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
 }
 @media (max-width: 600px) { .top { gap: 8px; } .dr-search kbd { display: none; } }
