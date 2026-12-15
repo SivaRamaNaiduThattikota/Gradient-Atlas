@@ -1,0 +1,449 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>12.4 DBSCAN · Gradient Atlas</title>
+<meta name="description" content="DBSCAN: eps-neighbourhoods, core, border and noise points, density-reachability, growing clusters, the k-distance plot for choosing eps, in NumPy and scikit-learn.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+<script src="../assets/boot.js"></script>
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <a class="brand" href="../index.html">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 5 Q13 34 24 5" fill="none" stroke="#ffc53d" stroke-width="2.2" stroke-linecap="round"/><circle cx="13" cy="15.6" r="3.4" fill="#edeef0"/></svg>
+    Gradient <em>Atlas</em>
+  </a>
+  <a class="crumb" href="../index.html#map">All lessons ›</a>
+</header>
+
+<section class="hero">
+  <div class="kicker">Part 12 · Learning without labels</div>
+  <h1><em>DBSCAN</em></h1>
+  <p class="lede">The clusterings so far all assumed blobs around centres. Real groups are often other shapes: two interlocking crescents, a ring, a winding road of points. DBSCAN drops centres altogether. A cluster is a region where points are packed densely, grown outward from points that have many close neighbours; anything in a sparse region is called noise and left out. Two numbers set it: a radius ε and a count. This lesson builds the definitions one at a time and runs them in NumPy and with scikit-learn's DBSCAN.</p>
+  <div class="meta">
+    <div><b>Time</b><span>35 min</span></div>
+    <div><b>Level</b><span>After 12.1 and 10.1</span></div>
+    <div class="wide"><b>You will be able to</b><span>compute ε-neighbourhoods, label core, border and noise points, grow clusters by density-reachability, read a k-distance plot to choose ε, and say when DBSCAN beats k-means and when it fails</span></div>
+  </div>
+</section>
+
+<h2>1 · The <em>formulas</em></h2>
+<p class="muted">Every definition of DBSCAN, numbered. ε (eps) is the neighbourhood radius, m (min_samples) the number of points a neighbourhood needs, including the point itself, to make its centre a core point. The last line of each card is its value for the lab's current settings, live.</p>
+<div class="fsheet" id="fsheet">
+  <div class="fcard"><div class="fn">1</div><div><h3>The ε-neighbourhood</h3><p class="feq">N_ε(x) = { y : ‖x − y‖ ≤ ε }</p><p class="fw">Every point within distance ε of x, x itself included. In 2-D, the points inside a circle of radius ε.</p><div class="fcode"><span>NumPy</span><code>np.flatnonzero(D[i] &lt;= eps)</code><span>scikit-learn</span><code>eps=eps</code></div><p class="fv" id="fv1"></p></div></div>
+  <div class="fcard"><div class="fn">2</div><div><h3>Core points</h3><p class="feq">x is core ⇔ |N_ε(x)| ≥ m</p><p class="fw">A point in a dense spot: at least m points, counting itself, within ε. Only core points can grow a cluster.</p><div class="fcode"><span>NumPy</span><code>core = np.array([len(nb) &gt;= m for nb in nbrs])</code><span>scikit-learn</span><code>model.core_sample_indices_</code></div><p class="fv" id="fv2"></p></div></div>
+  <div class="fcard"><div class="fn">3</div><div><h3>Directly reachable</h3><p class="feq">q is directly reachable from p ⇔ p is core and q ∈ N_ε(p)</p><p class="fw">One step of growth: a core point reaches everything in its circle. Not symmetric: a core reaches a non-core neighbour, but not back.</p><div class="fcode"><span>NumPy</span><code>for q in nbrs[p]: ...</code><span>scikit-learn</span><code>inside fit()</code></div><p class="fv" id="fv3"></p></div></div>
+  <div class="fcard"><div class="fn">4</div><div><h3>Density-reachable</h3><p class="feq">q is reachable from p ⇔ a chain p = p₀, p₁, …, pₖ = q, each directly reachable from the one before</p><p class="fw">Hop from core to core, each within ε of the last. Chains can bend, which is how a cluster follows any shape.</p><div class="fcode"><span>NumPy</span><code>stack.append(q)</code><span>scikit-learn</span><code>inside fit()</code></div><p class="fv" id="fv4"></p></div></div>
+  <div class="fcard"><div class="fn">5</div><div><h3>A cluster</h3><p class="feq">C = all points density-reachable from one core point</p><p class="fw">Start at any unlabelled core and collect everything reachable. Any core in C would give the same C, so the clusters do not depend on where you start.</p><div class="fcode"><span>NumPy</span><code>labels[q] = c</code><span>scikit-learn</span><code>model.labels_</code></div><p class="fv" id="fv5"></p></div></div>
+  <div class="fcard"><div class="fn">6</div><div><h3>Border points</h3><p class="feq">not core, but in N_ε of some core point</p><p class="fw">The edge of a cluster: reachable, but too sparse to reach further. A border point near two clusters goes to whichever is grown first.</p><div class="fcode"><span>NumPy</span><code>(labels &gt;= 0) &amp; ~core</code><span>scikit-learn</span><code>labels_ ≥ 0, not in core_sample_indices_</code></div><p class="fv" id="fv6"></p></div></div>
+  <div class="fcard"><div class="fn">7</div><div><h3>Noise</h3><p class="feq">not reachable from any core point: label −1</p><p class="fw">Points in sparse regions belong to no cluster. Nothing forces every point into a group, unlike k-means.</p><div class="fcode"><span>NumPy</span><code>labels == -1</code><span>scikit-learn</span><code>model.labels_ == -1</code></div><p class="fv" id="fv7"></p></div></div>
+  <div class="fcard"><div class="fn">8</div><div><h3>Choosing ε: the k-distance plot</h3><p class="feq">dₖ(x) = distance to the k-th nearest other point, k = m − 1; sort and look for the knee</p><p class="fw">Points inside clusters have small dₖ, noise has large. Sorted, the curve bends up sharply; ε a little below the bend keeps the clusters and drops the noise.</p><div class="fcode"><span>NumPy</span><code>np.sort(np.sort(D, axis=1)[:, m - 1])</code><span>scikit-learn</span><code>NearestNeighbors(n_neighbors=m).fit(X).kneighbors()</code></div><p class="fv" id="fv8"></p></div></div>
+  <div class="fcard"><div class="fn">9</div><div><h3>The cost</h3><p class="feq">O(n²) with a full table; about O(n log n) with a spatial index</p><p class="fw">Each point needs one neighbourhood query. A k-d tree or ball tree answers it without checking every point, in low dimensions.</p><div class="fcode"><span>NumPy</span><code>the full table D</code><span>scikit-learn</span><code>algorithm="auto"  # kd_tree, ball_tree or brute</code></div><p class="fv" id="fv9"></p></div></div>
+</div>
+
+<h2>2 · Where it is <em>used</em></h2>
+<div class="uses">
+  <div class="card"><h3>Used for</h3><ul class="tight">
+    <li><b>Clusters of any shape</b>: curved, elongated or nested groups that centre-based methods cut wrongly.</li>
+    <li><b>Spatial data</b>: hot spots of GPS points, crimes or sensor readings; ε has a physical meaning, such as 200 metres.</li>
+    <li><b>Outlier detection</b>: the noise label marks points that fit no dense region.</li>
+    <li><b>Unknown k</b>: the number of clusters comes out of the data. HDBSCAN extends it to varying densities.</li>
+  </ul></div>
+  <div class="card"><h3>Not for</h3><ul class="tight">
+    <li><b>Clusters of very different densities</b>: one ε cannot suit a tight group and a loose one at once.</li>
+    <li><b>High dimensions</b>, where all distances look alike and neighbourhoods are nearly empty or nearly full.</li>
+    <li><b>Unscaled features</b>: ε is one radius in every direction, so features must share a scale.</li>
+    <li><b>Assigning new points</b>: there is no predict(); new points need a nearest-core rule.</li>
+  </ul></div>
+</div>
+
+<h2>3 · The theory, <em>visually</em></h2>
+<p>DBSCAN against k-means on two interlocking crescents. Left: k-means with k = 2, which has to draw a straight border (12.1, formula 8) and so hands the tip of each crescent to the other one. Right: DBSCAN with the chosen ε and min_samples = 4, which follows each crescent around its curve and leaves the four stray points as noise (crosses). Move ε: too small and the crescents break into pieces; too large and the gap between them is bridged and everything becomes one cluster.</p>
+<div class="card slope">
+  <p class="sentence" id="kmSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="kmv" viewBox="0 0 400 300" role="img" aria-label="k-means and DBSCAN on the same two crescents"></svg>
+  <div class="sliders two" id="sliders3"></div>
+  <div class="vplay-row"><button class="primary" id="kmSmall">ε = 0.5</button><button class="ghost" id="kmGood">ε = 1.0</button></div>
+</div>
+<div class="th-bar" style="margin-top:18px"><button class="ghost xall" data-scope="th124">Expand all</button></div>
+<div class="theory" id="th124">
+<details class="th"><summary><b>Density, not distance to a centre</b><span>What "cluster" means here</span></summary>
+<div class="thb">
+<p>k-means asks "which centre is nearest?"; DBSCAN asks "can I walk from here to there through crowded places?". A point is in a dense place if its circle of radius ε holds at least m points: a density of m points per circle. With the lab's ε = <span class="mono" id="th-eps"></span> the densest point has <span class="mono" id="th-max"></span> neighbours and the sparsest <span class="mono" id="th-min"></span>.</p>
+</div></details>
+<details class="th"><summary><b>Why the start does not matter</b><span>Except for borders</span></summary>
+<div class="thb">
+<p>Density-reachability from core to core is symmetric: if core p reaches core q, q reaches p. So the cores split into fixed groups, and each cluster is one group plus the border points around it, whatever order the cores are visited in. Only a border point within ε of cores from two clusters depends on the order: it goes to the cluster grown first. In the lab now, <span class="mono" id="th-amb"></span> border points touch two clusters.</p>
+</div></details>
+<details class="th"><summary><b>Reading the k-distance plot</b><span>A rule for ε</span></summary>
+<div class="thb">
+<p>For each point, take the distance to its (m − 1)-th nearest other point: it is core exactly when that distance is at most ε. Sorting these distances gives a curve that is flat for points inside clusters and rises steeply for noise. Choosing ε at the knee makes most cluster points core and leaves the outliers out. For the lab's m, the points' k-distances run from <span class="mono" id="th-k0"></span> to <span class="mono" id="th-k1"></span>.</p>
+</div></details>
+<details class="th"><summary><b>HDBSCAN and OPTICS</b><span>Every ε at once</span></summary>
+<div class="thb">
+<p>Running DBSCAN for every ε gives a hierarchy of clusterings, like the dendrogram of single linkage (12.3), where small ε splits and large ε merges. OPTICS orders the points so that all ε can be read off one plot; HDBSCAN builds the hierarchy and keeps the clusters that persist over the widest range of densities, so clusters of different densities can coexist. In the lab, the number of clusters for ε from 0.2 to 1.5 at this m is <span class="mono" id="th-path"></span>.</p>
+</div></details>
+</div>
+
+<h2>4 · Derivation, step by <em>step</em></h2>
+<p>Eight steps from the neighbourhood (formula 1) and core points (2) through reachability (3, 4) to clusters (5), borders (6) and noise (7), and then choosing ε (8). Each step has its own picture from the lab's data. The slider picks a point i, whose neighbourhood the first steps draw.</p>
+<div class="card slope dcard">
+  <p class="sentence" id="cSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="der" viewBox="0 0 400 300" role="img" aria-label="A picture of the current derivation step"></svg>
+  <div class="dpills" id="dpills" role="group" aria-label="Go to a step"></div>
+  <div class="dstep" id="dstep" aria-live="polite"></div>
+  <div class="sliders two" id="sliders2"></div>
+  <div class="vplay-row"><button class="primary vplay" id="cPlay">▶ Play: derive it</button><button class="vstep" data-for="cPlay" data-dir="-1" aria-label="Step back">‹</button><button class="vstep" data-for="cPlay" data-dir="1" aria-label="Step forward">›</button><button class="ghost reset2" aria-label="Reset to the starting values">↺ Reset</button></div>
+</div>
+
+<h2>5 · A worked example, by <em>hand</em></h2>
+<p>Six points on a line: 0, 1, 2, 5, 6, 10, with ε = 1.5.</p>
+<div class="wex">
+<ol class="wsteps">
+  <li><b>Neighbourhoods (formula 1).</b> N(0) = {0, 1}, N(1) = {0, 1, 2}, N(2) = {1, 2}, N(5) = {5, 6}, N(6) = {5, 6}, N(10) = {10}. Sizes 2, 3, 2, 2, 2, 1.</li>
+  <li><b>With m = 2 (formula 2).</b> Every point except 10 has at least 2: cores 0, 1, 2, 5, 6.</li>
+  <li><b>Grow (formulas 4, 5).</b> From 0: reach 1, then 2. Cluster 0 = {0, 1, 2}. From 5: reach 6. Cluster 1 = {5, 6}. 10 is <b>noise</b> (formula 7). Labels <b>0, 0, 0, 1, 1, −1</b>.</li>
+  <li><b>With m = 3.</b> Only point 1 has 3 neighbours, so it is the only core.</li>
+  <li><b>Grow.</b> From 1: reach 0 and 2, which are <b>borders</b> (formula 6) and reach no further. 5 and 6 are not core and no core reaches them: noise. Labels <b>0, 0, 0, −1, −1, −1</b>.</li>
+  <li><b>What happened.</b> Raising m from 2 to 3 turned the pair {5, 6} from a cluster into noise: two points are no longer a crowd. m sets how dense a region must be; ε sets the scale at which density is measured.</li>
+</ol>
+<div class="card wex-fig"><svg class="plot" id="wexfig" viewBox="0 0 360 300" role="img" aria-label="The six points with their neighbourhoods for m = 2 and m = 3"></svg></div>
+</div>
+<p class="muted">The same in code: <code>DBSCAN(eps=1.5, min_samples=2).fit([[0], [1], [2], [5], [6], [10]]).labels_</code> gives <code>[0, 0, 0, 1, 1, -1]</code>; with <code>min_samples=3</code>, <code>[0, 0, 0, -1, -1, -1]</code>.</p>
+
+<h2>6 · The <em>lab</em></h2>
+<p class="muted">64 points: two interlocking crescents of 30 points each, and 4 stray points. Left: core points (large dots), border points (small dots, ringed) and noise (crosses), coloured by cluster, with the ε circle drawn around the points as they are reached. Right: the k-distance plot for the chosen min_samples, with ε as a line. Change ε and min_samples. The toggle switches between DBSCAN in NumPy and scikit-learn's DBSCAN.</p>
+<div id="labmount"></div>
+
+<h2>7 · The code, <em>line by line</em></h2>
+<p class="muted">Both versions of the lab's code, each line with what it does and the formula it computes.</p>
+<div class="codex">
+  <div class="card"><h3>NumPy, by hand</h3><table class="cx" id="cxNumpy"></table></div>
+  <div class="card"><h3>scikit-learn</h3><table class="cx" id="cxSklearn"></table></div>
+</div>
+
+<h2>8 · Interview <em>questions</em></h2>
+<details><summary>Explain how DBSCAN works.</summary><div class="ans">DBSCAN has two parameters, a radius ε and a count min_samples. A point whose ε-neighbourhood contains at least min_samples points, itself included, is a core point. A cluster is grown from an unvisited core point by adding every point within ε of it, and then, for every new core point among those, all points within ε of that one, and so on, until no new points are reached. Non-core points reached this way are border points; points never reached from any core are noise, labelled −1. The number of clusters is not given in advance, clusters can have any shape, and outliers are left out. The result is deterministic except for border points within reach of two clusters.</div></details>
+<details><summary>How do you choose ε and min_samples?</summary><div class="ans">min_samples is usually set from the dimension and the noise level: a common rule is at least d + 1, often 2d, larger for noisier data, because larger values smooth out chance clumps. Then ε comes from the k-distance plot: compute each point's distance to its (min_samples − 1)-th nearest neighbour, sort them, and pick ε near the knee where the curve turns sharply upwards, so most cluster points are core and outliers are not. Domain knowledge can fix ε directly when it has a unit, such as metres. Features must be scaled first, since ε is the same in every direction. If one ε cannot serve all clusters, HDBSCAN or OPTICS are better choices.</div></details>
+<details><summary>When would you use DBSCAN instead of k-means, and when not?</summary><div class="ans">Use DBSCAN when clusters are non-convex or elongated, when the number of clusters is unknown, and when outliers should be detected rather than forced into a cluster: spatial hot spots, trajectories, anomaly screening. Prefer k-means when clusters are compact and similar in size, when the data is large and high-dimensional, when every point must get a cluster, or when centres are needed to assign new points. DBSCAN struggles with clusters of very different densities, with high-dimensional data where distances concentrate, and with parameter choice; it also has no natural prediction step.</div></details>
+
+<h2>9 · <em>Recap</em></h2>
+<ul class="tight">
+  <li>A point's ε-neighbourhood (1) makes it core if it holds at least m points (2).</li>
+  <li>Cores reach their neighbours (3), chains of cores reach further (4), and a cluster is everything reachable from one core (5); reached non-cores are borders (6), the rest noise (7).</li>
+  <li>ε comes from the knee of the k-distance plot (8); a spatial index keeps it fast (9). Next: Part 13, PCA and reducing dimensions.</li>
+</ul>
+
+<nav class="lnav" id="lnav" aria-label="Lesson navigation"></nav>
+</div>
+
+<script src="../roadmap.js"></script>
+<script src="../assets/lab.js"></script>
+<script src="../assets/ml.js"></script>
+<script>
+const { tok: T, show } = GA, { f1, sh, pf, C: Co, npsum } = ML;
+const d2 = sh(2), d3 = sh(3);
+const X = [[4.119, 1.165], [4.532, 1.492], [4.368, 1.749], [4.06, 2.031], [4.118, 2.356], [4.152, 2.774], [3.75, 2.92], [3.619, 3.121], [3.472, 3.117], [3.177, 3.63], [2.81, 3.761], [2.673, 3.793], [2.45, 3.764], [1.957, 4.007], [1.67, 3.805], [1.239, 4.194], [1.028, 3.953], [0.789, 3.898], [0.257, 3.895], [0.256, 3.49], [-0.107, 3.532], [-0.342, 3.32], [-0.644, 3.001], [-0.673, 2.807], [-1.072, 2.93], [-1.046, 2.33], [-1.472, 2.041], [-1.445, 1.68], [-1.556, 1.353], [-1.518, 1.05], [1.499, 2.588], [1.742, 2.109], [1.76, 1.707], [1.909, 1.485], [1.964, 1.004], [2.086, 0.937], [2.179, 0.653], [2.553, 0.11], [2.696, 0.25], [2.801, 0.113], [2.914, -0.19], [3.649, -0.237], [3.754, -0.461], [3.981, -0.413], [4.18, -0.621], [4.485, -0.424], [5.014, -0.47], [5.221, -0.404], [5.458, -0.284], [6.22, -0.037], [6.184, 0.084], [6.423, 0.43], [6.821, 0.483], [7.096, 0.55], [7.088, 0.899], [6.996, 1.133], [7.492, 1.589], [7.205, 1.583], [7.413, 1.894], [7.479, 2.375], [0.4, -1.2], [7.6, 4.1], [4, 4.6], [8.4, -0.6]];
+const N = X.length, CL = [Co.A, Co.B, Co.G, Co.C, Co.R];
+const DM = X.map(a => X.map(b => Math.sqrt((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2)));
+const START = { eps: 1.0, ms: 4, impl: 'numpy' };
+const S = { ...START };
+const KEYS = Object.keys(START);
+// the NumPy loop, exactly: neighbourhoods include the point, a stack grows each cluster from the first unlabelled core.
+// scikit-learn's DBSCAN gives the same labels for every eps and min_samples on these points (checked)
+function dbscan(eps, ms) {
+  const nb = DM.map(r => r.map((d, j) => (d <= eps ? j : -1)).filter(j => j >= 0)), core = nb.map(a => a.length >= ms), lab = Array(N).fill(-1), order = [];
+  let c = 0;
+  for (let i = 0; i < N; i++) {
+    if (lab[i] !== -1 || !core[i]) continue;
+    const st = [i]; lab[i] = c; order.push(i);
+    while (st.length) { const p = st.pop(); if (core[p]) for (const q of nb[p]) if (lab[q] === -1) { lab[q] = c; order.push(q); st.push(q); } }
+    c++;
+  }
+  const sizes = Array.from({ length: c }, (_, k) => lab.filter(v => v === k).length), noise = lab.filter(v => v < 0).length;
+  return { nb, core, lab, order, c, sizes, noise, cores: core.filter(Boolean).length };
+}
+function fit(o = {}) { const st = { ...S, ...o }; return { st, ...dbscan(st.eps, st.ms) }; }
+const compute = () => fit();
+const LAST = 7, kNow = () => (K.live() ? S.step : LAST);
+const ord = k => k + (k === 1 ? 'st' : k === 2 ? 'nd' : k === 3 ? 'rd' : 'th');
+const kdist = m => DM.map(r => [...r].sort((a, b) => a - b)[m - 1]);
+
+// ---------- pictures ----------
+const XR = [-2, 9], YR = [-1.8, 5.2];
+function plane(R, [l, r, t, b], o = {}) {
+  const sc = Math.min((r - l) / (XR[1] - XR[0]), (b - t) / (YR[1] - YR[0])), X0 = v => l + (v - XR[0]) * sc, Y0 = v => b - (v - YR[0]) * sc, rr = R.st.eps * sc;
+  const shown = o.upto == null ? null : new Set(R.order.slice(0, o.upto));
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  if (o.circles) for (const i of o.circles) h += `<circle cx="${f1(X0(X[i][0]))}" cy="${f1(Y0(X[i][1]))}" r="${f1(rr)}" fill="${o.ccol ?? Co.B}" fill-opacity=".07" stroke="${o.ccol ?? Co.B}" stroke-opacity=".35"/>`;
+  if (o.edges) for (const [p, q] of o.edges) h += `<line x1="${f1(X0(X[p][0]))}" y1="${f1(Y0(X[p][1]))}" x2="${f1(X0(X[q][0]))}" y2="${f1(Y0(X[q][1]))}" stroke="${Co.W}" opacity=".5"/>`;
+  X.forEach((p, i) => {
+    const x = X0(p[0]), y = Y0(p[1]), known = o.plain ? false : shown ? shown.has(i) : true, lab = R.lab[i], dim = o.focus != null && lab !== o.focus;
+    const col = o.lab ? (o.lab[i] < 0 ? '#7b8088' : CL[o.lab[i] % 5]) : !known ? Co.W : lab < 0 ? '#7b8088' : CL[lab % 5];
+    if (!o.plain && !o.lab && known && lab < 0 && (!shown || o.noise)) { const s = o.mini ? 2.2 : 4.5; h += `<path d="M${f1(x - s)} ${f1(y - s)}L${f1(x + s)} ${f1(y + s)}M${f1(x - s)} ${f1(y + s)}L${f1(x + s)} ${f1(y - s)}" stroke="#7b8088" stroke-width="2" opacity="${dim ? 0.25 : 1}"/>`; return; }
+    const big = o.plain || !known ? 3.5 : R.core[i] ? (o.mini ? 2.8 : 5) : (o.mini ? 1.8 : 3.2);
+    h += `<circle cx="${f1(x)}" cy="${f1(y)}" r="${o.mini ? Math.min(big, 2.6) : big}" fill="${col}" stroke="${!o.plain && known && !R.core[i] && lab >= 0 && !o.mini ? Co.W : '#0d1520'}" stroke-width="${!o.plain && known && !R.core[i] && lab >= 0 && !o.mini ? 1.6 : 1}" opacity="${dim ? 0.25 : o.hl != null && o.hl !== i && o.hlDim ? 0.35 : 1}"/>`;
+  });
+  if (o.rings) X.forEach((p, i) => { if (R.lab[i] >= 0 && !R.core[i]) h += `<circle cx="${f1(X0(p[0]))}" cy="${f1(Y0(p[1]))}" r="9" fill="none" stroke="${Co.A}" stroke-width="2.5"/>`; });
+  if (o.hl != null) h += `<circle cx="${f1(X0(X[o.hl][0]))}" cy="${f1(Y0(X[o.hl][1]))}" r="8" fill="none" stroke="${Co.A}" stroke-width="2.5"/>`;
+  if (!o.mini) { for (let v = -2; v <= 8; v += 2) h += `<text class="tk" x="${f1(X0(v))}" y="${f1(Y0(YR[0]) + 13)}" text-anchor="middle">${v}</text>`; for (const v of [0, 4]) h += `<text class="tk" x="${l - 4}" y="${f1(Y0(v) + 4)}" text-anchor="end">${v}</text>`; }
+  return h;
+}
+function kPlot(R, [l, r, t, b], o = {}) {
+  const kd = kdist(R.st.ms).sort((a, c) => a - c), top = Math.max(...kd, R.st.eps) * 1.08, X0 = i => l + i / (N - 1) * (r - l), Y0 = v => b - v / top * (b - t);
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  h += `<polyline points="${kd.map((v, i) => `${f1(X0(i))},${f1(Y0(v))}`).join(' ')}" fill="none" stroke="${Co.B}" stroke-width="2.2"/>`;
+  kd.forEach((v, i) => { h += `<circle cx="${f1(X0(i))}" cy="${f1(Y0(v))}" r="${o.mini ? 1.2 : 2.2}" fill="${v <= R.st.eps ? Co.B : Co.R}"/>`; });
+  h += `<line x1="${l}" x2="${r}" y1="${f1(Y0(R.st.eps))}" y2="${f1(Y0(R.st.eps))}" stroke="${Co.A}" stroke-dasharray="5 4" stroke-width="1.6"/>`;
+  if (!o.mini) h += `<text class="tk" x="${l + 4}" y="${f1(Y0(R.st.eps) - 4)}" style="fill:${Co.A}">ε = ${R.st.eps.toFixed(1)}</text><text class="tk" x="${l}" y="${b + 12}">sorted distance to the ${ord(R.st.ms - 1)} neighbour</text>`;
+  return h;
+}
+function gridPlot([l, r, t, b], o = {}) {
+  const es = Array.from({ length: 14 }, (_, k) => (k + 2) / 10), ms = [2, 3, 4, 5, 6, 7, 8], cw = (r - l) / es.length, ch = (b - t) / ms.length;
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  ms.forEach((m, a) => es.forEach((e, c) => { const R = dbscan(e, m), col = R.c === 2 ? Co.G : R.c === 1 ? Co.B : R.c === 0 ? '#5a6169' : Co.R, on = Math.abs(e - S.eps) < 1e-9 && m === S.ms; h += `<rect x="${f1(l + c * cw)}" y="${f1(t + a * ch)}" width="${f1(cw - 1)}" height="${f1(ch - 1)}" fill="${col}" opacity="${R.c === 0 ? 0.3 : 0.75}"${on ? ` stroke="${Co.A}" stroke-width="3"` : ''}/>`; if (!o.mini) h += `<text class="tk" x="${f1(l + c * cw + cw / 2)}" y="${f1(t + a * ch + ch / 2 + 4)}" text-anchor="middle" style="font-size:9px;fill:#0d1520">${R.c}</text>`; }));
+  if (!o.mini) { ms.forEach((m, a) => { h += `<text class="tk" x="${l - 4}" y="${f1(t + a * ch + ch / 2 + 4)}" text-anchor="end">${m}</text>`; }); [0.2, 0.5, 1.0, 1.5].forEach(e => { h += `<text class="tk" x="${f1(l + (e * 10 - 2) * cw + cw / 2)}" y="${b + 13}" text-anchor="middle">${e}</text>`; }); }
+  return h;
+}
+document.getElementById('labmount').outerHTML = ML.labHTML({
+  vizLabel: 'The points as core, border and noise, coloured by cluster, and the k-distance plot with eps', mathLabel: 'The core-point test with the current numbers',
+  readouts: [['clusters', 'ro2'], ['core points', 'ro3'], ['noise points', 'ro1']],
+  tools: ['<b>Predict, then reveal:</b> press "Hide the result and guess", estimate how many clusters DBSCAN will find, then press Reveal.', '<b>Tap to follow:</b> tap a cluster in the math or a row of the table to light up its points.', '<b>Nudge:</b> add 0.1 to ε and see how the noise count changes.', '<b>Break it:</b> "Tiny ε", "Huge ε" and "Strict m" shatter the crescents, bridge them, or make almost nothing dense enough.', '<b>Ghost trail:</b> while you slide, "was …" shows the old noise count.'],
+  pred: { hint: 'Picture a circle of radius ε around each point and ask whether the crescents stay connected, then guess the number of clusters.', btn: 'Hide the result and guess', label: 'clusters' },
+  nudge: { hint: 'Add 0.1 to ε and measure the change in the number of noise points.', btn: 'Add 0.1 to ε' },
+  breakHint: 'Push the density settings to an extreme.', breaks: [['brkTiny', 'Tiny ε'], ['brkHuge', 'Huge ε'], ['brkStrict', 'Strict m']],
+  file: 'dbscan.py', tblTitle: 'Every cluster', tblNote: 'Each cluster\'s size, split into core and border points. The last row is the noise count.',
+});
+const viz = document.getElementById('viz');
+function draw(R) {
+  const H = S.predicting, s = kNow(), sk = S.impl === 'sklearn', g = S.ghost && !H && !K.live() && S.ghost.noise !== R.noise ? S.ghost : null, Fo = S.focus === null ? null : +S.focus;
+  const first = R.order[0] ?? 0, opts = s === 0 || H ? { plain: true } : s === 1 ? { plain: true, circles: [first], hl: first } : s === 2 ? { lab: R.core.map(c => (c ? 4 : -1)), circles: [] } : s === 3 ? { upto: Math.min(8, R.order.length), circles: R.order.slice(0, Math.min(8, R.order.length)).filter(i => R.core[i]) } : s === 4 ? { upto: R.sizes[0] || 0 } : s === 5 ? { upto: R.order.length } : { noise: true };
+  let h = `<text class="lab-t" x="64" y="20">${s === 0 || H ? 'the data' : s === 1 ? `the ε-circle of point ${first}` : s === 2 ? `core points (min_samples ${R.st.ms})` : s === 3 ? 'growing cluster 0' : s === 4 ? 'cluster 0 complete' : s === 5 ? `all ${R.c} clusters` : `${R.c} clusters and ${R.noise} noise points`}</text>`;
+  h += plane(R, [64, 424, 34, 278], { ...opts, focus: Fo });
+  const RX = 474, tx = (y, t, c = '#b0b4ba') => `<text class="tk" x="${RX}" y="${y}" style="fill:${c}">${t}</text>`;
+  h += `<text class="lab-t" x="${RX}" y="20">k-distance plot</text>`;
+  if (s >= 6 && !H) h += kPlot(R, [RX + 4, 806, 32, 150]);
+  h += tx(176, `ε = ${R.st.eps.toFixed(1)}, min_samples = ${R.st.ms}`, Co.W);
+  if (s >= 1 && !H) h += tx(196, `point ${first} has ${R.nb[first].length} points within ε`);
+  if (s >= 2 && !H) h += tx(216, `${R.cores} core points`, Co.R);
+  if (s >= 5 && !H) h += tx(236, `${R.c} clusters, sizes ${R.sizes.join(', ') || 'none'}`, Co.A);
+  if (s >= 6 && !H) h += tx(256, `${R.noise} noise points (crosses)`, Co.W);
+  if (s >= 7 && !H) h += tx(276, `border points: ${R.lab.filter((v, i) => v >= 0 && !R.core[i]).length} (small, ringed)`);
+  if (s >= 7 && !H && sk) h += tx(296, 'DBSCAN: the same labels', Co.A);
+  if (H) h += tx(236, 'how many clusters?', Co.A);
+  viz.innerHTML = h;
+  document.getElementById('ro1').textContent = K.hide(6) ? '?' : R.noise;
+  document.getElementById('ro2').textContent = K.hide(5) ? '?' : R.c;
+  document.getElementById('ro3').textContent = K.hide(2) ? '?' : R.cores;
+  ML.ghostLabel('ro1G', g ? 'was ' + g.noise : '');
+  syncPick();
+  document.getElementById('codetab').textContent = sk ? 'with_sklearn.py' : 'dbscan.py';
+  renderMath(R); renderTable(R); renderSheet(R); renderThumbs(R); renderKM(); D.render(); renderTheory(R);
+  for (const sl of sliders) sl.sync();
+}
+function renderMath(R) {
+  const q = (st, v) => (K.hide(st) ? '?' : v), tap = j => `<span class="tm tap" data-f="${j}" role="button" tabindex="0" style="color:${CL[j % 5]}">${j}</span>`, p = R.order[0] ?? 0;
+  document.getElementById('math').innerHTML = `<div class="cap"><span>The math · step ${kNow() + 1} of 8</span><span>|N_ε(x)| ≥ m (2)</span></div>` +
+    `<div class="row">clusters: ${R.c ? R.sizes.map((_, j) => tap(j)).join(' ') : 'none'}</div>` +
+    `<div class="row">point ${p}: |N_ε| = ${R.nb[p].length} ${R.nb[p].length >= R.st.ms ? '≥' : '<'} ${R.st.ms}, ${R.core[p] ? 'core' : 'not core'}</div>` +
+    `<div class="row">${q(2, R.cores)} core · ${q(7, R.lab.filter((v, i) => v >= 0 && !R.core[i]).length)} border</div>` +
+    `<div class="row res">noise points: <span class="tm hl" id="mathz">${q(6, R.noise)}</span></div>`;
+}
+function sentence(R) {
+  const n = v => `<span class="n">${v}</span>`, Fo = S.focus;
+  if (S.predicting) return `Your turn: with ε = ${n(R.st.eps.toFixed(1))} and min_samples = ${n(R.st.ms)}, how many <mark>clusters</mark> will DBSCAN find?`;
+  if (Fo !== null && R.sizes[+Fo] != null) { const j = +Fo, cs = R.lab.filter((v, i) => v === j && R.core[i]).length; return `Cluster ${n(j)}: ${n(R.sizes[j])} points, ${n(cs)} core and ${n(R.sizes[j] - cs)} border.`; }
+  if (K.live()) { const m = [`64 points, no labels.`, `Draw a circle of radius ε around a point (formula 1).`, `A point is <mark>core</mark> if its circle holds at least ${n(R.st.ms)} points (formula 2): ${n(R.cores)} are.`, `Grow a cluster from the first core, through the circles of every core it reaches (formulas 3, 4).`, `Cluster 0 is <mark>complete</mark> when no new point is reached (formula 5).`, `Repeat from the next unlabelled core: ${n(R.c)} clusters.`, `What no core reaches is <mark>noise</mark> (formula 7): ${n(R.noise)} points.`]; if (S.step <= 6) return m[S.step]; }
+  return `With ε = ${n(R.st.eps.toFixed(1))} and min_samples = ${n(R.st.ms)}, DBSCAN finds ${n(R.c)} cluster${R.c === 1 ? '' : 's'} and ${n(R.noise)} noise point${R.noise === 1 ? '' : 's'}${R.c === 2 && R.noise === 4 ? ': the two crescents and the four strays' : ''}.`;
+}
+const STEPS = [
+  ['The data', '64 points.', R => [['64 points', '']]],
+  ['ε-circle', 'Formula 1.', R => [[`${R.nb[R.order[0] ?? 0].length} inside`, '']]],
+  ['Core points', 'Formula 2.', R => [[`${R.cores} core`, 'blue']]],
+  ['Grow', 'Formulas 3, 4.', R => [['reach', 'pos']]],
+  ['One cluster', 'Formula 5.', R => [[`${R.sizes[0] ?? 0} points`, '']]],
+  ['All clusters', 'Repeat.', R => [[`${R.c} clusters`, 'big']]],
+  ['Noise', 'Formula 7.', R => [[`${R.noise} noise`, '']]],
+  ['Borders', 'Formula 6.', R => [[`${R.lab.filter((v, i) => v >= 0 && !R.core[i]).length} border`, 'mse']]],
+];
+
+// ---------- code ----------
+const K_ = w => T('k', w), fs = s => T('s', s);
+function code() {
+  const sk = S.impl === 'sklearn', L = [], add = (tags, ...tk) => L.push([tk, tags]);
+  add([], K_('import'), T('', ' numpy '), K_('as'), T('', ' np'));
+  if (sk) add([], K_('from'), T('', ' sklearn.cluster '), K_('import'), T('', ' DBSCAN'));
+  add([]);
+  add([0], T('', `X = np.array([${X.map(p => `[${p.join(', ')}]`).join(', ')}])`));
+  add([0], T('', `eps, m = ${S.eps.toFixed(1)}, ${S.ms}`));
+  add([]);
+  if (sk) {
+    add([1, 2, 3, 4, 5], T('', 'model = DBSCAN(eps=eps, min_samples=m).fit(X)'));
+    add([5, 6], T('', 'labels, n_core = model.labels_, len(model.core_sample_indices_)'));
+    add([5, 6], T('', 'print(f'), fs('"{labels.max() + 1} clusters, {(labels == -1).sum()} noise points, {n_core} core points"'), T('', ')'));
+    add([7], T('', 'print('), fs('"cluster sizes:"'), T('', ', np.bincount(labels[labels >= 0]).tolist())'));
+    return L;
+  }
+  add([1], T('', 'D = np.sqrt(((X[:, '), K_('None'), T('', '] - X['), K_('None'), T('', ']) ** 2).sum(axis=2))'));
+  add([1], T('', 'nbrs = [np.flatnonzero(D[i] <= eps) '), K_('for'), T('', ' i '), K_('in'), T('', ' range(len(X))]'), T('c', '  # formula 1'));
+  add([2], T('', 'core = np.array([len(nb) >= m '), K_('for'), T('', ' nb '), K_('in'), T('', ' nbrs])'), T('c', '  # formula 2'));
+  add([3], T('', 'labels, c = np.full(len(X), -1), 0'));
+  add([3, 5], K_('for'), T('', ' i '), K_('in'), T('', ' range(len(X)):'));
+  add([3], T('', '    '), K_('if'), T('', ' labels[i] != -1 '), K_('or not'), T('', ' core[i]:'));
+  add([3], T('', '        '), K_('continue'));
+  add([3], T('', '    stack, labels[i] = [i], c'), T('c', '  # a new cluster from an unlabelled core'));
+  add([3, 4], T('', '    '), K_('while'), T('', ' stack:'));
+  add([3, 4], T('', '        p = stack.pop()'));
+  add([3, 4], T('', '        '), K_('if'), T('', ' core[p]:'), T('c', '  # formula 3: only cores reach further'));
+  add([3, 4], T('', '            '), K_('for'), T('', ' q '), K_('in'), T('', ' nbrs[p]:'));
+  add([3, 4], T('', '                '), K_('if'), T('', ' labels[q] == -1:'));
+  add([3, 4], T('', '                    labels[q] = c'), T('c', '  # formulas 4, 5'));
+  add([3, 4], T('', '                    stack.append(q)'));
+  add([5], T('', '    c += 1'));
+  add([5, 6], T('', 'print(f'), fs('"{c} clusters, {(labels == -1).sum()} noise points, {core.sum()} core points"'), T('', ')'), T('c', '  # formula 7'));
+  add([7], T('', 'print('), fs('"cluster sizes:"'), T('', ', [int((labels == k).sum()) '), K_('for'), T('', ' k '), K_('in'), T('', ' range(c)])'));
+  return L;
+}
+const tagged = st => code().map((l, i) => (l[1].includes(+st) ? i : -1)).filter(i => i >= 0);
+const output = R => [`${R.c} clusters, ${R.noise} noise points, ${R.cores} core points`, `cluster sizes: [${R.sizes.join(', ')}]`];
+const CX = {
+  numpy: [
+    ['nbrs = [np.flatnonzero(D[i] <= eps) ...]', 'Each point\'s neighbours within ε, itself included, from the full distance table.', '1'],
+    ['core = np.array([len(nb) >= m ...])', 'Which points have a crowded enough neighbourhood.', '2'],
+    ['if labels[i] != -1 or not core[i]: continue', 'A new cluster starts only at a core point not yet in a cluster.', '5'],
+    ['p = stack.pop(); if core[p]: ...', 'Take a reached point; if it is core, everything in its circle is reached too.', '3, 4'],
+    ['labels[q] = c; stack.append(q)', 'Label a newly reached point and queue it, so its own circle is checked if it is core.', '4, 5'],
+    ['(labels == -1).sum()', 'Points never reached from any core: noise.', '7'],
+  ],
+  sklearn: [
+    ['DBSCAN(eps=eps, min_samples=m)', 'The same two parameters; min_samples counts the point itself, as in the NumPy code.', '1, 2'],
+    ['.fit(X)', 'Neighbourhoods from a k-d tree or ball tree, then the same growth from each unlabelled core in index order.', '3 to 5'],
+    ['model.labels_', 'Cluster numbers from 0 in the order clusters were found; −1 is noise.', '5, 7'],
+    ['model.core_sample_indices_', 'The indices of the core points.', '2'],
+    ['metric="euclidean"', 'The default distance; any metric, or a precomputed table, works.', '1'],
+  ],
+};
+function renderTable(R) {
+  const Fo = S.focus, q = (st, v) => (K.hide(st) ? '?' : v);
+  document.getElementById('tbl').innerHTML = `<tr><th>cluster</th><th>points</th><th>core</th><th>border</th></tr>` +
+    R.sizes.map((sz, j) => { const cs = R.lab.filter((v, i) => v === j && R.core[i]).length; return `<tr data-f="${j}"${Fo === String(j) ? ' class="focus"' : ''} style="cursor:pointer"><td style="color:${CL[j % 5]}">${j}</td><td>${q(5, sz)}</td><td>${q(5, cs)}</td><td>${q(7, sz - cs)}</td></tr>`; }).join('') +
+    `<tr><td>noise</td><td></td><td></td><td id="tblz">${q(6, R.noise)}</td></tr>`;
+}
+function renderSheet(R) {
+  const set = (id, v) => { document.getElementById(id).innerHTML = `with the lab's settings: ${v}`; }, cnt = R.nb.map(a => a.length);
+  set('fv1', `point 0 has ${cnt[0]} points within ε = ${R.st.eps.toFixed(1)}, itself included`);
+  set('fv2', `${R.cores} of ${N} points have at least ${R.st.ms}`);
+  const c0 = R.core.indexOf(true);
+  set('fv3', c0 < 0 ? 'no core points, so nothing is reachable' : `core point ${c0} directly reaches ${R.nb[c0].length - 1} other points`);
+  set('fv4', R.c ? `cluster 0 was grown in ${R.sizes[0]} reaches from point ${R.order[0]}` : 'no clusters');
+  set('fv5', `${R.c} clusters, sizes ${R.sizes.join(', ') || 'none'}`);
+  set('fv6', `${R.lab.filter((v, i) => v >= 0 && !R.core[i]).length} border points`);
+  set('fv7', `${R.noise} noise points`);
+  const kd = kdist(R.st.ms);
+  set('fv8', `for m = ${R.st.ms}, ${kd.filter(v => v <= R.st.eps).length} points have their ${ord(R.st.ms - 1)} neighbour within ε`);
+  set('fv9', `${N * N} distances in the table`);
+}
+
+// ---------- section 3 ----------
+const kmv = document.getElementById('kmv'), S3 = { eps: 1.0 };
+let KM = null;
+function kmeans2() {
+  if (KM) return KM;
+  let C = [X[0], X[30]].map(p => [...p]), lab = [];
+  for (let it = 0; it < 50; it++) { lab = X.map(p => (Math.hypot(p[0] - C[0][0], p[1] - C[0][1]) <= Math.hypot(p[0] - C[1][0], p[1] - C[1][1]) ? 0 : 1)); C = [0, 1].map(j => { const m = X.filter((_, i) => lab[i] === j); return [m.reduce((a, p) => a + p[0], 0) / m.length, m.reduce((a, p) => a + p[1], 0) / m.length]; }); }
+  return (KM = lab);
+}
+function renderKM() {
+  const R = { st: { eps: S3.eps, ms: 4 }, ...dbscan(S3.eps, 4) }, km = kmeans2(), w0 = X.slice(0, 60).filter((_, i) => km[i] !== (i < 30 ? 0 : 1)).length, wrong = Math.min(w0, 60 - w0);
+  kmv.innerHTML = `<text class="tk" x="12" y="14" style="fill:${Co.W}">k-means, k = 2</text>` + plane(R, [10, 196, 22, 160], { lab: km, mini: true }) + `<text class="tk" x="208" y="14" style="fill:${Co.W}">DBSCAN, ε = ${S3.eps.toFixed(1)}, m = 4</text>` + plane(R, [206, 392, 22, 160], { mini: true }) + gridPlot([40, 392, 176, 262], { mini: false }) + `<text class="tk" x="40" y="290" style="fill:#b0b4ba">across: ε · down: m · green 2 clusters, blue 1, red more, grey none</text>`;
+  const n = v => `<span class="n">${v}</span>`;
+  document.getElementById('kmSentence').innerHTML = `k-means puts ${n(wrong)} of the 60 crescent points with the wrong crescent. DBSCAN at ε = ${n(S3.eps.toFixed(1))} finds ${n(R.c)} cluster${R.c === 1 ? '' : 's'} and ${n(R.noise)} noise points. Below: clusters found for every ε (across) and min_samples (down).`;
+}
+document.getElementById('kmSmall').addEventListener('click', () => { S3.eps = 0.5; K.render(); });
+document.getElementById('kmGood').addEventListener('click', () => { S3.eps = 1.0; K.render(); });
+
+// ---------- section 4 ----------
+const D2 = { i: 10 };
+const DER = [
+  ['Draw the neighbourhood', '1', 'N_ε(xᵢ) = { xⱼ : ‖xᵢ − xⱼ‖ ≤ ε }', 'np.flatnonzero(D[i] <= eps)', 'The circle of radius ε around point i (slider), with the points inside it. The count includes point i itself.'],
+  ['Count to find the cores', '2', 'core(xᵢ) ⇔ |N_ε(xᵢ)| ≥ m', 'core = np.array([len(nb) >= m for nb in nbrs])', 'Core points in red, the rest in grey. Along the middle of each crescent every circle is full; at the tips and among the strays the circles are nearly empty.'],
+  ['One step of reach', '3', 'xⱼ ∈ N_ε(xᵢ) and core(xᵢ)  ⇒  xⱼ reachable from xᵢ', 'for q in nbrs[p]: ...', 'Point i\'s circle and lines to everything in it, drawn only if i is core. A non-core point draws no lines: it can be reached, but reaches nothing.'],
+  ['Chains of cores', '4', 'p₀ → p₁ → … → pₖ, each pᵢ core, each step within ε', 'stack.append(q)', 'Every core-to-neighbour link at once. A cluster is a connected web of these links; the gap between the crescents has no link, so they stay apart.'],
+  ['Collect a cluster', '5', 'C(p) = { q : q density-reachable from p }', 'labels[q] = c', 'The finished clusters, coloured. Growing from any core of a cluster reaches the same set, so the clusters do not depend on the starting point.'],
+  ['Mark the borders', '6', 'border ⇔ not core and ∃ core p with x ∈ N_ε(p)', '(labels >= 0) & ~core', 'Border points are ringed in orange: inside a core\'s circle but with too few neighbours of their own. They sit at the tips and edges of the crescents.'],
+  ['Leave out the noise', '7', 'noise ⇔ no core p with x ∈ N_ε(p)', 'labels == -1', 'Crosses are noise: no core\'s circle reaches them. The four stray points are noise for most settings; with small ε, parts of the crescents are too.'],
+  ['Choose ε from the k-distances', '8', 'dₖ(x) = distance to the (m − 1)-th nearest other point;  core ⇔ dₖ ≤ ε', 'np.sort(np.sort(D, axis=1)[:, m - 1])', 'Every point\'s k-distance, sorted. Blue points are core at the lab\'s ε (below the dashed line); red ones are not. The curve turns up sharply at the strays: put ε below that knee.'],
+];
+const D = ML.derCard({ der: DER, words: 'lab', draw: k => {
+  const R = fit(), bx = [52, 392, 14, 250], i = Math.min(D2.i, N - 1);
+  if (k === 0) return plane(R, bx, { plain: true, circles: [i], hl: i });
+  if (k === 1) return plane(R, bx, { lab: R.core.map(c => (c ? 4 : -1)) });
+  if (k === 2) return plane(R, bx, { lab: R.core.map(c => (c ? 4 : -1)), circles: [i], hl: i, edges: R.core[i] ? R.nb[i].filter(j => j !== i).map(j => [i, j]) : [] });
+  if (k === 3) return plane(R, bx, { lab: R.core.map(c => (c ? 4 : -1)), edges: R.core.flatMap((c, p) => (c ? R.nb[p].filter(q => q > p || !R.core[q]).map(q => [p, q]) : [])) });
+  if (k === 4) return plane(R, bx, {});
+  if (k === 5) return plane(R, bx, { rings: true });
+  if (k === 6) return plane(R, bx, { noise: true });
+  return kPlot(R, [62, 392, 20, 236]);
+}, rows: k => { const R = fit(), i = Math.min(D2.i, N - 1); return [[['|N_ε(i)|', R.nb[i].length, 0, 'mse']], [['core points', R.cores, 0, 'mse']], [['i reaches', R.core[i] ? R.nb[i].length - 1 : 0, 0, 'mse']], [['links', R.core.reduce((a, c, p) => a + (c ? R.nb[p].length - 1 : 0), 0), 0, 'mse']], [['clusters', R.c, 0, 'mse']], [['border', R.lab.filter((v, q) => v >= 0 && !R.core[q]).length, 0, 'mse']], [['noise', R.noise, 0, 'mse']], [['ε', R.st.eps, 1, 'mse']]][k]; } });
+
+function renderThumbs(R) {
+  const bx = [8, 160, 6, 94], m = { mini: true };
+  ML.thumbs([plane(R, bx, { ...m, plain: true, circles: [10] }), plane(R, bx, { ...m, lab: R.core.map(c => (c ? 4 : -1)) }), plane(R, bx, { ...m, lab: R.core.map(c => (c ? 4 : -1)), circles: [10] }), plane(R, bx, { ...m, upto: Math.floor(R.order.length / 2) }), plane(R, bx, m), plane(R, bx, m), plane(R, bx, { ...m, noise: true }), kPlot(R, bx, m), gridPlot(bx, { mini: true })]);
+}
+function renderWex() {
+  const l = 20, r = 340, X0 = v => l + (v + 0.5) / 11 * (r - l), P = [0, 1, 2, 5, 6, 10];
+  let h = '';
+  [[2, [0, 0, 0, 1, 1, -1], [true, true, true, true, true, false]], [3, [0, 0, 0, -1, -1, -1], [false, true, false, false, false, false]]].forEach(([m, lab, core], q) => {
+    const y = 90 + q * 110; h += `<text class="tk" x="${l}" y="${y - 44}" style="fill:${Co.W}">min_samples = ${m}: labels ${lab.join(', ')}</text><line x1="${l}" x2="${r}" y1="${y}" y2="${y}" stroke="#26292e"/>`;
+    P.forEach((p, i) => { if (core[i]) h += `<rect x="${f1(X0(p - 1.5))}" y="${y - 14}" width="${f1(X0(1.5) - X0(-1.5))}" height="28" fill="${Co.B}" opacity=".08" stroke="${Co.B}" stroke-opacity=".4"/>`; });
+    P.forEach((p, i) => { const col = lab[i] < 0 ? '#7b8088' : CL[lab[i]]; if (lab[i] < 0) h += `<path d="M${f1(X0(p) - 5)} ${y - 5}L${f1(X0(p) + 5)} ${y + 5}M${f1(X0(p) - 5)} ${y + 5}L${f1(X0(p) + 5)} ${y - 5}" stroke="${col}" stroke-width="2"/>`; else h += `<circle cx="${f1(X0(p))}" cy="${y}" r="${core[i] ? 7 : 4.5}" fill="${col}" stroke="${core[i] ? '#0d1520' : Co.W}" stroke-width="${core[i] ? 1 : 1.6}"/>`; h += `<text class="tk" x="${f1(X0(p))}" y="${y + 26}" text-anchor="middle">${p}</text>`; });
+  });
+  h += `<text class="tk" x="${l}" y="270" style="fill:#b0b4ba">shaded: each core's ε-range</text><text class="tk" x="${l}" y="286" style="fill:#b0b4ba">big: core · small: border · cross: noise</text>`;
+  document.getElementById('wexfig').innerHTML = h;
+}
+function renderTheory(R) {
+  const set = (id, v) => { document.getElementById(id).textContent = v; }, cnt = R.nb.map(a => a.length);
+  set('th-eps', R.st.eps.toFixed(1)); set('th-max', Math.max(...cnt)); set('th-min', Math.min(...cnt));
+  const amb = R.lab.filter((v, i) => v >= 0 && !R.core[i] && new Set(R.nb[i].filter(j => R.core[j]).map(j => R.lab[j])).size > 1).length; set('th-amb', amb);
+  const kd = kdist(R.st.ms); set('th-k0', d2(Math.min(...kd))); set('th-k1', d2(Math.max(...kd)));
+  set('th-path', Array.from({ length: 14 }, (_, k) => dbscan((k + 2) / 10, R.st.ms).c).join(', '));
+}
+
+// ---------- kit ----------
+const sliders = [], b1 = document.getElementById('sliders'), b2 = document.getElementById('sliders2'), b3 = document.getElementById('sliders3');
+const K = GA.labKit({
+  S, id: '12.4', get file() { return S.impl === 'sklearn' ? 'with_sklearn.py' : 'dbscan.py'; }, nsteps: 8, compute, draw, sentence, steps: STEPS, stepMs: 1500,
+  summary: R => [[`${R.c} clusters`, 'big']], codeLines: () => code().map(l => l[0]), codeHL: new Proxy({}, { get: (_, k) => tagged(k) }), focusHL: () => tagged(4),
+  output, get shown() { return [0, 0, 0, 0, 0, 1, 1, 99]; },
+  reset: () => { Object.assign(S, START); D.st.k = 0; D2.i = 10; S3.eps = 1.0; },
+  atStart: () => KEYS.every(k => S[k] === START[k]) && D2.i === 10 && S3.eps === 1.0,
+  ghost: () => { const R = compute(); return { noise: R.noise }; },
+  snap: () => Object.fromEntries(KEYS.map(k => [k, S[k]])), restore: s => Object.assign(S, s),
+  score: () => { const R = compute(); return [R.c, 0, 'clusters', 'Count the groups of cores whose ε-circles chain into each other.']; },
+  tol: [0, 1, 2], focusKey: f => f,
+  compare(out) { const m = out.match(/(\d+) noise points/), v = m ? m[1] : '?', bad = []; for (const [k, id] of Object.entries({ formula: 'mathz', table: 'tblz', 'read-out': 'ro1' })) { const t = document.getElementById(id).textContent; if (t !== '?' && t !== v) bad.push(`${k} shows ${t}, Python says ${v}`); } return bad; },
+});
+sliders.push(GA.slider({ box: b1, id: 's-e', label: 'radius ε', min: 0.2, max: 1.5, step: 0.1, get: () => S.eps, set: v => { S.eps = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-m', label: 'min_samples m', min: 2, max: 8, step: 1, get: () => S.ms, set: v => { S.ms = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b2, id: 's-i2', label: 'point i (steps 1 and 3)', min: 0, max: 63, step: 1, get: () => D2.i, set: v => { D2.i = v; K.render(); } }));
+sliders.push(GA.slider({ box: b3, id: 's-e3', label: 'radius ε', min: 0.2, max: 1.5, step: 0.1, get: () => S3.eps, set: v => { S3.eps = v; K.render(); } }));
+const syncPick = ML.implPick(S, K);
+K.nudge(() => {
+  const R = compute(), R2 = fit({ eps: Math.min(1.5, +(S.eps + 0.1).toFixed(1)) });
+  return `<div class="nrow"><span>noise at ε = ${R.st.eps.toFixed(1)}</span><b>${R.noise}</b></div><div class="nrow"><span>at ε = ${R2.st.eps.toFixed(1)}</span><b>${R2.noise}</b></div><div class="nrow hl"><span>change</span><b>${show(R2.noise - R.noise, 0)}</b></div>
+    <p>A discrete <b>derivative</b> of the noise count with respect to ε. A bigger radius puts more points in every circle, so more points become core or border and the noise count can only fall or stay. Clusters went from ${R.c} to ${R2.c}.</p>`;
+});
+K.breakIt('brkTiny', () => { S.eps = 0.4; S.ms = 4; }, (A, B) => `<b>Tiny ε.</b> At ε = 0.4 few circles hold 4 points: ${B.c} small clusters and ${B.noise} noise points. The crescents have shattered into the few spots where points happen to bunch.`);
+K.breakIt('brkHuge', () => { S.eps = 1.5; S.ms = 4; }, (A, B) => `<b>Huge ε.</b> At ε = 1.5 the circles reach across the gap between the crescents: ${B.c} cluster${B.c === 1 ? '' : 's'}, ${B.noise} noise. Too large a radius erases the structure.`);
+K.breakIt('brkStrict', () => { S.ms = 8; }, (A, B) => `<b>Strict m.</b> With min_samples = 8, a circle needs 8 points to count as dense: ${B.cores} core points, ${B.c} cluster${B.c === 1 ? '' : 's'} and ${B.noise} noise at ε = ${B.st.eps.toFixed(1)}.`);
+ML.codex(CX); renderWex();
+K.start();
+</script>
+</body>
+</html>
