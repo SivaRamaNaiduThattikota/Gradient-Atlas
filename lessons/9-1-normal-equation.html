@@ -99,18 +99,20 @@
 </div>
 
 <h2>4 · Derivation, step by <em>step</em></h2>
-<p>From the loss (formula 3) to the normal equation (formula 5), then to the one-feature formulas (6) and the orthogonality (8). The chart is a slice of the loss bowl: the loss as the slope changes with the intercept held at its best value. Move the trial slope and watch the gradient, the slope of the tangent, reach 0 exactly at the answer.</p>
-<div class="card slope">
+<p>Eight steps from the loss (formula 3) to the normal equation (5), then to the one-feature formulas (6) and the orthogonality (8). Each step has its own picture, drawn from the lab's data, and the step's equation, code and reasoning sit right next to it. Press › to go on, or tap a step number.</p>
+<div class="card slope dcard">
   <p class="sentence" id="cSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
-  <svg class="plot" id="bowl" viewBox="0 0 400 300" role="img" aria-label="The loss as a function of the slope, with the tangent at the trial slope"></svg>
+  <svg class="plot" id="bowl" viewBox="0 0 400 300" role="img" aria-label="A picture of the current derivation step, drawn from the lab's data"></svg>
+  <div class="dpills" id="dpills" role="group" aria-label="Go to a step"></div>
+  <div class="dstep" id="dstep" aria-live="polite"></div>
   <div class="sliders two" id="sliders2"></div>
   <div class="vplay-row"><button class="primary vplay" id="cPlay">▶ Play: derive it</button><button class="vstep" data-for="cPlay" data-dir="-1" aria-label="Step back">‹</button><button class="vstep" data-for="cPlay" data-dir="1" aria-label="Step forward">›</button><button class="ghost reset2" aria-label="Reset to the starting values">↺ Reset</button></div>
 </div>
-<ol class="deriv" id="deriv"></ol>
 
 <h2>5 · A worked example, by <em>hand</em></h2>
-<p>Three points, small enough to do on paper: (1, 2), (2, 3), (3, 5).</p>
-<ol class="deriv">
+<p>Three points, small enough to do on paper: (1, 2), (2, 3), (3, 5). The drawing shows every number from the steps: the line, the average point it passes through, and each residual with its value.</p>
+<div class="wex">
+<ol class="wsteps">
   <li><b>Design matrix.</b> X has rows (1, 1), (1, 2), (1, 3) and y = (2, 3, 5).</li>
   <li><b>XᵀX and Xᵀy.</b> XᵀX = [[1+1+1, 1+2+3], [1+2+3, 1+4+9]] = [[3, 6], [6, 14]] and Xᵀy = [2+3+5, 2+6+15] = [10, 23].</li>
   <li><b>Formula 5.</b> 3w₀ + 6w₁ = 10 and 6w₀ + 14w₁ = 23. Double the first: 6w₀ + 12w₁ = 20. Subtract it from the second: 2w₁ = 3, so <b>w₁ = 1.5</b>, and then 3w₀ = 10 − 9, so <b>w₀ = 1/3 ≈ 0.333</b>.</li>
@@ -118,6 +120,8 @@
   <li><b>Predictions and residuals (1, 2).</b> ŷ = (1.833, 3.333, 4.833) and e = (0.167, −0.333, 0.167). They add up to 0, as formula 8 says.</li>
   <li><b>Loss and R² (3, 7).</b> L = (0.0278 + 0.1111 + 0.0278) / 3 = 0.0556. Σ(y − ȳ)² = 16/9 + 1/9 + 25/9 = 4.667, so R² = 1 − 0.1667 / 4.667 = 0.964.</li>
 </ol>
+<div class="card wex-fig"><svg class="plot" id="wexfig" viewBox="0 0 360 300" role="img" aria-label="The three points, the fitted line y = 1/3 + 1.5x, the average point and the three residuals"></svg></div>
+</div>
 <p class="muted">The same in code: <code>np.linalg.solve([[3, 6], [6, 14]], [10, 23])</code> gives <code>[0.3333, 1.5]</code>, and <code>LinearRegression().fit([[1], [2], [3]], [2, 3, 5])</code> gives intercept_ 0.3333 and coef_ [1.5].</p>
 
 <h2>6 · The <em>lab</em></h2>
@@ -339,7 +343,7 @@ function draw(R) {
   gEl.textContent = gt; gEl.classList.remove('ghost-t'); void gEl.offsetWidth; if (gt) gEl.classList.add('ghost-t');
   for (const b of document.querySelectorAll('#fpick [data-pick]')) b.setAttribute('aria-pressed', String(b.dataset.pick === S.impl));
   document.getElementById('codetab').textContent = sk ? 'with_sklearn.py' : 'normal_equation.py';
-  renderMath(R); renderTable(R); renderSheet(); renderSquares(); renderBowl(); renderTheory(R);
+  renderMath(R); renderTable(R); renderSheet(); renderThumbs(); renderSquares(); renderBowl(); renderTheory(R);
   for (const sl of sliders) sl.sync();
 }
 
@@ -498,55 +502,149 @@ function renderSquares() {
 document.getElementById('sqBest').addEventListener('click', () => { const R = fit(S.ys, false, 'numpy'); SQ.w0 = Math.round(R.w[0] * 10) / 10; SQ.w1 = Math.round(R.w[1] * 10) / 10; renderSquares(); for (const sl of sliders) sl.sync(); document.getElementById('sqSentence').innerHTML += ` <span class="muted" style="font-size:.6em">(the sliders round to 0.1; exact: ${d4(R.w[0])}, ${d4(R.w[1])})</span>`; K.render(); });
 document.getElementById('sqOff').addEventListener('click', () => { SQ.w0 = 1.0; SQ.w1 = 1.5; K.render(); });
 
-// ---------- section 4: derive it ----------
+// ---------- section 4: derive it, one picture per step ----------
 const bv = document.getElementById('bowl');
-const S2 = { k: 7, tw: 1.0 };
+const S2 = { k: 0, tw: 1.0 };
 const DER = [
-  ['Write the loss', '(3)', 'L(w) = (1/n) ‖y − Xw‖² = (1/n)(y − Xw)ᵀ(y − Xw)', 'np.mean((y - X @ w) ** 2)', 'Start from formula 3 and write the squared length as a vector times itself.'],
-  ['Expand the product', '(3)', 'L = (1/n)(yᵀy − 2wᵀXᵀy + wᵀXᵀXw)', '(y @ y - 2 * w @ X.T @ y + w @ X.T @ X @ w) / n', 'Multiply out like (a − b)² = a² − 2ab + b². yᵀXw and wᵀXᵀy are the same single number, so they combine into −2wᵀXᵀy.'],
-  ['Take the gradient', '(4)', '∇L = (1/n)(−2Xᵀy + 2XᵀXw) = (2/n)Xᵀ(Xw − y)', '2 / n * X.T @ (X @ w - y)', 'Two matrix rules: the gradient of wᵀb is b, and of wᵀAw is 2Aw when A is symmetric (XᵀX is). yᵀy has no w, so its gradient is 0.'],
-  ['Set it to zero', '(5)', 'XᵀX w = Xᵀy  ⇒  w = (XᵀX)⁻¹Xᵀy', 'w = np.linalg.solve(X.T @ X, X.T @ y)', 'The lowest point of a bowl is where every slope is flat. Two equations, two unknowns.'],
-  ['Read the first row', '(6)', 'n w₀ + w₁ Σx = Σy  ⇒  w₀ = ȳ − w₁x̄', 'w0 = y.mean() - w1 * x.mean()', 'Divide the first row of formula 5 by n: the line passes through the average point.'],
-  ['Substitute into the second row', '(6)', 'w₁ = Σ(x − x̄)(y − ȳ) / Σ(x − x̄)²', 'np.sum((x - x.mean()) * (y - y.mean())) / np.sum((x - x.mean()) ** 2)', 'Put w₀ = ȳ − w₁x̄ into w₀Σx + w₁Σx² = Σxy and collect terms: covariance over variance.'],
-  ['Check it is the minimum', '(4)', 'curvature ∇²L = (2/n)XᵀX, positive definite when det(XᵀX) > 0', 'np.linalg.det(X.T @ X) > 0', 'The second derivative is the same matrix everywhere. Positive definite means the bowl opens upward, so the flat point is the bottom.'],
-  ['Rewrite as orthogonality', '(8)', 'Xᵀ(y − Xw) = Xᵀe = 0', 'X.T @ (y - X @ w)', 'Formula 5 moved to one side: the residuals are at right angles to every column of X.'],
+  ['Write the loss', '3', 'L(w) = (1/n) ‖y − Xw‖² = (1/n)(y − Xw)ᵀ(y − Xw)', 'np.mean((y - X @ w) ** 2)', 'Start from formula 3. The picture is the loss itself: each residual of a trial line drawn as a square, and L is their average area. Move the trial slope and the squares grow and shrink.'],
+  ['Expand the product', '3', 'L = (1/n)(yᵀy − 2wᵀXᵀy + wᵀXᵀXw)', '(y @ y - 2 * w @ X.T @ y + w @ X.T @ X @ w) / n', 'Multiply out like (a − b)² = a² − 2ab + b². The picture shows the three terms as bars: they add up to exactly the same L as the squares. Only the last two depend on w.'],
+  ['Take the gradient', '4', '∇L = (1/n)(−2Xᵀy + 2XᵀXw) = (2/n)Xᵀ(Xw − y)', '2 / n * X.T @ (X @ w - y)', 'The gradient of wᵀb is b, and of wᵀAw is 2Aw for a symmetric A such as XᵀX; yᵀy has no w in it. The picture is the bowl seen from above, both weights at once: rings of equal loss, and the arrow −∇L pointing downhill from the trial point.'],
+  ['Set it to zero', '5', 'XᵀX w = Xᵀy  ⇒  w = (XᵀX)⁻¹Xᵀy', 'w = np.linalg.solve(X.T @ X, X.T @ y)', 'At the bottom of the bowl the arrow has length 0. Two equations, two unknowns: the normal equation, with the lab\'s numbers written under the picture.'],
+  ['Read the first row', '6', 'n·w₀ + w₁·Σx = Σy  ⇒  w₀ = ȳ − w₁x̄', 'w0 = y.mean() - w1 * x.mean()', 'Divide the first row of formula 5 by n. It says the best line passes through the average point (x̄, ȳ), the crosshair in the picture.'],
+  ['Substitute into the second row', '6', 'w₁ = Σ(xᵢ − x̄)(yᵢ − ȳ) / Σ(xᵢ − x̄)²', 'np.sum((x - x.mean()) * (y - y.mean())) / np.sum((x - x.mean()) ** 2)', 'Put w₀ = ȳ − w₁x̄ into the second row and collect terms. Each rectangle runs from the average point to one house: orange ones (up and right, or down and left) push the slope up, red ones (up and left, or down and right) pull it down. The slope is their total signed area over Σ(x − x̄)².'],
+  ['Check it is the minimum', '4', '∇²L = (2/n)XᵀX, positive definite when det(XᵀX) > 0', 'np.linalg.det(X.T @ X) > 0', 'The second derivative is the same matrix everywhere, so the bowl curves upward in every direction and the flat point is its bottom. The picture is a slice through the bowl along the slope, with its curvature.'],
+  ['Rewrite as orthogonality', '8', 'Xᵀ(y − Xw) = Xᵀe = 0  ⇔  Σeᵢ = 0 and Σxᵢeᵢ = 0', 'X.T @ (y - X @ w)', 'Formula 5 moved to one side. Top row of bars: the residuals, which cancel out to 0. Bottom row: each residual times its size, which cancel too. The residuals are at right angles to both columns of X.'],
 ];
 function lossAt(R, w) { const e = R.ys.map((v, i) => v - (w[0] + w[1] * R.x[i])); return npsum(e.map(v => v * v)) / N; }
 function gradAt(R, w) { return [2 / N * ((R.A[0][0] * w[0] + R.A[0][1] * w[1]) - R.b[0]), 2 / N * ((R.A[1][0] * w[0] + R.A[1][1] * w[1]) - R.b[1])]; }
-function renderDeriv() {
-  const k = S2.k;
-  document.getElementById('deriv').innerHTML = DER.map(([name, f, eq, code, why], i) => `<li class="${i < k ? 'done' : i === k ? 'on' : 'todo'}"><b>${name} ${f}</b><span class="deq">${eq}</span><code>${GA.esc(code)}</code><span class="muted">${why}</span></li>`).join('');
+// a small scatter of the houses inside box [left, right, top, bottom], with optional extras
+function scatter(R, [l, r, t, b], { w = null, squares = false, resid = false, mean = false, rects = false, ticks = true } = {}) {
+  const X = v => l + (v - XL) / (XR - XL) * (r - l), Y = v => b - v / YT * (b - t), u = (b - t) / YT, xb = npsum(R.x) / N;
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  if (ticks) { for (let v = 0.5; v <= 2.0001; v += 0.5) h += `<text class="tk" x="${f1(X(v))}" y="${b + 14}" text-anchor="middle">${v.toFixed(1)}</text>`; for (let v = 0; v <= 8; v += 4) h += `<text class="tk" x="${l - 5}" y="${f1(Y(v) + 4)}" text-anchor="end">${v}</text>`; }
+  const id = 'c' + Math.random().toString(36).slice(2, 7);
+  h += `<clipPath id="${id}"><rect x="${l}" y="${t}" width="${r - l}" height="${b - t}"/></clipPath><g clip-path="url(#${id})">`;
+  const e = w ? R.ys.map((v, i) => v - (w[0] + w[1] * R.x[i])) : null;
+  if (rects) R.x.forEach((x, i) => { const pr = (x - xb) * (R.ys[i] - R.ybar); h += `<rect x="${f1(Math.min(X(xb), X(x)))}" y="${f1(Math.min(Y(R.ybar), Y(R.ys[i])))}" width="${f1(Math.abs(X(x) - X(xb)))}" height="${f1(Math.abs(Y(R.ys[i]) - Y(R.ybar)))}" fill="${pr >= 0 ? CA : CR}" opacity=".22" stroke="${pr >= 0 ? CA : CR}" stroke-opacity=".6"/>`; });
+  if (squares && w) R.x.forEach((x, i) => { const s = Math.abs(e[i]) * u, top = Math.min(Y(R.ys[i]), Y(R.ys[i] - e[i])); h += `<rect x="${f1(X(x))}" y="${f1(top)}" width="${f1(s)}" height="${f1(s)}" fill="${CR}" opacity=".22" stroke="${CR}" stroke-opacity=".7"/>`; });
+  if (mean) h += `<line x1="${f1(X(xb))}" x2="${f1(X(xb))}" y1="${t}" y2="${b}" stroke="${CW}" stroke-dasharray="3 3" opacity=".5"/><line x1="${l}" x2="${r}" y1="${f1(Y(R.ybar))}" y2="${f1(Y(R.ybar))}" stroke="${CW}" stroke-dasharray="3 3" opacity=".5"/>`;
+  if (w) h += `<line x1="${f1(X(XL))}" y1="${f1(Y(w[0] + w[1] * XL))}" x2="${f1(X(XR))}" y2="${f1(Y(w[0] + w[1] * XR))}" stroke="${CA}" stroke-width="2.2"/>`;
+  if (resid && w) R.x.forEach((x, i) => { h += `<line x1="${f1(X(x))}" x2="${f1(X(x))}" y1="${f1(Y(R.ys[i]))}" y2="${f1(Y(R.ys[i] - e[i]))}" stroke="${CR}" stroke-width="2"/>`; });
+  R.x.forEach((x, i) => { h += `<circle cx="${f1(X(x))}" cy="${f1(Y(R.ys[i]))}" r="${ticks ? 4.5 : 3}" fill="${CB}"/>`; });
+  if (mean) h += `<circle cx="${f1(X(xb))}" cy="${f1(Y(R.ybar))}" r="${ticks ? 6 : 4}" fill="${CW}" stroke="#0d1520" stroke-width="2"/>`;
+  return h + '</g>';
+}
+// the bowl from above: rings of equal loss around w*, from the eigenvectors of XᵀX / n
+function rings(R, [l, r, t, b], trial, arrow) {
+  const ws = R.w, H = [[R.A[0][0] / N, R.A[0][1] / N], [R.A[1][0] / N, R.A[1][1] / N]], tr = H[0][0] + H[1][1], dt = H[0][0] * H[1][1] - H[0][1] * H[0][1];
+  const l1 = tr / 2 + Math.sqrt(tr * tr / 4 - dt), l2 = tr / 2 - Math.sqrt(tr * tr / 4 - dt), th = Math.atan2(l1 - H[0][0], H[0][1]);
+  const v1 = [Math.cos(th), Math.sin(th)], v2 = [-Math.sin(th), Math.cos(th)], A0 = ws[0] - 3, A1 = ws[0] + 3, B0 = ws[1] - 2.4, B1 = ws[1] + 2.4;
+  const X = a => l + (a - A0) / (A1 - A0) * (r - l), Y = c => b - (c - B0) / (B1 - B0) * (b - t);
+  const cid = 'rg' + Math.random().toString(36).slice(2, 7);
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/><clipPath id="${cid}"><rect x="${l}" y="${t}" width="${r - l}" height="${b - t}"/></clipPath><g clip-path="url(#${cid})">`;
+  [0.05, 0.2, 0.5, 1, 2, 3.5].forEach((d, j) => {
+    const pts = Array.from({ length: 73 }, (_, i) => { const a = i / 72 * 2 * Math.PI, c1 = Math.sqrt(d / l1) * Math.cos(a), c2 = Math.sqrt(d / l2) * Math.sin(a); return [ws[0] + c1 * v1[0] + c2 * v2[0], ws[1] + c1 * v1[1] + c2 * v2[1]]; });
+    h += `<path d="${pts.map((q, i) => `${i ? 'L' : 'M'}${f1(X(q[0]))} ${f1(Y(q[1]))}`).join('')}Z" fill="${CC}" fill-opacity="${(0.05 + 0.03 * (5 - j)).toFixed(2)}" stroke="${CC}" stroke-opacity=".55"/>`;
+  });
+  h += `<circle cx="${f1(X(ws[0]))}" cy="${f1(Y(ws[1]))}" r="5" fill="${CA}"/>`;
+  if (trial) {
+    const g = gradAt(R, trial), s = 0.35, tip = [trial[0] - s * g[0], trial[1] - s * g[1]];
+    h += `<circle cx="${f1(X(trial[0]))}" cy="${f1(Y(trial[1]))}" r="5" fill="${CW}"/>`;
+    if (arrow) { const [x1, y1, x2, y2] = [X(trial[0]), Y(trial[1]), X(tip[0]), Y(tip[1])], L = Math.hypot(x2 - x1, y2 - y1) || 1, ux = (x2 - x1) / L, uy = (y2 - y1) / L; h += `<line x1="${f1(x1)}" y1="${f1(y1)}" x2="${f1(x2 - ux * 8)}" y2="${f1(y2 - uy * 8)}" stroke="${CB}" stroke-width="2.5"/><polygon points="${f1(x2)},${f1(y2)} ${f1(x2 - ux * 9 - uy * 5)},${f1(y2 - uy * 9 + ux * 5)} ${f1(x2 - ux * 9 + uy * 5)},${f1(y2 - uy * 9 - ux * 5)}" fill="${CB}"/>`; }
+  }
+  h += '</g>';
+  for (const a of [Math.ceil(A0), Math.floor(A1)]) h += `<text class="tk" x="${f1(X(a))}" y="${b + 14}" text-anchor="middle">${a}</text>`;
+  return h + `<text class="tk" x="${(l + r) / 2}" y="${b + 30}" text-anchor="middle" style="fill:#b0b4ba">intercept w₀ →</text><text class="tk" x="${l - 8}" y="${(t + b) / 2}" text-anchor="middle" style="fill:#b0b4ba" transform="rotate(-90 ${l - 8} ${(t + b) / 2})">slope w₁ →</text>`;
 }
 function renderBowl() {
-  const R = fit(S.ys, false, 'numpy'), w0 = R.w[0], ws = R.w[1], k = S2.k;
-  const L0 = 50, R0 = 390, T0 = 20, B0 = 240, W0 = 0, W1 = 4, top = Math.max(lossAt(R, [w0, W0]), lossAt(R, [w0, W1])) * 1.05;
-  const X = w => L0 + (w - W0) / (W1 - W0) * (R0 - L0), Y = l => B0 - l / top * (B0 - T0);
-  let h = `<line class="ax" x1="${L0}" x2="${R0}" y1="${B0}" y2="${B0}"/><line class="ax" x1="${L0}" x2="${L0}" y1="${T0}" y2="${B0}"/>`;
-  for (let v = 0; v <= 4; v++) h += `<text class="tk" x="${f1(X(v))}" y="${B0 + 15}" text-anchor="middle">${v}</text>`;
-  h += `<text class="tk" x="${(L0 + R0) / 2}" y="${B0 + 33}" text-anchor="middle" style="fill:#b0b4ba">slope w₁, intercept at its best</text><text class="tk" x="14" y="${(T0 + B0) / 2}" text-anchor="middle" style="fill:#b0b4ba" transform="rotate(-90 14 ${(T0 + B0) / 2})">loss L (3)</text>`;
-  const pts = Array.from({ length: 81 }, (_, i) => W0 + i * (W1 - W0) / 80), tw = S2.tw, lt = lossAt(R, [w0, tw]), gt = gradAt(R, [w0, tw])[1];
-  h += `<path d="${pts.map((w, i) => `${i ? 'L' : 'M'}${f1(X(w))} ${f1(Y(lossAt(R, [w0, w])))}`).join('')}" fill="none" stroke="${CC}" stroke-width="2.4"/><circle cx="${f1(X(tw))}" cy="${f1(Y(lt))}" r="5" fill="${CW}"/>`;
-  if (k >= 2) { const dx = 0.6; h += `<line x1="${f1(X(tw - dx))}" y1="${f1(Y(lt - gt * dx))}" x2="${f1(X(tw + dx))}" y2="${f1(Y(lt + gt * dx))}" stroke="${CB}" stroke-width="2"/><text class="tk" x="${f1(X(tw) + 8)}" y="${f1(Y(lt) - 10)}" style="fill:${CB}">∂L/∂w₁ = ${show(gt, 3)}</text>`; }
-  if (k >= 3) h += `<line x1="${f1(X(ws))}" x2="${f1(X(ws))}" y1="${T0}" y2="${B0}" stroke="${CA}" stroke-dasharray="4 3"/><circle cx="${f1(X(ws))}" cy="${f1(Y(lossAt(R, [w0, ws])))}" r="5" fill="${CA}"/><text class="tk" x="${f1(X(ws) + 6)}" y="${T0 + 12}" style="fill:${CA}">w₁ = ${show(ws, 3)}</text>`;
+  const R = fit(S.ys, false, 'numpy'), k = S2.k, tw = S2.tw, ws = R.w, trial = [ws[0], tw];
+  let h = '';
+  if (k === 0 || k === 4 || k === 5) {
+    h = scatter(R, [46, 390, 14, 250], { w: k === 0 ? trial : ws, squares: k === 0, mean: k >= 4, rects: k === 5 });
+    if (k === 0) h += `<text class="tk" x="54" y="32" style="fill:${CW}">L = mean area = ${d4(lossAt(R, trial))}</text>`;
+    if (k === 4) h += `<text class="tk" x="54" y="32" style="fill:${CW}">(x̄, ȳ) = (${d3(npsum(R.x) / N)}, ${d3(R.ybar)}): the line goes through it</text>`;
+    if (k === 5) { const xb = npsum(R.x) / N, sxy = npsum(R.x.map((x, i) => (x - xb) * (R.ys[i] - R.ybar))), sxx = npsum(R.x.map(x => (x - xb) * (x - xb))); h += `<text class="tk" x="54" y="32" style="fill:${CW}">Σ(x − x̄)(y − ȳ) = ${d3(sxy)}, Σ(x − x̄)² = ${d3(sxx)}</text><text class="tk" x="54" y="48" style="fill:${CA}">w₁ = ${d3(sxy)} / ${d3(sxx)} = ${d4(sxy / sxx)}</text>`; }
+    h += `<text class="tk" x="218" y="284" text-anchor="middle" style="fill:#b0b4ba">size x</text>`;
+  } else if (k === 1) {
+    const w = trial, t1 = npsum(R.ys.map(v => v * v)) / N, t2 = -2 * (w[0] * R.b[0] + w[1] * R.b[1]) / N, t3 = (w[0] * (R.A[0][0] * w[0] + R.A[0][1] * w[1]) + w[1] * (R.A[1][0] * w[0] + R.A[1][1] * w[1])) / N, L = lossAt(R, w);
+    const mx = Math.max(Math.abs(t1), Math.abs(t2), Math.abs(t3)), Z = 236, sc = 140 / mx;
+    const bar = (y, v, lab, col) => `<text class="tk" x="12" y="${y + 13}" style="fill:${CW}">${lab}</text><rect x="${f1(Math.min(Z, Z + v * sc))}" y="${y}" width="${f1(Math.max(1, Math.abs(v * sc)))}" height="18" rx="3" fill="${col}"/><text class="tk" x="${f1(v >= 0 ? Z + v * sc + 5 : Z + 5)}" y="${y + 13}" style="fill:#b0b4ba">${d3(v)}</text>`;
+    h = `<line x1="${Z}" x2="${Z}" y1="20" y2="250" stroke="#5a6169"/>` + bar(36, t1, 'yᵀy / n', CB) + bar(80, t2, '−2wᵀXᵀy / n', CR) + bar(124, t3, 'wᵀXᵀXw / n', CG);
+    h += `<line x1="12" x2="390" y1="166" y2="166" stroke="#26292e"/>` + bar(182, t1 + t2 + t3, 'their sum', CA) + bar(222, L, 'mean of squares', CC);
+    h += `<text class="tk" x="12" y="280" style="fill:#b0b4ba">the same number two ways, at slope ${show(tw, 1)}</text>`;
+  } else if (k === 2 || k === 3) {
+    h = rings(R, [52, 390, 14, 246], k === 2 ? trial : null, k === 2);
+    if (k === 2) { const g = gradAt(R, trial); h += `<text class="tk" x="60" y="32" style="fill:${CB}">∇L = (${d3(g[0])}, ${d3(g[1])}), −∇L points downhill</text>`; }
+    else h += `<text class="tk" x="60" y="32" style="fill:${CA}">∇L = 0 at w = (${d4(ws[0])}, ${d4(ws[1])})</text><text class="tk" x="60" y="232" style="fill:${CW}">[[${d2(R.A[0][0])}, ${d2(R.A[0][1])}], [${d2(R.A[1][0])}, ${d2(R.A[1][1])}]] w = [${d2(R.b[0])}, ${d2(R.b[1])}]</text>`;
+  } else if (k === 6) {
+    const L0 = 50, R0 = 390, T0 = 20, B0 = 240, top = Math.max(lossAt(R, [ws[0], 0]), lossAt(R, [ws[0], 4])) * 1.05, X = w => L0 + w / 4 * (R0 - L0), Y = l => B0 - l / top * (B0 - T0);
+    h = `<line class="ax" x1="${L0}" x2="${R0}" y1="${B0}" y2="${B0}"/><line class="ax" x1="${L0}" x2="${L0}" y1="${T0}" y2="${B0}"/>`;
+    for (let v = 0; v <= 4; v++) h += `<text class="tk" x="${f1(X(v))}" y="${B0 + 15}" text-anchor="middle">${v}</text>`;
+    const pts = Array.from({ length: 81 }, (_, i) => i / 20), lt = lossAt(R, trial), gt = gradAt(R, trial)[1];
+    h += `<path d="${pts.map((w, i) => `${i ? 'L' : 'M'}${f1(X(w))} ${f1(Y(lossAt(R, [ws[0], w])))}`).join('')}" fill="none" stroke="${CC}" stroke-width="2.4"/><circle cx="${f1(X(tw))}" cy="${f1(Y(lt))}" r="5" fill="${CW}"/>`;
+    h += `<line x1="${f1(X(tw - 0.6))}" y1="${f1(Y(lt - gt * 0.6))}" x2="${f1(X(tw + 0.6))}" y2="${f1(Y(lt + gt * 0.6))}" stroke="${CB}" stroke-width="2"/><circle cx="${f1(X(ws[1]))}" cy="${f1(Y(lossAt(R, ws)))}" r="5" fill="${CA}"/>`;
+    h += `<text class="tk" x="60" y="34" style="fill:${CW}">curvature ∂²L/∂w₁² = (2/n)Σx² = ${d3(2 * R.A[1][1] / N)} > 0</text><text class="tk" x="${(L0 + R0) / 2}" y="${B0 + 33}" text-anchor="middle" style="fill:#b0b4ba">slope w₁, intercept at its best</text>`;
+  } else {
+    const e = R.e, xe = e.map((v, i) => v * R.x[i]), bw = 34, x0 = 56, sc = 60 / Math.max(...e.map(Math.abs), ...xe.map(Math.abs));
+    const row = (vals, base, lab, col) => `<text class="tk" x="12" y="${base - 66}" style="fill:${CW}">${lab}</text><line x1="${x0 - 6}" x2="${x0 + 8 * (bw + 6)}" y1="${base}" y2="${base}" stroke="#5a6169"/>` + vals.map((v, i) => `<rect x="${x0 + i * (bw + 6)}" y="${f1(Math.min(base, base - v * sc))}" width="${bw}" height="${f1(Math.max(1, Math.abs(v * sc)))}" rx="3" fill="${v >= 0 ? col : CR}"/>`).join('') + `<text class="tk" x="${x0 + 8 * (bw + 6) - 6}" y="${base - 66}" text-anchor="end" style="fill:${CA}">sum ${z4(npsum(vals))}</text>`;
+    h = row(e, 100, 'residuals eᵢ', CB) + row(xe, 230, 'size × residual, xᵢeᵢ', CG);
+    h += R.x.map((_, i) => `<text class="tk" x="${x0 + i * (bw + 6) + bw / 2}" y="262" text-anchor="middle">${i + 1}</text>`).join('') + `<text class="tk" x="200" y="282" text-anchor="middle" style="fill:#b0b4ba">house</text>`;
+  }
   bv.innerHTML = h;
-  const n = v => `<span class="n">${v}</span>`, st = DER[Math.min(k, 7)];
-  document.getElementById('cSentence').innerHTML = `Step ${n(Math.min(k, 7) + 1)}: <mark>${st[0].toLowerCase()}</mark> ${st[1]}. At slope ${n(show(tw, 1))} the gradient is ${n(show(gt, 3))}${Math.abs(tw - ws) < 0.05 ? ', almost exactly 0' : ''}.`;
-  renderDeriv();
+  const [name, f, eq, code, why] = DER[k], n = v => `<span class="n">${v}</span>`;
+  document.getElementById('cSentence').innerHTML = `Step ${n(k + 1)} of 8: <mark>${name.toLowerCase()}</mark>, formula ${n(f)}.`;
+  document.getElementById('dstep').innerHTML = `<p class="feq">${eq}</p><code>${GA.esc(code)}</code><p>${why}</p>`;
+  document.getElementById('dpills').innerHTML = DER.map((d, i) => `<button class="chip-b" data-ds="${i}" aria-pressed="${i === k}" title="${d[0]}">${i + 1}</button>`).join('');
 }
-GA.stepper('cPlay', { ms: 12000, steps: 7, frame: t => { S2.k = Math.round(t * 7); renderBowl(); }, end: () => {}, note: () => {
-  const R = fit(S.ys, false, 'numpy'), i = Math.min(S2.k, 7), tw = [R.w[0], S2.tw], g = gradAt(R, tw);
+document.getElementById('dpills').addEventListener('click', e => { const b = e.target.closest('[data-ds]'); if (b) { S2.k = +b.dataset.ds; renderBowl(); } });
+GA.stepper('cPlay', { ms: 16000, steps: 7, frame: t => { S2.k = Math.round(t * 7); renderBowl(); }, end: () => {}, note: () => {
+  const R = fit(S.ys, false, 'numpy'), i = S2.k, tw = [R.w[0], S2.tw], g = gradAt(R, tw);
   const rows = [
     [['L at the trial slope', lossAt(R, tw), 4, 'mse']],
-    [['L, from the expanded form', (npsum(R.ys.map(v => v * v)) - 2 * (tw[0] * R.b[0] + tw[1] * R.b[1]) + (tw[0] * (R.A[0][0] * tw[0] + R.A[0][1] * tw[1]) + tw[1] * (R.A[1][0] * tw[0] + R.A[1][1] * tw[1]))) / N, 4, 'mse']],
+    [['L from the three terms', (npsum(R.ys.map(v => v * v)) - 2 * (tw[0] * R.b[0] + tw[1] * R.b[1]) + (tw[0] * (R.A[0][0] * tw[0] + R.A[0][1] * tw[1]) + tw[1] * (R.A[1][0] * tw[0] + R.A[1][1] * tw[1]))) / N, 4, 'mse']],
     [['∂L/∂w₀', g[0], 4], ['∂L/∂w₁', g[1], 4, 'mse']],
     [['w₀', R.w[0], 4], ['w₁', R.w[1], 4, 'mse']],
     [['ȳ − w₁x̄', R.ybar - R.w[1] * npsum(R.x) / N, 4, 'mse']],
     [['cov / var', R.w[1], 4, 'mse']],
     [['det(XᵀX)', R.det, 4, 'mse']],
-    [['Σe', npsum(R.e), 4], ['Σxe', npsum(R.e.map((v, j) => v * R.x[j])), 4, 'mse']],
+    [['Σe', Math.abs(npsum(R.e)) < 5e-5 ? 0 : npsum(R.e), 4], ['Σxe', Math.abs(npsum(R.e.map((v, j) => v * R.x[j]))) < 5e-5 ? 0 : npsum(R.e.map((v, j) => v * R.x[j])), 4, 'mse']],
   ][i];
-  return { title: DER[i][0], rows, text: `<b>${DER[i][2]}</b><br><code>${GA.esc(DER[i][3])}</code>` };
+  return { title: DER[i][0], rows, text: 'The numbers for this step, with the lab\'s data.' };
 } });
+
+// ---------- small pictures for the formula cards and the worked example ----------
+function renderThumbs() {
+  const R = fit(S.ys, false, 'numpy'), box = [14, 152, 8, 92], ws = R.w;
+  const pic = [
+    scatter(R, box, { w: ws, ticks: false }),
+    scatter(R, box, { w: [ws[0] + 0.6, ws[1] - 0.5], resid: true, ticks: false }),
+    scatter(R, box, { w: [ws[0], 1.0], squares: true, ticks: false }),
+    (() => { const X = w => 14 + w / 4 * 138, top = Math.max(lossAt(R, [ws[0], 0]), lossAt(R, [ws[0], 4])), Y = l => 92 - l / top * 80, g = gradAt(R, [ws[0], 1])[1], l1 = lossAt(R, [ws[0], 1]);
+      return `<path d="${Array.from({ length: 41 }, (_, i) => `${i ? 'L' : 'M'}${f1(X(i / 10))} ${f1(Y(lossAt(R, [ws[0], i / 10])))}`).join('')}" fill="none" stroke="${CC}" stroke-width="2"/><line x1="${f1(X(0.5))}" y1="${f1(Y(l1 - g * 0.5))}" x2="${f1(X(1.5))}" y2="${f1(Y(l1 + g * 0.5))}" stroke="${CB}" stroke-width="2"/><circle cx="${f1(X(1))}" cy="${f1(Y(l1))}" r="3.5" fill="${CW}"/><circle cx="${f1(X(ws[1]))}" cy="${f1(Y(lossAt(R, ws)))}" r="3.5" fill="${CA}"/>`; })(),
+    rings(R, [16, 152, 6, 92], null, false).replace(/<text[^>]*>[^<]*<\/text>/g, ''),
+    scatter(R, box, { w: ws, mean: true, rects: true, ticks: false }),
+    (() => { const sst = npsum(R.ys.map(v => (v - R.ybar) * (v - R.ybar))), sse = npsum(R.e.map(v => v * v)); return `<text class="tk" x="14" y="28" style="font-size:10px">Σ(y − ȳ)²</text><rect x="70" y="16" width="80" height="16" rx="3" fill="${CB}"/><text class="tk" x="14" y="58" style="font-size:10px">Σe²</text><rect x="70" y="46" width="${f1(Math.max(1, 80 * sse / sst))}" height="16" rx="3" fill="${CR}"/><text class="tk" x="14" y="86" style="font-size:10px;fill:${CA}">R² = 1 − red / blue</text>`; })(),
+    (() => { const e = R.e, sc = 34 / Math.max(...e.map(Math.abs)); return `<line x1="14" x2="152" y1="50" y2="50" stroke="#5a6169"/>` + e.map((v, i) => `<rect x="${18 + i * 17}" y="${f1(Math.min(50, 50 - v * sc))}" width="12" height="${f1(Math.max(1, Math.abs(v * sc)))}" rx="2" fill="${v >= 0 ? CB : CR}"/>`).join('') + `<text class="tk" x="14" y="96" style="font-size:10px;fill:${CA}">Σe = 0</text>`; })(),
+  ];
+  document.querySelectorAll('#fsheet .fcard').forEach((c, i) => {
+    let s = c.querySelector('svg.fthumb');
+    if (!s) { s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('class', 'plot fthumb'); s.setAttribute('viewBox', '0 0 166 100'); s.setAttribute('aria-hidden', 'true'); c.appendChild(s); }
+    s.innerHTML = pic[i] || '';
+  });
+}
+function renderWex() {
+  const P = [[1, 2], [2, 3], [3, 5]], w = [1 / 3, 1.5], L0 = 40, R0 = 340, T0 = 16, B0 = 256, X = v => L0 + (v - 0.5) / 3 * (R0 - L0), Y = v => B0 - v / 6 * (B0 - T0);
+  let h = `<rect x="${L0}" y="${T0}" width="${R0 - L0}" height="${B0 - T0}" fill="#0d1520" stroke="#26292e"/>`;
+  for (let v = 1; v <= 3; v++) h += `<text class="tk" x="${f1(X(v))}" y="${B0 + 15}" text-anchor="middle">${v}</text>`;
+  for (let v = 0; v <= 6; v += 2) h += `<text class="tk" x="${L0 - 6}" y="${f1(Y(v) + 4)}" text-anchor="end">${v}</text>`;
+  h += `<line x1="${f1(X(2))}" x2="${f1(X(2))}" y1="${T0}" y2="${B0}" stroke="${CW}" stroke-dasharray="3 3" opacity=".45"/><line x1="${L0}" x2="${R0}" y1="${f1(Y(10 / 3))}" y2="${f1(Y(10 / 3))}" stroke="${CW}" stroke-dasharray="3 3" opacity=".45"/>`;
+  h += `<line x1="${f1(X(0.5))}" y1="${f1(Y(w[0] + w[1] * 0.5))}" x2="${f1(X(3.5))}" y2="${f1(Y(w[0] + w[1] * 3.5))}" stroke="${CA}" stroke-width="2.5"/>`;
+  const lab = [[-10, -10, 'end', 10, 6, 'start'], [-8, 22, 'end', 10, 16, 'start'], [-10, -10, 'end', 10, 14, 'start']];
+  P.forEach(([x, y], i) => { const yh = w[0] + w[1] * x, e = y - yh, [px, py, pa, ex, ey, ea] = lab[i]; h += `<line x1="${f1(X(x))}" x2="${f1(X(x))}" y1="${f1(Y(y))}" y2="${f1(Y(yh))}" stroke="${CR}" stroke-width="2.5"/><circle cx="${f1(X(x))}" cy="${f1(Y(y))}" r="6" fill="${CB}"/><circle cx="${f1(X(x))}" cy="${f1(Y(yh))}" r="3.5" fill="${CA}"/><text class="tk" x="${f1(X(x) + ex)}" y="${f1((Y(y) + Y(yh)) / 2 + ey)}" text-anchor="${ea}" style="fill:${CR}">e = ${e > 0 ? '+' : '−'}${show(Math.abs(e), 3)}</text><text class="tk" x="${f1(X(x) + px)}" y="${f1(Y(y) + py)}" text-anchor="${pa}" style="fill:${CB}">(${x}, ${y})</text>`; });
+  h += `<circle cx="${f1(X(2))}" cy="${f1(Y(10 / 3))}" r="5" fill="${CW}"/><text class="tk" x="${f1(X(2) + 10)}" y="${f1(Y(10 / 3) - 10)}" style="fill:${CW}">(x̄, ȳ) = (2, 3.333)</text>`;
+  h += `<text class="tk" x="${L0 + 8}" y="${T0 + 16}" style="fill:${CA}">ŷ = 0.333 + 1.5x</text><text class="tk" x="${(L0 + R0) / 2}" y="${B0 + 32}" text-anchor="middle" style="fill:#b0b4ba">x</text>`;
+  document.getElementById('wexfig').innerHTML = h;
+}
 
 function renderTheory(R) {
   const set = (id, v) => { document.getElementById(id).textContent = v; }, F = fit(S.ys, false, 'numpy'), e = F.e;
@@ -566,7 +664,7 @@ const K = GA.labKit({
   codeLines, codeHL: new Proxy({}, { get: (_, k) => HL[S.impl][k] }),
   focusHL: () => (S.impl === 'sklearn' ? [9, 10] : [14, 16]),
   output, get shown() { return S.impl === 'sklearn' ? [0, 0, 0, 0, 1, 2, 2, 99] : [0, 0, 1, 2, 3, 4, 4, 99]; },
-  reset: () => { Object.assign(S, START, { ys: [...Y0] }); S2.k = 7; S2.tw = 1.0; SQ.w0 = 1.0; SQ.w1 = 1.5; },
+  reset: () => { Object.assign(S, START, { ys: [...Y0] }); S2.k = 0; S2.tw = 1.0; SQ.w0 = 1.0; SQ.w1 = 1.5; },
   atStart: () => KEYS.every(k => S[k] === START[k]) && S.ys.every((v, i) => v === Y0[i]) && S2.tw === 1.0 && SQ.w0 === 1.0 && SQ.w1 === 1.5,
   ghost: () => { const R = compute(); return { mse: R.mse, w: R.w }; },
   snap: () => ({ k: S.k, impl: S.impl, same: S.same, ys: [...S.ys] }), restore: s => { Object.assign(S, s, { ys: [...s.ys] }); },
@@ -602,7 +700,7 @@ K.breakIt('brkSame', () => { S.same = true; }, (A, B) =>
   `<b>Same size.</b> Every house is 2.0, so the two columns of X are copies of each other and det(XᵀX) = ${show(B.det, 4)}. ${S.impl === 'sklearn' ? `scikit-learn returns slope ${d4(B.w[1])} and intercept ${d4(B.w[0])}, the average price: the smallest weights that fit as well as any other.` : 'NumPy has no single answer to give. Switch the code to scikit-learn to see its fallback.'}`);
 K.breakIt('brkLine', () => { S.same = false; S.ys = X0.map(x => +(1 + 2 * x).toFixed(2)); }, (A, B) =>
   `<b>Perfect line.</b> Every price is exactly 1 + 2 × size, so the fit recovers intercept ${d4(B.w[0])} and slope ${d4(B.w[1])}, every residual is 0 and R² = ${d4(B.r2)}. On real data a perfect fit usually means a leak.`);
-renderCodex();
+renderCodex(); renderWex();
 K.start();
 </script>
 </body>
