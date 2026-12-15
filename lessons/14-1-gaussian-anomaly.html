@@ -1,0 +1,441 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>14.1 Gaussian anomaly detection · Gradient Atlas</title>
+<meta name="description" content="Gaussian anomaly detection: fitting a normal model to normal behaviour, independent and multivariate densities, the Mahalanobis distance, thresholds, the chi-squared rule and choosing the threshold with precision, recall and F1, in NumPy and scikit-learn.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+<script src="../assets/boot.js"></script>
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <a class="brand" href="../index.html">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 5 Q13 34 24 5" fill="none" stroke="#ffc53d" stroke-width="2.2" stroke-linecap="round"/><circle cx="13" cy="15.6" r="3.4" fill="#edeef0"/></svg>
+    Gradient <em>Atlas</em>
+  </a>
+  <a class="crumb" href="../index.html#map">All lessons ›</a>
+</header>
+
+<section class="hero">
+  <div class="kicker">Part 14 · Anomalies and evaluation</div>
+  <h1>Gaussian anomaly <em>detection</em></h1>
+  <p class="lede">Fraud, a failing machine, a broken sensor: the interesting cases are rare, and often there are too few of them to train a classifier. So learn what normal looks like instead. Fit a Gaussian to normal behaviour, and call anything it finds very unlikely an anomaly. The whole method is one density and one threshold, but the details matter: whether features are treated as independent, how "unlikely" is measured, and how the threshold is chosen. This lesson derives each and runs it in NumPy and with scikit-learn's GaussianMixture.</p>
+  <div class="meta">
+    <div><b>Time</b><span>35 min</span></div>
+    <div><b>Level</b><span>After 10.2 and 12.2</span></div>
+    <div class="wide"><b>You will be able to</b><span>fit independent and full Gaussians by maximum likelihood, compute log densities and Mahalanobis distances, turn a threshold on one into a threshold on the other, and pick it with labelled examples and F1</span></div>
+  </div>
+</section>
+
+<h2>1 · The <em>formulas</em></h2>
+<p class="muted">Every formula of Gaussian anomaly detection, numbered. x is a point with d features, μ the mean and Σ the covariance of the normal training data, d²(x) the squared Mahalanobis distance, ε a density threshold and t the matching distance threshold. The last line of each card is its value for the lab's current settings, live.</p>
+<div class="fsheet" id="fsheet">
+  <div class="fcard"><div class="fn">1</div><div><h3>Independent features</h3><p class="feq">p(x) = Πⱼ 𝒩(xⱼ | μⱼ, σⱼ²)</p><p class="fw">One bell per feature, multiplied as if the features were independent: the naive Bayes assumption (10.2). Cheap and simple, blind to correlation.</p><div class="fcode"><span>NumPy</span><code>S = np.diag(np.diag(S))</code><span>scikit-learn</span><code>covariance_type="diag"</code></div><p class="fv" id="fv1"></p></div></div>
+  <div class="fcard"><div class="fn">2</div><div><h3>Fit by maximum likelihood</h3><p class="feq">μ = (1/n) Σᵢ xᵢ, &nbsp;σⱼ² = (1/n) Σᵢ (xᵢⱼ − μⱼ)²</p><p class="fw">The mean and the variance of the training data, dividing by n. Train on normal data only, or on data where anomalies are known to be rare.</p><div class="fcode"><span>NumPy</span><code>mu = X.mean(axis=0)</code><span>scikit-learn</span><code>model.means_</code></div><p class="fv" id="fv2"></p></div></div>
+  <div class="fcard"><div class="fn">3</div><div><h3>The multivariate Gaussian</h3><p class="feq">p(x) = exp(−½ (x − μ)ᵀ Σ⁻¹ (x − μ)) / ((2π)^{d/2} √det Σ)</p><p class="fw">One bell in d dimensions with a full covariance: its contours are tilted ellipses that follow the correlation of the data.</p><div class="fcode"><span>NumPy</span><code>-np.log(2 * np.pi) - 0.5 * np.log(np.linalg.det(S)) - 0.5 * m2</code><span>scikit-learn</span><code>model.score_samples(X)</code></div><p class="fv" id="fv3"></p></div></div>
+  <div class="fcard"><div class="fn">4</div><div><h3>The covariance</h3><p class="feq">Σ = (1/n) Σᵢ (xᵢ − μ)(xᵢ − μ)ᵀ</p><p class="fw">The maximum-likelihood estimate. Its off-diagonal entries are what the independent model throws away.</p><div class="fcode"><span>NumPy</span><code>(X - mu).T @ (X - mu) / len(X)</code><span>scikit-learn</span><code>model.covariances_</code></div><p class="fv" id="fv4"></p></div></div>
+  <div class="fcard"><div class="fn">5</div><div><h3>Mahalanobis distance</h3><p class="feq">d²(x) = (x − μ)ᵀ Σ⁻¹ (x − μ)</p><p class="fw">Distance in units of the data's own spread, in every direction. A point one standard deviation out along any direction has d = 1.</p><div class="fcode"><span>NumPy</span><code>np.einsum("ni,ij,nj->n", d, np.linalg.inv(S), d)</code><span>scikit-learn</span><code>EllipticEnvelope().mahalanobis(X)</code></div><p class="fv" id="fv5"></p></div></div>
+  <div class="fcard"><div class="fn">6</div><div><h3>The threshold</h3><p class="feq">anomaly ⇔ p(x) &lt; ε ⇔ d²(x) &gt; t²</p><p class="fw">Since log p = const − ½d², a density threshold and a distance threshold are the same rule: ε = p at distance t.</p><div class="fcode"><span>NumPy</span><code>flag = m2 &gt; t ** 2</code><span>scikit-learn</span><code>model.score_samples(Xt) &lt; thr</code></div><p class="fv" id="fv6"></p></div></div>
+  <div class="fcard"><div class="fn">7</div><div><h3>The chi-squared rule</h3><p class="feq">for Gaussian data d² ~ χ²_d; &nbsp;P(d² &gt; t²) = e^{−t²/2} for d = 2</p><p class="fw">The fraction of normal points that a threshold flags by mistake, before seeing any anomalies. In 2-D, t = 3 flags about 1.1%.</p><div class="fcode"><span>NumPy</span><code>np.exp(-t ** 2 / 2)</code><span>scikit-learn</span><code>scipy.stats.chi2.sf(t ** 2, 2)</code></div><p class="fv" id="fv7"></p></div></div>
+  <div class="fcard"><div class="fn">8</div><div><h3>Choosing it with labels</h3><p class="feq">precision = TP/(TP + FP), recall = TP/(TP + FN), F1 = 2PR/(P + R)</p><p class="fw">With a few labelled anomalies in a validation set, pick the threshold with the best F1. Accuracy is useless here: flagging nothing is 99% accurate.</p><div class="fcode"><span>NumPy</span><code>2 * prec * rec / (prec + rec)</code><span>scikit-learn</span><code>f1_score(y, flag)</code></div><p class="fv" id="fv8"></p></div></div>
+  <div class="fcard"><div class="fn">9</div><div><h3>Diagonal or full</h3><p class="feq">full Σ: d(d + 1)/2 numbers, needs n &gt; d; diagonal: d numbers</p><p class="fw">A full covariance catches points that are odd only in combination. The independent model needs that combination added by hand, such as a ratio feature.</p><div class="fcode"><span>NumPy</span><code>diag = 0 or 1</code><span>scikit-learn</span><code>covariance_type="full"</code></div><p class="fv" id="fv9"></p></div></div>
+</div>
+
+<h2>2 · Where it is <em>used</em></h2>
+<div class="uses">
+  <div class="card"><h3>Used for</h3><ul class="tight">
+    <li><b>Monitoring</b>: machines, servers and sensors, where normal readings are plentiful and failures rare and varied.</li>
+    <li><b>Fraud and abuse</b> screening as a first filter, before a supervised model or a human.</li>
+    <li><b>Data quality</b>: catching broken rows and drift in a pipeline before they reach a model.</li>
+    <li><b>New kinds of anomaly</b>: it flags anything unlike normal, not just the kinds seen before.</li>
+  </ul></div>
+  <div class="card"><h3>Not for</h3><ul class="tight">
+    <li><b>Many labelled anomalies</b>: then a classifier learns what anomalies look like and usually wins.</li>
+    <li><b>Non-Gaussian normal data</b>: several modes, heavy tails or skew; use a mixture (12.2), log-transform features, or isolation forests (14.2).</li>
+    <li><b>High dimensions with few rows</b>: the covariance cannot be estimated; shrink it or reduce dimensions first.</li>
+    <li><b>Contaminated training data</b>: anomalies in the fit inflate Σ and hide themselves; use robust estimates.</li>
+  </ul></div>
+</div>
+
+<h2>3 · The theory, <em>visually</em></h2>
+<p>Why the full covariance matters. The cloud is a correlated Gaussian: the two features rise together. The ringed point is ordinary in each feature on its own, within about 1.5 standard deviations of each mean, but it sits against the correlation. The dashed circle-like contour is the independent model at its distance threshold, which accepts the point; the solid ellipse is the full model, which knows that high x with low y is rare and flags it. Turn the correlation to 0 and the two contours agree.</p>
+<div class="card slope">
+  <p class="sentence" id="crSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="crv" viewBox="0 0 400 300" role="img" aria-label="A correlated cloud with independent and full Gaussian contours"></svg>
+  <div class="sliders two" id="sliders3"></div>
+  <div class="vplay-row"><button class="primary" id="crHi">Strong correlation</button><button class="ghost" id="crZero">No correlation</button></div>
+</div>
+<div class="th-bar" style="margin-top:18px"><button class="ghost xall" data-scope="th141">Expand all</button></div>
+<div class="theory" id="th141">
+<details class="th"><summary><b>Density, distance, surprise</b><span>Three names for one score</span></summary>
+<div class="thb">
+<p>log p(x) = −log(2π) − ½ log det Σ − ½ d²(x) in 2-D. The first two terms are the same for every point, so ranking by low density, by high Mahalanobis distance or by high surprise (−log p) gives exactly the same order. Thresholds can be set on whichever is easiest to explain. In the lab, the most surprising test point has d = <span class="mono" id="th-dmax"></span>.</p>
+</div></details>
+<details class="th"><summary><b>Why the independent model can miss</b><span>Marginals hide combinations</span></summary>
+<div class="thb">
+<p>The independent model's contours are axis-aligned ellipses. A point can lie well inside both marginal ranges and still be far from the data in the direction across the correlation. The fix is either a full covariance or a feature that encodes the combination, such as y − 0.8x. In the lab, test point 8 has independent distance <span class="mono" id="th-d8d"></span> and full distance <span class="mono" id="th-d8f"></span>.</p>
+</div></details>
+<details class="th"><summary><b>Train on normal, tune on labels</b><span>Three data sets</span></summary>
+<div class="thb">
+<p>The usual split: fit μ and Σ on a large set of normal examples; choose the threshold on a validation set with a few known anomalies; report precision and recall on a separate test set. Tuning the threshold on the same points you report on overstates how well it works. The lab's twelve test points include <span class="mono" id="th-na"></span> known anomalies.</p>
+</div></details>
+<details class="th"><summary><b>Robust estimates</b><span>When anomalies are in the training data</span></summary>
+<div class="thb">
+<p>If the training data contains anomalies, they pull μ towards them and stretch Σ, so they look less unusual. The minimum covariance determinant estimator fits on the most concentrated half of the points instead; scikit-learn's EllipticEnvelope uses it and sets the threshold from a contamination fraction. The lab's training data is clean, with sample correlation <span class="mono" id="th-rho"></span>.</p>
+</div></details>
+</div>
+
+<h2>4 · Derivation, step by <em>step</em></h2>
+<p>Eight steps from fitting the mean and variances (formula 2) to the independent density (1), the full covariance (4) and density (3), the Mahalanobis distance (5), the threshold (6) and what it costs (7), to choosing it with labels (8). Each step has its own picture from the lab's data. The slider picks a test point.</p>
+<div class="card slope dcard">
+  <p class="sentence" id="cSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="der" viewBox="0 0 400 300" role="img" aria-label="A picture of the current derivation step"></svg>
+  <div class="dpills" id="dpills" role="group" aria-label="Go to a step"></div>
+  <div class="dstep" id="dstep" aria-live="polite"></div>
+  <div class="sliders two" id="sliders2"></div>
+  <div class="vplay-row"><button class="primary vplay" id="cPlay">▶ Play: derive it</button><button class="vstep" data-for="cPlay" data-dir="-1" aria-label="Step back">‹</button><button class="vstep" data-for="cPlay" data-dir="1" aria-label="Step forward">›</button><button class="ghost reset2" aria-label="Reset to the starting values">↺ Reset</button></div>
+</div>
+
+<h2>5 · A worked example, by <em>hand</em></h2>
+<p>One feature, server response time in milliseconds. Normal days: 100, 110, 90, 105, 95. New readings: 104 and 130.</p>
+<div class="wex">
+<ol class="wsteps">
+  <li><b>Fit (formula 2).</b> μ = 500/5 = <b>100</b>. Squared deviations 0, 100, 100, 25, 25, so σ² = 250/5 = <b>50</b> and σ = 7.07.</li>
+  <li><b>Distances (formula 5).</b> 104: d = 4/7.07 = <b>0.57</b>. 130: d = 30/7.07 = <b>4.24</b>.</li>
+  <li><b>Densities (formula 3, one dimension).</b> p(x) = exp(−d²/2)/√(2π × 50) = exp(−d²/2)/17.72. 104: exp(−0.16)/17.72 = <b>0.0481</b>. 130: exp(−9)/17.72 = <b>0.0000070</b>.</li>
+  <li><b>Threshold (formula 6).</b> With t = 3, ε = exp(−4.5)/17.72 = 0.00063. 104 is far above it; 130 is below: <b>anomaly</b>.</li>
+  <li><b>Cost (formula 7, one dimension).</b> A normal Gaussian exceeds d = 3 on either side 0.27% of the time: about one false alarm in 370 normal readings.</li>
+  <li><b>What happened.</b> Five numbers were enough to describe normal, and the reading at 130 is more than four of its own standard deviations away. Note how much the estimate depends on those five: one bad day in the training set would widen σ and hide the next.</li>
+</ol>
+<div class="card wex-fig"><svg class="plot" id="wexfig" viewBox="0 0 360 300" role="img" aria-label="The fitted bell curve with the threshold and the two new readings"></svg></div>
+</div>
+<p class="muted">The same in code: <code>GaussianMixture(1, reg_covar=0).fit([[100.0], [110.0], [90.0], [105.0], [95.0]]).score_samples([[104.0], [130.0]])</code> gives log densities <code>[-3.0350, -11.8750]</code>, the logs of 0.0481 and 0.0000070.</p>
+
+<h2>6 · The <em>lab</em></h2>
+<p class="muted">40 normal points (white) train a Gaussian. Twelve test points follow: eight normal (blue) and four anomalies (red), one of which (8) only stands out in combination. Left: the data and the contour at the threshold distance t, with flagged test points ringed. Right: every test point's Mahalanobis distance against t. Change the spread of the normal data, t, and the covariance type. The toggle switches between the formulas in NumPy and scikit-learn's GaussianMixture with one component.</p>
+<div id="labmount"></div>
+
+<h2>7 · The code, <em>line by line</em></h2>
+<p class="muted">Both versions of the lab's code, each line with what it does and the formula it computes.</p>
+<div class="codex">
+  <div class="card"><h3>NumPy, by hand</h3><table class="cx" id="cxNumpy"></table></div>
+  <div class="card"><h3>scikit-learn</h3><table class="cx" id="cxSklearn"></table></div>
+</div>
+
+<h2>8 · Interview <em>questions</em></h2>
+<details><summary>How does Gaussian anomaly detection work, and how do you set the threshold?</summary><div class="ans">Fit a Gaussian density to data representing normal behaviour, either one per feature (assuming independence) or a multivariate Gaussian with full covariance, using maximum likelihood: the sample mean and covariance. For a new point compute p(x), or equivalently its Mahalanobis distance, and flag it if p(x) &lt; ε. The threshold comes either from the false-alarm rate one can tolerate, using the chi-squared distribution of d² under the Gaussian model, or from a labelled validation set with some known anomalies, choosing ε to maximise F1 or to meet a precision or recall target. Accuracy is not used because anomalies are rare.</div></details>
+<details><summary>When do you need a full covariance instead of independent features?</summary><div class="ans">When features are correlated and anomalies show up as unusual combinations rather than unusual values, such as high CPU with low traffic, or a large purchase in a country the card has never been used in. Independent Gaussians give axis-aligned contours and miss points that lie inside each marginal range but across the correlation. A full covariance has tilted contours and the Mahalanobis distance accounts for correlation. The cost is d(d+1)/2 parameters, the need for n well above d and a matrix inverse; with few rows use shrinkage or engineered combination features in a diagonal model instead.</div></details>
+<details><summary>Anomaly detection or supervised classification: how do you choose?</summary><div class="ans">Use anomaly detection when positives are very rare (tens rather than thousands), when future anomalies may look different from past ones, or when labels are unavailable, because it models only normal behaviour and flags any departure. Use supervised classification when there are enough labelled positives to learn what they look like and the anomaly types are stable, as in mature fraud systems, since it uses the information in the positives directly and usually reaches higher precision. In practice they are combined: an unsupervised detector catches new patterns, a supervised model handles known ones, and analyst feedback turns detections into labels.</div></details>
+
+<h2>9 · <em>Recap</em></h2>
+<ul class="tight">
+  <li>Fit mean and variances (2) for an independent model (1), or a full covariance (4) for a multivariate Gaussian (3).</li>
+  <li>The Mahalanobis distance (5) measures how unusual a point is in the data's own units; p &lt; ε and d &gt; t are the same rule (6), and χ² gives its false-alarm rate (7).</li>
+  <li>Pick the threshold with labelled anomalies and F1 (8); a full covariance catches odd combinations (9). Next: isolation forests, which need no density at all.</li>
+</ul>
+
+<nav class="lnav" id="lnav" aria-label="Lesson navigation"></nav>
+</div>
+
+<script src="../roadmap.js"></script>
+<script src="../assets/lab.js"></script>
+<script src="../assets/ml.js"></script>
+<script>
+const { tok: T, show } = GA, { f1, sh, pf, C: Co, npsum } = ML;
+const d2 = sh(2), d3 = sh(3), d4 = sh(4);
+const Z = [[-1.15, 1.78], [-0.02, -0.53], [-0.55, -0.68], [0.18, 1.05], [-0.52, -0.47], [0.58, 0.05], [1.23, -1.51], [1.09, -0.06], [-0.4, -1.94], [0.21, 0.25], [1.11, 1.24], [-0.56, 2.11], [-0.87, 0.15], [-1.09, -1.99], [-0.63, 0.05], [0.86, -0.86], [0.23, 0.51], [-0.18, -0.22], [-1.62, 0.31], [-0.82, -0.98], [0.89, 1.18], [-0.67, -1.82], [1.43, 0.7], [-0.8, -0.25], [0.7, 1.37], [-0.36, -0.24], [-0.31, -0.37], [0.42, -0.18], [1.09, -0.14], [1.61, -1.43], [0.3, 0.59], [-0.6, -0.26], [-1.31, -0.56], [-2.3, -0.38], [0.49, 0.53], [-1.08, -0.05], [-0.6, 0.14], [0.8, 0.11], [-0.26, 0.78], [-2.25, 1.04]];
+const TZ = [[0.08, -1.0], [-1.8, -0.39], [-1.68, -0.21], [-0.86, -0.36], [0.53, 0.79], [-0.06, -0.22], [-0.84, 1.42], [0.82, 1.29]];
+const ANOM = [[6.0, 2.6], [8.5, 8.0], [1.6, 6.2], [6.6, 6.2]];
+const YT = [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1], NT = 12;
+const START = { spread: 1.0, t: 3.0, diag: 0, impl: 'numpy' };
+const S = { ...START };
+const KEYS = Object.keys(START);
+const gen = (sp, Zs) => Zs.map(z => { const a = sp * z[0], b = sp * z[1]; return [5.0 + (a * 1.0 + b * 0.0), 4.0 + (a * 0.8 + b * 0.6)]; });
+function model(X, diag) {
+  const n = X.length, mu = [0, 0]; for (const p of X) { mu[0] += p[0]; mu[1] += p[1]; } mu[0] /= n; mu[1] /= n;
+  let a = 0, b = 0, c = 0; for (const p of X) { const u = p[0] - mu[0], v = p[1] - mu[1]; a += u * u; b += u * v; c += v * v; } a /= n; b /= n; c /= n;
+  const full = [a, b, c], Sg = diag ? [a, 0, c] : full, det = Sg[0] * Sg[2] - Sg[1] * Sg[1];
+  const m2 = p => { const u = p[0] - mu[0], v = p[1] - mu[1]; return (Sg[2] * u * u - 2 * Sg[1] * u * v + Sg[0] * v * v) / det; };
+  const logp = p => -Math.log(2 * Math.PI) - 0.5 * Math.log(det) - 0.5 * m2(p);
+  return { mu, full, Sg, det, m2, logp };
+}
+function fit(o = {}) {
+  const st = { ...S, ...o }, X = gen(st.spread, Z), XT = [...gen(st.spread, TZ), ...ANOM], Mo = model(X, st.diag), m2 = XT.map(Mo.m2), lp = XT.map(Mo.logp), flag = m2.map(v => v > st.t * st.t);
+  const tp = flag.filter((f, i) => f && YT[i]).length, fp = flag.filter((f, i) => f && !YT[i]).length, prec = tp / Math.max(tp + fp, 1), rec = tp / 4, F1 = prec + rec > 0 ? 2 * prec * rec / (prec + rec) : 0;
+  return { st, X, XT, ...Mo, d: m2.map(Math.sqrt), m2s: m2, lp, flag, tp, fp, prec, rec, F1, nflag: flag.filter(Boolean).length };
+}
+const compute = () => fit();
+const LAST = 7, kNow = () => (K.live() ? S.step : LAST);
+
+// ---------- pictures ----------
+const XR = [-0.5, 10], YR = [-0.5, 9.5];
+function ell(Sg, mu, r, X0, Y0) { const a = Sg[0], b = Sg[1], c = Sg[2], tr = (a + c) / 2, df = Math.sqrt(((a - c) / 2) ** 2 + b * b), l1 = tr + df, l2 = Math.max(tr - df, 1e-12), th = 0.5 * Math.atan2(2 * b, a - c); return Array.from({ length: 73 }, (_, i) => { const u = i / 72 * 2 * Math.PI, ex = r * Math.sqrt(l1) * Math.cos(u), ey = r * Math.sqrt(l2) * Math.sin(u); return `${f1(X0(mu[0] + ex * Math.cos(th) - ey * Math.sin(th)))},${f1(Y0(mu[1] + ex * Math.sin(th) + ey * Math.cos(th)))}`; }).join(' '); }
+function plane(R, [l, r, t, b], o = {}) {
+  const sc = Math.min((r - l) / (XR[1] - XR[0]), (b - t) / (YR[1] - YR[0])), X0 = v => l + (v - XR[0]) * sc, Y0 = v => b - (v - YR[0]) * sc;
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  if (o.contours) for (const k of o.contours) h += `<polyline points="${ell(R.Sg, R.mu, k, X0, Y0)}" fill="none" stroke="${Co.B}" opacity=".35"/>`;
+  if (o.other) h += `<polyline points="${ell(o.other, R.mu, R.st.t, X0, Y0)}" fill="none" stroke="${Co.W}" stroke-dasharray="5 4" opacity=".6"/>`;
+  if (o.thr) h += `<polyline points="${ell(R.Sg, R.mu, R.st.t, X0, Y0)}" fill="${Co.A}" fill-opacity=".06" stroke="${Co.A}" stroke-width="2.2"/>`;
+  if (o.train !== false) R.X.forEach(p => { h += `<circle cx="${f1(X0(p[0]))}" cy="${f1(Y0(p[1]))}" r="${o.mini ? 1.8 : 3}" fill="${Co.W}" opacity=".7"/>`; });
+  if (o.mean) h += `<circle cx="${f1(X0(R.mu[0]))}" cy="${f1(Y0(R.mu[1]))}" r="${o.mini ? 3 : 6}" fill="${Co.C}" stroke="#0d1520" stroke-width="1.5"/>`;
+  if (o.test) R.XT.forEach((p, i) => { const col = o.hideLabels ? Co.W : YT[i] ? Co.R : Co.B, dim = o.focus != null && o.focus !== i; h += `<circle cx="${f1(X0(p[0]))}" cy="${f1(Y0(p[1]))}" r="${o.mini ? 2.6 : 5}" fill="${col}" stroke="#0d1520" stroke-width="1" opacity="${dim ? 0.3 : 1}"/>`; if (o.flags && R.flag[i]) h += `<circle cx="${f1(X0(p[0]))}" cy="${f1(Y0(p[1]))}" r="${o.mini ? 4.5 : 9}" fill="none" stroke="${Co.A}" stroke-width="2"/>`; if (!o.mini) h += `<text class="tk" x="${f1(X0(p[0]) + 8)}" y="${f1(Y0(p[1]) - 7)}" style="font-size:9px" opacity="${dim ? 0.3 : 1}">${i}</text>`; });
+  if (o.line != null) { const p = R.XT[o.line]; h += `<line x1="${f1(X0(R.mu[0]))}" y1="${f1(Y0(R.mu[1]))}" x2="${f1(X0(p[0]))}" y2="${f1(Y0(p[1]))}" stroke="${Co.C}" stroke-width="2"/><circle cx="${f1(X0(p[0]))}" cy="${f1(Y0(p[1]))}" r="9" fill="none" stroke="${Co.C}" stroke-width="2.5"/>`; }
+  if (!o.mini) { for (let v = 0; v <= 10; v += 2) h += `<text class="tk" x="${f1(X0(v))}" y="${f1(Y0(YR[0]) + 13)}" text-anchor="middle">${v}</text>`; for (const v of [0, 4, 8]) h += `<text class="tk" x="${l - 4}" y="${f1(Y0(v) + 4)}" text-anchor="end">${v}</text>`; }
+  return `<clipPath id="ga${l}_${t}"><rect x="${l}" y="${t}" width="${r - l}" height="${b - t}"/></clipPath><g clip-path="url(#ga${l}_${t})">${h}</g>`;
+}
+function dBars(R, [l, r, t, b], o = {}) {
+  const top = Math.max(...R.d, R.st.t) * 1.1, bw = (r - l) / NT, Y0 = v => b - v / top * (b - t);
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  R.d.forEach((v, i) => { h += `<rect x="${f1(l + i * bw + 2)}" y="${f1(Y0(v))}" width="${f1(bw - 4)}" height="${f1(b - Y0(v))}" fill="${o.hideLabels ? Co.W : YT[i] ? Co.R : Co.B}" opacity="${R.flag[i] ? 1 : 0.55}"/>`; if (!o.mini) h += `<text class="tk" x="${f1(l + i * bw + bw / 2)}" y="${b + 12}" text-anchor="middle" style="font-size:9px">${i}</text>`; });
+  h += `<line x1="${l}" x2="${r}" y1="${f1(Y0(R.st.t))}" y2="${f1(Y0(R.st.t))}" stroke="${Co.A}" stroke-dasharray="5 4" stroke-width="1.6"/>`;
+  if (!o.mini) h += `<text class="tk" x="${l + 4}" y="${f1(Y0(R.st.t) - 4)}" style="fill:${Co.A}">t = ${R.st.t.toFixed(1)}</text>`;
+  return h;
+}
+function f1Curve(R, [l, r, t, b], o = {}) {
+  const ts = Array.from({ length: 41 }, (_, k) => 1 + k * 0.1), fs = ts.map(tt => fit({ t: +tt.toFixed(1) }).F1), X0 = tt => l + (tt - 1) / 4 * (r - l), Y0 = v => b - v * (b - t);
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/><polyline points="${ts.map((tt, k) => `${f1(X0(tt))},${f1(Y0(fs[k]))}`).join(' ')}" fill="none" stroke="${Co.G}" stroke-width="2.2"/>`;
+  h += `<line x1="${f1(X0(R.st.t))}" x2="${f1(X0(R.st.t))}" y1="${t}" y2="${b}" stroke="${Co.A}" stroke-dasharray="4 3"/>`;
+  if (!o.mini) { for (const v of [1, 2, 3, 4, 5]) h += `<text class="tk" x="${f1(X0(v))}" y="${b + 13}" text-anchor="middle">${v}</text>`; h += `<text class="tk" x="${l + 4}" y="${t + 12}" style="fill:${Co.G}">F1 on the test points, for every t</text>`; }
+  return h;
+}
+document.getElementById('labmount').outerHTML = ML.labHTML({
+  vizLabel: 'The training cloud with the threshold contour and the test points, and each test point\'s Mahalanobis distance', mathLabel: 'The threshold rule with the current numbers',
+  readouts: [['flagged', 'ro2'], ['recall', 'ro3'], ['F1', 'ro1']],
+  tools: ['<b>Predict, then reveal:</b> press "Hide the result and guess", count how many test points the threshold will flag, then press Reveal.', '<b>Tap to follow:</b> tap a test point in the math or a row of the table to see its distance.', '<b>Nudge:</b> add 0.1 to t and see what happens to F1.', '<b>Break it:</b> "Independent", "Tight t" and "Wide cloud" miss the combination anomaly, flood with false alarms, or hide the anomalies inside normal.', '<b>Ghost trail:</b> while you slide, "was …" shows the old F1.'],
+  pred: { hint: 'Picture the ellipse at t standard deviations, then hide the result and count the test points outside it.', btn: 'Hide the result and guess', label: 'flagged' },
+  nudge: { hint: 'Add 0.1 to t and measure the change in F1.', btn: 'Add 0.1 to t' },
+  breakHint: 'Push the detector to an extreme.', breaks: [['brkDiag', 'Independent'], ['brkTight', 'Tight t'], ['brkWide', 'Wide cloud']],
+  file: 'anomaly.py', tblTitle: 'Every test point', tblNote: 'Each test point\'s label, its Mahalanobis distance and whether it is flagged. The last row is F1.',
+});
+const viz = document.getElementById('viz');
+function draw(R) {
+  const H = S.predicting, s = kNow(), sk = S.impl === 'sklearn', g = S.ghost && !H && !K.live() && S.ghost.f !== R.F1 ? S.ghost : null, Fo = S.focus === null ? null : +S.focus;
+  const o = s === 0 ? {} : s === 1 ? { mean: true } : s === 2 ? { mean: true, contours: [1, 2] } : s === 3 ? { contours: [1, 2, 3], test: true, hideLabels: true } : s === 4 ? { contours: [1, 2, 3], test: true } : s === 5 ? { thr: true, test: true } : { thr: true, test: true, flags: !H };
+  if (H) Object.assign(o, { thr: true, test: true, flags: false, hideLabels: true });
+  let h = `<text class="lab-t" x="64" y="20">${['normal training data', 'the mean', 'the covariance contours', 'new points to score', 'their labels (red: anomaly)', `the threshold, d = ${R.st.t.toFixed(1)}`, 'flagged points (rings)', 'flagged points (rings)'][s]}</text>`;
+  h += plane(R, [64, 424, 30, 340], { ...o, focus: Fo });
+  const RX = 474, tx = (y, t, c = '#b0b4ba') => `<text class="tk" x="${RX}" y="${y}" style="fill:${c}">${t}</text>`;
+  h += `<text class="lab-t" x="${RX}" y="20">distance of each test point</text>`;
+  if (s >= 5 && !H) h += dBars(R, [RX + 4, 806, 32, 140]);
+  h += tx(170, `spread ${R.st.spread.toFixed(1)}, t = ${R.st.t.toFixed(1)}, ${R.st.diag ? 'independent features' : 'full covariance'}`, Co.W);
+  if (s >= 1 && !H) h += tx(190, `μ = (${d2(R.mu[0])}, ${d2(R.mu[1])})`);
+  if (s >= 2 && !H) h += tx(210, `Σ = [${d3(R.Sg[0])}, ${d3(R.Sg[1])}; ${d3(R.Sg[1])}, ${d3(R.Sg[2])}]`, Co.B);
+  if (s >= 6 && !H) h += tx(230, `flagged ${R.nflag}: ${R.tp} anomalies, ${R.fp} false alarms`, Co.A);
+  if (s >= 7 && !H) h += tx(250, `precision ${d3(R.prec)}, recall ${d3(R.rec)}, F1 ${d3(R.F1)}`, Co.G);
+  if (s >= 7 && !H) h += tx(270, `false-alarm rate if Gaussian: ${d2(100 * Math.exp(-(R.st.t ** 2) / 2))}%`);
+  if (s >= 7 && !H && sk) h += tx(290, 'GaussianMixture(1): the same density', Co.A);
+  if (H) h += tx(230, 'how many test points will be flagged?', Co.A);
+  viz.innerHTML = h;
+  document.getElementById('ro1').textContent = K.hide(7) ? '?' : d3(R.F1);
+  document.getElementById('ro2').textContent = K.hide(6) ? '?' : R.nflag;
+  document.getElementById('ro3').textContent = K.hide(7) ? '?' : d3(R.rec);
+  ML.ghostLabel('ro1G', g ? 'was ' + d3(g.f) : '');
+  syncPick();
+  document.getElementById('codetab').textContent = sk ? 'with_sklearn.py' : 'anomaly.py';
+  renderMath(R); renderTable(R); renderSheet(R); renderThumbs(R); renderCorr(); D.render(); renderTheory(R);
+  for (const sl of sliders) sl.sync();
+}
+function renderMath(R) {
+  const q = (st, v) => (K.hide(st) ? '?' : v), tap = i => `<span class="tm tap" data-f="${i}" role="button" tabindex="0" style="color:${YT[i] ? Co.R : Co.B}">${i}</span>`;
+  document.getElementById('math').innerHTML = `<div class="cap"><span>The math · step ${kNow() + 1} of 8</span><span>flag ⇔ d² &gt; t² (6)</span></div>` +
+    `<div class="row">test points: ${R.XT.map((_, i) => tap(i)).join(' ')}</div>` +
+    `<div class="row">t² = ${d2(R.st.t ** 2)} · point 8: d² = ${q(5, d2(R.m2s[8]))}</div>` +
+    `<div class="row">TP ${q(6, R.tp)} · FP ${q(6, R.fp)} · FN ${q(6, 4 - R.tp)}</div>` +
+    `<div class="row res">F1 = <span class="tm hl" id="mathz">${q(7, d3(R.F1))}</span></div>`;
+}
+function sentence(R) {
+  const n = v => `<span class="n">${v}</span>`, Fo = S.focus;
+  if (S.predicting) return `Your turn: with t = ${n(R.st.t.toFixed(1))}, how many of the 12 test points will be <mark>flagged</mark>?`;
+  if (Fo !== null && R.XT[+Fo]) { const i = +Fo; return `Test point ${n(i)} (${YT[i] ? 'an anomaly' : 'normal'}): d = ${n(d3(R.d[i]))}, log p = ${n(d3(R.lp[i]))}: ${R.flag[i] ? '<mark>flagged</mark>' : 'not flagged'}.`; }
+  if (K.live()) { const m = [`40 points of <mark>normal</mark> behaviour.`, `Their mean (formula 2).`, `Their covariance: contours at 1 and 2 standard deviations (formula 4).`, `Twelve new points to score (formula 3).`, `Eight are normal (blue), four are anomalies (red).`, `Flag everything beyond d = ${n(R.st.t.toFixed(1))} (formulas 5, 6).`, `${n(R.nflag)} flagged: ${n(R.tp)} anomalies and ${n(R.fp)} false alarms.`]; if (S.step <= 6) return m[S.step]; }
+  return `With ${R.st.diag ? 'independent features' : 'a full covariance'} and t = ${n(R.st.t.toFixed(1))}, the detector flags ${n(R.nflag)} points: precision ${n(d3(R.prec))}, recall ${n(d3(R.rec))}, F1 ${n(d3(R.F1))}.`;
+}
+const STEPS = [
+  ['Normal data', '40 points.', R => [['40 normal', '']]],
+  ['Mean', 'Formula 2.', R => [[`μ (${d2(R.mu[0])}, ${d2(R.mu[1])})`, '']]],
+  ['Covariance', 'Formula 4.', R => [[`cov ${d3(R.Sg[1])}`, 'blue']]],
+  ['Score', 'Formula 3.', R => [['12 test points', 'pos']]],
+  ['Labels', '4 anomalies.', R => [['8 + 4', '']]],
+  ['Threshold', 'Formulas 5, 6.', R => [[`t ${R.st.t.toFixed(1)}`, '']]],
+  ['Flag', 'd > t.', R => [[`${R.nflag} flagged`, 'big']]],
+  ['Score it', 'Formula 8.', R => [[`F1 ${d3(R.F1)}`, 'mse']]],
+];
+
+// ---------- code ----------
+const K_ = w => T('k', w), fs = s => T('s', s);
+function code() {
+  const sk = S.impl === 'sklearn', L = [], add = (tags, ...tk) => L.push([tk, tags]);
+  add([], K_('import'), T('', ' numpy '), K_('as'), T('', ' np'));
+  if (sk) add([], K_('from'), T('', ' sklearn.mixture '), K_('import'), T('', ' GaussianMixture'));
+  add([]);
+  add([0], T('', `Z = np.array([${Z.map(z => `[${z.join(', ')}]`).join(', ')}])`));
+  add([3], T('', `T = np.array([${TZ.map(z => `[${z.join(', ')}]`).join(', ')}])`));
+  add([0], T('', `spread, t, diag = ${S.spread.toFixed(1)}, ${S.t.toFixed(1)}, ${S.diag}`));
+  add([0], T('', 'A = np.array([[1.0, 0.0], [0.8, 0.6]])'), T('c', '  # makes the two features correlated'));
+  add([0], T('', 'X = np.array([5.0, 4.0]) + (spread * Z) @ A.T'), T('c', '  # normal behaviour only'));
+  add([3, 4], T('', 'Xt = np.vstack([np.array([5.0, 4.0]) + (spread * T) @ A.T, [[6.0, 2.6], [8.5, 8.0], [1.6, 6.2], [6.6, 6.2]]])'));
+  add([4], T('', 'yt = np.array([0] * 8 + [1] * 4)'), T('c', '  # the last four are anomalies'));
+  if (sk) {
+    add([1, 2], T('', 'gm = GaussianMixture(n_components=1, covariance_type='), fs('"diag"'), T('', ' '), K_('if'), T('', ' diag '), K_('else'), T('', ' '), fs('"full"'), T('', ', reg_covar=0).fit(X)'));
+    add([3], T('', 'logp = gm.score_samples(Xt)'), T('c', '  # formula 3'));
+    add([5], T('', 'cov = np.diag(gm.covariances_[0]) '), K_('if'), T('', ' diag '), K_('else'), T('', ' gm.covariances_[0]'));
+    add([5], T('', 'thr = -np.log(2 * np.pi) - 0.5 * np.log(np.linalg.det(cov)) - 0.5 * t ** 2'), T('c', '  # formula 6: epsilon for distance t'));
+    add([6], T('', 'flag = logp < thr'));
+  } else {
+    add([1], T('', 'mu = X.mean(axis=0)'), T('c', '  # formula 2'));
+    add([2], T('', 'S = (X - mu).T @ (X - mu) / len(X)'), T('c', '  # formula 4'));
+    add([2], K_('if'), T('', ' diag:'));
+    add([2], T('', '    S = np.diag(np.diag(S))'), T('c', '  # formula 1: independent features'));
+    add([3], T('', 'd = Xt - mu'));
+    add([5], T('', 'm2 = np.einsum('), fs('"ni,ij,nj->n"'), T('', ', d, np.linalg.inv(S), d)'), T('c', '  # formula 5'));
+    add([3], T('', 'logp = -np.log(2 * np.pi) - 0.5 * np.log(np.linalg.det(S)) - 0.5 * m2'), T('c', '  # formula 3'));
+    add([6], T('', 'flag = m2 > t ** 2'), T('c', '  # formula 6'));
+  }
+  add([3], T('', 'print(f'), fs('"log p of test point 8: {logp[8]:.4f}"'), T('', ')'));
+  add([7], T('', 'tp, fp = np.sum(flag & (yt == 1)), np.sum(flag & (yt == 0))'));
+  add([7], T('', 'prec, rec = tp / max(tp + fp, 1), tp / 4'));
+  add([7], T('', 'f1 = 2 * prec * rec / (prec + rec) '), K_('if'), T('', ' prec + rec > 0 '), K_('else'), T('', ' 0.0'), T('c', '  # formula 8'));
+  add([6], T('', 'print(f'), fs('"flagged {flag.sum()} of 12: test points {np.flatnonzero(flag).tolist()}"'), T('', ')'));
+  add([7], T('', 'print(f'), fs('"precision {prec:.3f}  recall {rec:.3f}  F1 {f1:.3f}"'), T('', ')'));
+  return L;
+}
+const tagged = st => code().map((l, i) => (l[1].includes(+st) ? i : -1)).filter(i => i >= 0);
+const output = R => [`log p of test point 8: ${pf(R.lp[8], 4)}`, `flagged ${R.nflag} of 12: test points [${R.flag.map((f, i) => (f ? i : -1)).filter(i => i >= 0).join(', ')}]`, `precision ${pf(R.prec, 3)}  recall ${pf(R.rec, 3)}  F1 ${pf(R.F1, 3)}`];
+const CX = {
+  numpy: [
+    ['X = np.array([5.0, 4.0]) + (spread * Z) @ A.T', 'The normal training data: a fixed noise pattern made correlated by A and scaled by the spread.', ''],
+    ['mu = X.mean(axis=0)', 'The mean of each feature.', '2'],
+    ['S = (X - mu).T @ (X - mu) / len(X)', 'The maximum-likelihood covariance, dividing by n.', '4'],
+    ['S = np.diag(np.diag(S))', 'Keep only the variances: the independent-features model.', '1'],
+    ['np.einsum("ni,ij,nj->n", d, np.linalg.inv(S), d)', 'Every test point\'s squared Mahalanobis distance in one line.', '5'],
+    ['-np.log(2 * np.pi) - 0.5 * np.log(np.linalg.det(S)) - 0.5 * m2', 'The log density of a 2-D Gaussian.', '3'],
+    ['flag = m2 > t ** 2', 'Beyond t standard deviations, in the data\'s own shape.', '6'],
+    ['2 * prec * rec / (prec + rec)', 'F1 from the confusion counts, 0 if nothing is right.', '8'],
+  ],
+  sklearn: [
+    ['GaussianMixture(n_components=1, covariance_type=...)', 'A mixture with one component is a single Gaussian, fitted by maximum likelihood.', '2, 4'],
+    ['reg_covar=0', 'No small number added to the variances, so it matches the formulas exactly.', '4'],
+    ['gm.score_samples(Xt)', 'log p(x) for every test point.', '3'],
+    ['thr = ... - 0.5 * t ** 2', 'The density threshold ε that corresponds to distance t.', '6'],
+    ['flag = logp < thr', 'Low density means anomaly: the same rule as d > t.', '6'],
+  ],
+};
+function renderTable(R) {
+  const Fo = S.focus, q = (st, v) => (K.hide(st) ? '?' : v);
+  document.getElementById('tbl').innerHTML = `<tr><th>point</th><th>label</th><th>d</th><th>flagged</th></tr>` +
+    R.XT.map((_, i) => `<tr data-f="${i}"${Fo === String(i) ? ' class="focus"' : ''} style="cursor:pointer"><td>${i}</td><td style="color:${YT[i] ? Co.R : Co.B}">${YT[i] ? 'anomaly' : 'normal'}</td><td>${q(5, d2(R.d[i]))}</td><td>${q(6, R.flag[i] ? 'yes' : 'no')}</td></tr>`).join('') +
+    `<tr><td>F1</td><td></td><td></td><td id="tblz">${q(7, d3(R.F1))}</td></tr>`;
+}
+function renderSheet(R) {
+  const set = (id, v) => { document.getElementById(id).innerHTML = `with the lab's settings: ${v}`; }, Dg = model(R.X, 1), Fl = model(R.X, 0), p8 = R.XT[8];
+  set('fv1', `independent model: point 8 has d = ${d3(Math.sqrt(Dg.m2(p8)))}`);
+  set('fv2', `μ = (${d3(R.mu[0])}, ${d3(R.mu[1])}), σ² = ${d3(R.full[0])}, ${d3(R.full[2])}`);
+  set('fv3', `log p of test point 8 = ${d4(R.lp[8])}`);
+  set('fv4', `Σ = [${d3(R.full[0])}, ${d3(R.full[1])}; ${d3(R.full[1])}, ${d3(R.full[2])}]`);
+  set('fv5', `full model: point 8 has d = ${d3(Math.sqrt(Fl.m2(p8)))}`);
+  set('fv6', `t = ${R.st.t.toFixed(1)} ⇔ log ε = ${d3(-Math.log(2 * Math.PI) - 0.5 * Math.log(R.det) - 0.5 * R.st.t ** 2)}`);
+  set('fv7', `e^(−t²/2) = ${d2(100 * Math.exp(-(R.st.t ** 2) / 2))}% false alarms expected`);
+  set('fv8', `precision ${d3(R.prec)}, recall ${d3(R.rec)}, F1 ${d3(R.F1)}`);
+  set('fv9', `full: ${3} numbers, independent: 2; now using ${R.st.diag ? 'independent' : 'full'}`);
+}
+
+// ---------- section 3 ----------
+const crv = document.getElementById('crv'), S3 = { rho: 0.8 };
+function renderCorr() {
+  const rho = S3.rho, Sf = [1, rho, 1], Sd = [1, 0, 1], mu = [0, 0], q = [1.2, -1.3], t = 2.5, sc = 36, X0 = v => 200 + v * sc, Y0 = v => 150 - v * sc;
+  const a = Math.sqrt(1 - rho * rho), pts = Z.map(z => [z[0], rho * z[0] + a * z[1]]);
+  const df = (Sg, p) => { const det = Sg[0] * Sg[2] - Sg[1] ** 2; return Math.sqrt((Sg[2] * p[0] ** 2 - 2 * Sg[1] * p[0] * p[1] + Sg[0] * p[1] ** 2) / det); };
+  let h = `<rect x="20" y="10" width="360" height="280" fill="#0d1520" stroke="#26292e"/>`;
+  pts.forEach(p => { h += `<circle cx="${f1(X0(p[0]))}" cy="${f1(Y0(p[1]))}" r="3" fill="${Co.W}" opacity=".7"/>`; });
+  h += `<polyline points="${ell(Sd, mu, t, X0, Y0)}" fill="none" stroke="${Co.W}" stroke-dasharray="5 4" opacity=".7"/><polyline points="${ell(Sf, mu, t, X0, Y0)}" fill="${Co.A}" fill-opacity=".06" stroke="${Co.A}" stroke-width="2.2"/>`;
+  h += `<circle cx="${f1(X0(q[0]))}" cy="${f1(Y0(q[1]))}" r="6" fill="${Co.R}"/><circle cx="${f1(X0(q[0]))}" cy="${f1(Y0(q[1]))}" r="11" fill="none" stroke="${Co.R}" stroke-width="2"/>`;
+  h += `<text class="tk" x="28" y="26" style="fill:${Co.A}">full model, d = 2.5</text><text class="tk" x="28" y="42" style="fill:${Co.W}">independent model, d = 2.5</text>`;
+  crv.innerHTML = h;
+  const n = v => `<span class="n">${v}</span>`, dD = df(Sd, q), dF = df(Sf, q);
+  document.getElementById('crSentence').innerHTML = `At correlation ${n(rho.toFixed(1))}, the ringed point is at distance ${n(d2(dD))} for the independent model (${dD > t ? 'flagged' : 'accepted'}) and ${n(d2(dF))} for the full one (${dF > t ? '<mark>flagged</mark>' : 'accepted'}).`;
+}
+document.getElementById('crHi').addEventListener('click', () => { S3.rho = 0.9; K.render(); });
+document.getElementById('crZero').addEventListener('click', () => { S3.rho = 0; K.render(); });
+
+// ---------- section 4 ----------
+const D2 = { i: 8 };
+const DER = [
+  ['Fit each feature', '2', 'max Πᵢ 𝒩(xᵢⱼ | μⱼ, σⱼ²)  ⇒  μⱼ = mean, σⱼ² = (1/n)Σ(xᵢⱼ − μⱼ)²', 'mu = X.mean(axis=0)', 'The normal training data and its mean (purple). Setting the derivatives of the log-likelihood to zero gives the sample mean and the variance with 1/n.'],
+  ['Multiply the bells', '1', 'p(x) = 𝒩(x₁ | μ₁, σ₁²) · 𝒩(x₂ | μ₂, σ₂²)', 'S = np.diag(np.diag(S))', 'The independent model\'s contours at 1, 2 and 3 standard deviations: axis-aligned ellipses, because the product of two bells ignores how the features move together.'],
+  ['Keep the correlation', '4', 'Σ = (1/n) Σᵢ (xᵢ − μ)(xᵢ − μ)ᵀ', 'S = (X - mu).T @ (X - mu) / len(X)', 'The full model\'s contours: tilted ellipses along the cloud. The off-diagonal entry of Σ is the covariance between the two features.'],
+  ['Measure in the data\'s units', '3, 5', 'log p(x) = −log 2π − ½ log det Σ − ½ (x − μ)ᵀΣ⁻¹(x − μ)', 'np.einsum("ni,ij,nj->n", d, np.linalg.inv(S), d)', 'Test point i (slider) and the line from the mean to it. Its squared Mahalanobis distance is the last term: how many standard deviations away, in the cloud\'s own shape.'],
+  ['Threshold the density', '6', 'p(x) < ε  ⇔  d²(x) > t²,  ε = exp(−t²/2) / (2π √det Σ)', 'flag = m2 > t ** 2', 'Every test point\'s distance with the threshold t. Because log p falls with d², cutting the density and cutting the distance are the same cut.'],
+  ['Count the false alarms', '7', 'd² ~ χ²₂ for normal points: P(d² > t²) = ∫_{t²}^∞ ½ e^{−s/2} ds = e^{−t²/2}', 'np.exp(-t ** 2 / 2)', 'The threshold ellipse on the data. If normal behaviour really is Gaussian, a fraction e^{−t²/2} of normal points falls outside it: the price of the rule before any anomaly is seen.'],
+  ['Score it with labels', '8', 'P = TP/(TP + FP),  R = TP/(TP + FN),  F1 = 2PR/(P + R)', 'f1 = 2 * prec * rec / (prec + rec)', 'The labelled test points, with the flagged ones ringed. Red without a ring is a missed anomaly, blue with a ring a false alarm.'],
+  ['Choose t', '8', 't* = argmax_t F1(t) on the validation set', 'for t in candidates: ...', 'F1 for every threshold from 1 to 5, with the lab\'s t marked. Too small floods with false alarms, too large misses anomalies; the plateau in between is the useful range.'],
+];
+const D = ML.derCard({ der: DER, words: 'lab', draw: k => {
+  const R = fit(), bx = [52, 392, 14, 250], i = Math.min(D2.i, NT - 1), Rd = fit({ diag: 1 }), Rf = fit({ diag: 0 });
+  if (k === 0) return plane(R, bx, { mean: true });
+  if (k === 1) return plane(Rd, bx, { contours: [1, 2, 3], mean: true });
+  if (k === 2) return plane(Rf, bx, { contours: [1, 2, 3], mean: true });
+  if (k === 3) return plane(R, bx, { contours: [1, 2, 3], test: true, line: i, mean: true });
+  if (k === 4) return dBars(R, [62, 392, 20, 236]);
+  if (k === 5) return plane(R, bx, { thr: true });
+  if (k === 6) return plane(R, bx, { thr: true, test: true, flags: true });
+  return f1Curve(R, [62, 392, 20, 236]);
+}, rows: k => { const R = fit(), i = Math.min(D2.i, NT - 1); return [[['μ₁', R.mu[0], 3, 'mse']], [['σ₁²', R.full[0], 3, 'mse']], [['cov', R.full[1], 3, 'mse']], [['d of point i', R.d[i], 3, 'mse']], [['t', R.st.t, 1, 'mse']], [['false alarms %', 100 * Math.exp(-(R.st.t ** 2) / 2), 2, 'mse']], [['F1', R.F1, 3, 'mse']], [['best F1', Math.max(...Array.from({ length: 41 }, (_, q) => fit({ t: +(1 + q * 0.1).toFixed(1) }).F1)), 3, 'mse']]][k]; } });
+
+function renderThumbs(R) {
+  const bx = [8, 160, 6, 94], m = { mini: true };
+  ML.thumbs([plane(fit({ diag: 1 }), bx, { ...m, contours: [1, 2] }), plane(R, bx, { ...m, mean: true }), plane(R, bx, { ...m, test: true }), plane(fit({ diag: 0 }), bx, { ...m, contours: [1, 2] }), plane(R, bx, { ...m, test: true, line: 8 }), ML.noText(dBars(R, bx, m)), plane(R, bx, { ...m, thr: true }), ML.noText(f1Curve(R, bx, m)), plane(R, bx, { ...m, thr: true, test: true, flags: true })]);
+}
+function renderWex() {
+  const l = 20, r = 340, t = 20, b = 236, X0 = v => l + (v - 70) / 70 * (r - l), Y0 = v => b - v / 0.06 * (b - t), xs = Array.from({ length: 141 }, (_, i) => 70 + i * 0.5), p = x => Math.exp(-((x - 100) ** 2) / 100) / Math.sqrt(2 * Math.PI * 50);
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/><polyline points="${xs.map(x => `${f1(X0(x))},${f1(Y0(p(x)))}`).join(' ')}" fill="${Co.B}" fill-opacity=".1" stroke="${Co.B}" stroke-width="2.2"/>`;
+  const lo = 100 - 3 * Math.sqrt(50), hi = 100 + 3 * Math.sqrt(50); [lo, hi].forEach(v => { h += `<line x1="${f1(X0(v))}" x2="${f1(X0(v))}" y1="${t}" y2="${b}" stroke="${Co.A}" stroke-dasharray="4 3"/>`; });
+  [100, 110, 90, 105, 95].forEach(v => { h += `<circle cx="${f1(X0(v))}" cy="${b - 6}" r="4" fill="${Co.W}"/>`; });
+  [[104, Co.G], [130, Co.R]].forEach(([v, c]) => { h += `<circle cx="${f1(X0(v))}" cy="${f1(Y0(p(v)))}" r="6" fill="${c}" stroke="#0d1520" stroke-width="1.5"/><text class="tk" x="${f1(X0(v))}" y="${f1(Y0(p(v)) - 10)}" text-anchor="middle" style="fill:${c}">${v}</text>`; });
+  for (const v of [70, 85, 100, 115, 130]) h += `<text class="tk" x="${f1(X0(v))}" y="${b + 14}" text-anchor="middle">${v}</text>`;
+  h += `<text class="tk" x="${l}" y="${b + 38}" style="fill:${Co.A}">dashed: 3 standard deviations, the threshold</text>`;
+  document.getElementById('wexfig').innerHTML = h;
+}
+function renderTheory(R) {
+  const set = (id, v) => { document.getElementById(id).textContent = v; }, Dg = model(R.X, 1), Fl = model(R.X, 0);
+  set('th-dmax', d3(Math.max(...R.d))); set('th-d8d', d3(Math.sqrt(Dg.m2(R.XT[8])))); set('th-d8f', d3(Math.sqrt(Fl.m2(R.XT[8])))); set('th-na', 4); set('th-rho', d3(R.full[1] / Math.sqrt(R.full[0] * R.full[2])));
+}
+
+// ---------- kit ----------
+const sliders = [], b1 = document.getElementById('sliders'), b2 = document.getElementById('sliders2'), b3 = document.getElementById('sliders3');
+const K = GA.labKit({
+  S, id: '14.1', get file() { return S.impl === 'sklearn' ? 'with_sklearn.py' : 'anomaly.py'; }, nsteps: 8, compute, draw, sentence, steps: STEPS, stepMs: 1500,
+  summary: R => [[`F1 ${d3(R.F1)}`, 'big']], codeLines: () => code().map(l => l[0]), codeHL: new Proxy({}, { get: (_, k) => tagged(k) }), focusHL: () => tagged(5),
+  output, get shown() { return [0, 0, 0, 1, 1, 1, 2, 99]; },
+  reset: () => { Object.assign(S, START); D.st.k = 0; D2.i = 8; S3.rho = 0.8; },
+  atStart: () => KEYS.every(k => S[k] === START[k]) && D2.i === 8 && S3.rho === 0.8,
+  ghost: () => { const R = compute(); return { f: R.F1 }; },
+  snap: () => Object.fromEntries(KEYS.map(k => [k, S[k]])), restore: s => Object.assign(S, s),
+  score: () => { const R = compute(); return [R.nflag, 0, 'flagged', 'Count the test points outside the ellipse at t standard deviations.']; },
+  tol: [0, 1, 2], focusKey: f => f,
+  compare(out) { const m = out.match(/F1 (\S+)/), v = m ? m[1] : '?', bad = []; for (const [k, id] of Object.entries({ formula: 'mathz', table: 'tblz', 'read-out': 'ro1' })) { const t = document.getElementById(id).textContent.replace('−', '-'); if (t !== '?' && t !== v) bad.push(`${k} shows ${t}, Python says ${v}`); } return bad; },
+});
+sliders.push(GA.slider({ box: b1, id: 's-sp', label: 'spread of normal data', min: 0.2, max: 2, step: 0.1, get: () => S.spread, set: v => { S.spread = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-t', label: 'threshold t (std devs)', min: 1, max: 5, step: 0.1, get: () => S.t, set: v => { S.t = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-dg', label: 'covariance (0 full, 1 independent)', min: 0, max: 1, step: 1, full: true, get: () => S.diag, set: v => { S.diag = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b2, id: 's-i2', label: 'test point i (step 4)', min: 0, max: 11, step: 1, get: () => D2.i, set: v => { D2.i = v; K.render(); } }));
+sliders.push(GA.slider({ box: b3, id: 's-r3', label: 'correlation', min: 0, max: 0.95, step: 0.05, get: () => S3.rho, set: v => { S3.rho = v; K.render(); } }));
+const syncPick = ML.implPick(S, K);
+K.nudge(() => {
+  const R = compute(), R2 = fit({ t: Math.min(5, +(S.t + 0.1).toFixed(1)) });
+  return `<div class="nrow"><span>F1 at t = ${R.st.t.toFixed(1)}</span><b>${d3(R.F1)}</b></div><div class="nrow"><span>at t = ${R2.st.t.toFixed(1)}</span><b>${d3(R2.F1)}</b></div><div class="nrow hl"><span>change</span><b>${show(R2.F1 - R.F1, 3)}</b></div>
+    <p>A discrete <b>derivative</b> of F1 with respect to t. It is zero most of the time and jumps when t crosses some test point's distance: F1 is a step function of the threshold, which is why thresholds are chosen on a grid, not by gradient descent.</p>`;
+});
+K.breakIt('brkDiag', () => { S.diag = 1; S.t = 3.0; }, (A, B) => `<b>Independent.</b> Without the covariance, test point 8 has d = ${d3(B.d[8])} and is ${B.flag[8] ? 'still flagged' : '<b>missed</b>'}: ordinary in each feature, odd only in combination. Recall ${d3(B.rec)}, F1 ${d3(B.F1)}.`);
+K.breakIt('brkTight', () => { S.t = 1.0; }, (A, B) => `<b>Tight t.</b> At t = 1 every anomaly is caught (recall ${d3(B.rec)}) but ${B.fp} of 8 normal points are flagged too: precision ${d3(B.prec)}. If normal is Gaussian, e^(−1/2) = 61% of normal points fall outside d = 1.`);
+K.breakIt('brkWide', () => { S.spread = 2.0; }, (A, B) => `<b>Wide cloud.</b> When normal behaviour itself varies twice as much, the fixed anomalies fall inside it: ${B.tp} of 4 caught at t = ${B.st.t.toFixed(1)}, F1 ${d3(B.F1)}. What counts as unusual depends on how variable normal is.`);
+ML.codex(CX); renderWex();
+K.start();
+</script>
+</body>
+</html>

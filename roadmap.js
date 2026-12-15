@@ -145,7 +145,7 @@ window.ROADMAP = [
     ['13.4', 'Matrix factorisation', 'Recommendations from two thin matrices.', 'lessons/13-4-matrix-factorisation.html', 'A ratings table filled in by user and item vectors learned by gradient descent.'],
   ]},
   { part: 14, title: 'Anomalies and', accent: 'evaluation', blurb: 'Spotting the unusual, and measuring honestly.', lessons: [
-    ['14.1', 'Gaussian anomaly detection', 'Low density means unusual.', null, 'Density contours with a threshold, and the points that fall outside it.'],
+    ['14.1', 'Gaussian anomaly detection', 'Low density means unusual.', 'lessons/14-1-gaussian-anomaly.html', 'Density contours with a threshold, and the points that fall outside it.'],
     ['14.2', 'Isolation forest', 'Outliers are easy to isolate.', null, 'Random cuts isolating an outlier in a few steps and a normal point in many.'],
     ['14.3', 'The maths of evaluation', 'ROC, AUC, cross-validation and the bias-variance split.', null, 'The ROC curve traced as the threshold slides, and its area filling in.'],
   ]},
