@@ -1,0 +1,415 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>13.2 SVD · Gradient Atlas</title>
+<meta name="description" content="The singular value decomposition: any matrix as rotate, stretch, rotate; singular values from AᵀA, the geometry of circles to ellipses, norms, determinant, the best low-rank approximation and the pseudo-inverse, in NumPy and scikit-learn.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+<script src="../assets/boot.js"></script>
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <a class="brand" href="../index.html">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 5 Q13 34 24 5" fill="none" stroke="#ffc53d" stroke-width="2.2" stroke-linecap="round"/><circle cx="13" cy="15.6" r="3.4" fill="#edeef0"/></svg>
+    Gradient <em>Atlas</em>
+  </a>
+  <a class="crumb" href="../index.html#map">All lessons ›</a>
+</header>
+
+<section class="hero">
+  <div class="kicker">Part 13 · Reducing dimensions</div>
+  <h1>The <em>SVD</em></h1>
+  <p class="lede">Every matrix, whatever its shape, does the same three things to space: it turns, it stretches along perpendicular axes, and it turns again. The singular value decomposition A = UΣVᵀ writes those three steps down. The stretches, the singular values, say how big the matrix is in each direction; keep the largest ones and you get the best possible small version of the matrix. That one fact powers PCA (13.1), image compression, recommender systems (13.4) and LoRA. This lesson builds the SVD from AᵀA and runs it in NumPy and with scikit-learn's TruncatedSVD.</p>
+  <div class="meta">
+    <div><b>Time</b><span>40 min</span></div>
+    <div><b>Level</b><span>After 1.6 and 13.1</span></div>
+    <div class="wide"><b>You will be able to</b><span>compute the SVD of a 2 × 2 matrix by hand from AᵀA, draw what U, Σ and V do to a circle, read norms and determinants from the singular values, and build the best rank-k approximation</span></div>
+  </div>
+</section>
+
+<h2>1 · The <em>formulas</em></h2>
+<p class="muted">Every formula of the SVD, numbered. A is an m × n matrix, U and V are orthogonal (their columns uⱼ, vⱼ are perpendicular unit vectors), Σ is diagonal with the singular values σ₁ ≥ σ₂ ≥ … ≥ 0, and r is the rank. The last line of each card is its value for the lab's current matrix, live.</p>
+<div class="fsheet" id="fsheet">
+  <div class="fcard"><div class="fn">1</div><div><h3>The decomposition</h3><p class="feq">A = U Σ Vᵀ = Σⱼ σⱼ uⱼ vⱼᵀ</p><p class="fw">Any matrix is a sum of rank-1 pieces, each an outer product of an output direction and an input direction, weighted by a singular value.</p><div class="fcode"><span>NumPy</span><code>U, s, Vt = np.linalg.svd(A)</code><span>scikit-learn</span><code>TruncatedSVD(n_components=k)</code></div><p class="fv" id="fv1"></p></div></div>
+  <div class="fcard"><div class="fn">2</div><div><h3>From AᵀA</h3><p class="feq">AᵀA = V Σ² Vᵀ</p><p class="fw">AᵀA is symmetric, so it has perpendicular eigenvectors: they are the right singular vectors V, and its eigenvalues are the squared singular values.</p><div class="fcode"><span>NumPy</span><code>np.linalg.eigh(A.T @ A)</code><span>scikit-learn</span><code>model.components_  # rows of Vᵀ</code></div><p class="fv" id="fv2"></p></div></div>
+  <div class="fcard"><div class="fn">3</div><div><h3>From AAᵀ</h3><p class="feq">AAᵀ = U Σ² Uᵀ</p><p class="fw">The same on the other side: the eigenvectors of AAᵀ are the left singular vectors U, with the same non-zero eigenvalues.</p><div class="fcode"><span>NumPy</span><code>np.linalg.eigh(A @ A.T)</code><span>scikit-learn</span><code>model.transform(A) / s</code></div><p class="fv" id="fv3"></p></div></div>
+  <div class="fcard"><div class="fn">4</div><div><h3>The pairing</h3><p class="feq">A vⱼ = σⱼ uⱼ, &nbsp;Aᵀ uⱼ = σⱼ vⱼ</p><p class="fw">A sends each input direction vⱼ to its output direction uⱼ, stretched by σⱼ. So uⱼ = A vⱼ / σⱼ once V is known.</p><div class="fcode"><span>NumPy</span><code>A @ Vt[0]  # = s[0] * U[:, 0]</code><span>scikit-learn</span><code>model.transform(A)</code></div><p class="fv" id="fv4"></p></div></div>
+  <div class="fcard"><div class="fn">5</div><div><h3>Circles to ellipses</h3><p class="feq">{ A x : ‖x‖ = 1 } is an ellipse with semi-axes σⱼ uⱼ</p><p class="fw">Vᵀ turns the unit circle (still a circle), Σ stretches it into an axis-aligned ellipse, U turns that ellipse into place.</p><div class="fcode"><span>NumPy</span><code>A @ np.array([np.cos(t), np.sin(t)])</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv5"></p></div></div>
+  <div class="fcard"><div class="fn">6</div><div><h3>Norms</h3><p class="feq">‖A‖₂ = max ‖Ax‖/‖x‖ = σ₁, &nbsp;‖A‖_F² = Σᵢⱼ aᵢⱼ² = Σ σⱼ²</p><p class="fw">The most A can stretch any vector is σ₁. The sum of squared entries is the sum of squared singular values.</p><div class="fcode"><span>NumPy</span><code>np.linalg.norm(A, 2), np.linalg.norm(A)</code><span>scikit-learn</span><code>model.singular_values_</code></div><p class="fv" id="fv6"></p></div></div>
+  <div class="fcard"><div class="fn">7</div><div><h3>Determinant and rank</h3><p class="feq">|det A| = Π σⱼ (square A); rank = number of σⱼ &gt; 0</p><p class="fw">Area scales by the product of the stretches. A zero singular value flattens a direction completely: the matrix is singular.</p><div class="fcode"><span>NumPy</span><code>s.prod(), np.sum(s &gt; 1e-10)</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv7"></p></div></div>
+  <div class="fcard"><div class="fn">8</div><div><h3>Best rank-k approximation</h3><p class="feq">A_k = Σ_{j≤k} σⱼ uⱼ vⱼᵀ, &nbsp;‖A − A_k‖_F = √(Σ_{j&gt;k} σⱼ²)</p><p class="fw">Eckart-Young: no rank-k matrix is closer to A. Keep the largest pieces, drop the rest; the error is the dropped singular values.</p><div class="fcode"><span>NumPy</span><code>s[0] * np.outer(U[:, 0], Vt[0])</code><span>scikit-learn</span><code>model.inverse_transform(model.transform(A))</code></div><p class="fv" id="fv8"></p></div></div>
+  <div class="fcard"><div class="fn">9</div><div><h3>Pseudo-inverse and condition</h3><p class="feq">A⁺ = V Σ⁺ Uᵀ (1/σⱼ for σⱼ &gt; 0), &nbsp;κ = σ₁ / σ_r</p><p class="fw">Undo each stretch, skip the zero ones: the least-squares solution of Ax = b is A⁺b (9.1). A large κ means small changes in b give big changes in x.</p><div class="fcode"><span>NumPy</span><code>np.linalg.pinv(A), np.linalg.cond(A)</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv9"></p></div></div>
+</div>
+
+<h2>2 · Where it is <em>used</em></h2>
+<div class="uses">
+  <div class="card"><h3>Used for</h3><ul class="tight">
+    <li><b>PCA</b> (13.1): the SVD of the centred data gives the principal directions and variances, more accurately than the covariance matrix.</li>
+    <li><b>Compression</b>: images, embedding tables and weight matrices stored as two thin factors. LoRA (8.7) trains exactly such a low-rank update.</li>
+    <li><b>Text and recommenders</b>: latent semantic analysis on word-document counts, and the latent factors of 13.4.</li>
+    <li><b>Solving and diagnosing</b> linear systems: pseudo-inverses, ridge regression through the singular values, condition numbers.</li>
+  </ul></div>
+  <div class="card"><h3>Not for</h3><ul class="tight">
+    <li><b>Huge dense matrices exactly</b>: a full SVD costs O(mn·min(m, n)); use randomized or truncated methods for the top few.</li>
+    <li><b>Interpretable parts</b>: U and V have negative entries that cancel; non-negative matrix factorisation gives additive parts.</li>
+    <li><b>Missing entries</b>: the SVD needs every entry; ratings with blanks need the factorisation of 13.4.</li>
+    <li><b>Unique vectors</b>: signs (and, for equal σ, whole directions) are arbitrary, so compare spans, not entries.</li>
+  </ul></div>
+</div>
+
+<h2>3 · The theory, <em>visually</em></h2>
+<p>Eckart-Young on a picture. The left grid is a 16 × 16 matrix: a ring with a diagonal stripe through it, shades for values. The right grid is its best approximation with only k singular values, k pieces σⱼuⱼvⱼᵀ added together. One piece already gives the rough blob; a handful give the ring and the stripe. The bars along the bottom are all sixteen singular values: they fall fast, which is why so few pieces are enough. Storing k pieces takes k(16 + 16 + 1) numbers instead of 256.</p>
+<div class="card slope">
+  <p class="sentence" id="imSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="imv" viewBox="0 0 400 300" role="img" aria-label="A 16 by 16 picture and its rank k approximation, with the singular values"></svg>
+  <div class="sliders two" id="sliders3"></div>
+  <div class="vplay-row"><button class="primary" id="imOne">k = 1</button><button class="ghost" id="imFour">k = 4</button></div>
+</div>
+<div class="th-bar" style="margin-top:18px"><button class="ghost xall" data-scope="th132">Expand all</button></div>
+<div class="theory" id="th132">
+<details class="th"><summary><b>Why it always exists</b><span>The spectral theorem, twice</span></summary>
+<div class="thb">
+<p>AᵀA is symmetric and its eigenvalues are never negative (xᵀAᵀAx = ‖Ax‖² ≥ 0), so it has perpendicular eigenvectors vⱼ with eigenvalues σⱼ². Then the vectors Avⱼ are perpendicular too, since (Avᵢ)ᵀ(Avⱼ) = vᵢᵀAᵀAvⱼ = σⱼ² vᵢᵀvⱼ = 0, with lengths σⱼ. Normalising them gives U. Nothing about A was assumed: every matrix has an SVD. For the lab's matrix, AᵀA has eigenvalues <span class="mono" id="th-eig"></span>.</p>
+</div></details>
+<details class="th"><summary><b>SVD against eigendecomposition</b><span>When they agree</span></summary>
+<div class="thb">
+<p>An eigendecomposition A = QΛQ⁻¹ needs a square matrix, can have complex values and non-perpendicular eigenvectors. The SVD works for any shape, is always real, and always uses perpendicular bases, but two different ones, U and V. For a symmetric matrix with non-negative eigenvalues they coincide. The lab's matrix is <span class="mono" id="th-sym"></span>.</p>
+</div></details>
+<details class="th"><summary><b>Low rank everywhere</b><span>Why the spectrum falls</span></summary>
+<div class="thb">
+<p>Real data matrices are rarely random: rows repeat patterns, columns are correlated, images are smooth. Their singular values fall quickly, and a few pieces capture most of ‖A‖_F². That is why a 4096 × 4096 weight update can be trained as two 4096 × 8 matrices in LoRA, and why a ratings matrix can be filled from a few taste factors. In the lab's picture, k = <span class="mono" id="th-k"></span> pieces keep <span class="mono" id="th-keep"></span> of the squared size.</p>
+</div></details>
+<details class="th"><summary><b>Computing it</b><span>What libraries do</span></summary>
+<div class="thb">
+<p>Libraries never form AᵀA, which squares the condition number and loses small singular values. LAPACK reduces A to a two-diagonal form with orthogonal steps and then diagonalises that (gesdd). For the top k of a large or sparse matrix, randomized SVD multiplies A by a few random vectors, orthonormalises, and takes the SVD of the small result; scikit-learn's TruncatedSVD does this by default. The lab's condition number is <span class="mono" id="th-cond"></span>.</p>
+</div></details>
+</div>
+
+<h2>4 · Derivation, step by <em>step</em></h2>
+<p>Eight steps from the question "how far does A stretch a unit vector?" to AᵀA (formula 2), its eigenvectors and the singular values, the output directions (4), the three-step picture (5), the norms (6), the determinant (7) and the best rank-1 approximation (8). Each step has its own picture from the lab's matrix. The slider turns a unit vector x.</p>
+<div class="card slope dcard">
+  <p class="sentence" id="cSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="der" viewBox="0 0 400 300" role="img" aria-label="A picture of the current derivation step"></svg>
+  <div class="dpills" id="dpills" role="group" aria-label="Go to a step"></div>
+  <div class="dstep" id="dstep" aria-live="polite"></div>
+  <div class="sliders two" id="sliders2"></div>
+  <div class="vplay-row"><button class="primary vplay" id="cPlay">▶ Play: derive it</button><button class="vstep" data-for="cPlay" data-dir="-1" aria-label="Step back">‹</button><button class="vstep" data-for="cPlay" data-dir="1" aria-label="Step forward">›</button><button class="ghost reset2" aria-label="Reset to the starting values">↺ Reset</button></div>
+</div>
+
+<h2>5 · A worked example, by <em>hand</em></h2>
+<p>A = [[3, 0], [4, 5]].</p>
+<div class="wex">
+<ol class="wsteps">
+  <li><b>AᵀA (formula 2).</b> [[3·3 + 4·4, 3·0 + 4·5], [0·3 + 5·4, 0·0 + 5·5]] = <b>[[25, 20], [20, 25]]</b>.</li>
+  <li><b>Its eigenvalues.</b> (25 − λ)² = 400, so λ = 45 and 5. Singular values <b>σ₁ = √45 = 6.708</b>, <b>σ₂ = √5 = 2.236</b>.</li>
+  <li><b>V.</b> For λ = 45: v₁ = (1, 1)/√2; for λ = 5: v₂ = (1, −1)/√2. The input directions are the two diagonals.</li>
+  <li><b>U (formula 4).</b> u₁ = Av₁/σ₁ = (3, 9)/(√2 × 6.708) = <b>(0.316, 0.949)</b>; u₂ = Av₂/σ₂ = (3, −1)/(√2 × 2.236) = <b>(0.949, −0.316)</b>.</li>
+  <li><b>Checks (formulas 6, 7).</b> σ₁² + σ₂² = 50 = 9 + 0 + 16 + 25. σ₁σ₂ = 15 = |3 × 5 − 0 × 4|.</li>
+  <li><b>Rank 1 (formula 8).</b> A₁ = σ₁u₁v₁ᵀ = 6.708 × (0.316, 0.949) × (0.707, 0.707) = <b>[[1.5, 1.5], [4.5, 4.5]]</b>, and ‖A − A₁‖_F = √(1.5² + 1.5² + 0.5² + 0.5²) = √5 = σ₂.</li>
+</ol>
+<div class="card wex-fig"><svg class="plot" id="wexfig" viewBox="0 0 360 300" role="img" aria-label="The unit circle and its image under A, with the singular directions"></svg></div>
+</div>
+<p class="muted">The same in code: <code>np.linalg.svd([[3, 0], [4, 5]])</code> gives singular values <code>[6.7082, 2.2361]</code> (and U, V with both signs flipped, which is just as valid); <code>TruncatedSVD(1).fit(A).singular_values_</code> gives <code>[6.7082]</code>.</p>
+
+<h2>6 · The <em>lab</em></h2>
+<p class="muted">A 2 × 2 matrix A = [[a, b], [c, d]] from the four sliders. Left: the unit circle and, one factor at a time, what Vᵀ, Σ and U do to it, ending at the ellipse A sends it to; the coloured spokes follow v₁ and v₂. Right: the two singular values as bars and the rank-1 approximation. The toggle switches between np.linalg.svd and scikit-learn's TruncatedSVD.</p>
+<div id="labmount"></div>
+
+<h2>7 · The code, <em>line by line</em></h2>
+<p class="muted">Both versions of the lab's code, each line with what it does and the formula it computes.</p>
+<div class="codex">
+  <div class="card"><h3>NumPy, by hand</h3><table class="cx" id="cxNumpy"></table></div>
+  <div class="card"><h3>scikit-learn</h3><table class="cx" id="cxSklearn"></table></div>
+</div>
+
+<h2>8 · Interview <em>questions</em></h2>
+<details><summary>What is the SVD and how does it relate to eigendecomposition?</summary><div class="ans">The SVD writes any m × n matrix as A = UΣVᵀ, where U (m × m) and V (n × n) are orthogonal and Σ is diagonal with non-negative singular values in decreasing order. Geometrically A rotates (Vᵀ), stretches along the axes (Σ) and rotates again (U). The columns of V are the eigenvectors of AᵀA, the columns of U the eigenvectors of AAᵀ, and the squared singular values are their shared eigenvalues. Unlike an eigendecomposition it exists for every matrix, including rectangular and defective ones, and always uses orthonormal bases. For a symmetric positive semi-definite matrix the two decompositions are the same.</div></details>
+<details><summary>State the Eckart-Young theorem and give an application.</summary><div class="ans">The best rank-k approximation of A, in both the Frobenius and the spectral norm, is the truncated SVD A_k = Σ_{j≤k} σⱼuⱼvⱼᵀ, with error √(Σ_{j>k}σⱼ²) in Frobenius norm and σ_{k+1} in spectral norm. Applications: PCA keeps the top k right singular vectors of the centred data; image and model compression store k(m + n + 1) numbers instead of mn; latent semantic analysis finds topics in term-document matrices; LoRA fine-tunes a large weight matrix with a low-rank update because useful updates have rapidly decaying spectra.</div></details>
+<details><summary>How is the SVD used to solve least squares, and what is the condition number?</summary><div class="ans">For Ax ≈ b, write A = UΣVᵀ. The least-squares solution of minimal norm is x = A⁺b = VΣ⁺Uᵀb, where Σ⁺ inverts the non-zero singular values and leaves the zero ones at zero. This handles rank-deficient and ill-conditioned problems gracefully; truncating or damping small singular values gives truncated SVD regression or ridge regression, which multiplies each component by σ²/(σ² + λ). The condition number κ = σ_max/σ_min measures how much relative errors in b can be amplified in x; values near 1 are well-conditioned, very large values mean the solution is numerically unstable.</div></details>
+
+<h2>9 · <em>Recap</em></h2>
+<ul class="tight">
+  <li>A = UΣVᵀ, a sum of rank-1 pieces (1); V and σ² come from AᵀA (2), U from AAᵀ (3), paired by Avⱼ = σⱼuⱼ (4).</li>
+  <li>A turns the unit circle into an ellipse with semi-axes σⱼ (5); σ₁ is the largest stretch, Σσ² the squared size (6), Πσ the area factor (7).</li>
+  <li>Keeping the top k pieces is the best rank-k matrix (8); inverting the stretches gives the pseudo-inverse (9). Next: t-SNE, keeping neighbours instead of variance.</li>
+</ul>
+
+<nav class="lnav" id="lnav" aria-label="Lesson navigation"></nav>
+</div>
+
+<script src="../roadmap.js"></script>
+<script src="../assets/lab.js"></script>
+<script src="../assets/ml.js"></script>
+<script>
+const { tok: T, show } = GA, { f1, sh, pf, C: Co, npsum } = ML;
+const d2 = sh(2), d3 = sh(3), d4 = sh(4);
+const START = { a: 1.5, b: 0.5, c: 0.8, d: 1.2, impl: 'numpy' };
+const S = { ...START };
+const KEYS = Object.keys(START);
+// 2 × 2 SVD from AᵀA; σ₂ = |det| / σ₁ keeps it accurate when A is nearly singular
+function svd2(A) {
+  const [[a, b], [c, d]] = A, p = a * a + c * c, q = a * b + c * d, r = b * b + d * d, tr = (p + r) / 2, df = Math.sqrt(((p - r) / 2) ** 2 + q * q), l1 = tr + df;
+  const s1 = Math.sqrt(l1), det = Math.abs(a * d - b * c), s2 = s1 > 0 ? det / s1 : 0;
+  let v1 = Math.abs(q) < 1e-15 ? (p >= r ? [1, 0] : [0, 1]) : [q, l1 - p]; const nv = Math.hypot(...v1); v1 = [v1[0] / nv, v1[1] / nv];
+  const v2 = [-v1[1], v1[0]], Av = v => [a * v[0] + b * v[1], c * v[0] + d * v[1]];
+  const u1 = s1 > 0 ? Av(v1).map(x => x / s1) : [1, 0], u2r = Av(v2), u2 = s2 > 1e-12 ? u2r.map(x => x / s2) : [-u1[1], u1[0]];
+  const A1 = [[s1 * u1[0] * v1[0], s1 * u1[0] * v1[1]], [s1 * u1[1] * v1[0], s1 * u1[1] * v1[1]]];
+  return { s: [s1, s2], U: [u1, u2], V: [v1, v2], det, A1, eig: [l1, s2 * s2] };
+}
+function fit(o = {}) { const st = { ...S, ...o }, A = [[st.a, st.b], [st.c, st.d]]; return { st, A, ...svd2(A) }; }
+const compute = () => fit();
+const LAST = 7, kNow = () => (K.live() ? S.step : LAST);
+const mul = (M, x) => [M[0][0] * x[0] + M[0][1] * x[1], M[1][0] * x[0] + M[1][1] * x[1]];
+
+// ---------- pictures ----------
+// stage 0: x, 1: Vᵀx, 2: ΣVᵀx, 3: UΣVᵀx = Ax
+function stageMap(R, st) { const [v1, v2] = R.V, [u1, u2] = R.U, [s1, s2] = R.s; return x => { const y = [v1[0] * x[0] + v1[1] * x[1], v2[0] * x[0] + v2[1] * x[1]]; if (st === 1) return y; const z = [s1 * y[0], s2 * y[1]]; if (st === 2) return z; return [u1[0] * z[0] + u2[0] * z[1], u1[1] * z[0] + u2[1] * z[1]]; }; }
+function plane(R, [l, r, t, b], o = {}) {
+  const span = o.span ?? Math.max(1.3, R.s[0] * 1.15), sc = Math.min(r - l, b - t) / (2 * span), cx = (l + r) / 2, cy = (t + b) / 2, X0 = v => cx + v * sc, Y0 = v => cy - v * sc;
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/><line x1="${l}" x2="${r}" y1="${cy}" y2="${cy}" stroke="#26292e"/><line x1="${cx}" x2="${cx}" y1="${t}" y2="${b}" stroke="#26292e"/>`;
+  const circ = Array.from({ length: 73 }, (_, i) => [Math.cos(i / 36 * Math.PI), Math.sin(i / 36 * Math.PI)]);
+  if (o.ghostCircle !== false) h += `<polyline points="${circ.map(p => `${f1(X0(p[0]))},${f1(Y0(p[1]))}`).join(' ')}" fill="none" stroke="${Co.W}" stroke-dasharray="3 3" opacity=".35"/>`;
+  const f = o.map ?? (x => x);
+  h += `<polyline points="${circ.map(p => { const q = f(p); return `${f1(X0(q[0]))},${f1(Y0(q[1]))}`; }).join(' ')}" fill="${Co.B}" fill-opacity=".1" stroke="${Co.B}" stroke-width="${o.mini ? 1.4 : 2.2}"/>`;
+  if (o.spokes !== false) R.V.forEach((v, j) => { const q = f(v), col = j ? Co.G : Co.A; h += `<line x1="${cx}" y1="${cy}" x2="${f1(X0(q[0]))}" y2="${f1(Y0(q[1]))}" stroke="${col}" stroke-width="${o.mini ? 1.6 : (o.focus === j ? 4.5 : 3)}"/><circle cx="${f1(X0(q[0]))}" cy="${f1(Y0(q[1]))}" r="${o.mini ? 2 : 4}" fill="${col}"/>`; });
+  if (o.x != null) { const q = f(o.x); h += `<line x1="${cx}" y1="${cy}" x2="${f1(X0(q[0]))}" y2="${f1(Y0(q[1]))}" stroke="${Co.C}" stroke-width="2"/><circle cx="${f1(X0(q[0]))}" cy="${f1(Y0(q[1]))}" r="5" fill="${Co.C}" stroke="#0d1520" stroke-width="1.5"/>`; if (o.xin) h += `<circle cx="${f1(X0(o.x[0]))}" cy="${f1(Y0(o.x[1]))}" r="4" fill="none" stroke="${Co.C}" stroke-width="2"/>`; }
+  if (o.seg) { const [p, q] = o.seg; h += `<line x1="${f1(X0(p[0]))}" y1="${f1(Y0(p[1]))}" x2="${f1(X0(q[0]))}" y2="${f1(Y0(q[1]))}" stroke="${Co.R}" stroke-width="3"/>`; }
+  return `<clipPath id="sv${l}_${t}"><rect x="${l}" y="${t}" width="${r - l}" height="${b - t}"/></clipPath><g clip-path="url(#sv${l}_${t})">${h}</g>`;
+}
+function sBars(R, [l, r, t, b], o = {}) {
+  const top = Math.max(R.s[0], 1e-9) * 1.15, bw = (r - l) / 2;
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  R.s.forEach((v, j) => { const hh = v / top * (b - t - (o.mini ? 4 : 30)), col = j ? Co.G : Co.A; h += `<rect x="${f1(l + j * bw + bw * 0.25)}" y="${f1(b - (o.mini ? 2 : 16) - hh)}" width="${f1(bw * 0.5)}" height="${f1(hh)}" fill="${col}" opacity=".9"/>`; if (!o.mini) h += `<text class="tk" x="${f1(l + j * bw + bw / 2)}" y="${f1(b - 20 - hh)}" text-anchor="middle" style="fill:${col}">σ${j + 1} = ${d3(v)}</text><text class="tk" x="${f1(l + j * bw + bw / 2)}" y="${b - 4}" text-anchor="middle">${j ? 'dropped in A₁' : 'kept in A₁'}</text>`; });
+  return h;
+}
+function stretchCurve(R, [l, r, t, b], th, o = {}) {
+  const ts = Array.from({ length: 181 }, (_, i) => i * Math.PI / 180), top = R.s[0] * 1.12, X0 = p => l + p / Math.PI * (r - l), Y0 = v => b - v / top * (b - t), len = p => Math.hypot(...mul(R.A, [Math.cos(p), Math.sin(p)]));
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/><polyline points="${ts.map(p => `${f1(X0(p))},${f1(Y0(len(p)))}`).join(' ')}" fill="none" stroke="${Co.C}" stroke-width="2.2"/>`;
+  R.V.forEach((v, j) => { const a = ((Math.atan2(v[1], v[0]) % Math.PI) + Math.PI) % Math.PI; h += `<circle cx="${f1(X0(a))}" cy="${f1(Y0(len(a)))}" r="${o.mini ? 2 : 4.5}" fill="${j ? Co.G : Co.A}"/>`; });
+  if (th != null) h += `<line x1="${f1(X0(th))}" x2="${f1(X0(th))}" y1="${t}" y2="${b}" stroke="${Co.C}" stroke-dasharray="4 3"/>`;
+  if (!o.mini) { for (const v of [0, 45, 90, 135, 180]) h += `<text class="tk" x="${f1(X0(v * Math.PI / 180))}" y="${b + 13}" text-anchor="middle">${v}°</text>`; h += `<text class="tk" x="${l + 4}" y="${t + 12}" style="fill:${Co.C}">‖Ax‖ for x at each angle</text>`; }
+  return h;
+}
+function mGrid(M, [l, r, t, b], o = {}) {
+  const n = M.length, cw = (r - l) / n, ch = (b - t) / n, mx = o.max ?? Math.max(...M.flat().map(Math.abs));
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  M.forEach((row, i) => row.forEach((v, j) => { h += `<rect x="${f1(l + j * cw)}" y="${f1(t + i * ch)}" width="${f1(cw + 0.3)}" height="${f1(ch + 0.3)}" fill="${v >= 0 ? Co.A : Co.B}" opacity="${f1(Math.min(1, Math.abs(v) / mx))}"/>`; }));
+  if (o.vals) M.forEach((row, i) => row.forEach((v, j) => { h += `<text class="tk" x="${f1(l + j * cw + cw / 2)}" y="${f1(t + i * ch + ch / 2 + 4)}" text-anchor="middle" style="fill:${Co.W}">${d2(v)}</text>`; }));
+  return h;
+}
+document.getElementById('labmount').outerHTML = ML.labHTML({
+  vizLabel: 'The unit circle carried through V transpose, Sigma and U to its image under A, and the singular values', mathLabel: 'The singular values with the current numbers',
+  readouts: [['σ₂', 'ro2'], ['|det A|', 'ro3'], ['σ₁', 'ro1']],
+  tools: ['<b>Predict, then reveal:</b> press "Hide the result and guess", estimate σ₁, the longest stretch, then press Reveal.', '<b>Tap to follow:</b> tap σ₁ or σ₂ in the math or a row of the table to light up its spoke.', '<b>Nudge:</b> add 0.1 to a and see how σ₁ changes.', '<b>Break it:</b> "Singular", "Rotation" and "Diagonal" flatten the ellipse, keep the circle, or need no turning at all.', '<b>Ghost trail:</b> while you slide, "was …" shows the old σ₁.'],
+  pred: { hint: 'Push the unit vectors (1, 0) and (0, 1) through A in your head, then guess the longest any unit vector can become.', btn: 'Hide the result and guess', label: 'σ₁' },
+  nudge: { hint: 'Add 0.1 to a and measure the change in σ₁.', btn: 'Add 0.1 to a' },
+  breakHint: 'Push the matrix to an extreme.', breaks: [['brkSing', 'Singular'], ['brkRot', 'Rotation'], ['brkDiag', 'Diagonal']],
+  file: 'svd.py', tblTitle: 'Every singular value', tblNote: 'Each singular value with its input direction v and output direction u (signs are a free choice). The last row is σ₁.',
+});
+const viz = document.getElementById('viz');
+function draw(R) {
+  const H = S.predicting, s = kNow(), sk = S.impl === 'sklearn', g = S.ghost && !H && !K.live() && S.ghost.s1 !== R.s[0] ? S.ghost : null, Fo = S.focus === null ? null : +S.focus;
+  const stage = s <= 2 ? 0 : s === 3 ? 1 : s === 4 ? 2 : 3, span = Math.max(1.3, R.s[0] * 1.15);
+  let h = `<text class="lab-t" x="64" y="20">${H ? 'the unit circle' : ['the unit circle', 'the unit circle and AᵀA', 'the input directions v', 'after Vᵀ: turned', 'after Σ: stretched', 'after U: turned again = A', 'the image of the circle', 'rank 1: the long axis only'][s]}</text>`;
+  h += plane(R, [64, 404, 30, 340], { map: H ? null : stageMap(R, stage), spokes: !H && s >= 2, focus: Fo, span, seg: s >= 7 && !H ? [mul(R.A1, R.V[0]).map(v => -v), mul(R.A1, R.V[0])] : null });
+  const RX = 474, tx = (y, t, c = '#b0b4ba') => `<text class="tk" x="${RX}" y="${y}" style="fill:${c}">${t}</text>`;
+  h += `<text class="lab-t" x="${RX}" y="20">the singular values</text>`;
+  if (s >= 5 && !H) h += sBars(R, [RX + 4, 806, 32, 150]);
+  h += tx(176, `A = [[${R.st.a.toFixed(1)}, ${R.st.b.toFixed(1)}], [${R.st.c.toFixed(1)}, ${R.st.d.toFixed(1)}]]`, Co.W);
+  if (s >= 1 && !H) h += tx(196, `AᵀA eigenvalues ${d3(R.eig[0])}, ${d3(R.eig[1])}`);
+  if (s >= 2 && !H) h += tx(216, `v₁ = (${d3(R.V[0][0])}, ${d3(R.V[0][1])})`, Co.A);
+  if (s >= 5 && !H) h += tx(236, `σ = ${d4(R.s[0])}, ${d4(R.s[1])}`, Co.A);
+  if (s >= 6 && !H) h += tx(256, `|det A| = σ₁σ₂ = ${d4(R.det)}`, Co.B);
+  if (s >= 7 && !H) h += tx(276, `rank-1 error ‖A − A₁‖ = σ₂ = ${d4(R.s[1])}`, Co.R);
+  if (s >= 7 && !H && sk) h += tx(296, 'TruncatedSVD: the same σ₁', Co.A);
+  if (H) h += tx(236, 'how long is the longest stretch?', Co.A);
+  viz.innerHTML = h;
+  document.getElementById('ro1').textContent = K.hide(5) ? '?' : d4(R.s[0]);
+  document.getElementById('ro2').textContent = K.hide(5) ? '?' : d4(R.s[1]);
+  document.getElementById('ro3').textContent = K.hide(6) ? '?' : d4(R.det);
+  ML.ghostLabel('ro1G', g ? 'was ' + d4(g.s1) : '');
+  syncPick();
+  document.getElementById('codetab').textContent = sk ? 'with_sklearn.py' : 'svd.py';
+  renderMath(R); renderTable(R); renderSheet(R); renderThumbs(R); renderImg(); D.render(); renderTheory(R);
+  for (const sl of sliders) sl.sync();
+}
+function renderMath(R) {
+  const q = (st, v) => (K.hide(st) ? '?' : v), tap = j => `<span class="tm tap" data-f="${j}" role="button" tabindex="0" style="color:${j ? Co.G : Co.A}">σ${j + 1}</span>`;
+  document.getElementById('math').innerHTML = `<div class="cap"><span>The math · step ${kNow() + 1} of 8</span><span>σ² = eig(AᵀA) (2)</span></div>` +
+    `<div class="row">values: ${tap(0)} ${tap(1)}</div>` +
+    `<div class="row">eig(AᵀA) = ${q(1, d3(R.eig[0]))}, ${q(1, d3(R.eig[1]))}</div>` +
+    `<div class="row">σ₂ = ${q(5, d4(R.s[1]))} · σ₁σ₂ = ${q(6, d4(R.det))}</div>` +
+    `<div class="row res">σ₁ = <span class="tm hl" id="mathz">${q(5, d4(R.s[0]))}</span></div>`;
+}
+function sentence(R) {
+  const n = v => `<span class="n">${v}</span>`, Fo = S.focus;
+  if (S.predicting) return `Your turn: what is the <mark>longest</mark> a unit vector can become after A?`;
+  if (Fo !== null && R.s[+Fo] != null) { const j = +Fo; return `σ${n(j + 1)} = ${n(d3(R.s[j]))}: A sends the input direction v = (${n(d3(R.V[j][0]))}, ${n(d3(R.V[j][1]))}) to ${n(d3(R.s[j]))} times u = (${n(d3(R.U[j][0]))}, ${n(d3(R.U[j][1]))}).`; }
+  if (K.live()) { const m = [`The unit circle: every direction, length 1.`, `AᵀA measures how much A <mark>stretches</mark> each direction (formula 2).`, `Its eigenvectors are the <mark>input directions</mark> v₁, v₂ (orange, green).`, `Vᵀ <mark>turns</mark> the circle so v₁, v₂ lie on the axes. Still a circle.`, `Σ <mark>stretches</mark> along the axes by σ₁ = ${n(d3(R.s[0]))} and σ₂ = ${n(d3(R.s[1]))}.`, `U <mark>turns</mark> the ellipse into place: exactly the image of the circle under A (formula 5).`, `Its area is ${n(d3(R.det))} times the circle's: σ₁σ₂ = |det A| (formula 7).`]; if (S.step <= 6) return m[S.step]; }
+  return `A stretches by at most σ₁ = ${n(d3(R.s[0]))} and at least σ₂ = ${n(d3(R.s[1]))}; the rank-1 approximation keeps ${n(Math.round(100 * R.s[0] ** 2 / (R.s[0] ** 2 + R.s[1] ** 2)) + '%')} of ‖A‖².`;
+}
+const STEPS = [
+  ['Unit circle', 'All directions.', R => [['‖x‖ = 1', '']]],
+  ['AᵀA', 'Formula 2.', R => [[`λ ${d3(R.eig[0])}`, '']]],
+  ['V', 'Its eigenvectors.', R => [[`v₁ (${d2(R.V[0][0])}, ${d2(R.V[0][1])})`, 'blue']]],
+  ['Vᵀ', 'Turn.', R => [['circle', 'pos']]],
+  ['Σ', 'Stretch.', R => [[`σ₁ ${d3(R.s[0])}`, '']]],
+  ['U', 'Turn again.', R => [[`σ ${d4(R.s[0])}, ${d4(R.s[1])}`, 'big']]],
+  ['Area', 'Formula 7.', R => [[`|det| ${d4(R.det)}`, '']]],
+  ['Rank 1', 'Formula 8.', R => [[`error ${d4(R.s[1])}`, 'mse']]],
+];
+
+// ---------- code ----------
+const K_ = w => T('k', w), fs = s => T('s', s);
+function code() {
+  const sk = S.impl === 'sklearn', L = [], add = (tags, ...tk) => L.push([tk, tags]);
+  add([], K_('import'), T('', ' numpy '), K_('as'), T('', ' np'));
+  if (sk) add([], K_('from'), T('', ' sklearn.decomposition '), K_('import'), T('', ' TruncatedSVD'));
+  add([]);
+  add([0], T('', `A = np.array([[${S.a.toFixed(1)}, ${S.b.toFixed(1)}], [${S.c.toFixed(1)}, ${S.d.toFixed(1)}]])`));
+  if (sk) {
+    add([1, 2, 3, 4, 5], T('', 'model = TruncatedSVD(n_components=1, random_state=0).fit(A)'), T('c', '  # the top piece only'));
+    add([5], T('', 'print(f'), fs('"sigma_1 = {model.singular_values_[0]:.4f}"'), T('', ')'));
+    add([7], T('', 'A1 = model.inverse_transform(model.transform(A))'), T('c', '  # formula 8'));
+    add([7], T('', 'print(f'), fs('"rank-1 error {np.linalg.norm(A - A1):.4f}"'), T('', ')'));
+    return L;
+  }
+  add([1, 2, 3, 4, 5], T('', 'U, s, Vt = np.linalg.svd(A)'), T('c', '  # formula 1'));
+  add([5], T('', 'print(f'), fs('"singular values: {s[0]:.4f} {s[1]:.4f}"'), T('', ')'));
+  add([6], T('', 'print(f'), fs('"|det A| = s1 * s2 = {s[0] * s[1]:.4f}"'), T('', ')'), T('c', '  # formula 7'));
+  add([7], T('', 'A1 = s[0] * np.outer(U[:, 0], Vt[0])'), T('c', '  # formula 8'));
+  add([7], T('', 'print(f'), fs('"rank-1 error {np.linalg.norm(A - A1):.4f}"'), T('', ')'));
+  return L;
+}
+const tagged = st => code().map((l, i) => (l[1].includes(+st) ? i : -1)).filter(i => i >= 0);
+const output = R => (S.impl === 'sklearn' ? [`sigma_1 = ${pf(R.s[0], 4)}`, `rank-1 error ${pf(R.s[1], 4)}`] : [`singular values: ${pf(R.s[0], 4)} ${pf(R.s[1], 4)}`, `|det A| = s1 * s2 = ${pf(R.det, 4)}`, `rank-1 error ${pf(R.s[1], 4)}`]);
+const CX = {
+  numpy: [
+    ['U, s, Vt = np.linalg.svd(A)', 'The full SVD from LAPACK: U\'s columns, the singular values largest first, and Vᵀ\'s rows.', '1'],
+    ['s[0], s[1]', 'The two stretches: the longest and the shortest half-axis of the ellipse.', '5, 6'],
+    ['s[0] * s[1]', 'The area factor, equal to |det A|.', '7'],
+    ['s[0] * np.outer(U[:, 0], Vt[0])', 'The top rank-1 piece σ₁u₁v₁ᵀ: the best rank-1 matrix.', '8'],
+    ['np.linalg.norm(A - A1)', 'The Frobenius norm of what is left, which equals σ₂.', '6, 8'],
+  ],
+  sklearn: [
+    ['TruncatedSVD(n_components=1)', 'Only the top k singular values and vectors, by randomized SVD; meant for large sparse matrices such as word counts.', '1, 8'],
+    ['model.singular_values_', 'The kept singular values.', '6'],
+    ['model.transform(A)', 'Each row of A in the kept directions: A V_k = U_k Σ_k.', '4'],
+    ['model.inverse_transform(...)', 'Back to the original space: U_k Σ_k V_kᵀ = A_k.', '8'],
+    ['random_state=0', 'The random starting vectors; for this 2 × 2 matrix the answer is exact anyway.', ''],
+  ],
+};
+function renderTable(R) {
+  const Fo = S.focus, q = (st, v) => (K.hide(st) ? '?' : v);
+  document.getElementById('tbl').innerHTML = `<tr><th>j</th><th>σ</th><th>v</th><th>u</th></tr>` +
+    R.s.map((v, j) => `<tr data-f="${j}"${Fo === String(j) ? ' class="focus"' : ''} style="cursor:pointer"><td style="color:${j ? Co.G : Co.A}">${j + 1}</td><td>${q(5, d3(v))}</td><td>${q(2, `(${d2(R.V[j][0])}, ${d2(R.V[j][1])})`)}</td><td>${q(5, `(${d2(R.U[j][0])}, ${d2(R.U[j][1])})`)}</td></tr>`).join('') +
+    `<tr><td>σ₁</td><td></td><td></td><td id="tblz">${q(5, d4(R.s[0]))}</td></tr>`;
+}
+function renderSheet(R) {
+  const set = (id, v) => { document.getElementById(id).innerHTML = `with the lab's matrix: ${v}`; }, A = R.A, Av1 = mul(A, R.V[0]), fro = A.flat().reduce((x, y) => x + y * y, 0);
+  set('fv1', `A = ${d3(R.s[0])} u₁v₁ᵀ + ${d3(R.s[1])} u₂v₂ᵀ`);
+  set('fv2', `AᵀA eigenvalues ${d3(R.eig[0])}, ${d3(R.eig[1])} = σ²`);
+  set('fv3', `AAᵀ has the same: trace ${d3(A[0][0] ** 2 + A[0][1] ** 2 + A[1][0] ** 2 + A[1][1] ** 2)}`);
+  set('fv4', `A v₁ = (${d3(Av1[0])}, ${d3(Av1[1])}) = ${d3(R.s[0])} × (${d3(R.U[0][0])}, ${d3(R.U[0][1])})`);
+  set('fv5', `half-axes ${d3(R.s[0])} and ${d3(R.s[1])}`);
+  set('fv6', `‖A‖₂ = ${d3(R.s[0])}; ‖A‖_F² = ${d3(fro)} = ${d3(R.s[0] ** 2)} + ${d3(R.s[1] ** 2)}`);
+  set('fv7', `|det A| = ${d3(R.det)}, rank ${R.s[1] > 1e-10 ? 2 : R.s[0] > 1e-10 ? 1 : 0}`);
+  set('fv8', `A₁ = [[${d2(R.A1[0][0])}, ${d2(R.A1[0][1])}], [${d2(R.A1[1][0])}, ${d2(R.A1[1][1])}]], error ${d3(R.s[1])}`);
+  set('fv9', R.s[1] > 1e-10 ? `κ = ${d3(R.s[0] / R.s[1])}` : 'singular: κ is infinite, A⁺ skips σ₂');
+}
+
+// ---------- section 3 ----------
+const IMG = Array.from({ length: 16 }, (_, i) => Array.from({ length: 16 }, (_, j) => { const rr = Math.hypot(i - 7.5, j - 7.5); return Math.exp(-((rr - 5) ** 2) / 2.5) + (Math.abs(i - j) <= 1 ? 0.7 : 0); }));
+function jacobi(M) { const n = M.length, A = M.map(r => r.slice()), V = A.map((_, i) => A.map((_, j) => (i === j ? 1 : 0))); for (let sw = 0; sw < 60; sw++) { let off = 0; for (let p = 0; p < n; p++) for (let q = p + 1; q < n; q++) off += A[p][q] ** 2; if (off < 1e-22) break; for (let p = 0; p < n; p++) for (let q = p + 1; q < n; q++) { if (Math.abs(A[p][q]) < 1e-30) continue; const th = (A[q][q] - A[p][p]) / (2 * A[p][q]), t = Math.sign(th || 1) / (Math.abs(th) + Math.sqrt(th * th + 1)), c = 1 / Math.sqrt(t * t + 1), s = t * c; for (let k = 0; k < n; k++) { const akp = A[k][p], akq = A[k][q]; A[k][p] = c * akp - s * akq; A[k][q] = s * akp + c * akq; } for (let k = 0; k < n; k++) { const apk = A[p][k], aqk = A[q][k]; A[p][k] = c * apk - s * aqk; A[q][k] = s * apk + c * aqk; } for (let k = 0; k < n; k++) { const vkp = V[k][p], vkq = V[k][q]; V[k][p] = c * vkp - s * vkq; V[k][q] = s * vkp + c * vkq; } } } const ev = A.map((r, i) => r[i]), ord = ev.map((_, i) => i).sort((a, b) => ev[b] - ev[a]); return { vals: ord.map(i => ev[i]), vecs: ord.map(i => V.map(r => r[i])) }; }
+const IS = (() => { const AtA = IMG[0].map((_, i) => IMG[0].map((_, j) => IMG.reduce((s, r) => s + r[i] * r[j], 0))), E = jacobi(AtA), s = E.vals.map(v => Math.sqrt(Math.max(v, 0))), U = E.vecs.map((v, k) => IMG.map(r => (s[k] > 1e-12 ? r.reduce((a, x, j) => a + x * v[j], 0) / s[k] : 0))); return { s, V: E.vecs, U }; })();
+const S3 = { k: 2 }, imv = document.getElementById('imv');
+function renderImg() {
+  const k = S3.k, Ak = IMG.map((_, i) => IMG[0].map((_, j) => { let v = 0; for (let q = 0; q < k; q++) v += IS.s[q] * IS.U[q][i] * IS.V[q][j]; return v; })), mx = Math.max(...IMG.flat());
+  let h = `<text class="tk" x="14" y="14" style="fill:${Co.W}">the 16 × 16 matrix</text>` + mGrid(IMG, [12, 192, 20, 200], { max: mx }) + `<text class="tk" x="210" y="14" style="fill:${Co.W}">rank ${k}</text>` + mGrid(Ak, [208, 388, 20, 200], { max: mx });
+  const top = IS.s[0], bw = 376 / 16; IS.s.forEach((v, j) => { const hh = v / top * 60; h += `<rect x="${f1(12 + j * bw + 2)}" y="${f1(276 - hh)}" width="${f1(bw - 4)}" height="${f1(hh)}" fill="${j < k ? Co.A : '#5a6169'}"/>`; });
+  imv.innerHTML = h;
+  const tot = IS.s.reduce((a, v) => a + v * v, 0), kept = IS.s.slice(0, k).reduce((a, v) => a + v * v, 0), n = v => `<span class="n">${v}</span>`;
+  document.getElementById('imSentence').innerHTML = `${n(k)} piece${k > 1 ? 's' : ''} keep${k > 1 ? '' : 's'} ${n(d2(100 * kept / tot) + '%')} of the squared size (sum of squared entries) with ${n(k * 33)} numbers instead of 256.`;
+}
+document.getElementById('imOne').addEventListener('click', () => { S3.k = 1; K.render(); });
+document.getElementById('imFour').addEventListener('click', () => { S3.k = 4; K.render(); });
+
+// ---------- section 4 ----------
+const D2 = { th: 30 };
+const DER = [
+  ['Ask how far A stretches', '5, 6', 'max over ‖x‖ = 1 of ‖Ax‖', 'A @ np.array([np.cos(t), np.sin(t)])', 'A unit vector x (slider, ring) and where A sends it (dot). As x goes round the circle, Ax traces an ellipse; the question is its longest and shortest radius.'],
+  ['Square it to get a quadratic form', '2', '‖Ax‖² = xᵀ(AᵀA)x', 'A.T @ A', 'The length ‖Ax‖ for every angle of x. Squared it is xᵀ(AᵀA)x, a quadratic form in x exactly like PCA\'s uᵀCu (13.1), so its extremes are eigenvectors.'],
+  ['Eigenvectors of AᵀA are V', '2', 'AᵀA vⱼ = σⱼ² vⱼ,  σⱼ = ‖Avⱼ‖', 'np.linalg.eigh(A.T @ A)', 'The input directions v₁ (orange) and v₂ (green) on the circle. They are perpendicular, because AᵀA is symmetric, and they sit at the peak and trough of the stretch curve.'],
+  ['Turn the circle with Vᵀ', '1', 'y = Vᵀx  (‖y‖ = ‖x‖)', 'Vt @ x', 'Vᵀ rotates (or reflects) so v₁ and v₂ land on the axes. A rotation keeps lengths, so the circle stays a circle; only the spokes move.'],
+  ['Stretch with Σ', '1, 6', 'z = Σy = (σ₁y₁, σ₂y₂)', 's * y', 'Σ multiplies the first coordinate by σ₁ and the second by σ₂: an axis-aligned ellipse. The largest stretch of any vector is σ₁, which is ‖A‖₂.'],
+  ['Turn again with U', '4', 'Ax = U z,  uⱼ = A vⱼ / σⱼ', 'U @ z', 'U rotates the ellipse into its final place: exactly the set of all Ax. The spokes now point along u₁ and u₂, with lengths σ₁ and σ₂.'],
+  ['Read the area', '7', '|det A| = |det U| · det Σ · |det Vᵀ| = σ₁σ₂', 's[0] * s[1]', 'The circle had area π; the ellipse has area πσ₁σ₂. Rotations do not change area, so all the change comes from Σ.'],
+  ['Keep the biggest piece', '8', 'A₁ = σ₁ u₁ v₁ᵀ,  ‖A − A₁‖_F = σ₂', 's[0] * np.outer(U[:, 0], Vt[0])', 'A₁ squashes the ellipse onto its long axis (red segment): every x goes to a multiple of u₁. What it misses is the short axis, of length σ₂.'],
+];
+const D = ML.derCard({ der: DER, words: 'lab', draw: k => {
+  const R = fit(), bx = [72, 372, 14, 250], th = D2.th * Math.PI / 180, x = [Math.cos(th), Math.sin(th)], span = Math.max(1.3, R.s[0] * 1.15);
+  if (k === 0) return plane(R, bx, { map: stageMap(R, 3), spokes: false, x, xin: true, span });
+  if (k === 1) return stretchCurve(R, [62, 392, 20, 236], th);
+  if (k === 2) return plane(R, bx, { span, x, xin: true });
+  if (k === 3) return plane(R, bx, { map: stageMap(R, 1), span });
+  if (k === 4) return plane(R, bx, { map: stageMap(R, 2), span });
+  if (k === 5) return plane(R, bx, { map: stageMap(R, 3), span, x });
+  if (k === 6) return plane(R, bx, { map: stageMap(R, 3), span }) + sBars(R, [300, 392, 20, 120], { mini: true });
+  return plane(R, bx, { map: stageMap(R, 3), span, seg: [mul(R.A1, R.V[0]).map(v => -v), mul(R.A1, R.V[0])] });
+}, rows: k => { const R = fit(), th = D2.th * Math.PI / 180, ax = Math.hypot(...mul(R.A, [Math.cos(th), Math.sin(th)])); return [[['‖Ax‖', ax, 3, 'mse']], [['‖Ax‖²', ax * ax, 3, 'mse']], [['σ₁²', R.eig[0], 3, 'mse']], [['‖Vᵀx‖', 1, 0, 'mse']], [['σ₁', R.s[0], 3], ['σ₂', R.s[1], 3, 'mse']], [['σ₁', R.s[0], 4, 'mse']], [['σ₁σ₂', R.det, 4, 'mse']], [['‖A − A₁‖', R.s[1], 4, 'mse']]][k]; } });
+
+function renderThumbs(R) {
+  const bx = [8, 160, 6, 94], m = { mini: true };
+  ML.thumbs([plane(R, bx, { ...m, map: stageMap(R, 3), spokes: true }), plane(R, bx, { ...m }), plane(R, bx, { ...m, map: stageMap(R, 1) }), plane(R, bx, { ...m, map: stageMap(R, 3) }), plane(R, bx, { ...m, map: stageMap(R, 2) }), ML.noText(sBars(R, bx, m)), plane(R, bx, { ...m, map: stageMap(R, 3), spokes: false }), plane(R, bx, { ...m, map: stageMap(R, 3), seg: [mul(R.A1, R.V[0]).map(v => -v), mul(R.A1, R.V[0])] }), stretchCurve(R, bx, null, m)]);
+}
+function renderWex() {
+  const R = { A: [[3, 0], [4, 5]], ...svd2([[3, 0], [4, 5]]) };
+  document.getElementById('wexfig').innerHTML = plane(R, [10, 350, 10, 270], { map: stageMap(R, 3), span: 7.2 }) + `<text class="tk" x="18" y="28" style="fill:${Co.A}">σ₁ u₁: 6.708 × (0.316, 0.949)</text><text class="tk" x="18" y="44" style="fill:${Co.G}">σ₂ u₂: 2.236 × (0.949, −0.316)</text><text class="tk" x="18" y="262" style="fill:#b0b4ba">dashed: the unit circle</text>`;
+}
+function renderTheory(R) {
+  const set = (id, v) => { document.getElementById(id).textContent = v; };
+  set('th-eig', `${d3(R.eig[0])} and ${d3(R.eig[1])}`); set('th-sym', Math.abs(R.st.b - R.st.c) < 1e-9 ? 'symmetric, so its U and V can share a basis when its eigenvalues are non-negative' : 'not symmetric, so U and V differ');
+  const tot = IS.s.reduce((a, v) => a + v * v, 0); set('th-k', S3.k); set('th-keep', `${d2(100 * IS.s.slice(0, S3.k).reduce((a, v) => a + v * v, 0) / tot)}%`);
+  set('th-cond', R.s[1] > 1e-10 ? d3(R.s[0] / R.s[1]) : 'infinite (A is singular)');
+}
+
+// ---------- kit ----------
+const sliders = [], b1 = document.getElementById('sliders'), b2 = document.getElementById('sliders2'), b3 = document.getElementById('sliders3');
+const K = GA.labKit({
+  S, id: '13.2', get file() { return S.impl === 'sklearn' ? 'with_sklearn.py' : 'svd.py'; }, nsteps: 8, compute, draw, sentence, steps: STEPS, stepMs: 1500,
+  summary: R => [[`σ₁ ${d4(R.s[0])}`, 'big']], codeLines: () => code().map(l => l[0]), codeHL: new Proxy({}, { get: (_, k) => tagged(k) }), focusHL: () => tagged(5),
+  output, get shown() { return S.impl === 'sklearn' ? [0, 0, 0, 0, 0, 1, 1, 99] : [0, 0, 0, 0, 0, 1, 2, 99]; },
+  reset: () => { Object.assign(S, START); D.st.k = 0; D2.th = 30; S3.k = 2; },
+  atStart: () => KEYS.every(k => S[k] === START[k]) && D2.th === 30 && S3.k === 2,
+  ghost: () => { const R = compute(); return { s1: R.s[0] }; },
+  snap: () => Object.fromEntries(KEYS.map(k => [k, S[k]])), restore: s => Object.assign(S, s),
+  score: () => { const R = compute(); return [R.s[0], 2, 'σ₁', 'The longest half-axis of the ellipse that A makes from the unit circle.']; },
+  tol: [0.03, 0.15, 0.4], focusKey: f => f,
+  compare(out) { const m = out.match(/(?:singular values: |sigma_1 = )(\S+)/), v = m ? m[1] : '?', bad = []; for (const [k, id] of Object.entries({ formula: 'mathz', table: 'tblz', 'read-out': 'ro1' })) { const t = document.getElementById(id).textContent.replace('−', '-'); if (t !== '?' && t !== v) bad.push(`${k} shows ${t}, Python says ${v}`); } return bad; },
+});
+sliders.push(GA.slider({ box: b1, id: 's-a', label: 'a (top left)', min: -2, max: 2, step: 0.1, get: () => S.a, set: v => { S.a = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-b', label: 'b (top right)', min: -2, max: 2, step: 0.1, get: () => S.b, set: v => { S.b = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-c', label: 'c (bottom left)', min: -2, max: 2, step: 0.1, get: () => S.c, set: v => { S.c = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-d', label: 'd (bottom right)', min: -2, max: 2, step: 0.1, get: () => S.d, set: v => { S.d = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b2, id: 's-t2', label: 'angle of x (degrees)', min: 0, max: 180, step: 5, get: () => D2.th, set: v => { D2.th = v; K.render(); } }));
+sliders.push(GA.slider({ box: b3, id: 's-k3', label: 'pieces k', min: 1, max: 16, step: 1, get: () => S3.k, set: v => { S3.k = v; K.render(); } }));
+const syncPick = ML.implPick(S, K);
+K.nudge(() => {
+  const R = compute(), R2 = fit({ a: Math.min(2, +(S.a + 0.1).toFixed(1)) });
+  return `<div class="nrow"><span>σ₁ at a = ${R.st.a.toFixed(1)}</span><b>${d4(R.s[0])}</b></div><div class="nrow"><span>at a = ${R2.st.a.toFixed(1)}</span><b>${d4(R2.s[0])}</b></div><div class="nrow hl"><span>change</span><b>${show(R2.s[0] - R.s[0], 4)}</b></div>
+    <p>A discrete <b>derivative</b> of σ₁ with respect to a. Calculus gives it exactly: ∂σ₁/∂a = u₁[0] · v₁[0] = ${d3(R.U[0][0] * R.V[0][0])}, so the change should be about ${d3(0.1 * R.U[0][0] * R.V[0][0])}.</p>`;
+});
+K.breakIt('brkSing', () => { Object.assign(S, { a: 1.0, b: 2.0, c: 0.5, d: 1.0 }); }, (A, B) => `<b>Singular.</b> The second row is half the first, so A flattens the plane onto a line: σ₂ = ${d4(B.s[1])}, |det| = ${d4(B.det)}. The ellipse is a segment, the rank is 1, and A₁ = A exactly.`);
+K.breakIt('brkRot', () => { Object.assign(S, { a: 0.8, b: -0.6, c: 0.6, d: 0.8 }); }, (A, B) => `<b>Rotation.</b> A turns by about 37° and stretches nothing: σ₁ = ${d4(B.s[0])}, σ₂ = ${d4(B.s[1])}. Every direction is equally a singular direction, so V is not unique; any choice works.`);
+K.breakIt('brkDiag', () => { Object.assign(S, { a: 1.8, b: 0.0, c: 0.0, d: 0.6 }); }, (A, B) => `<b>Diagonal.</b> A only stretches the axes: σ = ${d3(B.s[0])}, ${d3(B.s[1])}, and U and V are the identity (up to signs). The SVD of a diagonal matrix is the matrix itself.`);
+ML.codex(CX); renderWex();
+K.start();
+</script>
+</body>
+</html>

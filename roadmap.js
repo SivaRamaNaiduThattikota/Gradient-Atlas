@@ -140,7 +140,7 @@ window.ROADMAP = [
   ]},
   { part: 13, title: 'Dimensions and', accent: 'factors', blurb: 'Fewer numbers that keep what matters.', lessons: [
     ['13.1', 'PCA', 'The directions of greatest variance.', 'lessons/13-1-pca.html', 'The point cloud, its covariance ellipse and the eigenvectors along its axes.'],
-    ['13.2', 'SVD', 'Any matrix as rotate, stretch, rotate.', null, 'A unit circle rotated, stretched and rotated into an ellipse by the three factors.'],
+    ['13.2', 'SVD', 'Any matrix as rotate, stretch, rotate.', 'lessons/13-2-svd.html', 'A unit circle rotated, stretched and rotated into an ellipse by the three factors.'],
     ['13.3', 'The idea behind t-SNE', 'Keeping neighbours close in 2D.', null, 'Points pulled and pushed in 2D until their neighbour probabilities match.'],
     ['13.4', 'Matrix factorisation', 'Recommendations from two thin matrices.', null, 'A ratings table filled in by user and item vectors learned by gradient descent.'],
   ]},
