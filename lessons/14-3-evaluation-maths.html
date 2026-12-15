@@ -1,0 +1,440 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>14.3 The maths of evaluation · Gradient Atlas</title>
+<meta name="description" content="The maths of evaluation: the confusion matrix, TPR and FPR, precision and prevalence, the ROC curve, AUC as an area and as a probability, Youden's J, k-fold cross-validation and the bias-variance decomposition, in NumPy and scikit-learn.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+<script src="../assets/boot.js"></script>
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <a class="brand" href="../index.html">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 5 Q13 34 24 5" fill="none" stroke="#ffc53d" stroke-width="2.2" stroke-linecap="round"/><circle cx="13" cy="15.6" r="3.4" fill="#edeef0"/></svg>
+    Gradient <em>Atlas</em>
+  </a>
+  <a class="crumb" href="../index.html#map">All lessons ›</a>
+</header>
+
+<section class="hero">
+  <div class="kicker">Part 14 · Anomalies and evaluation</div>
+  <h1>The maths of <em>evaluation</em></h1>
+  <p class="lede">Every model in this course ends with a number: an accuracy, an F1, a test error. Which number, measured how, decides whether a model is believed. A classifier outputs scores, not decisions; a threshold turns them into decisions, and every threshold trades one kind of mistake for the other. The ROC curve shows all thresholds at once, and the area under it has a surprisingly simple meaning. Then the question behind every score: would it hold on new data? This lesson derives the counting, the curve and the area, and the two tools for that last question, cross-validation and the bias-variance decomposition, in NumPy and scikit-learn.</p>
+  <div class="meta">
+    <div><b>Time</b><span>45 min</span></div>
+    <div><b>Level</b><span>After 9.5 and 14.1</span></div>
+    <div class="wide"><b>You will be able to</b><span>build a confusion matrix at any threshold, trace an ROC curve, compute AUC two ways and prove they agree, explain why precision depends on prevalence and AUC does not, and decompose test error into bias, variance and noise</span></div>
+  </div>
+</section>
+
+<h2>1 · The <em>formulas</em></h2>
+<p class="muted">Every formula of this lesson, numbered. A classifier gives each point a score sᵢ; with threshold t it predicts positive when sᵢ ≥ t. P and N are the numbers of actual positives and negatives, π = P/(P + N) the prevalence. The last line of each card is its value for the lab's current settings, live.</p>
+<div class="fsheet" id="fsheet">
+  <div class="fcard"><div class="fn">1</div><div><h3>The confusion matrix</h3><p class="feq">TP, FP, FN, TN at threshold t</p><p class="fw">Count the four combinations of predicted and actual class. Every threshold metric is a ratio of these four numbers.</p><div class="fcode"><span>NumPy</span><code>np.sum((pred == 1) &amp; (y == 1))</code><span>scikit-learn</span><code>confusion_matrix(y, pred)</code></div><p class="fv" id="fv1"></p></div></div>
+  <div class="fcard"><div class="fn">2</div><div><h3>TPR and FPR</h3><p class="feq">TPR = TP / P, &nbsp;FPR = FP / N</p><p class="fw">The share of positives caught (recall, sensitivity) and the share of negatives wrongly flagged (1 − specificity). Each uses only one class.</p><div class="fcode"><span>NumPy</span><code>tp / P, fp / Nn</code><span>scikit-learn</span><code>recall_score(y, pred)</code></div><p class="fv" id="fv2"></p></div></div>
+  <div class="fcard"><div class="fn">3</div><div><h3>Precision and prevalence</h3><p class="feq">precision = TP/(TP + FP) = TPR·π / (TPR·π + FPR·(1 − π))</p><p class="fw">Bayes' rule: the same TPR and FPR give a much lower precision when positives are rare. Precision mixes both classes, so it moves with π.</p><div class="fcode"><span>NumPy</span><code>tp / max(tp + fp, 1)</code><span>scikit-learn</span><code>precision_score(y, pred)</code></div><p class="fv" id="fv3"></p></div></div>
+  <div class="fcard"><div class="fn">4</div><div><h3>The ROC curve</h3><p class="feq">{ (FPR(t), TPR(t)) : all t }</p><p class="fw">Lower the threshold from +∞ to −∞: each point passed moves the curve up (a positive) or right (a negative), from (0, 0) to (1, 1).</p><div class="fcode"><span>NumPy</span><code>np.cumsum(y[order]) / P</code><span>scikit-learn</span><code>roc_curve(y, s)</code></div><p class="fv" id="fv4"></p></div></div>
+  <div class="fcard"><div class="fn">5</div><div><h3>AUC as an area</h3><p class="feq">AUC = ∫₀¹ TPR d(FPR) = Σ ΔFPR · (TPRₖ + TPRₖ₋₁)/2</p><p class="fw">The area under the curve by trapezoids. 1 is perfect, 0.5 is a coin toss (the diagonal).</p><div class="fcode"><span>NumPy</span><code>np.sum(np.diff(F) * (T[1:] + T[:-1]) / 2)</code><span>scikit-learn</span><code>auc(fpr, tpr)</code></div><p class="fv" id="fv5"></p></div></div>
+  <div class="fcard"><div class="fn">6</div><div><h3>AUC as a probability</h3><p class="feq">AUC = P(s₊ &gt; s₋) = (1/PN) Σ₊ Σ₋ [s₊ &gt; s₋] (+ ½ for ties)</p><p class="fw">Pick a random positive and a random negative: AUC is the chance the positive scores higher. The Mann-Whitney statistic; it only depends on the order of the scores.</p><div class="fcode"><span>NumPy</span><code>np.mean(sp[:, None] &gt; sn[None, :])</code><span>scikit-learn</span><code>roc_auc_score(y, s)</code></div><p class="fv" id="fv6"></p></div></div>
+  <div class="fcard"><div class="fn">7</div><div><h3>Choosing a threshold</h3><p class="feq">Youden's J = TPR − FPR, maximised over t</p><p class="fw">The point of the ROC curve farthest above the diagonal. In practice the threshold comes from costs: how bad is a miss compared with a false alarm?</p><div class="fcode"><span>NumPy</span><code>np.argmax(T - F)</code><span>scikit-learn</span><code>thresholds[np.argmax(tpr - fpr)]</code></div><p class="fv" id="fv7"></p></div></div>
+  <div class="fcard"><div class="fn">8</div><div><h3>k-fold cross-validation</h3><p class="feq">CV = (1/k) Σⱼ err(model trained without fold j, on fold j)</p><p class="fw">Every point is used for testing exactly once and for training k − 1 times. The spread of the k errors shows how much the estimate itself wobbles.</p><div class="fcode"><span>NumPy</span><code>np.array_split(np.arange(n), k)</code><span>scikit-learn</span><code>cross_val_score(model, X, y, cv=k)</code></div><p class="fv" id="fv8"></p></div></div>
+  <div class="fcard"><div class="fn">9</div><div><h3>Bias, variance, noise</h3><p class="feq">E[(y − f̂(x))²] = (E f̂(x) − f(x))² + Var f̂(x) + σ²</p><p class="fw">Expected test error splits into systematic error (bias²), sensitivity to the particular training set (variance) and the noise no model can remove.</p><div class="fcode"><span>NumPy</span><code>(fhat.mean(0) - f) ** 2, fhat.var(0)</code><span>scikit-learn</span><code>validation_curve(...)</code></div><p class="fv" id="fv9"></p></div></div>
+</div>
+
+<h2>2 · Where it is <em>used</em></h2>
+<div class="uses">
+  <div class="card"><h3>Used for</h3><ul class="tight">
+    <li><b>Comparing classifiers</b> before choosing a threshold: AUC ranks models by how well they order the cases.</li>
+    <li><b>Setting a threshold</b> from costs or capacity: how many alerts a team can review a day picks a point on the curve.</li>
+    <li><b>Model selection</b>: k-fold cross-validation picks hyperparameters such as λ, depth or k without touching the test set.</li>
+    <li><b>Diagnosing</b>: bias against variance says whether to add capacity or add data and regularisation.</li>
+  </ul></div>
+  <div class="card"><h3>Not for</h3><ul class="tight">
+    <li><b>ROC-AUC with very rare positives</b> when the top of the ranking is what matters; the precision-recall curve shows that better.</li>
+    <li><b>Calibration</b>: AUC ignores whether a score of 0.8 means 80%; use log loss, Brier score or a reliability plot.</li>
+    <li><b>Random k-fold on time series or grouped data</b>: leakage makes the estimate optimistic; split by time or group.</li>
+    <li><b>Reporting the CV score of the model that won the search</b> as its final quality: that needs a held-out test set or nested CV.</li>
+  </ul></div>
+</div>
+
+<h2>3 · The theory, <em>visually</em></h2>
+<p>The bias-variance trade-off, measured. Fit polynomials of every degree from 0 to 8 to twelve noisy samples of a smooth curve, and repeat on 60 fresh training sets. For each degree the bars split the average test error into bias² (how far the average fit is from the truth), variance (how much the fits disagree with each other) and the noise σ². Low degrees cannot bend enough: high bias. High degrees chase the noise in each training set: high variance. The best degree sits where their sum is smallest. Raise the noise and the best degree moves down.</p>
+<div class="card slope">
+  <p class="sentence" id="bvSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="bvv" viewBox="0 0 400 300" role="img" aria-label="Bias squared, variance and noise for polynomial degrees 0 to 8"></svg>
+  <div class="sliders two" id="sliders3"></div>
+  <div class="vplay-row"><button class="primary" id="bvLow">Little noise</button><button class="ghost" id="bvHigh">Much noise</button></div>
+</div>
+<div class="th-bar" style="margin-top:18px"><button class="ghost xall" data-scope="th143">Expand all</button></div>
+<div class="theory" id="th143">
+<details class="th"><summary><b>Why AUC is the probability</b><span>Counting unit squares</span></summary>
+<div class="thb">
+<p>Draw the ROC curve on a P × N grid: each positive passed is a step up of 1/P, each negative a step right of 1/N. The area under the curve is a number of small rectangles of size 1/(PN). Each negative contributes a column whose height counts the positives scored above it. Summed over negatives, that is the number of (positive, negative) pairs ranked correctly, divided by PN. In the lab, <span class="mono" id="th-pairs"></span> of the pairs are in the right order.</p>
+</div></details>
+<details class="th"><summary><b>Why ROC ignores prevalence</b><span>One class per axis</span></summary>
+<div class="thb">
+<p>TPR is computed on positives only and FPR on negatives only, so duplicating every negative ten times leaves the ROC curve and the AUC unchanged. Precision divides by all predicted positives, from both classes, so it falls as negatives become more common. That makes ROC good for comparing models across data sets and precision essential for knowing how many alerts will be real. In the lab, precision at this threshold is <span class="mono" id="th-prec"></span>; with half as many positives at the same TPR and FPR it would be <span class="mono" id="th-prec2"></span>.</p>
+</div></details>
+<details class="th"><summary><b>How cross-validation can mislead</b><span>Leakage and selection</span></summary>
+<div class="thb">
+<p>Any step that looks at all the data before splitting (scaling, feature selection, imputation) leaks test information into training; put those steps in a pipeline so they are fitted inside each fold. Choosing the best of many settings by CV and then reporting that same CV score is optimistic too: the winner was partly lucky. Nested CV or a final untouched test set fixes it. With k = <span class="mono" id="th-k"></span> on the lab's 21 points, each fold tests on about <span class="mono" id="th-fold"></span> points.</p>
+</div></details>
+<details class="th"><summary><b>The decomposition, derived</b><span>Add and subtract the average fit</span></summary>
+<div class="thb">
+<p>Write y = f(x) + ε with noise of variance σ², and let f̄(x) = E f̂(x) over training sets. Then y − f̂ = ε + (f − f̄) + (f̄ − f̂). Square and take expectations: the cross terms vanish because ε is independent of the training set and E(f̄ − f̂) = 0, leaving σ² + (f − f̄)² + E(f̄ − f̂)². In the theory picture, the best degree at noise <span class="mono" id="th-sig"></span> is <span class="mono" id="th-best"></span>.</p>
+</div></details>
+</div>
+
+<h2>4 · Derivation, step by <em>step</em></h2>
+<p>Eight steps from counting at one threshold (formulas 1, 2) to the full ROC curve (4), its area (5) and its meaning (6), the effect of prevalence (3), choosing a threshold (7), cross-validation (8) and the error decomposition (9). Each step has its own picture from the lab's data. The slider moves a trial threshold.</p>
+<div class="card slope dcard">
+  <p class="sentence" id="cSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="der" viewBox="0 0 400 300" role="img" aria-label="A picture of the current derivation step"></svg>
+  <div class="dpills" id="dpills" role="group" aria-label="Go to a step"></div>
+  <div class="dstep" id="dstep" aria-live="polite"></div>
+  <div class="sliders two" id="sliders2"></div>
+  <div class="vplay-row"><button class="primary vplay" id="cPlay">▶ Play: derive it</button><button class="vstep" data-for="cPlay" data-dir="-1" aria-label="Step back">‹</button><button class="vstep" data-for="cPlay" data-dir="1" aria-label="Step forward">›</button><button class="ghost reset2" aria-label="Reset to the starting values">↺ Reset</button></div>
+</div>
+
+<h2>5 · A worked example, by <em>hand</em></h2>
+<p>Five cases. Positives score 0.9, 0.7 and 0.4; negatives score 0.6 and 0.2. Threshold 0.5.</p>
+<div class="wex">
+<ol class="wsteps">
+  <li><b>Confusion (formula 1).</b> Predicted positive: 0.9, 0.7, 0.6. TP = 2, FP = 1, FN = 1 (the 0.4), TN = 1.</li>
+  <li><b>Rates (formulas 2, 3).</b> TPR = 2/3 = <b>0.667</b>, FPR = 1/2 = <b>0.5</b>, precision = 2/3 = <b>0.667</b>.</li>
+  <li><b>The curve (formula 4).</b> Sorted by score: 0.9 (P) up to (0, ⅓); 0.7 (P) up to (0, ⅔); 0.6 (N) right to (½, ⅔); 0.4 (P) up to (½, 1); 0.2 (N) right to (1, 1).</li>
+  <li><b>Area (formula 5).</b> Two flat pieces: ½ × ⅔ + ½ × 1 = <b>0.833</b>.</li>
+  <li><b>Pairs (formula 6).</b> Six (positive, negative) pairs; the positive wins in 0.9 &gt; 0.6, 0.9 &gt; 0.2, 0.7 &gt; 0.6, 0.7 &gt; 0.2, 0.4 &gt; 0.2, and loses 0.4 &lt; 0.6. 5/6 = <b>0.833</b>, the same.</li>
+  <li><b>What happened.</b> One misordered pair (0.4 below 0.6) costs 1/6 of the area. Any threshold between 0.4 and 0.6 gives TPR ⅔, FPR ½; between 0.2 and 0.4 gives TPR 1, FPR ½, the best Youden J here.</li>
+</ol>
+<div class="card wex-fig"><svg class="plot" id="wexfig" viewBox="0 0 360 300" role="img" aria-label="The ROC curve of the five cases on a three by two grid"></svg></div>
+</div>
+<p class="muted">The same in code: <code>roc_auc_score([1, 1, 1, 0, 0], [0.9, 0.7, 0.4, 0.6, 0.2])</code> gives <code>0.8333</code>.</p>
+
+<h2>6 · The <em>lab</em></h2>
+<p class="muted">21 cases with a fixed pattern of noise. The positives' scores are pushed up and the negatives' down by the separation slider. Left: every case on the score axis (positives orange, negatives blue) with the threshold, and the confusion matrix. Right: the ROC curve with the current threshold's point. Change the separation, the threshold, and how many of the 21 are positive. The toggle switches between the counting in NumPy and scikit-learn's metrics.</p>
+<div id="labmount"></div>
+
+<h2>7 · The code, <em>line by line</em></h2>
+<p class="muted">Both versions of the lab's code, each line with what it does and the formula it computes.</p>
+<div class="codex">
+  <div class="card"><h3>NumPy, by hand</h3><table class="cx" id="cxNumpy"></table></div>
+  <div class="card"><h3>scikit-learn</h3><table class="cx" id="cxSklearn"></table></div>
+</div>
+
+<h2>8 · Interview <em>questions</em></h2>
+<details><summary>What does AUC measure, and when is it the wrong metric?</summary><div class="ans">ROC-AUC is the area under the curve of true positive rate against false positive rate as the threshold varies; it equals the probability that a randomly chosen positive gets a higher score than a randomly chosen negative, so it measures ranking quality independent of any threshold and of class balance. It is the wrong metric when the operating region matters more than the whole curve (for example only the top 1% of scores are reviewed), when positives are very rare and false positives are costly (precision-recall AUC or precision at k is more informative), when calibrated probabilities are needed (use log loss or Brier score), and when the decision has asymmetric costs that should drive the threshold directly.</div></details>
+<details><summary>Explain the bias-variance decomposition.</summary><div class="ans">For squared error, with y = f(x) + ε and noise variance σ², the expected test error of a learned predictor at x, averaged over training sets and noise, splits into bias² = (E f̂(x) − f(x))², the error of the average model; variance = E(f̂(x) − E f̂(x))², how much the model changes from one training set to another; and the irreducible σ². Simple models have high bias and low variance; flexible ones low bias and high variance. Regularisation, more data, bagging and early stopping reduce variance; more features, deeper models and boosting reduce bias. Cross-validation finds the capacity where the sum is smallest.</div></details>
+<details><summary>How do you set up cross-validation correctly?</summary><div class="ans">Split the data into k folds (5 or 10 is typical), train on k − 1 folds and evaluate on the held-out one, and average the k scores, reporting their spread as well. Use stratified folds for classification so each fold keeps the class balance, group folds when several rows belong to the same entity, and time-ordered splits for time series so the model never trains on the future. Fit every preprocessing step inside the folds through a pipeline to avoid leakage. Use CV to choose hyperparameters, then refit on all training data and report performance on a separate test set, or use nested CV when data is too scarce for a test set.</div></details>
+
+<h2>9 · <em>Recap</em></h2>
+<ul class="tight">
+  <li>A threshold gives a confusion matrix (1), TPR and FPR (2), and a precision that depends on prevalence (3).</li>
+  <li>All thresholds give the ROC curve (4); its area (5) is the probability a positive outranks a negative (6); Youden's J or costs pick a threshold (7).</li>
+  <li>k-fold cross-validation estimates error on new data (8), and that error splits into bias², variance and noise (9). The end of the ML track: every model from 9.1 to 14.2 can now be measured.</li>
+</ul>
+
+<nav class="lnav" id="lnav" aria-label="Lesson navigation"></nav>
+</div>
+
+<script src="../roadmap.js"></script>
+<script src="../assets/lab.js"></script>
+<script src="../assets/ml.js"></script>
+<script>
+const { tok: T, show, npexp } = GA, { f1, sh, pf, C: Co, npsum } = ML;
+const d2 = sh(2), d3 = sh(3), d4 = sh(4);
+const ZN = [-1.12, 1.4, 0.05, 0.5, -1.6, -0.07, -0.14, 1.61, -1.06, 0.0, -1.96, -0.17, -0.78, -1.01, -2.2, 0.95, 0.41, -0.74, 0.28, -0.63, -1.43];
+const N = ZN.length;
+const START = { sep: 1.0, t: 0.5, npos: 9, impl: 'numpy' };
+const S = { ...START };
+const KEYS = Object.keys(START);
+function fit(o = {}) {
+  const st = { ...S, ...o }, y = ZN.map((_, i) => (i < st.npos ? 1 : 0)), p = ZN.map((z, i) => 1 / (1 + npexp(-(st.sep * (2 * y[i] - 1) + z))));
+  const pred = p.map(v => (v >= st.t ? 1 : 0)), P = st.npos, Nn = N - P;
+  let tp = 0, fp = 0, fn = 0, tn = 0; pred.forEach((q, i) => { if (q && y[i]) tp++; else if (q) fp++; else if (y[i]) fn++; else tn++; });
+  const order = p.map((v, i) => [v, i]).sort((a, b) => b[0] - a[0]).map(x => x[1]), TPR = [0], FPR = [0]; let ct = 0, cf = 0; order.forEach(i => { if (y[i]) ct++; else cf++; TPR.push(ct / P); FPR.push(cf / Nn); });
+  let wins = 0; for (let i = 0; i < N; i++) if (y[i]) for (let j = 0; j < N; j++) if (!y[j]) wins += p[i] > p[j] ? 1 : p[i] === p[j] ? 0.5 : 0;
+  const auc = wins / (P * Nn), J = TPR.map((v, k) => v - FPR[k]), jb = J.indexOf(Math.max(...J));
+  return { st, y, p, pred, P, Nn, tp, fp, fn, tn, tpr: tp / P, fpr: fp / Nn, prec: tp / Math.max(tp + fp, 1), order, TPR, FPR, auc, wins, jb, J };
+}
+const compute = () => fit();
+const LAST = 7, kNow = () => (K.live() ? S.step : LAST);
+
+// ---------- pictures ----------
+function strip(R, [l, r, t, b], o = {}) {
+  const X0 = v => l + v * (r - l), mid = (t + b) / 2, th = o.t ?? R.st.t;
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  h += `<rect x="${f1(X0(th))}" y="${t}" width="${f1(r - X0(th))}" height="${b - t}" fill="${Co.A}" opacity=".07"/><line x1="${f1(X0(th))}" x2="${f1(X0(th))}" y1="${t}" y2="${b}" stroke="${Co.A}" stroke-width="2" stroke-dasharray="5 4"/>`;
+  R.order.slice().reverse().forEach((i, k) => { const yy = R.y[i] ? mid - 14 - (k % 3) * 9 : mid + 14 + (k % 3) * 9; h += `<circle cx="${f1(X0(R.p[i]))}" cy="${f1(yy)}" r="${o.mini ? 2.6 : 5.5}" fill="${R.y[i] ? Co.A : Co.B}" stroke="#0d1520" stroke-width="1" opacity="${o.focus != null && o.focus !== i ? 0.3 : 1}"/>`; });
+  if (!o.mini) { for (const v of [0, 0.25, 0.5, 0.75, 1]) h += `<text class="tk" x="${f1(X0(v))}" y="${b + 13}" text-anchor="middle">${v}</text>`; h += `<text class="tk" x="${l + 4}" y="${t + 12}" style="fill:${Co.A}">positives</text><text class="tk" x="${l + 4}" y="${b - 5}" style="fill:${Co.B}">negatives</text><text class="tk" x="${f1(X0(th) + 4)}" y="${t + 12}" style="fill:${Co.A}">predict positive →</text>`; }
+  return h;
+}
+function cmat(R, [l, r, t, b], o = {}) {
+  const cw = (r - l) / 2, ch = (b - t) / 2, cells = [[R.tp, 'TP', Co.G], [R.fn, 'FN', Co.R], [R.fp, 'FP', Co.R], [R.tn, 'TN', Co.G]];
+  let h = '';
+  cells.forEach(([v, nm, col], k) => { const x = l + (k % 2) * cw, y = t + Math.floor(k / 2) * ch; h += `<rect x="${f1(x + 2)}" y="${f1(y + 2)}" width="${f1(cw - 4)}" height="${f1(ch - 4)}" rx="6" fill="${col}" opacity="${f1(0.12 + 0.6 * v / N)}"/>`; if (!o.mini) h += `<text class="tk" x="${f1(x + cw / 2)}" y="${f1(y + ch / 2 - 2)}" text-anchor="middle" style="fill:${Co.W};font-size:15px">${o.hide ? '?' : v}</text><text class="tk" x="${f1(x + cw / 2)}" y="${f1(y + ch / 2 + 14)}" text-anchor="middle">${nm}</text>`; });
+  if (!o.mini) h += `<text class="tk" x="${f1(l + cw / 2)}" y="${t - 4}" text-anchor="middle">predicted +</text><text class="tk" x="${f1(l + 1.5 * cw)}" y="${t - 4}" text-anchor="middle">predicted −</text>`;
+  return h;
+}
+function roc(R, [l, r, t, b], o = {}) {
+  const X0 = v => l + v * (r - l), Y0 = v => b - v * (b - t), upto = o.upto ?? N, F = R.FPR.slice(0, upto + 1), Tt = R.TPR.slice(0, upto + 1);
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/><line x1="${l}" y1="${b}" x2="${r}" y2="${t}" stroke="#5a6169" stroke-dasharray="4 3"/>`;
+  if (o.grid) { for (let k = 1; k < R.Nn; k++) h += `<line x1="${f1(X0(k / R.Nn))}" x2="${f1(X0(k / R.Nn))}" y1="${t}" y2="${b}" stroke="#26292e"/>`; for (let k = 1; k < R.P; k++) h += `<line x1="${l}" x2="${r}" y1="${f1(Y0(k / R.P))}" y2="${f1(Y0(k / R.P))}" stroke="#26292e"/>`; }
+  if (o.area) h += `<polygon points="${F.map((f, k) => `${f1(X0(f))},${f1(Y0(Tt[k]))}`).join(' ')} ${f1(X0(F.at(-1)))},${b} ${l},${b}" fill="${Co.B}" opacity=".2"/>`;
+  h += `<polyline points="${F.map((f, k) => `${f1(X0(f))},${f1(Y0(Tt[k]))}`).join(' ')}" fill="none" stroke="${Co.B}" stroke-width="2.4"/>`;
+  if (o.youden) { const k = R.jb; h += `<line x1="${f1(X0(R.FPR[k]))}" y1="${f1(Y0(R.FPR[k]))}" x2="${f1(X0(R.FPR[k]))}" y2="${f1(Y0(R.TPR[k]))}" stroke="${Co.G}" stroke-width="2.5"/><circle cx="${f1(X0(R.FPR[k]))}" cy="${f1(Y0(R.TPR[k]))}" r="5" fill="${Co.G}"/>`; }
+  if (o.point !== false) { const tpr = o.tp ?? R.tpr, fpr = o.fp ?? R.fpr; h += `<circle cx="${f1(X0(fpr))}" cy="${f1(Y0(tpr))}" r="${o.mini ? 3 : 6}" fill="${Co.A}" stroke="#0d1520" stroke-width="1.5"/>`; }
+  if (!o.mini) h += `<text class="tk" x="${l + 4}" y="${t + 12}" style="fill:${Co.B}">TPR ↑</text><text class="tk" x="${r - 4}" y="${b - 5}" text-anchor="end">FPR →</text>${o.area ? `<text class="tk" x="${r - 6}" y="${b - 20}" text-anchor="end" style="fill:${Co.B}">AUC ${d3(R.auc)}</text>` : ''}`;
+  return h;
+}
+function precCurve(R, [l, r, t, b], o = {}) {
+  const X0 = v => l + v * (r - l), Y0 = v => b - v * (b - t), ps = Array.from({ length: 99 }, (_, k) => (k + 1) / 100), pr = pi => (R.tpr * pi) / (R.tpr * pi + R.fpr * (1 - pi) || 1);
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/><polyline points="${ps.map(pi => `${f1(X0(pi))},${f1(Y0(pr(pi)))}`).join(' ')}" fill="none" stroke="${Co.C}" stroke-width="2.4"/>`;
+  const pi0 = R.P / N; h += `<circle cx="${f1(X0(pi0))}" cy="${f1(Y0(pr(pi0)))}" r="5" fill="${Co.A}"/>`;
+  if (!o.mini) h += `<text class="tk" x="${l + 4}" y="${t + 12}" style="fill:${Co.C}">precision at TPR ${d2(R.tpr)}, FPR ${d2(R.fpr)}</text><text class="tk" x="${r - 4}" y="${b - 5}" text-anchor="end">prevalence π →</text>`;
+  return h;
+}
+function folds([l, r, t, b], k, o = {}) {
+  const cw = (r - l) / N, rh = (b - t) / k; let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  const size = j => Math.floor(N / k) + (j < N % k ? 1 : 0), starts = [0]; for (let j = 0; j < k; j++) starts.push(starts[j] + size(j));
+  for (let j = 0; j < k; j++) for (let i = 0; i < N; i++) { const test = i >= starts[j] && i < starts[j + 1]; h += `<rect x="${f1(l + i * cw + 1)}" y="${f1(t + j * rh + 3)}" width="${f1(cw - 2)}" height="${f1(rh - 6)}" fill="${test ? Co.A : Co.B}" opacity="${test ? 0.9 : 0.3}"/>`; }
+  if (!o.mini) h += `<text class="tk" x="${l}" y="${b + 13}">orange: test fold, blue: training</text>`;
+  return h;
+}
+// bias and variance by simulation: polynomials of degree 0 to 8 on 12 points of sin(πx), 60 training sets
+function bv(sig) {
+  let s = 12345; const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647, nrm = () => Math.sqrt(-2 * Math.log(rnd())) * Math.cos(2 * Math.PI * rnd());
+  const xs = Array.from({ length: 12 }, (_, i) => -1 + 2 * i / 11), xg = Array.from({ length: 41 }, (_, i) => -1 + 2 * i / 40), f = x => Math.sin(Math.PI * x), sets = Array.from({ length: 60 }, () => xs.map(x => f(x) + sig * nrm()));
+  return Array.from({ length: 9 }, (_, d) => {
+    const fits = sets.map(ys => { const A = Array.from({ length: d + 1 }, (_, i) => Array.from({ length: d + 1 }, (_, j) => xs.reduce((a, x) => a + x ** (i + j), 0))), bb = Array.from({ length: d + 1 }, (_, i) => xs.reduce((a, x, q) => a + ys[q] * x ** i, 0)); const w = ML.solveN(A, bb); return xg.map(x => w.reduce((a, c, i) => a + c * x ** i, 0)); });
+    const mean = xg.map((_, g) => fits.reduce((a, fv) => a + fv[g], 0) / fits.length), b2 = xg.reduce((a, x, g) => a + (mean[g] - f(x)) ** 2, 0) / xg.length, v = xg.reduce((a, _, g) => a + fits.reduce((q, fv) => q + (fv[g] - mean[g]) ** 2, 0) / fits.length, 0) / xg.length;
+    return { d, b2, v, tot: b2 + v + sig * sig };
+  });
+}
+const BVC = new Map(), bvOf = sig => { const k = sig.toFixed(2); if (!BVC.has(k)) BVC.set(k, bv(sig)); return BVC.get(k); };
+function bvPlot(sig, [l, r, t, b], o = {}) {
+  const B = bvOf(sig), top = Math.min(Math.max(...B.map(x => x.tot)), sig * sig + 1.2) * 1.05, bw = (r - l) / 9, Y0 = v => b - Math.min(v, top) / top * (b - t), best = B.reduce((a, x) => (x.tot < a.tot ? x : a));
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  B.forEach(x => { const x0 = l + x.d * bw + bw * 0.15, w = bw * 0.7; let y = b; [[sig * sig, '#5a6169'], [x.b2, Co.R], [x.v, Co.B]].forEach(([v, c]) => { const hh = Math.max(0, y - Y0(Math.min(top, (b - y) / (b - t) * top + v))); h += `<rect x="${f1(x0)}" y="${f1(y - hh)}" width="${f1(w)}" height="${f1(hh)}" fill="${c}" opacity=".85"/>`; y -= hh; }); if (x.d === best.d) h += `<rect x="${f1(x0 - 2)}" y="${f1(y - 2)}" width="${f1(w + 4)}" height="${f1(b - y + 2)}" fill="none" stroke="${Co.A}" stroke-width="2"/>`; if (!o.mini) h += `<text class="tk" x="${f1(l + x.d * bw + bw / 2)}" y="${b + 13}" text-anchor="middle">${x.d}</text>`; });
+  if (!o.mini) h += `<text class="tk" x="${r - 4}" y="${t + 12}" text-anchor="end" style="fill:${Co.R}">bias²</text><text class="tk" x="${r - 4}" y="${t + 26}" text-anchor="end" style="fill:${Co.B}">variance</text><text class="tk" x="${r - 4}" y="${t + 40}" text-anchor="end">noise σ²</text><text class="tk" x="${l}" y="${b + 28}">polynomial degree</text>`;
+  return { h, best, B };
+}
+document.getElementById('labmount').outerHTML = ML.labHTML({
+  vizLabel: 'The cases on the score axis with the threshold and the confusion matrix, and the ROC curve', mathLabel: 'The rates with the current numbers',
+  readouts: [['TPR', 'ro2'], ['FPR', 'ro3'], ['AUC', 'ro1']],
+  tools: ['<b>Predict, then reveal:</b> press "Hide the result and guess", estimate the AUC, then press Reveal.', '<b>Tap to follow:</b> tap a case in the math or a row of the table to see its score.', '<b>Nudge:</b> raise the threshold by 0.05 and see TPR and FPR move.', '<b>Break it:</b> "No signal", "Perfect", and "Rare positives" give a diagonal ROC, a corner, and a precision that falls while AUC does not.', '<b>Ghost trail:</b> while you slide, "was …" shows the old AUC.'],
+  pred: { hint: 'Count roughly how often an orange point lies to the right of a blue one, then guess the AUC.', btn: 'Hide the result and guess', label: 'AUC' },
+  nudge: { hint: 'Raise the threshold by 0.05 and measure the change in TPR and FPR.', btn: 'Raise t by 0.05' },
+  breakHint: 'Push the classifier to an extreme.', breaks: [['brkNone', 'No signal'], ['brkPerfect', 'Perfect'], ['brkRare', 'Rare positives']],
+  file: 'roc.py', tblTitle: 'Every case', tblNote: 'Each case\'s label, score and prediction at the threshold, highest score first. The last row is the AUC.',
+});
+const viz = document.getElementById('viz');
+function draw(R) {
+  const H = S.predicting, s = kNow(), sk = S.impl === 'sklearn', g = S.ghost && !H && !K.live() && S.ghost.a !== R.auc ? S.ghost : null, Fo = S.focus === null ? null : +S.focus;
+  let h = `<text class="lab-t" x="64" y="20">${s === 0 ? 'the scores' : s <= 2 ? `threshold ${R.st.t.toFixed(2)}` : 'scores and threshold'}</text>`;
+  h += strip(R, [64, 424, 30, 168], { focus: Fo, t: s === 0 ? -1 : R.st.t });
+  if (s >= 1) h += cmat(R, [164, 324, 212, 340], { hide: H });
+  const RX = 474, tx = (y, t, c = '#b0b4ba') => `<text class="tk" x="${RX}" y="${y}" style="fill:${c}">${t}</text>`;
+  h += `<text class="lab-t" x="${RX}" y="20">ROC curve</text>`;
+  if (s >= 3 && !H) h += roc(R, [RX + 4, RX + 144, 32, 172], { upto: s === 3 ? Math.ceil(N / 2) : N, area: s >= 4, grid: s === 4, youden: s >= 6 });
+  h += tx(194, `separation ${R.st.sep.toFixed(1)}, t = ${R.st.t.toFixed(2)}, ${R.P} positives of ${N}`, Co.W);
+  if (s >= 2 && !H) h += tx(214, `TPR ${d3(R.tpr)}, FPR ${d3(R.fpr)}, precision ${d3(R.prec)}`, Co.A);
+  if (s >= 4 && !H) h += tx(234, `AUC ${d4(R.auc)} = ${R.wins} / ${R.P * R.Nn} pairs`, Co.B);
+  if (s >= 6 && !H) h += tx(254, `best J = ${d3(R.J[R.jb])} at TPR ${d2(R.TPR[R.jb])}, FPR ${d2(R.FPR[R.jb])}`, Co.G);
+  if (s >= 7 && !H && sk) h += tx(274, 'roc_auc_score, confusion_matrix: the same', Co.A);
+  if (H) h += tx(234, 'what is the AUC?', Co.A);
+  viz.innerHTML = h;
+  document.getElementById('ro1').textContent = K.hide(4) ? '?' : d4(R.auc);
+  document.getElementById('ro2').textContent = K.hide(2) ? '?' : d3(R.tpr);
+  document.getElementById('ro3').textContent = K.hide(2) ? '?' : d3(R.fpr);
+  ML.ghostLabel('ro1G', g ? 'was ' + d4(g.a) : '');
+  syncPick();
+  document.getElementById('codetab').textContent = sk ? 'with_sklearn.py' : 'roc.py';
+  renderMath(R); renderTable(R); renderSheet(R); renderThumbs(R); renderBV(); D.render(); renderTheory(R);
+  for (const sl of sliders) sl.sync();
+}
+function renderMath(R) {
+  const q = (st, v) => (K.hide(st) ? '?' : v), tap = i => `<span class="tm tap" data-f="${i}" role="button" tabindex="0" style="color:${R.y[i] ? Co.A : Co.B}">${i}</span>`;
+  document.getElementById('math').innerHTML = `<div class="cap"><span>The math · step ${kNow() + 1} of 8</span><span>AUC = P(s₊ &gt; s₋) (6)</span></div>` +
+    `<div class="row">top cases: ${R.order.slice(0, 10).map(tap).join(' ')}</div>` +
+    `<div class="row">TPR = ${q(1, R.tp)}/${R.P} · FPR = ${q(1, R.fp)}/${R.Nn}</div>` +
+    `<div class="row">pairs in order: ${q(4, R.wins)} of ${R.P * R.Nn}</div>` +
+    `<div class="row res">AUC = <span class="tm hl" id="mathz">${q(4, d4(R.auc))}</span></div>`;
+}
+function sentence(R) {
+  const n = v => `<span class="n">${v}</span>`, Fo = S.focus;
+  if (S.predicting) return `Your turn: what is the <mark>AUC</mark>, the chance a positive outscores a negative?`;
+  if (Fo !== null && R.p[+Fo] != null) { const i = +Fo; return `Case ${n(i)} (${R.y[i] ? 'positive' : 'negative'}) scores ${n(d3(R.p[i]))}: predicted ${R.pred[i] ? 'positive' : 'negative'}, a ${R.pred[i] === R.y[i] ? 'correct' : '<mark>wrong</mark>'} call.`; }
+  if (K.live()) { const m = [`${n(N)} cases, ${n(R.P)} positive: scores from a classifier.`, `Threshold ${n(R.st.t.toFixed(2))}: count the four outcomes (formula 1).`, `TPR ${n(d3(R.tpr))}, FPR ${n(d3(R.fpr))} (formula 2).`, `Lower the threshold step by step: the <mark>ROC curve</mark> (formula 4).`, `The area: ${n(d3(R.auc))} (formula 5), on a ${R.P} × ${R.Nn} grid.`, `Equal to the share of correctly ordered pairs, ${n(R.wins)} of ${n(R.P * R.Nn)} (formula 6).`, `<mark>Youden's J</mark> marks the corner farthest above the diagonal (formula 7).`]; if (S.step <= 6) return m[S.step]; }
+  return `At threshold ${n(R.st.t.toFixed(2))} the classifier catches ${n(R.tp)} of ${n(R.P)} positives with ${n(R.fp)} false alarms; over all thresholds its AUC is ${n(d3(R.auc))}.`;
+}
+const STEPS = [
+  ['Scores', `${N} cases.`, R => [[`${R.P} positive`, '']]],
+  ['Count', 'Formula 1.', R => [[`TP ${R.tp}, FP ${R.fp}`, '']]],
+  ['Rates', 'Formula 2.', R => [[`TPR ${d3(R.tpr)}`, 'blue']]],
+  ['ROC', 'Formula 4.', R => [['sweep t', 'pos']]],
+  ['Area', 'Formula 5.', R => [[`AUC ${d4(R.auc)}`, 'big']]],
+  ['Pairs', 'Formula 6.', R => [[`${R.wins}/${R.P * R.Nn}`, '']]],
+  ['Youden', 'Formula 7.', R => [[`J ${d3(R.J[R.jb])}`, '']]],
+  ['Report', 'Formulas 2, 3.', R => [[`prec ${d3(R.prec)}`, 'mse']]],
+];
+
+// ---------- code ----------
+const K_ = w => T('k', w), fs = s => T('s', s);
+function code() {
+  const sk = S.impl === 'sklearn', L = [], add = (tags, ...tk) => L.push([tk, tags]);
+  add([], K_('import'), T('', ' numpy '), K_('as'), T('', ' np'));
+  if (sk) add([], K_('from'), T('', ' sklearn.metrics '), K_('import'), T('', ' confusion_matrix, roc_auc_score'));
+  add([]);
+  add([0], T('', `z = np.array([${ZN.join(', ')}])`), T('c', '  # fixed noise'));
+  add([0], T('', `sep, t, npos = ${S.sep.toFixed(1)}, ${S.t.toFixed(2)}, ${S.npos}`));
+  add([0], T('', 'y = (np.arange(len(z)) < npos).astype(int)'), T('c', '  # the first npos are positive'));
+  add([0], T('', 'p = 1 / (1 + np.exp(-(sep * (2 * y - 1) + z)))'), T('c', '  # the classifier\'s scores'));
+  add([1], T('', 'pred = (p >= t).astype(int)'));
+  if (sk) {
+    add([1], T('', 'tn, fp, fn, tp = confusion_matrix(y, pred).ravel()'), T('c', '  # formula 1'));
+    add([1], T('', 'print(f'), fs('"threshold {t:.2f}: TP {tp} FP {fp} FN {fn} TN {tn}"'), T('', ')'));
+    add([2], T('', 'print(f'), fs('"TPR {tp / (tp + fn):.3f}  FPR {fp / (fp + tn):.3f}  precision {tp / max(tp + fp, 1):.3f}"'), T('', ')'));
+    add([3, 4, 5], T('', 'print(f'), fs('"AUC {roc_auc_score(y, p):.4f}"'), T('', ')'), T('c', '  # formulas 4, 5, 6'));
+    return L;
+  }
+  add([1], T('', 'tp, fp = np.sum((pred == 1) & (y == 1)), np.sum((pred == 1) & (y == 0))'), T('c', '  # formula 1'));
+  add([1], T('', 'fn, tn = np.sum((pred == 0) & (y == 1)), np.sum((pred == 0) & (y == 0))'));
+  add([1], T('', 'print(f'), fs('"threshold {t:.2f}: TP {tp} FP {fp} FN {fn} TN {tn}"'), T('', ')'));
+  add([2], T('', 'print(f'), fs('"TPR {tp / (tp + fn):.3f}  FPR {fp / (fp + tn):.3f}  precision {tp / max(tp + fp, 1):.3f}"'), T('', ')'), T('c', '  # formulas 2, 3'));
+  add([5], T('', 'sp, sn = p[y == 1], p[y == 0]'));
+  add([4, 5], T('', 'print(f'), fs('"AUC {np.mean((sp[:, None] > sn[None, :]) + 0.5 * (sp[:, None] == sn[None, :])):.4f}"'), T('', ')'), T('c', '  # formula 6: ordered pairs, ties count half'));
+  return L;
+}
+const tagged = st => code().map((l, i) => (l[1].includes(+st) ? i : -1)).filter(i => i >= 0);
+const output = R => [`threshold ${R.st.t.toFixed(2)}: TP ${R.tp} FP ${R.fp} FN ${R.fn} TN ${R.tn}`, `TPR ${pf(R.tpr, 3)}  FPR ${pf(R.fpr, 3)}  precision ${pf(R.prec, 3)}`, `AUC ${pf(R.auc, 4)}`];
+const CX = {
+  numpy: [
+    ['p = 1 / (1 + np.exp(-(sep * (2 * y - 1) + z)))', 'Scores of a pretend classifier: positives pushed up, negatives down, by sep, plus fixed noise.', ''],
+    ['pred = (p >= t).astype(int)', 'Decisions at the threshold.', '1'],
+    ['np.sum((pred == 1) & (y == 1))', 'Count true positives; the other three cells the same way.', '1'],
+    ['tp / (tp + fn), fp / (fp + tn)', 'The true and false positive rates, each within one class.', '2'],
+    ['tp / max(tp + fp, 1)', 'Precision, guarded against no predicted positives.', '3'],
+    ['np.mean((sp[:, None] > sn[None, :]) + 0.5 * (...))', 'Every positive against every negative: the share in the right order is the AUC, a tie counting half.', '6'],
+  ],
+  sklearn: [
+    ['confusion_matrix(y, pred).ravel()', 'The 2 × 2 table, rows actual, columns predicted, in the order TN, FP, FN, TP.', '1'],
+    ['roc_auc_score(y, p)', 'Builds the ROC curve with roc_curve and integrates it by trapezoids.', '4, 5'],
+    ['roc_curve(y, p)', 'The FPR, TPR and thresholds where the curve turns.', '4'],
+    ['precision_score, recall_score', 'The same ratios as the f-strings, with a zero_division option.', '2, 3'],
+    ['cross_val_score(model, X, y, cv=5, scoring="roc_auc")', 'AUC on each of 5 folds: formula 8 for any model.', '8'],
+  ],
+};
+function renderTable(R) {
+  const Fo = S.focus, q = (st, v) => (K.hide(st) ? '?' : v);
+  document.getElementById('tbl').innerHTML = `<tr><th>case</th><th>label</th><th>score</th><th>predicted</th></tr>` +
+    R.order.map(i => `<tr data-f="${i}"${Fo === String(i) ? ' class="focus"' : ''} style="cursor:pointer"><td>${i}</td><td style="color:${R.y[i] ? Co.A : Co.B}">${R.y[i] ? '+' : '−'}</td><td>${d3(R.p[i])}</td><td>${q(1, R.pred[i] ? '+' : '−')}</td></tr>`).join('') +
+    `<tr><td>AUC</td><td></td><td></td><td id="tblz">${q(4, d4(R.auc))}</td></tr>`;
+}
+function renderSheet(R) {
+  const set = (id, v) => { document.getElementById(id).innerHTML = `with the lab's settings: ${v}`; }, pi = R.P / N;
+  set('fv1', `TP ${R.tp}, FP ${R.fp}, FN ${R.fn}, TN ${R.tn}`);
+  set('fv2', `TPR ${R.tp}/${R.P} = ${d3(R.tpr)}, FPR ${R.fp}/${R.Nn} = ${d3(R.fpr)}`);
+  set('fv3', `π = ${d3(pi)}: precision ${d3(R.prec)}`);
+  set('fv4', `${N + 1} points from (0, 0) to (1, 1)`);
+  let area = 0; for (let k = 1; k < R.FPR.length; k++) area += (R.FPR[k] - R.FPR[k - 1]) * (R.TPR[k] + R.TPR[k - 1]) / 2;
+  set('fv5', `trapezoids give ${d4(area)}`);
+  set('fv6', `${R.wins} of ${R.P * R.Nn} pairs in order: ${d4(R.auc)}`);
+  set('fv7', `best J = ${d3(R.J[R.jb])}`);
+  set('fv8', `k = 5 on ${N} points: folds of ${[0, 1, 2, 3, 4].map(j => Math.floor(N / 5) + (j < N % 5 ? 1 : 0)).join(', ')}`);
+  const B = bvOf(S3.sig), b3 = B[3]; set('fv9', `degree 3 at σ = ${S3.sig.toFixed(2)}: bias² ${d3(b3.b2)}, variance ${d3(b3.v)}, noise ${d3(S3.sig ** 2)}`);
+}
+
+// ---------- section 3 ----------
+const bvv = document.getElementById('bvv'), S3 = { sig: 0.3 };
+function renderBV() {
+  const { h, best } = bvPlot(S3.sig, [40, 390, 16, 250]);
+  bvv.innerHTML = h;
+  const n = v => `<span class="n">${v}</span>`;
+  document.getElementById('bvSentence').innerHTML = `At noise σ = ${n(S3.sig.toFixed(2))} the lowest expected test error is at degree ${n(best.d)}: bias² ${n(d3(best.b2))} + variance ${n(d3(best.v))} + noise ${n(d3(S3.sig ** 2))}.`;
+}
+document.getElementById('bvLow').addEventListener('click', () => { S3.sig = 0.1; K.render(); });
+document.getElementById('bvHigh').addEventListener('click', () => { S3.sig = 0.8; K.render(); });
+
+// ---------- section 4 ----------
+const D2 = { t: 0.35 };
+const DER = [
+  ['Count at one threshold', '1', 'TP = #{sᵢ ≥ t, yᵢ = 1}, FP = #{sᵢ ≥ t, yᵢ = 0}, …', 'np.sum((pred == 1) & (y == 1))', 'The cases on the score axis with the trial threshold t (slider). Everything to the right is predicted positive; orange right of the line are true positives, blue right of it false positives.'],
+  ['Divide within each class', '2', 'TPR(t) = TP/P,  FPR(t) = FP/N', 'tp / (tp + fn), fp / (fp + tn)', 'The confusion matrix at the trial threshold. TPR reads the top row\'s positives, FPR the negatives: each rate uses only one class.'],
+  ['Sweep the threshold', '4', 't from +∞ down: each positive passed adds 1/P to TPR, each negative 1/N to FPR', 'np.cumsum(y[order]) / P', 'The ROC curve with the trial threshold\'s point. Every threshold is one point; moving t only moves along the staircase.'],
+  ['Measure the area', '5', 'AUC = Σₖ (FPRₖ − FPRₖ₋₁)(TPRₖ + TPRₖ₋₁)/2', 'np.sum(np.diff(F) * (T[1:] + T[:-1]) / 2)', 'The area under the curve on its P × N grid. Each small cell has area 1/(PN), so the area is a count of cells.'],
+  ['Read the area as pairs', '6', 'AUC = (1/PN) Σ_{negatives j} #{positives with s > sⱼ} = P(s₊ > s₋)', 'np.mean(sp[:, None] > sn[None, :])', 'Each step right is one negative; the height there is the share of positives scored above it. Adding the columns counts correctly ordered pairs.'],
+  ['Watch prevalence', '3', 'precision = TPR·π / (TPR·π + FPR(1 − π))', 'tp / max(tp + fp, 1)', 'Precision at the trial threshold\'s TPR and FPR for every prevalence π; the dot is the lab\'s π. Same classifier, same ROC point, very different precision when positives are rare.'],
+  ['Pick a threshold', '7', 't* = argmax (TPR − FPR)', 'np.argmax(T - F)', 'Youden\'s J: the green bar is the largest vertical gap between the curve and the diagonal. Costs of misses and false alarms would tilt this choice.'],
+  ['Estimate on new data', '8, 9', 'CV = (1/k) Σⱼ errⱼ;  E[err] = bias² + variance + σ²', 'cross_val_score(model, X, y, cv=5)', 'Five-fold cross-validation of the 21 cases: each row is one round, orange the fold held out. Averaging the five test scores estimates how the model does on data it has not seen.'],
+];
+const D = ML.derCard({ der: DER, words: 'lab', draw: k => {
+  const R = fit(), Rt = fit({ t: D2.t });
+  if (k === 0) return strip(Rt, [40, 380, 30, 240]);
+  if (k === 1) return cmat(Rt, [100, 320, 40, 250]);
+  if (k === 2) return roc(Rt, [100, 320, 20, 240]);
+  if (k === 3) return roc(Rt, [100, 320, 20, 240], { area: true, point: false });
+  if (k === 4) return roc(Rt, [100, 320, 20, 240], { area: true, grid: true, point: false });
+  if (k === 5) return precCurve(Rt, [62, 392, 20, 236]);
+  if (k === 6) return roc(R, [100, 320, 20, 240], { youden: true, point: false });
+  return folds([40, 380, 30, 240], 5);
+}, rows: k => { const Rt = fit({ t: D2.t }); return [[['TP', Rt.tp, 0], ['FP', Rt.fp, 0, 'mse']], [['TPR', Rt.tpr, 3], ['FPR', Rt.fpr, 3, 'mse']], [['curve points', N + 1, 0, 'mse']], [['AUC', Rt.auc, 4, 'mse']], [['pairs', Rt.wins, 0, 'mse']], [['precision', Rt.prec, 3, 'mse']], [['best J', Rt.J[Rt.jb], 3, 'mse']], [['folds', 5, 0, 'mse']]][k]; } });
+
+function renderThumbs(R) {
+  const bx = [8, 160, 6, 94], m = { mini: true };
+  ML.thumbs([ML.noText(cmat(R, bx, m)), ML.noText(strip(R, bx, m)), precCurve(R, bx, m), roc(R, bx, m), roc(R, bx, { ...m, area: true }), roc(R, bx, { ...m, area: true, grid: true, point: false }), roc(R, bx, { ...m, youden: true }), ML.noText(folds(bx, 5, m)), bvPlot(S3.sig, bx, m).h]);
+}
+function renderWex() {
+  const l = 60, r = 300, t = 30, b = 250, X0 = v => l + v * (r - l), Y0 = v => b - v * (b - t), pts = [[0, 0], [0, 1 / 3], [0, 2 / 3], [0.5, 2 / 3], [0.5, 1], [1, 1]];
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  [1 / 3, 2 / 3].forEach(v => { h += `<line x1="${l}" x2="${r}" y1="${f1(Y0(v))}" y2="${f1(Y0(v))}" stroke="#26292e"/>`; }); h += `<line x1="${f1(X0(0.5))}" x2="${f1(X0(0.5))}" y1="${t}" y2="${b}" stroke="#26292e"/><line x1="${l}" y1="${b}" x2="${r}" y2="${t}" stroke="#5a6169" stroke-dasharray="4 3"/>`;
+  h += `<polygon points="${pts.map(p => `${f1(X0(p[0]))},${f1(Y0(p[1]))}`).join(' ')} ${r},${b} ${l},${b}" fill="${Co.B}" opacity=".2"/><polyline points="${pts.map(p => `${f1(X0(p[0]))},${f1(Y0(p[1]))}`).join(' ')}" fill="none" stroke="${Co.B}" stroke-width="2.6"/>`;
+  [['0.9', 0, 1 / 6], ['0.7', 0, 0.5], ['0.6', 0.25, 2 / 3], ['0.4', 0.5, 5 / 6], ['0.2', 0.75, 1]].forEach(([s, x, y]) => { h += `<text class="tk" x="${f1(X0(x) + 6)}" y="${f1(Y0(y) + 4)}" style="fill:${Co.W}">${s}</text>`; });
+  h += `<text class="tk" x="${l}" y="${b + 16}">FPR: 0, ½, 1</text><text class="tk" x="${l}" y="${b + 34}" style="fill:${Co.B}">area ⅓ + ½ = 0.833 = 5 of 6 pairs</text>`;
+  document.getElementById('wexfig').innerHTML = h;
+}
+function renderTheory(R) {
+  const set = (id, v) => { document.getElementById(id).textContent = v; }, pi = R.P / N, pi2 = pi / 2, pr2 = R.tpr * pi2 / (R.tpr * pi2 + R.fpr * (1 - pi2) || 1);
+  set('th-pairs', `${R.wins} of ${R.P * R.Nn}`); set('th-prec', d3(R.prec)); set('th-prec2', d3(pr2)); set('th-k', 5); set('th-fold', '4 or 5');
+  const { best } = bvPlot(S3.sig, [0, 1, 0, 1], { mini: true }); set('th-sig', S3.sig.toFixed(2)); set('th-best', `degree ${best.d}`);
+}
+
+// ---------- kit ----------
+const sliders = [], b1 = document.getElementById('sliders'), b2 = document.getElementById('sliders2'), b3 = document.getElementById('sliders3');
+const K = GA.labKit({
+  S, id: '14.3', get file() { return S.impl === 'sklearn' ? 'with_sklearn.py' : 'roc.py'; }, nsteps: 8, compute, draw, sentence, steps: STEPS, stepMs: 1500,
+  summary: R => [[`AUC ${d4(R.auc)}`, 'big']], codeLines: () => code().map(l => l[0]), codeHL: new Proxy({}, { get: (_, k) => tagged(k) }), focusHL: () => tagged(1),
+  output, get shown() { return [0, 1, 2, 2, 3, 3, 3, 99]; },
+  reset: () => { Object.assign(S, START); D.st.k = 0; D2.t = 0.35; S3.sig = 0.3; },
+  atStart: () => KEYS.every(k => S[k] === START[k]) && D2.t === 0.35 && S3.sig === 0.3,
+  ghost: () => { const R = compute(); return { a: R.auc }; },
+  snap: () => Object.fromEntries(KEYS.map(k => [k, S[k]])), restore: s => Object.assign(S, s),
+  score: () => { const R = compute(); return [R.auc, 2, 'AUC', 'The share of (positive, negative) pairs where the positive scores higher.']; },
+  tol: [0.02, 0.06, 0.15], focusKey: f => f,
+  compare(out) { const m = out.match(/AUC (\S+)/), v = m ? m[1] : '?', bad = []; for (const [k, id] of Object.entries({ formula: 'mathz', table: 'tblz', 'read-out': 'ro1' })) { const t = document.getElementById(id).textContent.replace('−', '-'); if (t !== '?' && t !== v) bad.push(`${k} shows ${t}, Python says ${v}`); } return bad; },
+});
+sliders.push(GA.slider({ box: b1, id: 's-sep', label: 'separation', min: 0, max: 3, step: 0.1, get: () => S.sep, set: v => { S.sep = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-t', label: 'threshold t', min: 0.05, max: 0.95, step: 0.05, get: () => S.t, set: v => { S.t = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-np', label: 'positives (of 21)', min: 4, max: 17, step: 1, full: true, get: () => S.npos, set: v => { S.npos = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b2, id: 's-t2', label: 'trial threshold', min: 0.05, max: 0.95, step: 0.05, get: () => D2.t, set: v => { D2.t = v; K.render(); } }));
+sliders.push(GA.slider({ box: b3, id: 's-sg', label: 'noise σ', min: 0.05, max: 1, step: 0.05, get: () => S3.sig, set: v => { S3.sig = v; K.render(); } }));
+const syncPick = ML.implPick(S, K);
+K.nudge(() => {
+  const R = compute(), R2 = fit({ t: Math.min(0.95, +(S.t + 0.05).toFixed(2)) });
+  return `<div class="nrow"><span>TPR, FPR at t = ${R.st.t.toFixed(2)}</span><b>${d3(R.tpr)}, ${d3(R.fpr)}</b></div><div class="nrow"><span>at t = ${R2.st.t.toFixed(2)}</span><b>${d3(R2.tpr)}, ${d3(R2.fpr)}</b></div><div class="nrow hl"><span>change</span><b>${show(R2.tpr - R.tpr, 3)}, ${show(R2.fpr - R.fpr, 3)}</b></div>
+    <p>A discrete <b>derivative</b> of both rates with respect to t. Raising the threshold can only lower both: fewer cases pass it. The ratio of the two changes is the slope of the ROC curve there; the AUC, ${d4(R.auc)}, does not move at all.</p>`;
+});
+K.breakIt('brkNone', () => { S.sep = 0; }, (A, B) => `<b>No signal.</b> With separation 0 the scores are pure noise: AUC ${d4(B.auc)}, close to 0.5, and the ROC curve hugs the diagonal. Any threshold just trades TPR for FPR one for one.`);
+K.breakIt('brkPerfect', () => { S.sep = 3; }, (A, B) => `<b>Perfect.</b> With separation 3, ${B.wins} of ${B.P * B.Nn} pairs are in order: AUC ${d4(B.auc)}. The curve goes straight up, then right; a threshold in the gap gives TPR 1 at FPR 0.`);
+K.breakIt('brkRare', () => { S.npos = 4; }, (A, B) => `<b>Rare positives.</b> With 4 positives of 21 the AUC is ${d4(B.auc)} against ${d4(A.auc)}, but precision at t = ${B.st.t.toFixed(2)} is ${d3(B.prec)} against ${d3(A.prec)}: false alarms now come from a much bigger crowd of negatives.`);
+ML.codex(CX); renderWex();
+K.start();
+</script>
+</body>
+</html>
