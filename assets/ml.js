@@ -335,5 +335,50 @@ window.ML = (() => {
     let J = 0; for (let i = 0; i < n; i++) { let s = 0; for (let f = 0; f < d; f++) s += (Xc[i][f] - C[lab[i]][f]) * (Xc[i][f] - C[lab[i]][f]); J += s; }
     return { centers: C.map(c => c.map((v, f) => v + mean[f])), labels: lab.slice(), inertia: J, nIter: Math.min(it + 1, maxIter) };
   }
-  return { f1, sh, pf, C, npsum, svmDual, sklTree, RandomState, sklForest, sklRegTree1D, sklGBR, sklHGB, sklKMeans, solveN, arrowS, uid, frame, box, codex, thumbs, noText, derCard, labHTML, implPick, ghostLabel, rng };
+  // scikit-learn's TSNE(method="exact", init=array): float32 squared distances, the cython binary search
+  // for each point's beta, then 250 steps with P x early_exaggeration and momentum 0.5, the rest with 0.8,
+  // per-parameter gains, KL checked every 50 steps
+  function sklTSNE(X, Y0, { perplexity, maxIter, lr = 50, ee = 12, exp = GA.npexp }) {
+    const n = X.length, d = X[0].length, EPS = 2.220446049250313e-16, xx = X.map(x => { let s = 0; for (const v of x) s += v * v; return s; });
+    const D = X.map((a, i) => X.map((b, j) => { if (i === j) return 0; let dot = 0; for (let k = 0; k < d; k++) dot += a[k] * b[k]; let v = -2 * dot; v += xx[i]; v += xx[j]; return Math.fround(Math.max(v, 0)); }));
+    const H0 = Math.log(Math.fround(perplexity)), cond = D.map(() => Array(n).fill(0));
+    for (let i = 0; i < n; i++) {
+      let bmin = -Infinity, bmax = Infinity, beta = 1;
+      for (let l = 0; l < 100; l++) {
+        for (let j = 0; j < n; j++) if (j !== i) cond[i][j] = exp(-D[i][j] * beta);
+        let sum = 0; for (let j = 0; j < n; j++) sum += cond[i][j]; if (sum === 0) sum = 1e-8;
+        let sd = 0; for (let j = 0; j < n; j++) { cond[i][j] /= sum; sd += D[i][j] * cond[i][j]; }
+        const diff = Math.log(sum) + beta * sd - H0;
+        if (Math.abs(diff) <= 1e-5) break;
+        if (diff > 0) { bmin = beta; beta = bmax === Infinity ? beta * 2 : (beta + bmax) / 2; } else { bmax = beta; beta = bmin === -Infinity ? beta / 2 : (beta + bmin) / 2; }
+      }
+    }
+    const full = cond.map((r, i) => r.map((v, j) => v + cond[j][i])), sumP = Math.max(npsum(full.flat()), EPS), P = [];
+    for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) P.push(Math.max(full[i][j] / sumP, EPS));
+    const kl = (Y, Pm, wantErr) => {
+      const dist = []; for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) { let s = 0; for (let k = 0; k < 2; k++) { const t = Y[i][k] - Y[j][k]; s += t * t; } dist.push(1 / (s + 1)); }
+      const tot = 2 * npsum(dist), Q = dist.map(v => Math.max(v / tot, EPS));
+      let err = NaN; if (wantErr) { err = 0; for (let q = 0; q < Q.length; q++) err += Pm[q] * Math.log(Math.max(Pm[q], EPS) / Q[q]); err *= 2; }
+      const W = Array.from({ length: n }, () => Array(n).fill(0)); let q = 0; for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) { W[i][j] = W[j][i] = (Pm[q] - Q[q]) * dist[q]; q++; }
+      const g = Y.map((yi, i) => [0, 1].map(k => { let s = 0; for (let j = 0; j < n; j++) s += W[i][j] * (yi[k] - Y[j][k]); return 4 * s; }));
+      return { err, g, Q };
+    };
+    let Y = Y0.map(r => r.slice()), upd = Y.map(() => [0, 0]), gains = Y.map(() => [1, 1]), err = Infinity, it = 0, history = [];
+    const descend = (Pm, from, to, mom, noProg) => {
+      let best = Number.MAX_VALUE, bestIt = from, i = from; err = Number.MAX_VALUE;
+      upd = Y.map(() => [0, 0]); gains = Y.map(() => [1, 1]);   // each call starts fresh, as in scikit-learn
+      if (from >= to) return from;
+      for (i = from; i < to; i++) {
+        const chk = (i + 1) % 50 === 0, o = kl(Y, Pm, chk || i === to - 1); err = o.err;
+        for (let a = 0; a < n; a++) for (let k = 0; k < 2; k++) { const gr = o.g[a][k]; if (upd[a][k] * gr < 0) gains[a][k] += 0.2; else gains[a][k] *= 0.8; if (gains[a][k] < 0.01) gains[a][k] = 0.01; o.g[a][k] = gr * gains[a][k]; upd[a][k] = mom * upd[a][k] - lr * o.g[a][k]; Y[a][k] += upd[a][k]; }
+        if (chk) { history.push([i + 1, err]); let gn = 0; for (const r of o.g) for (const v of r) gn += v * v; if (err < best) { best = err; bestIt = i; } else if (i - bestIt > noProg) break; if (Math.sqrt(gn) <= 1e-7) break; }
+      }
+      return Math.min(i, to - 1);
+    };
+    const Pe = P.map(v => v * ee), Pb = Pe.map(v => v / ee);   // P *= ee, later P /= ee, in place as scikit-learn does
+    it = descend(Pe, 0, 250, 0.5, 250);
+    if (it < 250 || maxIter - 250 > 0) it = descend(Pb, it + 1, maxIter, 0.8, 300);
+    return { Y, kl: err, nIter: it, P, D, cond, history };
+  }
+  return { f1, sh, pf, C, npsum, svmDual, sklTree, RandomState, sklForest, sklRegTree1D, sklGBR, sklHGB, sklKMeans, sklTSNE, solveN, arrowS, uid, frame, box, codex, thumbs, noText, derCard, labHTML, implPick, ghostLabel, rng };
 })();

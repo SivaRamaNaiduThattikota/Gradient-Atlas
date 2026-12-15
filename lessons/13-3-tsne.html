@@ -1,0 +1,494 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>13.3 The idea behind t-SNE · Gradient Atlas</title>
+<meta name="description" content="t-SNE: neighbour probabilities with a Gaussian, perplexity and a sigma per point, symmetric affinities, Student-t similarities in 2-D, the KL divergence and its gradient as attraction and repulsion, in NumPy and scikit-learn.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+<script src="../assets/boot.js"></script>
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <a class="brand" href="../index.html">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 5 Q13 34 24 5" fill="none" stroke="#ffc53d" stroke-width="2.2" stroke-linecap="round"/><circle cx="13" cy="15.6" r="3.4" fill="#edeef0"/></svg>
+    Gradient <em>Atlas</em>
+  </a>
+  <a class="crumb" href="../index.html#map">All lessons ›</a>
+</header>
+
+<section class="hero">
+  <div class="kicker">Part 13 · Reducing dimensions</div>
+  <h1>The idea behind <em>t-SNE</em></h1>
+  <p class="lede">PCA keeps the directions of greatest spread, which is the right goal for compression but often the wrong one for a picture: clusters that are separate in 50 dimensions can overlap in the best flat view. t-SNE keeps something else, each point's neighbours. It writes down, for every pair of points, how likely they are to be neighbours in the original space, then moves points around a 2-D map until the same pairs are likely neighbours there. This lesson builds those two sets of probabilities, the score that compares them and the forces that pull and push the points, and runs it in NumPy and with scikit-learn's TSNE.</p>
+  <div class="meta">
+    <div><b>Time</b><span>45 min</span></div>
+    <div><b>Level</b><span>After 13.1 and 9.5</span></div>
+    <div class="wide"><b>You will be able to</b><span>compute neighbour probabilities with a perplexity, explain why the map uses a heavy-tailed Student-t, write the KL divergence and its gradient, read the gradient as springs, and say what a t-SNE plot can and cannot tell you</span></div>
+  </div>
+</section>
+
+<h2>1 · The <em>formulas</em></h2>
+<p class="muted">Every formula of t-SNE, numbered. xᵢ are the original points (here 5-D), yᵢ their positions on the 2-D map, σᵢ a width per point, pᵢⱼ the neighbour probabilities in the original space and qᵢⱼ on the map. The last line of each card is its value for the lab's current settings, live.</p>
+<div class="fsheet" id="fsheet">
+  <div class="fcard"><div class="fn">1</div><div><h3>Neighbour probabilities</h3><p class="feq">p_{j|i} = exp(−‖xᵢ − xⱼ‖² / 2σᵢ²) / Σ_{k≠i} exp(−‖xᵢ − xₖ‖² / 2σᵢ²)</p><p class="fw">If point i picked a neighbour at random, favouring close ones with a Gaussian of width σᵢ, this is the chance it picks j. Each row sums to 1.</p><div class="fcode"><span>NumPy</span><code>p = np.exp(-D[i] * beta); p[i] = 0; p /= p.sum()</code><span>scikit-learn</span><code>inside fit()</code></div><p class="fv" id="fv1"></p></div></div>
+  <div class="fcard"><div class="fn">2</div><div><h3>Perplexity sets each σ</h3><p class="feq">Perp = 2^{H(P_i)}, &nbsp;H = −Σⱼ p_{j|i} log₂ p_{j|i}</p><p class="fw">Perplexity is the effective number of neighbours. Each point gets the σᵢ that gives this perplexity, found by bisection: small in dense regions, large in sparse ones.</p><div class="fcode"><span>NumPy</span><code>if H &gt; np.log(perp): lo = beta</code><span>scikit-learn</span><code>perplexity=perp</code></div><p class="fv" id="fv2"></p></div></div>
+  <div class="fcard"><div class="fn">3</div><div><h3>Symmetric affinities</h3><p class="feq">pᵢⱼ = (p_{j|i} + p_{i|j}) / 2n</p><p class="fw">Average the two directions and normalise, so all pᵢⱼ together sum to 1. Every point, even an outlier, then has some pull.</p><div class="fcode"><span>NumPy</span><code>P = (P + P.T) / (2 * n)</code><span>scikit-learn</span><code>inside fit()</code></div><p class="fv" id="fv3"></p></div></div>
+  <div class="fcard"><div class="fn">4</div><div><h3>Similarities on the map</h3><p class="feq">qᵢⱼ = (1 + ‖yᵢ − yⱼ‖²)⁻¹ / Σ_{k≠l} (1 + ‖yₖ − yₗ‖²)⁻¹</p><p class="fw">On the map, a Student-t with one degree of freedom instead of a Gaussian. Its heavy tail lets moderately far pairs sit much farther apart in 2-D.</p><div class="fcode"><span>NumPy</span><code>num = 1 / (1 + ((Y[:, None] - Y[None]) ** 2).sum(axis=2))</code><span>scikit-learn</span><code>degrees_of_freedom = 1</code></div><p class="fv" id="fv4"></p></div></div>
+  <div class="fcard"><div class="fn">5</div><div><h3>The cost: KL divergence</h3><p class="feq">C = KL(P ‖ Q) = Σᵢⱼ pᵢⱼ log(pᵢⱼ / qᵢⱼ)</p><p class="fw">0 when the map's neighbour probabilities equal the original ones. It punishes putting true neighbours far apart (large p, small q) much more than the reverse.</p><div class="fcode"><span>NumPy</span><code>np.sum(P[m] * np.log(P[m] / Q[m]))</code><span>scikit-learn</span><code>model.kl_divergence_</code></div><p class="fv" id="fv5"></p></div></div>
+  <div class="fcard"><div class="fn">6</div><div><h3>The gradient</h3><p class="feq">∂C/∂yᵢ = 4 Σⱼ (pᵢⱼ − qᵢⱼ)(yᵢ − yⱼ)(1 + ‖yᵢ − yⱼ‖²)⁻¹</p><p class="fw">A short formula thanks to the Student-t: each pair acts along the line between its two points.</p><div class="fcode"><span>NumPy</span><code>G = 4 * (((P - Q) * num)[:, :, None] * (Y[:, None] - Y[None])).sum(axis=1)</code><span>scikit-learn</span><code>inside fit()</code></div><p class="fv" id="fv6"></p></div></div>
+  <div class="fcard"><div class="fn">7</div><div><h3>Springs: attraction and repulsion</h3><p class="feq">pᵢⱼ &gt; qᵢⱼ: pull together; &nbsp;pᵢⱼ &lt; qᵢⱼ: push apart</p><p class="fw">Pairs that should be closer than they are attract; pairs that are closer than they should be repel. The map settles where the forces balance.</p><div class="fcode"><span>NumPy</span><code>(P - Q) &gt; 0</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv7"></p></div></div>
+  <div class="fcard"><div class="fn">8</div><div><h3>Early exaggeration</h3><p class="feq">first steps use α pᵢⱼ (α = 4 here, 12 in scikit-learn)</p><p class="fw">Multiplying P makes the attractions dominate at first, so clusters form tight and move as groups before the fine structure is settled.</p><div class="fcode"><span>NumPy</span><code>E = 4.0 if t &lt; 100 else 1.0</code><span>scikit-learn</span><code>early_exaggeration=12.0</code></div><p class="fv" id="fv8"></p></div></div>
+  <div class="fcard"><div class="fn">9</div><div><h3>What the map means</h3><p class="feq">neighbours: trustworthy; gaps, cluster sizes, axes: not</p><p class="fw">t-SNE preserves who is near whom. Distances between clusters, how big a cluster looks and the axes carry little meaning, and each run can differ.</p><div class="fcode"><span>NumPy</span><code>Y0 decides the layout</code><span>scikit-learn</span><code>random_state, init="pca"</code></div><p class="fv" id="fv9"></p></div></div>
+</div>
+
+<h2>2 · Where it is <em>used</em></h2>
+<div class="uses">
+  <div class="card"><h3>Used for</h3><ul class="tight">
+    <li><b>Looking at embeddings</b>: word, sentence and image vectors in 2-D, to see which items group together. Common for checking the embeddings behind a RAG system.</li>
+    <li><b>Single-cell biology</b>: maps of cell types from thousands of gene counts.</li>
+    <li><b>Debugging models</b>: the last hidden layer of a classifier, coloured by label, shows which classes it confuses.</li>
+    <li><b>Spotting clusters and outliers</b> that PCA's flat view hides.</li>
+  </ul></div>
+  <div class="card"><h3>Not for</h3><ul class="tight">
+    <li><b>Features for a model</b>: there is no transform() for new points, and the map changes with every run.</li>
+    <li><b>Reading distances</b> between clusters or cluster sizes from the plot.</li>
+    <li><b>Large data with the exact method</b>: O(n²) pairs; use Barnes-Hut, openTSNE or UMAP.</li>
+    <li><b>One run, one conclusion</b>: try several perplexities and seeds before believing a structure.</li>
+  </ul></div>
+</div>
+
+<h2>3 · The theory, <em>visually</em></h2>
+<p>Why a Student-t on the map. Both curves turn a distance into a similarity: the Gaussian exp(−d²/2σ²) used in the original space, and the Student-t 1/(1 + d²) used on the map. In 5 or 50 dimensions there is room for many points at a moderate distance from each other; in 2-D there is not, so they get crushed into the middle (the crowding problem). The t curve falls much more slowly, so the same small similarity is reached at a much larger distance: moderately far pairs can be placed far apart and clusters get room. The marked point is the distance at which each curve drops to the chosen similarity.</p>
+<div class="card slope">
+  <p class="sentence" id="ktSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="ktv" viewBox="0 0 400 300" role="img" aria-label="Gaussian and Student-t similarity against distance"></svg>
+  <div class="sliders two" id="sliders3"></div>
+  <div class="vplay-row"><button class="primary" id="ktLow">similarity 0.05</button><button class="ghost" id="ktHigh">similarity 0.5</button></div>
+</div>
+<div class="th-bar" style="margin-top:18px"><button class="ghost xall" data-scope="th133">Expand all</button></div>
+<div class="theory" id="th133">
+<details class="th"><summary><b>Why KL and not squared error</b><span>Asymmetric on purpose</span></summary>
+<div class="thb">
+<p>A pair with p = 0.05 placed so that q = 0.005 costs 0.05 log 10 ≈ 0.115; a pair with p = 0.005 placed so that q = 0.05 costs 0.005 log 0.1 ≈ −0.012 (the other terms make up the rest). So tearing true neighbours apart is expensive and bringing strangers close is cheap: t-SNE cares about local structure first. In the lab, the pair with the largest p has p = <span class="mono" id="th-pmax"></span> and q = <span class="mono" id="th-qmax"></span> on the final map.</p>
+</div></details>
+<details class="th"><summary><b>Perplexity as a scale</b><span>From local to global</span></summary>
+<div class="thb">
+<p>With perplexity 2 each point looks at about two neighbours and the map shows tiny islands; with perplexity near n it looks at everything and the map tends towards one blob. Typical values are 5 to 50, and the result should be checked at several. With the lab's perplexity, the widths σᵢ range from <span class="mono" id="th-s0"></span> to <span class="mono" id="th-s1"></span>: points in the loosest cluster get the widest Gaussians.</p>
+</div></details>
+<details class="th"><summary><b>What scikit-learn adds</b><span>The optimiser</span></summary>
+<div class="thb">
+<p>The NumPy code uses plain gradient descent. scikit-learn's TSNE adds momentum (0.5 during exaggeration, 0.8 after), per-coordinate gains that grow by 0.2 while the gradient keeps its sign and shrink by 0.8 when it flips, early exaggeration 12 for 250 steps, and a KL check every 50 steps. Different optimisers reach different maps from the same start; both are valid local minima. In the lab, scikit-learn's map reaches KL <span class="mono" id="th-sk"></span> after the same number of steps.</p>
+</div></details>
+<details class="th"><summary><b>UMAP and beyond</b><span>Same idea, different choices</span></summary>
+<div class="thb">
+<p>UMAP builds a neighbour graph with a fixed number of neighbours, uses a similar heavy-tailed curve on the map and a cross-entropy instead of KL, and optimises with sampled pairs, so it scales to millions of points and keeps somewhat more global structure. Both turn "who are my neighbours?" into probabilities and match them. For the lab's 30 points the exact t-SNE uses all <span class="mono" id="th-pairs"></span> pairs.</p>
+</div></details>
+</div>
+
+<h2>4 · Derivation, step by <em>step</em></h2>
+<p>Eight steps from the neighbour probabilities (formula 1) and the perplexity that sets their widths (2) to the symmetric P (3), the map's Q (4), the KL cost (5), its gradient (6) read as springs (7), and the schedule that runs it (8). Each step has its own picture from the lab's data. The slider picks a point i.</p>
+<div class="card slope dcard">
+  <p class="sentence" id="cSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="der" viewBox="0 0 400 300" role="img" aria-label="A picture of the current derivation step"></svg>
+  <div class="dpills" id="dpills" role="group" aria-label="Go to a step"></div>
+  <div class="dstep" id="dstep" aria-live="polite"></div>
+  <div class="sliders two" id="sliders2"></div>
+  <div class="vplay-row"><button class="primary vplay" id="cPlay">▶ Play: derive it</button><button class="vstep" data-for="cPlay" data-dir="-1" aria-label="Step back">‹</button><button class="vstep" data-for="cPlay" data-dir="1" aria-label="Step forward">›</button><button class="ghost reset2" aria-label="Reset to the starting values">↺ Reset</button></div>
+</div>
+
+<h2>5 · A worked example, by <em>hand</em></h2>
+<p>Three points on a line at 0, 1 and 3, and one width σ for all, chosen so that 1/(2σ²) = 1.</p>
+<div class="wex">
+<ol class="wsteps">
+  <li><b>Squared distances.</b> 0–1: 1, 1–3: 4, 0–3: 9.</li>
+  <li><b>Rows (formula 1).</b> From 0: e⁻¹ = 0.368 for point 1 and e⁻⁹ = 0.000123 for point 3, so p_{1|0} = <b>0.9997</b>, p_{3|0} = 0.0003. From 1: e⁻¹ and e⁻⁴ = 0.0183, so p_{0|1} = <b>0.953</b>, p_{3|1} = 0.047. From 3: e⁻⁴ and e⁻⁹, so p_{1|3} = <b>0.9933</b>, p_{0|3} = 0.0067.</li>
+  <li><b>Symmetric (formula 3), n = 3.</b> p₀₁ = (0.9997 + 0.953)/6 = <b>0.3254</b>, p₁₃ = (0.047 + 0.9933)/6 = <b>0.1734</b>, p₀₃ = (0.0003 + 0.0067)/6 = <b>0.0012</b>. Counting both orders, they sum to 1.</li>
+  <li><b>A map (formula 4).</b> Put the points at 0, 1 and 2 on a line. Kernels 1/(1 + d²): ½, ½ and ⅕, so q₀₁ = q₁₃ = 0.5/2.4 = <b>0.208</b> and q₀₃ = 0.2/2.4 = <b>0.083</b>.</li>
+  <li><b>Cost (formula 5).</b> 2 × [0.3254 log(0.3254/0.208) + 0.1734 log(0.1734/0.208) + 0.0012 log(0.0012/0.083)] = 2 × (0.1457 − 0.0316 − 0.0051) = <b>0.218</b>.</li>
+  <li><b>Forces (formula 7).</b> Pair 0–1 has p &gt; q: pull together. Pair 0–3 has p &lt; q: push apart. So the map will draw 0 and 1 closer and push 3 away, which is the original arrangement.</li>
+</ol>
+<div class="card wex-fig"><svg class="plot" id="wexfig" viewBox="0 0 360 300" role="img" aria-label="The three points, their p and q, and the forces between them"></svg></div>
+</div>
+<p class="muted">The same in code: with <code>P</code> and <code>Q</code> as above, <code>2 * sum(p * np.log(p / q))</code> over the three pairs gives <code>0.218</code>.</p>
+
+<h2>6 · The <em>lab</em></h2>
+<p class="muted">30 points in 5 dimensions, from three groups of 10 with different spreads (colours show the group, which t-SNE never sees). Left: the 2-D map after the chosen number of steps, every point joined to its most likely neighbour. Right: the KL divergence as the map is optimised. Change the step size, the perplexity, the number of steps and the starting map (ten fixed starts). The toggle switches between plain gradient descent in NumPy and scikit-learn's TSNE.</p>
+<div id="labmount"></div>
+
+<h2>7 · The code, <em>line by line</em></h2>
+<p class="muted">Both versions of the lab's code, each line with what it does and the formula it computes.</p>
+<div class="codex">
+  <div class="card"><h3>NumPy, by hand</h3><table class="cx" id="cxNumpy"></table></div>
+  <div class="card"><h3>scikit-learn</h3><table class="cx" id="cxSklearn"></table></div>
+</div>
+
+<h2>8 · Interview <em>questions</em></h2>
+<details><summary>Explain how t-SNE works.</summary><div class="ans">t-SNE converts distances in the original space into neighbour probabilities: for each point a Gaussian centred on it, with a width chosen so the distribution has a target perplexity, gives conditional probabilities p_{j|i}, which are symmetrised into pᵢⱼ. On the low-dimensional map it defines similarities qᵢⱼ with a heavy-tailed Student-t kernel, normalised over all pairs. It then moves the map points by gradient descent to minimise the KL divergence between P and Q. The gradient 4Σⱼ(pᵢⱼ − qᵢⱼ)(yᵢ − yⱼ)/(1 + ‖yᵢ − yⱼ‖²) acts as attraction between pairs that should be closer and repulsion between pairs that are too close. Early exaggeration and momentum help it find good layouts.</div></details>
+<details><summary>Why does t-SNE use a Student-t distribution in the low-dimensional space?</summary><div class="ans">Because of the crowding problem: a high-dimensional space has far more room at moderate distances than a 2-D plane, so if the map used the same Gaussian, all the moderately distant points would be squeezed together and clusters would merge in the middle. The Student-t with one degree of freedom has heavy tails, so a given small similarity corresponds to a much larger map distance. That lets moderately dissimilar points be placed far apart, separating clusters, while still keeping near neighbours close. It also makes the gradient cheap and well behaved, since the kernel never vanishes.</div></details>
+<details><summary>What are the pitfalls when interpreting a t-SNE plot?</summary><div class="ans">Cluster sizes on the plot do not reflect real spreads, because each point's σ adapts to its local density. Distances between clusters are not meaningful, and the axes have no meaning. Results depend on perplexity, learning rate, number of iterations and the random start; apparent structure can appear in random data at low perplexity. The method is not a transform: new points cannot be mapped without rerunning, so it should not produce features for a model. Good practice is to run several perplexities and seeds, start from PCA, and check structure against the original data before drawing conclusions.</div></details>
+
+<h2>9 · <em>Recap</em></h2>
+<ul class="tight">
+  <li>Gaussian neighbour probabilities per point (1) with widths set by the perplexity (2), symmetrised into P (3).</li>
+  <li>Student-t similarities on the map (4); minimise KL(P‖Q) (5) by following its gradient (6), which pulls true neighbours together and pushes others apart (7), with early exaggeration first (8).</li>
+  <li>Trust the neighbourhoods, not the gaps or sizes (9). Next: matrix factorisation, learning two thin matrices from a ratings table.</li>
+</ul>
+
+<nav class="lnav" id="lnav" aria-label="Lesson navigation"></nav>
+</div>
+
+<script src="../roadmap.js"></script>
+<script src="../assets/lab.js"></script>
+<script src="../assets/ml.js"></script>
+<script>
+const { tok: T, show, npexp } = GA, { f1, sh, pf, C: Co, npsum, sklTSNE } = ML;
+const d2 = sh(2), d3 = sh(3), d4 = sh(4);
+const X = [[-0.84, 0.05, -0.4, -0.37, 0.44], [0.47, -0.47, -0.68, 0.33, 0.34], [0.01, -0.24, 0.42, 0.86, 0.47], [-0.01, 0.2, -0.42, -0.85, 0.08], [-0.11, 1.17, 0.06, 0.47, 0.4], [-0.82, -0.18, -0.09, -0.46, 0.18], [0.03, -0.47, 0.09, -0.02, 0.15], [-0.19, -0.11, 0.03, 0.15, -0.01], [0.93, 0.21, -0.02, -0.18, -0.73], [-0.58, 0.09, 0.11, 0.28, -0.12], [5.41, -1.85, 1.29, -0.69, 0.64], [4.74, -0.8, 0.54, 0.48, 0.1], [3.91, -0.61, 1.27, -0.22, -0.22], [3.09, 0.14, 0.89, -0.36, -0.42], [3.71, -0.8, 1.72, 0.26, -0.27], [5.63, -1.04, 1.37, 0.12, -0.25], [5.15, 0.49, 1.17, 1.0, 0.28], [4.57, -0.08, 0.6, 0.36, -0.48], [3.06, -0.02, -0.21, 0.09, 0.05], [4.43, -0.96, 0.55, -0.71, -0.67], [2.17, 4.08, -0.8, 1.15, -0.31], [0.02, 3.59, 0.12, 2.68, 0.28], [2.58, 5.35, 0.26, 1.01, -1.23], [1.02, 5.73, 0.92, 2.63, -0.01], [0.36, 4.05, -0.94, 2.13, 0.36], [-0.22, 5.66, -0.5, 2.51, 1.8], [0.94, 4.17, 0.59, 1.29, 0.68], [1.48, 3.82, 0.02, 1.77, -0.2], [1.65, 3.77, 0.24, 2.29, -0.48], [2.17, 3.69, 0.88, 1.73, -0.17]];
+const Z = [[0.04, 0.43], [0.28, 0.66], [0.31, -0.11], [-0.63, 0.22], [-1.03, 0.72], [-1.09, -0.6], [1.04, -1.03], [-0.37, -0.95], [0.27, -0.44], [0.65, 0.31], [0.1, -0.18], [-0.16, 0.27], [-0.7, 0.45], [0.35, -0.16], [-0.17, 0.3], [0.01, -0.57], [1.25, 0.83], [-0.3, 1.46], [0.34, 0.41], [1.13, -0.32], [0.42, 0.6], [-0.05, 0.51], [-1.3, -0.15], [-0.82, 0.85], [0.57, -2.35], [-0.24, 1.62], [-2.04, 1.1], [0.26, -0.41], [0.56, -0.51], [-0.22, -2.27]];
+const N = X.length, GRP = i => Math.floor(i / 10), CL = [Co.A, Co.B, Co.G];
+const START = { rate: 1.0, perp: 5.0, steps: 500, start: 0, impl: 'numpy' };
+// the step size: 100 × rate for the NumPy loop, 50 × rate for scikit-learn
+const lrNp = st => +(100 * st.rate).toFixed(1), lrSk = st => +(50 * st.rate).toFixed(1);
+const S = { ...START };
+const KEYS = Object.keys(START);
+// the starting map: the fixed pattern Z, shuffled by the start number, times 0.01
+const Y0of = s => Z.map((_, i) => Z[(i + 7 * s) % N].map(v => 0.01 * v));
+const DX = X.map(a => X.map(b => { let s = 0; for (let k = 0; k < 5; k++) s += (a[k] - b[k]) ** 2; return s; }));
+// the NumPy version, exactly: bisection on beta = 1/(2 sigma²), then plain gradient descent
+function npP(perp) {
+  const P = [], betas = [], H0 = Math.log(perp);
+  for (let i = 0; i < N; i++) {
+    let lo = 0, hi = 100, p = null, beta = 0;
+    for (let it = 0; it < 60; it++) {
+      beta = (lo + hi) / 2; p = DX[i].map(d => npexp(-d * beta)); p[i] = 0; const s = npsum(p); p = p.map(v => v / s);
+      const pp = p.filter(v => v > 0), H = -npsum(pp.map(v => v * Math.log(v)));
+      if (H > H0) lo = beta; else hi = beta;
+    }
+    P.push(p); betas.push(beta);
+  }
+  return { P: P.map((r, i) => r.map((v, j) => (v + P[j][i]) / (2 * N))), cond: P, betas };
+}
+function qOf(Y) { const num = Y.map((a, i) => Y.map((b, j) => (i === j ? 0 : 1 / (1 + ((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2))))), s = npsum(num.flat()); return { num, Q: num.map(r => r.map(v => v / s)) }; }
+function klOf(P, Q) { const t = []; for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) if (P[i][j] > 0) t.push(P[i][j] * Math.log(P[i][j] / Q[i][j])); return npsum(t); }
+function npRun(P, Y0, steps, LR) {
+  let Y = Y0.map(r => r.slice()); const hist = [], snaps = [Y.map(r => r.slice())];
+  for (let t = 0; t < steps; t++) {
+    const E = t < 100 ? 4.0 : 1.0, { num, Q } = qOf(Y);
+    if (t % 25 === 0) hist.push([t, klOf(P, Q)]);
+    const G = Y.map((yi, i) => { const acc = [0, 0]; for (let j = 0; j < N; j++) { const w = (E * P[i][j] - Q[i][j]) * num[i][j]; acc[0] += w * (yi[0] - Y[j][0]); acc[1] += w * (yi[1] - Y[j][1]); } return [4 * acc[0], 4 * acc[1]]; });
+    Y = Y.map((y, i) => [y[0] - LR * G[i][0], y[1] - LR * G[i][1]]);
+    if (t === 99 || t === 9) snaps.push(Y.map(r => r.slice()));
+  }
+  const { Q } = qOf(Y), kl = klOf(P, Q); hist.push([steps, kl]);
+  return { Y, Q, kl, hist, snaps };
+}
+const CACHE = new Map();
+function fit(o = {}) {
+  const st = { ...S, ...o }, key = JSON.stringify(st);
+  if (CACHE.has(key)) return CACHE.get(key);
+  const PP = npP(st.perp), Y0 = Y0of(st.start);
+  let R;
+  if (st.impl === 'sklearn') { const M = sklTSNE(X, Y0, { perplexity: st.perp, maxIter: st.steps, lr: lrSk(st) }), { Q } = qOf(M.Y); R = { Y: M.Y, Q, kl: M.kl, hist: M.history.map(([i, e]) => [i, i <= 250 ? e / 12 : e]), snaps: [Y0], skIter: M.nIter, skP: M.P }; }
+  else R = npRun(PP.P, Y0, st.steps, lrNp(st));
+  const nn = PP.P.map(r => { let b = -1, bv = -1; r.forEach((v, j) => { if (v > bv) { bv = v; b = j; } }); return b; });
+  const res = { st, ...PP, ...R, Y0, nn, sig: PP.betas.map(b => Math.sqrt(1 / (2 * b))) };
+  if (CACHE.size > 60) CACHE.clear(); CACHE.set(key, res); return res;
+}
+const compute = () => fit();
+const LAST = 7, kNow = () => (K.live() ? S.step : LAST);
+
+// ---------- pictures ----------
+function mapPlot(R, Y, [l, r, t, b], o = {}) {
+  const xs = Y.map(p => p[0]), ys = Y.map(p => p[1]), cx = (Math.min(...xs) + Math.max(...xs)) / 2, cy = (Math.min(...ys) + Math.max(...ys)) / 2, span = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys), 1e-9) * 1.15, sc = Math.min(r - l, b - t) / span, X0 = v => (l + r) / 2 + (v - cx) * sc, Y0 = v => (t + b) / 2 - (v - cy) * sc;
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  if (o.nn !== false) Y.forEach((p, i) => { const q = Y[R.nn[i]]; h += `<line x1="${f1(X0(p[0]))}" y1="${f1(Y0(p[1]))}" x2="${f1(X0(q[0]))}" y2="${f1(Y0(q[1]))}" stroke="${CL[GRP(i)]}" opacity=".45"/>`; });
+  if (o.forces) { const i = o.forces, { num, Q } = qOf(Y), ws = Y.map((_, j) => (j === i ? 0 : (R.P[i][j] - Q[i][j]) * num[i][j])), wm = Math.max(...ws.map(Math.abs), 1e-12); Y.forEach((q, j) => { if (j === i) return; const w = ws[j], col = w > 0 ? Co.G : Co.R, s = 0.6 + 5 * Math.sqrt(Math.abs(w) / wm); if (s > 0.3) h += `<line x1="${f1(X0(Y[i][0]))}" y1="${f1(Y0(Y[i][1]))}" x2="${f1(X0(q[0]))}" y2="${f1(Y0(q[1]))}" stroke="${col}" stroke-width="${f1(s)}" opacity=".6"/>`; }); }
+  Y.forEach((p, i) => { const dim = o.focus != null && GRP(i) !== o.focus; h += `<circle cx="${f1(X0(p[0]))}" cy="${f1(Y0(p[1]))}" r="${o.mini ? 2.4 : o.hl === i ? 7 : 4.5}" fill="${o.plain ? Co.W : CL[GRP(i)]}" stroke="${o.hl === i ? Co.C : '#0d1520'}" stroke-width="${o.hl === i ? 3 : 1}" opacity="${dim ? 0.25 : 1}"/>`; });
+  return `<clipPath id="ts${l}_${t}"><rect x="${l}" y="${t}" width="${r - l}" height="${b - t}"/></clipPath><g clip-path="url(#ts${l}_${t})">${h}</g>`;
+}
+function klPlot(R, [l, r, t, b], o = {}) {
+  const H = R.hist, top = Math.max(...H.map(h => h[1])) * 1.08, M = Math.max(R.st.steps, 1), X0 = v => l + v / M * (r - l), Y0 = v => b - v / top * (b - t);
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  const ex = R.st.impl === 'sklearn' ? 250 : 100; h += `<rect x="${l}" y="${t}" width="${f1(X0(Math.min(ex, M)) - l)}" height="${b - t}" fill="${Co.C}" opacity=".08"/>`;
+  h += `<polyline points="${H.map(([s, v]) => `${f1(X0(s))},${f1(Y0(v))}`).join(' ')}" fill="none" stroke="${Co.A}" stroke-width="2.2"/>`;
+  H.forEach(([s, v]) => { h += `<circle cx="${f1(X0(s))}" cy="${f1(Y0(v))}" r="${o.mini ? 1.4 : 2.5}" fill="${Co.A}"/>`; });
+  if (!o.mini) h += `<text class="tk" x="${l + 4}" y="${t + 12}" style="fill:${Co.C}">exaggerated</text><text class="tk" x="${l}" y="${b + 13}">0</text><text class="tk" x="${r}" y="${b + 13}" text-anchor="end">${M} steps</text><text class="tk" x="${r - 4}" y="${t + 12}" text-anchor="end">KL ${d3(R.kl)}</text>`;
+  return h;
+}
+function rowBars(R, i, [l, r, t, b], o = {}) {
+  const p = R.cond[i], top = Math.max(...p) * 1.1, bw = (r - l) / N;
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  p.forEach((v, j) => { const hh = v / top * (b - t - 20); h += `<rect x="${f1(l + j * bw + 1)}" y="${f1(b - 4 - hh)}" width="${f1(bw - 2)}" height="${f1(hh)}" fill="${CL[GRP(j)]}" opacity="${j === i ? 0.2 : 0.9}"/>`; });
+  if (!o.mini) h += `<text class="tk" x="${l + 4}" y="${t + 12}">p(j | ${i}) for every j, σ = ${d3(R.sig[i])}</text>`;
+  return h;
+}
+function heat(M, [l, r, t, b]) { const n = M.length, mx = Math.max(...M.flat()), cw = (r - l) / n, ch = (b - t) / n; let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`; M.forEach((row, i) => row.forEach((v, j) => { if (v > mx * 0.01) h += `<rect x="${f1(l + j * cw)}" y="${f1(t + i * ch)}" width="${f1(cw + 0.3)}" height="${f1(ch + 0.3)}" fill="${Co.B}" opacity="${f1(Math.min(1, Math.sqrt(v / mx)))}"/>`; })); return h; }
+function entropyCurve(R, i, [l, r, t, b], o = {}) {
+  const bs = Array.from({ length: 121 }, (_, k) => Math.exp(-6 + k / 10)), perp = bs.map(beta => { let p = DX[i].map(d => Math.exp(-d * beta)); p[i] = 0; const s = p.reduce((a, c) => a + c, 0); p = p.map(v => v / s); return Math.exp(-p.reduce((a, v) => a + (v > 0 ? v * Math.log(v) : 0), 0)); }), X0 = k => l + k / 120 * (r - l), Y0 = v => b - v / N * (b - t);
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/><polyline points="${perp.map((v, k) => `${f1(X0(k))},${f1(Y0(v))}`).join(' ')}" fill="none" stroke="${Co.C}" stroke-width="2.2"/><line x1="${l}" x2="${r}" y1="${f1(Y0(R.st.perp))}" y2="${f1(Y0(R.st.perp))}" stroke="${Co.A}" stroke-dasharray="4 3"/>`;
+  const kb = (Math.log(R.betas[i]) + 6) * 10; h += `<circle cx="${f1(X0(kb))}" cy="${f1(Y0(R.st.perp))}" r="5" fill="${Co.A}"/>`;
+  if (!o.mini) h += `<text class="tk" x="${l + 4}" y="${t + 12}" style="fill:${Co.C}">perplexity of point ${i} as β grows →</text><text class="tk" x="${r - 4}" y="${f1(Y0(R.st.perp) - 5)}" text-anchor="end" style="fill:${Co.A}">target ${R.st.perp.toFixed(1)}</text>`;
+  return h;
+}
+function kernels([l, r, t, b], sim, o = {}) {
+  const X0 = d => l + d / 6 * (r - l), Y0 = v => b - v * (b - t), ds = Array.from({ length: 121 }, (_, k) => k / 20), ga = d => Math.exp(-d * d / 2), st = d => 1 / (1 + d * d), dg = Math.sqrt(-2 * Math.log(sim)), dt = Math.sqrt(1 / sim - 1);
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  h += `<polyline points="${ds.map(d => `${f1(X0(d))},${f1(Y0(ga(d)))}`).join(' ')}" fill="none" stroke="${Co.B}" stroke-width="2.4"/><polyline points="${ds.map(d => `${f1(X0(d))},${f1(Y0(st(d)))}`).join(' ')}" fill="none" stroke="${Co.A}" stroke-width="2.4"/>`;
+  h += `<line x1="${l}" x2="${r}" y1="${f1(Y0(sim))}" y2="${f1(Y0(sim))}" stroke="${Co.W}" stroke-dasharray="4 3" opacity=".5"/>`;
+  [[dg, Co.B], [Math.min(dt, 6), Co.A]].forEach(([d, c]) => { h += `<circle cx="${f1(X0(d))}" cy="${f1(Y0(sim))}" r="5" fill="${c}" stroke="#0d1520" stroke-width="1.5"/>`; });
+  if (!o.mini) { h += `<text class="tk" x="${r - 4}" y="${t + 14}" text-anchor="end" style="fill:${Co.B}">Gaussian exp(−d²/2)</text><text class="tk" x="${r - 4}" y="${t + 30}" text-anchor="end" style="fill:${Co.A}">Student-t 1/(1 + d²)</text>`; for (let d = 0; d <= 6; d += 2) h += `<text class="tk" x="${f1(X0(d))}" y="${b + 13}" text-anchor="middle">${d}</text>`; }
+  return { h, dg, dt };
+}
+document.getElementById('labmount').outerHTML = ML.labHTML({
+  vizLabel: 'The 2-D map with each point joined to its most likely neighbour, and the KL divergence as the map is optimised', mathLabel: 'The cost with the current numbers',
+  readouts: [['σ of point 0', 'ro2'], ['steps', 'ro3'], ['KL(P‖Q)', 'ro1']],
+  tools: ['<b>Predict, then reveal:</b> press "Hide the result and guess", estimate the final KL divergence, then press Reveal.', '<b>Tap to follow:</b> tap a group in the math or a row of the table to light up its points.', '<b>Nudge:</b> add one to the perplexity and see how the KL changes.', '<b>Break it:</b> "Perplexity 2", "Perplexity 15" and "Few steps" give islands, one blob, or an unfinished map.', '<b>Ghost trail:</b> while you slide, "was …" shows the old KL.'],
+  pred: { hint: 'KL is 0 when the map keeps every neighbourhood exactly. Look at how well the groups separate, then guess.', btn: 'Hide the result and guess', label: 'KL' },
+  nudge: { hint: 'Add one to the perplexity and measure the change in the KL divergence.', btn: 'Add 1 to the perplexity' },
+  breakHint: 'Push the settings to an extreme.', breaks: [['brkLow', 'Perplexity 2'], ['brkHigh', 'Perplexity 15'], ['brkFew', 'Few steps']],
+  file: 'tsne.py', tblTitle: 'Every group', tblNote: 'Each true group\'s mean width σ and how many of its points have their most likely neighbour inside the group. The last row is the KL divergence.',
+});
+const viz = document.getElementById('viz');
+function draw(R) {
+  const H = S.predicting, s = kNow(), sk = S.impl === 'sklearn', g = S.ghost && !H && !K.live() && S.ghost.kl !== R.kl ? S.ghost : null, Fo = S.focus === null ? null : +S.focus;
+  let h = `<text class="lab-t" x="64" y="20">${H || s <= 3 ? 'the starting map' : s === 4 ? 'after early exaggeration' : `the map after ${R.st.steps} steps`}</text>`;
+  if (s === 1 && !H) h += rowBars(R, 0, [64, 424, 30, 340]);
+  else if (s === 2 && !H) h += entropyCurve(R, 0, [64, 424, 30, 340]);
+  else if (s === 3 && !H) h += heat(R.P, [94, 394, 34, 334]);
+  else h += mapPlot(R, H || s === 0 ? R.Y0 : s === 4 && R.snaps[2] ? R.snaps[2] : R.Y, [64, 424, 30, 340], { nn: s >= 5 && !H, plain: s === 0 || H, focus: Fo });
+  const RX = 474, tx = (y, t, c = '#b0b4ba') => `<text class="tk" x="${RX}" y="${y}" style="fill:${c}">${t}</text>`;
+  h += `<text class="lab-t" x="${RX}" y="20">KL while optimising</text>`;
+  if (s >= 6 && !H) h += klPlot(R, [RX + 4, 806, 32, 150]);
+  h += tx(176, `perplexity ${R.st.perp.toFixed(1)}, ${R.st.steps} steps, start ${R.st.start}`, Co.W);
+  if (s >= 1 && !H) h += tx(196, `point 0: σ = ${d4(R.sig[0])}, nearest p = ${d3(Math.max(...R.cond[0]))}`);
+  if (s >= 3 && !H) h += tx(216, `P: ${N * (N - 1)} probabilities adding to 1`, Co.B);
+  if (s >= 5 && !H) h += tx(236, `${R.nn.filter((j, i) => GRP(j) === GRP(i)).length}/30 nearest neighbours in their group`, Co.G);
+  if (s >= 6 && !H) h += tx(256, `KL(P‖Q) = ${d4(R.kl)}`, Co.A);
+  if (s >= 7 && !H) h += tx(276, sk ? `TSNE: momentum, gains, exaggeration 12` : `plain gradient descent, learning rate ${lrNp(R.st)}`, sk ? Co.A : '#b0b4ba');
+  if (H) h += tx(256, 'what will the KL be?', Co.A);
+  viz.innerHTML = h;
+  document.getElementById('ro1').textContent = K.hide(6) ? '?' : d4(R.kl);
+  document.getElementById('ro2').textContent = K.hide(1) ? '?' : d4(R.sig[0]);
+  document.getElementById('ro3').textContent = R.st.steps;
+  ML.ghostLabel('ro1G', g ? 'was ' + d4(g.kl) : '');
+  syncPick();
+  document.getElementById('codetab').textContent = sk ? 'with_sklearn.py' : 'tsne.py';
+  renderMath(R); renderTable(R); renderSheet(R); renderThumbs(R); renderKernels(); D.render(); renderTheory(R);
+  for (const sl of sliders) sl.sync();
+}
+function renderMath(R) {
+  const q = (st, v) => (K.hide(st) ? '?' : v), tap = j => `<span class="tm tap" data-f="${j}" role="button" tabindex="0" style="color:${CL[j]}">group ${j + 1}</span>`;
+  document.getElementById('math').innerHTML = `<div class="cap"><span>The math · step ${kNow() + 1} of 8</span><span>C = Σ p log(p / q) (5)</span></div>` +
+    `<div class="row">${[0, 1, 2].map(tap).join(' ')}</div>` +
+    `<div class="row">perplexity ${R.st.perp.toFixed(1)} → σ₀ = ${q(1, d3(R.sig[0]))}</div>` +
+    `<div class="row">largest p = ${q(3, d4(Math.max(...R.P.flat())))}</div>` +
+    `<div class="row res">KL(P‖Q) = <span class="tm hl" id="mathz">${q(6, d4(R.kl))}</span></div>`;
+}
+function sentence(R) {
+  const n = v => `<span class="n">${v}</span>`, Fo = S.focus;
+  if (S.predicting) return `Your turn: after ${n(R.st.steps)} steps, what is the <mark>KL divergence</mark> between P and Q?`;
+  if (Fo !== null && Fo >= 0 && Fo < 3) { const idx = [...Array(10)].map((_, k) => Fo * 10 + k); return `Group ${n(Fo + 1)}: mean width σ = ${n(d3(idx.reduce((a, i) => a + R.sig[i], 0) / 10))}, and ${n(idx.filter(i => GRP(R.nn[i]) === Fo).length)} of its 10 points have their most likely neighbour inside it.`; }
+  if (K.live()) { const m = [`30 points in 5-D, placed at random near the middle of a 2-D map.`, `For point 0, <mark>neighbour probabilities</mark> from a Gaussian (formula 1).`, `Its width σ is set by bisection so the <mark>perplexity</mark> is ${n(R.st.perp.toFixed(1))} (formula 2).`, `Average both directions: the symmetric <mark>P</mark> (formula 3). Blocks are the three groups.`, `Early <mark>exaggeration</mark> pulls each group together (formula 8).`, `Each point joined to its most likely neighbour: ${n(R.nn.filter((j, i) => GRP(j) === GRP(i)).length)} of 30 stay in their group.`, `KL(P‖Q) after ${n(R.st.steps)} steps: ${n(d3(R.kl))} (formula 5).`]; if (S.step <= 6) return m[S.step]; }
+  return `At perplexity ${n(R.st.perp.toFixed(1))}, after ${n(R.st.steps)} steps from start ${n(R.st.start)}, the map's KL divergence is ${n(d3(R.kl))} and the three groups ${groupsApart(R) ? 'sit apart' : '<mark>overlap</mark>'}.`;
+}
+function groupsApart(R) { const m = [0, 1, 2].map(gp => { const pts = R.Y.filter((_, i) => GRP(i) === gp); return [pts.reduce((a, p) => a + p[0], 0) / 10, pts.reduce((a, p) => a + p[1], 0) / 10]; }); return R.Y.every((p, i) => { const d = m.map(c => Math.hypot(p[0] - c[0], p[1] - c[1])); return d.indexOf(Math.min(...d)) === GRP(i); }); }
+const STEPS = [
+  ['Start', 'A random tiny map.', R => [['30 points', '']]],
+  ['p(j|i)', 'Formula 1.', R => [[`max ${d3(Math.max(...R.cond[0]))}`, '']]],
+  ['Perplexity', 'Formula 2.', R => [[`σ₀ ${d3(R.sig[0])}`, 'blue']]],
+  ['Symmetric P', 'Formula 3.', R => [['Σ p = 1', 'pos']]],
+  ['Exaggerate', 'Formula 8.', R => [['× 4', '']]],
+  ['Optimise', 'Formulas 4, 6.', R => [[`${R.nn.filter((j, i) => GRP(j) === GRP(i)).length}/30 kept`, '']]],
+  ['KL', 'Formula 5.', R => [[`KL ${d4(R.kl)}`, 'big']]],
+  ['The map', 'Formula 9.', R => [[groupsApart(R) ? 'groups apart' : 'overlap', 'mse']]],
+];
+
+// ---------- code ----------
+const K_ = w => T('k', w), fs = s => T('s', s);
+function code() {
+  const sk = S.impl === 'sklearn', L = [], add = (tags, ...tk) => L.push([tk, tags]);
+  add([], K_('import'), T('', ' numpy '), K_('as'), T('', ' np'));
+  if (sk) add([], K_('from'), T('', ' sklearn.manifold '), K_('import'), T('', ' TSNE'));
+  add([]);
+  add([0], T('', `X = np.array([${X.map(p => `[${p.join(', ')}]`).join(', ')}])`));
+  add([0], T('', `Z = np.array([${Z.map(p => `[${p.join(', ')}]`).join(', ')}])`));
+  add([0], T('', `perp, steps, start, lr = ${S.perp.toFixed(1)}, ${S.steps}, ${S.start}, ${(S.impl === 'sklearn' ? lrSk(S) : lrNp(S)).toFixed(1)}`));
+  add([0], T('', 'n = len(X)'));
+  add([0], T('', 'Y0 = 0.01 * Z[(np.arange(n) + 7 * start) % n]'), T('c', '  # a tiny random starting map'));
+  if (sk) {
+    add([1, 2, 3, 4, 5, 6], T('', 'model = TSNE(n_components=2, perplexity=perp, method='), fs('"exact"'), T('', ', init=Y0, learning_rate=lr, max_iter=steps, random_state=0)'));
+    add([5], T('', 'Y = model.fit_transform(X)'));
+    add([6], T('', 'print(f'), fs('"after {steps} steps: KL {model.kl_divergence_:.4f}"'), T('', ')'));
+    return L;
+  }
+  add([]);
+  add([1], T('', 'D = ((X[:, '), K_('None'), T('', '] - X['), K_('None'), T('', ']) ** 2).sum(axis=2)'), T('c', '  # squared distances'));
+  add([1, 2], T('', 'P = np.zeros((n, n))'));
+  add([1, 2], K_('for'), T('', ' i '), K_('in'), T('', ' range(n):'));
+  add([2], T('', '    lo, hi = 0.0, 100.0'), T('c', '  # bisection on beta = 1 / (2 sigma^2)'));
+  add([2], T('', '    '), K_('for'), T('', ' _ '), K_('in'), T('', ' range(60):'));
+  add([2], T('', '        beta = (lo + hi) / 2'));
+  add([1], T('', '        p = np.exp(-D[i] * beta)'), T('c', '  # formula 1'));
+  add([1], T('', '        p[i] = 0'));
+  add([1], T('', '        p = p / p.sum()'));
+  add([2], T('', '        H = -np.sum(p[p > 0] * np.log(p[p > 0]))'), T('c', '  # formula 2, in nats'));
+  add([2], T('', '        '), K_('if'), T('', ' H > np.log(perp):'));
+  add([2], T('', '            lo = beta'));
+  add([2], T('', '        '), K_('else'), T('', ':'));
+  add([2], T('', '            hi = beta'));
+  add([2], T('', '    P[i] = p'));
+  add([1, 2], T('', '    '), K_('if'), T('', ' i == 0:'));
+  add([1, 2], T('', '        print(f'), fs('"perplexity {perp}: sigma of point 0 = {np.sqrt(1 / (2 * beta)):.4f}"'), T('', ')'));
+  add([3], T('', 'P = (P + P.T) / (2 * n)'), T('c', '  # formula 3'));
+  add([4, 5], T('', 'Y = Y0.copy()'));
+  add([5], K_('for'), T('', ' t '), K_('in'), T('', ' range(steps):'));
+  add([4], T('', '    E = 4.0 '), K_('if'), T('', ' t < 100 '), K_('else'), T('', ' 1.0'), T('c', '  # formula 8'));
+  add([5], T('', '    num = 1 / (1 + ((Y[:, '), K_('None'), T('', '] - Y['), K_('None'), T('', ']) ** 2).sum(axis=2))'), T('c', '  # formula 4'));
+  add([5], T('', '    np.fill_diagonal(num, 0)'));
+  add([5], T('', '    Q = num / num.sum()'));
+  add([5], T('', '    G = 4 * (((E * P - Q) * num)[:, :, '), K_('None'), T('', '] * (Y[:, '), K_('None'), T('', '] - Y['), K_('None'), T('', '])).sum(axis=1)'), T('c', '  # formula 6'));
+  add([5], T('', '    Y = Y - lr * G'));
+  add([6], T('', 'num = 1 / (1 + ((Y[:, '), K_('None'), T('', '] - Y['), K_('None'), T('', ']) ** 2).sum(axis=2))'));
+  add([6], T('', 'np.fill_diagonal(num, 0)'));
+  add([6], T('', 'Q, m = num / num.sum(), P > 0'));
+  add([6], T('', 'print(f'), fs('"after {steps} steps: KL {np.sum(P[m] * np.log(P[m] / Q[m])):.4f}"'), T('', ')'), T('c', '  # formula 5'));
+  return L;
+}
+const tagged = st => code().map((l, i) => (l[1].includes(+st) ? i : -1)).filter(i => i >= 0);
+const output = R => (R.st.impl === 'sklearn' ? [`after ${R.st.steps} steps: KL ${pf(R.kl, 4)}`] : [`perplexity ${R.st.perp.toFixed(1)}: sigma of point 0 = ${pf(R.sig[0], 4)}`, `after ${R.st.steps} steps: KL ${pf(R.kl, 4)}`]);
+const CX = {
+  numpy: [
+    ['D = ((X[:, None] - X[None]) ** 2).sum(axis=2)', 'Squared distances between all 30 points in 5-D.', '1'],
+    ['p = np.exp(-D[i] * beta); p[i] = 0; p = p / p.sum()', 'Point i\'s neighbour probabilities for one trial width; beta = 1/(2σ²).', '1'],
+    ['H = -np.sum(p[p > 0] * np.log(p[p > 0]))', 'The entropy of that row; perplexity is e^H (2^H in bits).', '2'],
+    ['if H > np.log(perp): lo = beta', 'Too many effective neighbours means σ is too wide: raise beta. 60 halvings pin it down.', '2'],
+    ['P = (P + P.T) / (2 * n)', 'Symmetric probabilities that add up to 1.', '3'],
+    ['num = 1 / (1 + ...); Q = num / num.sum()', 'Student-t similarities on the map, normalised.', '4'],
+    ['G = 4 * (((E * P - Q) * num)[:, :, None] * (Y[:, None] - Y[None])).sum(axis=1)', 'The gradient for every point at once: each pair pulls or pushes along the line between them. E is the early exaggeration.', '6, 7, 8'],
+    ['Y = Y - lr * G', 'A plain gradient descent step; lr is 100 times the rate slider.', '6'],
+  ],
+  sklearn: [
+    ['TSNE(n_components=2, perplexity=perp)', 'The same P and Q; perplexity sets each σ by bisection on beta.', '1 to 4'],
+    ['method="exact"', 'All 435 pairs. The default "barnes_hut" approximates far points by groups, O(n log n).', '9'],
+    ['init=Y0, learning_rate=lr', 'The same starting map as the NumPy code; lr is 50 times the rate slider (its optimiser takes bigger effective steps).', ''],
+    ['max_iter=steps', 'The first 250 steps use P × 12 and momentum 0.5; the rest momentum 0.8. Each coordinate has its own adaptive gain.', '8'],
+    ['model.kl_divergence_', 'KL(P‖Q) at the last step, computed before that step\'s move.', '5'],
+  ],
+};
+function renderTable(R) {
+  const Fo = S.focus, q = (st, v) => (K.hide(st) ? '?' : v);
+  document.getElementById('tbl').innerHTML = `<tr><th>group</th><th>mean σ</th><th>neighbour inside</th></tr>` +
+    [0, 1, 2].map(gp => { const idx = [...Array(10)].map((_, k) => gp * 10 + k); return `<tr data-f="${gp}"${Fo === String(gp) ? ' class="focus"' : ''} style="cursor:pointer"><td style="color:${CL[gp]}">${gp + 1}</td><td>${q(2, d3(idx.reduce((a, i) => a + R.sig[i], 0) / 10))}</td><td>${q(5, idx.filter(i => GRP(R.nn[i]) === gp).length + ' of 10')}</td></tr>`; }).join('') +
+    `<tr><td>KL</td><td></td><td id="tblz">${q(6, d4(R.kl))}</td></tr>`;
+}
+function renderSheet(R) {
+  const set = (id, v) => { document.getElementById(id).innerHTML = `with the lab's settings: ${v}`; }, c0 = R.cond[0], j0 = c0.indexOf(Math.max(...c0));
+  const Pf = R.P.flat(), ij = Pf.indexOf(Math.max(...Pf)), pi = Math.floor(ij / N), pj = ij % N;
+  set('fv1', `point 0's most likely neighbour is point ${j0}, p = ${d3(c0[j0])}`);
+  set('fv2', `perplexity ${R.st.perp.toFixed(1)} needs σ₀ = ${d3(R.sig[0])}; σ ranges ${d2(Math.min(...R.sig))} to ${d2(Math.max(...R.sig))}`);
+  set('fv3', `largest p = ${d4(Pf[ij])}, for points ${pi} and ${pj}`);
+  set('fv4', `on the final map q for that pair = ${d4(R.Q[pi][pj])}`);
+  set('fv5', `KL = ${d4(R.kl)}`);
+  const { num, Q } = qOf(R.Y), g0 = [0, 1].map(k => 4 * R.Y.reduce((a, y, j) => a + (R.P[0][j] - Q[0][j]) * num[0][j] * (R.Y[0][k] - y[k]), 0));
+  set('fv6', `point 0's final gradient (${g0.map(v => d3(Math.abs(v) < 5e-4 ? 0 : v)).join(', ')})`);
+  let att = 0; for (let i = 0; i < N; i++) for (let j = i + 1; j < N; j++) if (R.P[i][j] > Q[i][j]) att++;
+  set('fv7', `${att} of 435 pairs still attract, ${435 - att} repel`);
+  set('fv8', R.st.impl === 'sklearn' ? 'scikit-learn: × 12 for 250 steps' : `× 4 for 100 of ${R.st.steps} steps`);
+  set('fv9', groupsApart(R) ? 'the three groups come out apart' : 'the groups overlap on this map');
+}
+
+// ---------- section 3 ----------
+const ktv = document.getElementById('ktv'), S3 = { sim: 0.1 };
+function renderKernels() {
+  const { h, dg, dt } = kernels([44, 390, 16, 236], S3.sim);
+  ktv.innerHTML = h + `<text class="tk" x="217" y="266" text-anchor="middle" style="fill:#b0b4ba">distance d  ·  up: similarity</text>`;
+  const n = v => `<span class="n">${v}</span>`;
+  document.getElementById('ktSentence').innerHTML = `Similarity ${n(S3.sim.toFixed(2))}: the Gaussian reaches it at distance ${n(d2(dg))}, the Student-t only at ${n(d2(dt))}, ${n(d2(dt / dg))} times farther.`;
+}
+document.getElementById('ktLow').addEventListener('click', () => { S3.sim = 0.05; K.render(); });
+document.getElementById('ktHigh').addEventListener('click', () => { S3.sim = 0.5; K.render(); });
+
+// ---------- section 4 ----------
+const D2 = { i: 0 };
+const DER = [
+  ['Turn distances into choices', '1', 'p_{j|i} = exp(−β_i dᵢⱼ²) / Σ_{k≠i} exp(−β_i dᵢₖ²),  β = 1/(2σ²)', 'p = np.exp(-D[i] * beta)', 'Point i\'s neighbour probabilities (slider), one bar per point, coloured by true group. Its own group gets almost all of the probability.'],
+  ['Choose each width by perplexity', '2', 'Perp(P_i) = 2^{H}, solve Perp(β_i) = target by bisection', 'if H > np.log(perp): lo = beta', 'The perplexity of point i\'s row as β grows (left: wide Gaussian, many neighbours; right: narrow, one). The dot is where it meets the target.'],
+  ['Make it symmetric', '3', 'pᵢⱼ = (p_{j|i} + p_{i|j}) / 2n,  Σᵢⱼ pᵢⱼ = 1', 'P = (P + P.T) / (2 * n)', 'The 30 × 30 matrix P: three bright blocks, one per group. Almost all of the probability stays inside a group.'],
+  ['Measure the map the same way', '4', 'qᵢⱼ = (1 + ‖yᵢ − yⱼ‖²)⁻¹ / Σ_{k≠l} (1 + ‖yₖ − yₗ‖²)⁻¹', 'num = 1 / (1 + ...); Q = num / num.sum()', 'The starting map: all points within about 0.02 of each other, so every q is nearly the same, 1/870. Nothing yet reflects the groups.'],
+  ['Compare with KL', '5', 'C = Σᵢⱼ pᵢⱼ log pᵢⱼ − Σᵢⱼ pᵢⱼ log qᵢⱼ', 'np.sum(P[m] * np.log(P[m] / Q[m]))', 'KL while the map is optimised. The first term is fixed by the data; only −Σ p log q changes, and it falls as true neighbours get large q.'],
+  ['Differentiate', '6', '∂C/∂yᵢ = 4 Σⱼ (pᵢⱼ − qᵢⱼ)(1 + ‖yᵢ − yⱼ‖²)⁻¹ (yᵢ − yⱼ)', 'G = 4 * (((P - Q) * num)[:, :, None] * ...).sum(axis=1)', 'The derivative of log q through the normaliser gives the q term; the Student-t gives the (1 + d²)⁻¹ factor. The map after early exaggeration: groups already formed.'],
+  ['Read it as springs', '7', 'pᵢⱼ > qᵢⱼ: yᵢ moves towards yⱼ;  pᵢⱼ < qᵢⱼ: away', '(P - Q) > 0', 'Forces on point i on the final map: green lines attract, red lines repel, thicker is stronger. Its own group pulls, the others push.'],
+  ['Run the schedule', '8', 'steps 1 to 100: P × 4;  then P;  y ← y − η ∂C/∂y', 'E = 4.0 if t < 100 else 1.0', 'The final map with each point joined to its most likely neighbour in the original space. Lines staying inside a colour are neighbourhoods the map kept.'],
+];
+const D = ML.derCard({ der: DER, words: 'lab', draw: k => {
+  const R = fit({ impl: 'numpy' }), bx = [52, 392, 14, 250], i = Math.min(D2.i, N - 1);
+  if (k === 0) return rowBars(R, i, [52, 392, 20, 236]);
+  if (k === 1) return entropyCurve(R, i, [52, 392, 20, 236]);
+  if (k === 2) return heat(R.P, [102, 342, 14, 254]);
+  if (k === 3) return mapPlot(R, R.Y0, bx, { nn: false, plain: true, hl: i });
+  if (k === 4) return klPlot(R, [62, 392, 20, 236]);
+  if (k === 5) return mapPlot(R, R.snaps[2] || R.Y, bx, { nn: false });
+  if (k === 6) return mapPlot(R, R.Y, bx, { nn: false, forces: i || 1, hl: i || 1 });
+  return mapPlot(R, R.Y, bx);
+}, rows: k => { const R = fit({ impl: 'numpy' }), i = Math.min(D2.i, N - 1); return [[['max p(j|i)', Math.max(...R.cond[i]), 3, 'mse']], [['σᵢ', R.sig[i], 3, 'mse']], [['largest pᵢⱼ', Math.max(...R.P.flat()), 4, 'mse']], [['q at start', 1 / 870, 5, 'mse']], [['KL', R.kl, 4, 'mse']], [['steps', R.st.steps, 0, 'mse']], [['point', i || 1, 0, 'mse']], [['kept', R.nn.filter((j, q) => GRP(j) === GRP(q)).length, 0, 'mse']]][k]; } });
+
+function renderThumbs(R) {
+  const bx = [8, 160, 6, 94], m = { mini: true }, Rn = fit({ impl: 'numpy' });
+  ML.thumbs([ML.noText(rowBars(Rn, 0, bx, m)), ML.noText(entropyCurve(Rn, 0, bx, m)), heat(Rn.P, bx), mapPlot(Rn, Rn.Y, bx, { ...m, nn: false }), mapPlot(Rn, Rn.Y, bx, m), mapPlot(Rn, Rn.Y, bx, { ...m, nn: false, forces: 1 }), mapPlot(Rn, Rn.Y, bx, { ...m, nn: false, forces: 15 }), klPlot(R, bx, m), kernels(bx, 0.1, m).h]);
+}
+function renderWex() {
+  const l = 20, r = 340, X0 = v => l + 20 + v / 3 * (r - l - 40);
+  let h = `<text class="tk" x="${l}" y="30" style="fill:${Co.W}">original line: 0, 1, 3</text><line x1="${l}" x2="${r}" y1="60" y2="60" stroke="#26292e"/>`;
+  [0, 1, 3].forEach(v => { h += `<circle cx="${f1(X0(v))}" cy="60" r="6" fill="${Co.B}"/><text class="tk" x="${f1(X0(v))}" y="82" text-anchor="middle">${v}</text>`; });
+  h += `<text class="tk" x="${l}" y="130" style="fill:${Co.W}">a map: 0, 1, 2</text><line x1="${l}" x2="${r}" y1="160" y2="160" stroke="#26292e"/>`;
+  [0, 1, 2].forEach((v, k) => { h += `<circle cx="${f1(X0(v))}" cy="160" r="6" fill="${Co.A}"/><text class="tk" x="${f1(X0(v))}" y="182" text-anchor="middle">${['0', '1', '3'][k]}</text>`; });
+  h += `<path d="M${f1(X0(0) + 10)} 148 L${f1(X0(1) - 10)} 148" stroke="${Co.G}" stroke-width="2.5" marker-end=""/><text class="tk" x="${f1(X0(0.5))}" y="142" text-anchor="middle" style="fill:${Co.G}">pull</text><path d="M${f1(X0(2) + 10)} 172 L${f1(X0(2.6))} 172" stroke="${Co.R}" stroke-width="2.5"/><text class="tk" x="${f1(X0(2.4))}" y="196" text-anchor="middle" style="fill:${Co.R}">push</text>`;
+  [['pair', 'p', 'q'], ['0–1', '0.3254', '0.208'], ['1–3', '0.1734', '0.208'], ['0–3', '0.0012', '0.083']].forEach((row, k) => row.forEach((c, j) => { h += `<text class="tk" x="${l + j * 90}" y="${222 + k * 16}" style="fill:${k ? '#b0b4ba' : Co.W}">${c}</text>`; }));
+  document.getElementById('wexfig').innerHTML = h;
+}
+function renderTheory(R) {
+  const set = (id, v) => { document.getElementById(id).textContent = v; }, Pf = R.P.flat(), ij = Pf.indexOf(Math.max(...Pf));
+  set('th-pmax', d4(Pf[ij])); set('th-qmax', d4(R.Q[Math.floor(ij / N)][ij % N])); set('th-s0', d3(Math.min(...R.sig))); set('th-s1', d3(Math.max(...R.sig)));
+  set('th-sk', d4(fit({ impl: 'sklearn' }).kl)); set('th-pairs', N * (N - 1) / 2);
+}
+
+// ---------- kit ----------
+const sliders = [], b1 = document.getElementById('sliders'), b2 = document.getElementById('sliders2'), b3 = document.getElementById('sliders3');
+const K = GA.labKit({
+  S, id: '13.3', get file() { return S.impl === 'sklearn' ? 'with_sklearn.py' : 'tsne.py'; }, nsteps: 8, compute, draw, sentence, steps: STEPS, stepMs: 1500,
+  summary: R => [[`KL ${d4(R.kl)}`, 'big']], codeLines: () => code().map(l => l[0]), codeHL: new Proxy({}, { get: (_, k) => tagged(k) }), focusHL: () => tagged(5),
+  output, get shown() { return S.impl === 'sklearn' ? [0, 0, 0, 0, 0, 0, 1, 99] : [0, 0, 1, 1, 1, 1, 2, 99]; },
+  reset: () => { Object.assign(S, START); D.st.k = 0; D2.i = 0; S3.sim = 0.1; },
+  atStart: () => KEYS.every(k => S[k] === START[k]) && D2.i === 0 && S3.sim === 0.1,
+  ghost: () => { const R = compute(); return { kl: R.kl }; },
+  snap: () => Object.fromEntries(KEYS.map(k => [k, S[k]])), restore: s => Object.assign(S, s),
+  score: () => { const R = compute(); return [R.kl, 2, 'KL', 'Σ p log(p/q) over all pairs: near 0 only if every neighbourhood is kept.']; },
+  tol: [0.03, 0.1, 0.25], focusKey: f => f,
+  compare(out) { const m = out.match(/KL (\S+)/), v = m ? m[1] : '?', bad = []; for (const [k, id] of Object.entries({ formula: 'mathz', table: 'tblz', 'read-out': 'ro1' })) { const t = document.getElementById(id).textContent.replace('−', '-'); if (t !== '?' && t !== v) bad.push(`${k} shows ${t}, Python says ${v}`); } return bad; },
+});
+sliders.push(GA.slider({ box: b1, id: 's-lr', label: 'step size (rate)', min: 0.1, max: 2, step: 0.1, get: () => S.rate, set: v => { S.rate = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-pp', label: 'perplexity', min: 2, max: 15, step: 0.1, get: () => S.perp, set: v => { S.perp = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-st', label: 'steps', min: 300, max: 1000, step: 50, get: () => S.steps, set: v => { S.steps = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-s0', label: 'starting map', min: 0, max: 9, step: 1, get: () => S.start, set: v => { S.start = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b2, id: 's-i2', label: 'point i', min: 0, max: 29, step: 1, get: () => D2.i, set: v => { D2.i = v; K.render(); } }));
+sliders.push(GA.slider({ box: b3, id: 's-sm', label: 'similarity', min: 0.02, max: 0.9, step: 0.01, get: () => S3.sim, set: v => { S3.sim = v; K.render(); } }));
+const syncPick = ML.implPick(S, K);
+K.nudge(() => {
+  const R = compute(), R2 = fit({ perp: Math.min(15, +(S.perp + 1).toFixed(1)) });
+  return `<div class="nrow"><span>KL at perplexity ${R.st.perp.toFixed(1)}</span><b>${d4(R.kl)}</b></div><div class="nrow"><span>at ${R2.st.perp.toFixed(1)}</span><b>${d4(R2.kl)}</b></div><div class="nrow hl"><span>change</span><b>${show(R2.kl - R.kl, 4)}</b></div>
+    <p>A discrete <b>derivative</b> of the final KL with respect to the perplexity. A larger perplexity spreads each point's probability over more neighbours, which a 2-D map can match more easily or less easily depending on the data; KL values at different perplexities measure different targets, so compare maps, not just numbers.</p>`;
+});
+K.breakIt('brkLow', () => { S.perp = 2.0; }, (A, B) => `<b>Perplexity 2.</b> Each point attends to about two neighbours: KL ${d4(B.kl)}, and ${B.nn.filter((j, i) => GRP(j) === GRP(i)).length} of 30 nearest neighbours stay in their group. Low perplexity breaks groups into small islands.`);
+K.breakIt('brkHigh', () => { S.perp = 15.0; }, (A, B) => `<b>Perplexity 15.</b> Each point attends to half the data, including the other groups: KL ${d4(B.kl)}, and the groups ${groupsApart(B) ? 'still sit apart, but closer together' : 'start to merge'}.`);
+K.breakIt('brkFew', () => { S.steps = 300; }, (A, B) => `<b>Few steps.</b> After 300 steps the KL is ${d4(B.kl)} against ${d4(A.kl)} after ${A.st.steps}. ${S.impl === 'sklearn' ? 'scikit-learn spends the first 250 steps exaggerated, so only 50 refine the map.' : 'The map is still settling.'}`);
+ML.codex(CX); renderWex();
+K.start();
+</script>
+</body>
+</html>
