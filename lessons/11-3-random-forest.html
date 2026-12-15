@@ -1,0 +1,462 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>11.3 Random forest · Gradient Atlas</title>
+<meta name="description" content="Random forests: bootstrap samples, bagging, the variance of an average of correlated trees, random feature subsets, out-of-bag error and why more trees do not overfit, in NumPy and scikit-learn.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+<script src="../assets/boot.js"></script>
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <a class="brand" href="../index.html">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 5 Q13 34 24 5" fill="none" stroke="#ffc53d" stroke-width="2.2" stroke-linecap="round"/><circle cx="13" cy="15.6" r="3.4" fill="#edeef0"/></svg>
+    Gradient <em>Atlas</em>
+  </a>
+  <a class="crumb" href="../index.html#map">All lessons ›</a>
+</header>
+
+<section class="hero">
+  <div class="kicker">Part 11 · Trees and ensembles</div>
+  <h1>Random <em>forest</em></h1>
+  <p class="lede">A fully grown tree (11.2) fits its training data perfectly and changes shape if a single point moves: low bias, high variance. Average many of them and the variance drops while the bias stays low. A random forest grows each tree on a different resample of the data and lets each node look at only some of the features, so the trees disagree in useful ways. This lesson derives why averaging works, how much it helps, and why adding trees never makes it overfit.</p>
+  <div class="meta">
+    <div><b>Time</b><span>40 min</span></div>
+    <div><b>Level</b><span>After 11.2</span></div>
+    <div class="wide"><b>You will be able to</b><span>draw a bootstrap sample by hand, derive the 1/e share of left-out points, write the variance of an average of correlated trees, explain random feature subsets and out-of-bag error, and fit a forest in NumPy and scikit-learn</span></div>
+  </div>
+</section>
+
+<h2>1 · The <em>formulas</em></h2>
+<p class="muted">Every formula of the random forest, numbered. B is the number of trees, n the number of points, σ² the variance of one tree's prediction and ρ the correlation between two trees' predictions. The last line of each card is its value for the lab's current settings, live.</p>
+<div class="fsheet" id="fsheet">
+  <div class="fcard"><div class="fn">1</div><div><h3>A bootstrap sample</h3><p class="feq">draw n points from the n, with replacement</p><p class="fw">Some points appear twice or more, some not at all. Each tree gets its own sample, so each sees a slightly different dataset.</p><div class="fcode"><span>NumPy</span><code>boot = rng.integers(0, n, size=n)</code><span>scikit-learn</span><code>RandomForestClassifier(bootstrap=True)</code></div><p class="fv" id="fv1"></p></div></div>
+  <div class="fcard"><div class="fn">2</div><div><h3>Who gets left out</h3><p class="feq">P(point not drawn) = (1 − 1/n)ⁿ → 1/e ≈ 0.368</p><p class="fw">Each of the n draws misses a given point with chance 1 − 1/n. So about a third of the points are out of each tree's bag.</p><div class="fcode"><span>NumPy</span><code>(1 - 1 / n) ** n</code><span>scikit-learn</span><code>oob_score=True uses them</code></div><p class="fv" id="fv2"></p></div></div>
+  <div class="fcard"><div class="fn">3</div><div><h3>The forest's prediction</h3><p class="feq">p̂(c | x) = (1/B) Σ_b p̂_b(c | x), &nbsp;ŷ = argmaxᶜ p̂(c | x)</p><p class="fw">Average the trees' leaf probabilities (11.2, formula 3) and take the largest. With pure leaves this is the share of trees voting for each class.</p><div class="fcode"><span>NumPy</span><code>np.mean([predict(t, x) for t in trees])</code><span>scikit-learn</span><code>model.predict_proba([x])</code></div><p class="fv" id="fv3"></p></div></div>
+  <div class="fcard"><div class="fn">4</div><div><h3>The variance of an average</h3><p class="feq">Var(average of B trees) = ρσ² + (1 − ρ)σ²/B</p><p class="fw">If the trees were independent (ρ = 0) the variance would shrink like 1/B. They are correlated, so it stops at ρσ²: more trees help, but only down to that floor.</p><div class="fcode"><span>NumPy</span><code>rho * s2 + (1 - rho) * s2 / B</code><span>scikit-learn</span><code>n_estimators=B</code></div><p class="fv" id="fv4"></p></div></div>
+  <div class="fcard"><div class="fn">5</div><div><h3>Random features at each split</h3><p class="feq">each node chooses among m of the d features, typically m = ⌊√d⌋</p><p class="fw">A strong feature would otherwise top every tree and make them alike. Hiding it from some nodes lowers ρ, which lowers the floor of formula 4.</p><div class="fcode"><span>NumPy</span><code>feats = [rand_int(2)]  # one of the two features</code><span>scikit-learn</span><code>max_features="sqrt"</code></div><p class="fv" id="fv5"></p></div></div>
+  <div class="fcard"><div class="fn">6</div><div><h3>Out-of-bag error</h3><p class="feq">for each point, vote only with the trees that did not see it</p><p class="fw">About B/e trees left each point out, so they give an honest prediction for it. Averaged over points, a free validation score with no held-out set.</p><div class="fcode"><span>NumPy</span><code>trees whose bootstrap does not contain i</code><span>scikit-learn</span><code>RandomForestClassifier(oob_score=True).oob_score_</code></div><p class="fv" id="fv6"></p></div></div>
+  <div class="fcard"><div class="fn">7</div><div><h3>Bias stays, variance falls</h3><p class="feq">E[average] = E[one tree], &nbsp;so bias(forest) = bias(tree)</p><p class="fw">Averaging does not change what the trees aim at, only how much they scatter. That is why forests use deep, low-bias trees.</p><div class="fcode"><span>NumPy</span><code>max_depth=None</code><span>scikit-learn</span><code>RandomForestClassifier(max_depth=None)</code></div><p class="fv" id="fv7"></p></div></div>
+  <div class="fcard"><div class="fn">8</div><div><h3>More trees do not overfit</h3><p class="feq">as B → ∞, p̂(c | x) → E_b[p̂_b(c | x)]</p><p class="fw">The average settles to a limit; it does not keep fitting the training data harder. Extra trees only cost time.</p><div class="fcode"><span>NumPy</span><code>running mean of the trees' votes</code><span>scikit-learn</span><code>n_estimators=500 is safe</code></div><p class="fv" id="fv8"></p></div></div>
+  <div class="fcard"><div class="fn">9</div><div><h3>Feature importance</h3><p class="feq">importance(j) = (1/B) Σ_b Σ_{splits on j} (n_t/n) Δ_t</p><p class="fw">Each split's gain (11.1, formula 5), weighted by the share of points it splits, summed per feature and averaged over trees.</p><div class="fcode"><span>NumPy</span><code>sum of weighted gains per feature</code><span>scikit-learn</span><code>model.feature_importances_</code></div><p class="fv" id="fv9"></p></div></div>
+</div>
+
+<h2>2 · Where it is <em>used</em></h2>
+<div class="uses">
+  <div class="card"><h3>Used for</h3><ul class="tight">
+    <li><b>Tabular data, out of the box</b>: churn, fraud, credit risk, medical tables. Strong accuracy with almost no tuning.</li>
+    <li><b>A robust baseline</b> before boosting: hard to make badly overfit, handles mixed features without scaling.</li>
+    <li><b>Feature screening</b> with importances, and free validation with out-of-bag error.</li>
+    <li><b>Parallel training</b>: trees are independent, so they train on all cores at once.</li>
+  </ul></div>
+  <div class="card"><h3>Not for</h3><ul class="tight">
+    <li><b>The last bit of accuracy</b> on tabular data, where tuned gradient boosting (11.4, 11.5) usually wins.</li>
+    <li><b>Extrapolation</b>: like single trees, predictions stay within the range seen in training.</li>
+    <li><b>Small, fast models</b>: hundreds of deep trees are large in memory and slower to predict.</li>
+    <li><b>Explaining one prediction</b> with a single rule: there are hundreds of trees behind it.</li>
+  </ul></div>
+</div>
+
+<h2>3 · The theory, <em>visually</em></h2>
+<p>Formula 4, drawn. The curve is the variance of a forest's prediction against the number of trees B, for one tree's variance σ² = 1 and a correlation ρ between trees. It falls like 1/B at first, then flattens at ρ: the trees' shared mistakes never average out. Lower ρ, which is what random feature subsets do, lowers the whole curve. The dashed line is ρ = 0, independent trees.</p>
+<div class="card slope">
+  <p class="sentence" id="vrSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="vr" viewBox="0 0 400 300" role="img" aria-label="Variance of an average of correlated trees against the number of trees"></svg>
+  <div class="sliders two" id="sliders3"></div>
+  <div class="vplay-row"><button class="primary" id="vrBag">Bagging-like ρ</button><button class="ghost" id="vrForest">Forest-like ρ</button></div>
+</div>
+<div class="th-bar" style="margin-top:18px"><button class="ghost xall" data-scope="th113">Expand all</button></div>
+<div class="theory" id="th113">
+<details class="th"><summary><b>Where formula 4 comes from</b><span>Variance of a sum</span></summary>
+<div class="thb">
+<p>Var((1/B)Σ f_b) = (1/B²)[Σ Var(f_b) + Σ_{b≠c} Cov(f_b, f_c)] = (1/B²)[Bσ² + B(B − 1)ρσ²] = σ²/B + (1 − 1/B)ρσ² = ρσ² + (1 − ρ)σ²/B. As B grows, the first part stays and the second vanishes.</p>
+</div></details>
+<details class="th"><summary><b>Bagging against a random forest</b><span>The feature trick</span></summary>
+<div class="thb">
+<p>Bagging (bootstrap aggregating) uses bootstrap samples only. If one feature is much stronger than the rest, every bagged tree splits on it first, and the trees are highly correlated. A random forest also restricts each split to a random subset of features, which costs each tree a little accuracy but makes them much less alike. For the lab's flowers the test accuracy is <span class="mono" id="th-bag"></span>.</p>
+</div></details>
+<details class="th"><summary><b>Out of the bag</b><span>Validation for free</span></summary>
+<div class="thb">
+<p>Each training point was left out by roughly a third of the trees. Asking only those trees about it gives a prediction from trees that never saw it, just like a held-out set. scikit-learn's oob_score_ does this for every point. In the lab, the share of the fifteen flowers missing from the first tree's bag is <span class="mono" id="th-oob"></span>.</p>
+</div></details>
+<details class="th"><summary><b>Why random_state changes the answer</b><span>And how much</span></summary>
+<div class="thb">
+<p>The bootstrap samples and the feature choices come from a random generator, so a forest with another seed is another forest. With few trees the difference can be large; with many it shrinks like formula 4. Fix random_state for repeatable results, and report the spread over seeds when it matters.</p>
+</div></details>
+</div>
+
+<h2>4 · Derivation, step by <em>step</em></h2>
+<p>Eight steps from one bootstrap sample (formula 1) to the share left out (2), the averaged prediction (3), the variance of the average (4), random features (5), out-of-bag error (6), unchanged bias (7) and the limit as trees are added (8). Each step has its own picture from the lab's forest.</p>
+<div class="card slope dcard">
+  <p class="sentence" id="cSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="der" viewBox="0 0 400 300" role="img" aria-label="A picture of the current derivation step"></svg>
+  <div class="dpills" id="dpills" role="group" aria-label="Go to a step"></div>
+  <div class="dstep" id="dstep" aria-live="polite"></div>
+  <div class="sliders two" id="sliders2"></div>
+  <div class="vplay-row"><button class="primary vplay" id="cPlay">▶ Play: derive it</button><button class="vstep" data-for="cPlay" data-dir="-1" aria-label="Step back">‹</button><button class="vstep" data-for="cPlay" data-dir="1" aria-label="Step forward">›</button><button class="ghost reset2" aria-label="Reset to the starting values">↺ Reset</button></div>
+</div>
+
+<h2>5 · A worked example, by <em>hand</em></h2>
+<p>Five points, A to E, and three trees. Each tree's prediction for a new point is 1 (kind B) or 0.</p>
+<div class="wex">
+<ol class="wsteps">
+  <li><b>A bootstrap (formula 1).</b> Roll a five-sided die five times: 2, 4, 4, 1, 5 gives the sample B, D, D, A, E. C was never drawn; D twice.</li>
+  <li><b>The left-out share (formula 2).</b> Each draw misses C with chance 4/5, so all five miss it with (4/5)⁵ = <b>0.328</b>. For large n this tends to 1/e = 0.368.</li>
+  <li><b>Three trees vote (formula 3).</b> Tree 1 says 1, tree 2 says 0, tree 3 says 1. p̂(B) = (1 + 0 + 1)/3 = <b>0.667</b>, so the forest says B.</li>
+  <li><b>The variance (formula 4).</b> If each tree's prediction has variance σ² = 0.25 and two trees correlate with ρ = 0.4, three trees give 0.4 × 0.25 + 0.6 × 0.25/3 = 0.1 + 0.05 = <b>0.15</b>, against 0.25 for one tree.</li>
+  <li><b>Many trees.</b> With B = 100, 0.1 + 0.6 × 0.25/100 = 0.1015: almost exactly the floor ρσ² = 0.1. Past a few dozen trees, more barely help.</li>
+  <li><b>Lower the correlation.</b> If random features bring ρ down to 0.2, the floor drops to <b>0.05</b>, half. That is worth more than any number of extra trees.</li>
+</ol>
+<div class="card wex-fig"><svg class="plot" id="wexfig" viewBox="0 0 360 300" role="img" aria-label="The bootstrap sample of the example, and the variance against the number of trees for rho 0.4 and 0.2"></svg></div>
+</div>
+<p class="muted">The same in code: <code>0.4 * 0.25 + 0.6 * 0.25 / 3</code> gives <code>0.15</code>, and <code>(1 - 1 / 5) ** 5</code> gives <code>0.32768</code>.</p>
+
+<h2>6 · The <em>lab</em></h2>
+<p class="muted">The fifteen flowers of 11.2 and its sixteen test flowers (rings). Left: the forest's p(B) over the plane, the query point as a cross. Right: the first six trees, each grown on its own bootstrap sample, so each carves the plane differently. Change the number of trees, the seed and the query, and switch between a random forest (one random feature per split) and bagging (both features). The toggle on the code switches between a forest written in NumPy and scikit-learn's RandomForestClassifier.</p>
+<div id="labmount"></div>
+
+<h2>7 · The code, <em>line by line</em></h2>
+<p class="muted">Both versions of the lab's code, each line with what it does and the formula it computes.</p>
+<div class="codex">
+  <div class="card"><h3>NumPy, by hand</h3><table class="cx" id="cxNumpy"></table></div>
+  <div class="card"><h3>scikit-learn</h3><table class="cx" id="cxSklearn"></table></div>
+</div>
+
+<h2>8 · Interview <em>questions</em></h2>
+<details><summary>Why does a random forest work better than a single tree?</summary><div class="ans">A deep decision tree has low bias but high variance: small changes in the training data change its structure. A random forest averages many deep trees, each trained on a bootstrap sample and restricted at every split to a random subset of features. Averaging keeps the bias of a single tree but reduces variance: for B trees with variance σ² and pairwise correlation ρ, the variance of the average is ρσ² + (1 − ρ)σ²/B. Bootstrapping and feature subsampling both lower ρ, so the averaged model is much more stable and usually far more accurate than any single tree.</div></details>
+<details><summary>What is out-of-bag error?</summary><div class="ans">Each bootstrap sample leaves out about (1 − 1/n)ⁿ ≈ 36.8% of the training points. For every point, the trees that did not see it form a smaller forest whose prediction on that point is effectively a held-out prediction. Averaging the error of these out-of-bag predictions over all points estimates the generalisation error without a separate validation set, similar to cross-validation, at no extra training cost. In scikit-learn, set oob_score=True and read oob_score_.</div></details>
+<details><summary>Can adding more trees make a random forest overfit? What are the main hyperparameters?</summary><div class="ans">No: as the number of trees grows, the forest's prediction converges to the expectation over the randomness, so the test error levels off rather than rising; extra trees only cost computation. A forest can still overfit through its trees, if they are too deep relative to the noise, though averaging limits the damage. The main hyperparameters are max_features (lower means more decorrelated trees), tree size controls such as min_samples_leaf and max_depth, the number of trees (enough for the error to stabilise), and whether to bootstrap; class_weight helps with imbalance.</div></details>
+
+<h2>9 · <em>Recap</em></h2>
+<ul class="tight">
+  <li>Each tree grows on a bootstrap sample (1), which leaves out about 1/e of the points (2); the forest averages the trees' probabilities (3).</li>
+  <li>The average's variance is ρσ² + (1 − ρ)σ²/B (4): random features lower ρ (5). Left-out points give out-of-bag error (6). Bias is unchanged (7) and more trees only converge (8).</li>
+  <li>Importances sum each feature's gains (9). Next: gradient boosting, which adds trees one after another, each fixing the last one's errors.</li>
+</ul>
+
+<nav class="lnav" id="lnav" aria-label="Lesson navigation"></nav>
+</div>
+
+<script src="../roadmap.js"></script>
+<script src="../assets/lab.js"></script>
+<script src="../assets/ml.js"></script>
+<script>
+const { tok: T, show } = GA, { f1, sh, pf, C: Co, frame, box, sklForest, npsum } = ML;
+const d2 = sh(2), d3 = sh(3), d4 = sh(4);
+const P = [[1.23, 2.41, 0], [2.08, 1.37, 0], [2.91, 3.12, 0], [1.67, 4.05, 0], [3.54, 2.26, 0], [4.12, 4.38, 0], [5.33, 2.87, 0],
+  [6.18, 5.42, 1], [7.36, 6.71, 1], [5.47, 6.93, 1], [8.12, 4.86, 1], [6.85, 8.04, 1], [4.71, 5.62, 1], [3.48, 6.35, 1], [3.1, 2.94, 1]];
+const TEST = [[1.8, 3.1, 0], [2.6, 2.2, 0], [3.3, 4.0, 0], [4.4, 2.9, 0], [1.1, 1.6, 0], [5.0, 3.6, 0], [2.2, 5.1, 0], [3.2, 2.7, 0], [2.9, 3.3, 0], [6.5, 6.0, 1], [7.8, 5.6, 1], [5.2, 7.4, 1], [4.0, 6.7, 1], [7.0, 7.7, 1], [8.6, 6.3, 1], [6.0, 4.4, 1]];
+const X = P.map(p => [p[0], p[1]]), Y = P.map(p => p[2]), N = P.length;
+const START = { qx: 4.5, qy: 4.0, nt: 10, seed: 0, mf: '1', impl: 'numpy' };
+const S = { ...START };
+const KEYS = Object.keys(START);
+const KC = [Co.B, Co.A], KIND = ['A', 'B'];
+// the NumPy forest, exactly: a Park-Miller generator, bootstrap, one random feature per node (or both), full depth
+function npForest(nt, seed, mf) {
+  let st = 1 + seed;
+  const randInt = k => { st = st * 16807 % 2147483647; return st % k; };
+  const gini = idx => { const m = idx.length, k1 = idx.filter(i => Y[i] === 1).length, p0 = (m - k1) / m, p1 = k1 / m; return 1 - (p0 ** 2 + p1 ** 2); };
+  const leafP = idx => idx.filter(i => Y[i] === 1).length / idx.length;
+  function grow(idx) {
+    if (gini(idx) === 0) return { leaf: true, p: leafP(idx) };
+    const feats = mf === 1 ? [randInt(2)] : [0, 1];
+    let best = [gini(idx), null, null];
+    for (const j of feats) { const v = [...new Set(idx.map(i => X[i][j]))].sort((a, b) => a - b); for (let q = 0; q < v.length - 1; q++) { const s = (v[q] + v[q + 1]) / 2, L = idx.filter(i => X[i][j] <= s), R = idx.filter(i => X[i][j] > s), sc = (L.length * gini(L) + R.length * gini(R)) / idx.length; if (sc < best[0]) best = [sc, j, s]; } }
+    if (best[1] === null) return { leaf: true, p: leafP(idx) };
+    const [, j, s] = best;
+    return { leaf: false, f: j, th: s, L: grow(idx.filter(i => X[i][j] <= s)), Rt: grow(idx.filter(i => X[i][j] > s)) };
+  }
+  const trees = [];
+  for (let t = 0; t < nt; t++) { const boot = []; for (let i = 0; i < N; i++) boot.push(randInt(N)); trees.push({ root: grow(boot), boot }); }
+  const leafOf = (t, x) => { while (!t.leaf) t = x[t.f] <= t.th ? t.L : t.Rt; return t.p; };
+  return { trees: trees.map(t => ({ p: x => leafOf(t.root, x), boot: t.boot })), proba: x => npsum(trees.map(t => leafOf(t.root, x))) / nt };
+}
+function skForest(nt, seed, mf) {
+  const F = sklForest(X, Y, { nTrees: nt, maxFeatures: mf, seed });
+  return { trees: F.trees.map(t => ({ p: x => t.tree.proba(x)[1], boot: t.w.flatMap((c, i) => Array(c).fill(i)) })), proba: x => F.proba(x)[1] };
+}
+function fit(o = {}) {
+  const st = { ...S, ...o }, mf = +st.mf, F = st.impl === 'sklearn' ? skForest(st.nt, st.seed, mf) : npForest(st.nt, st.seed, mf), q = [st.qx, st.qy];
+  const pq = F.proba(q), acc = TEST.filter(p => (F.proba(p) > 0.5 ? 1 : 0) === p[2]).length / TEST.length;
+  const t0 = F.trees[0], acc0 = TEST.filter(p => (t0.p(p) > 0.5 ? 1 : 0) === p[2]).length / TEST.length;
+  return { st, F, q, pq, acc, acc0, votes: F.trees.map(t => t.p(q)) };
+}
+const compute = () => fit();
+const LAST = 7, kNow = () => (K.live() ? S.step : LAST);
+
+// ---------- pictures ----------
+function plane(R, bx, fn, o = {}) {
+  const F = frame(bx, [0, 10, 0, 10]), { X: PX, Y: PY } = F, [h0, h1] = box(bx);
+  let h = h0;
+  if (fn) { const nx = o.mini ? 16 : 34, ny = o.mini ? 12 : 28, [a0, a1, c0, c1] = F.range, cw = (bx[1] - bx[0]) / nx, chh = (bx[3] - bx[2]) / ny; for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) { const a = a0 + (i + 0.5) / nx * (a1 - a0), c = c0 + (j + 0.5) / ny * (c1 - c0), p = fn([a, c]); h += `<rect x="${f1(PX(a) - cw / 2)}" y="${f1(PY(c) - chh / 2)}" width="${f1(cw + 0.5)}" height="${f1(chh + 0.5)}" fill="${p > 0.5 ? Co.A : Co.B}" opacity="${(0.04 + 0.26 * Math.abs(p - 0.5) * 2).toFixed(3)}"/>`; } }
+  if (o.test) TEST.forEach(([a, b, y]) => { const ok = (fn(a !== undefined ? [a, b] : [a, b]) > 0.5 ? 1 : 0) === y; h += `<circle cx="${f1(PX(a))}" cy="${f1(PY(b))}" r="${o.mini ? 2.5 : 5.5}" fill="none" stroke="${ok ? KC[y] : Co.R}" stroke-width="${ok ? 1.8 : 2.6}"/>`; });
+  const cnt = o.boot ? P.map((_, i) => o.boot.filter(b => b === i).length) : null;
+  P.forEach(([a, b, y], i) => { const rr = o.mini ? 2.6 : 5.5, c = cnt ? cnt[i] : 1, op = cnt && c === 0 ? 0.2 : 1, st = `stroke="${o.focus === i ? Co.W : '#0d1520'}" stroke-width="${o.focus === i ? 2.5 : 1.2}" opacity="${op}"`; h += y ? `<rect x="${f1(PX(a) - rr)}" y="${f1(PY(b) - rr)}" width="${2 * rr}" height="${2 * rr}" rx="2" fill="${Co.A}" ${st}/>` : `<circle cx="${f1(PX(a))}" cy="${f1(PY(b))}" r="${rr}" fill="${Co.B}" ${st}/>`; if (cnt && c > 1 && !o.mini) h += `<text class="tk" x="${f1(PX(a) + 8)}" y="${f1(PY(b) - 6)}" style="fill:${Co.W};font-size:10px">×${c}</text>`; });
+  if (o.query) h += `<path d="M${f1(PX(R.q[0]) - 8)} ${f1(PY(R.q[1]) - 8)}l16 16M${f1(PX(R.q[0]) + 8)} ${f1(PY(R.q[1]) - 8)}l-16 16" stroke="${Co.W}" stroke-width="${o.mini ? 2 : 3}"/>`;
+  h += h1;
+  if (!o.mini) for (const v of [0, 2, 4, 6, 8, 10]) h += `<text class="tk" x="${f1(PX(v))}" y="${bx[3] + 13}" text-anchor="middle">${v}</text><text class="tk" x="${bx[0] - 4}" y="${f1(PY(v) + 4)}" text-anchor="end">${v}</text>`;
+  return h;
+}
+document.getElementById('labmount').outerHTML = ML.labHTML({
+  vizLabel: 'The forest\'s probability of kind B over the plane, and the first six trees', mathLabel: 'The forest vote with the current numbers',
+  readouts: [['p(B) at the query', 'ro1'], ['forest test accuracy', 'ro2'], ['one tree, test', 'ro3']],
+  extraLeft: '<div class="featrow"><span class="muted">features per split</span><span class="impl inl" id="mpick" role="group" aria-label="Features per split"></span></div>',
+  tools: ['<b>Predict, then reveal:</b> press "Hide the forest and guess", estimate p(B) at the cross, then press Reveal.', '<b>Tap to follow:</b> tap a tree in the math or a row of the table to see its vote.', '<b>Nudge:</b> add one tree and see how much p(B) moves: less and less as the forest grows.', '<b>Break it:</b> "One tree", "Bagging" and "New seed" go back to a single tree, use both features at every split, or draw a different forest.', '<b>Ghost trail:</b> "was …" shows the single tree\'s old accuracy after you slide.'],
+  pred: { hint: 'Look at the colours around the cross, then hide the forest and estimate p(B).', btn: 'Hide the forest and guess', label: 'p(B)' },
+  nudge: { hint: 'Add one more tree and measure the change in p(B) at the query.', btn: 'Add one tree' },
+  breakHint: 'Push the forest to an extreme.', breaks: [['brkOne', 'One tree'], ['brkBag', 'Bagging'], ['brkSeed', 'New seed']],
+  file: 'forest.py', tblTitle: 'Every tree, at the query', tblNote: 'Each tree\'s p(B) at the query point (its leaf\'s share of B) and how many distinct flowers its bootstrap sample holds. The forest averages the first column (formula 3). The last row is the forest\'s p(B).',
+});
+const viz = document.getElementById('viz');
+function draw(R) {
+  const H = S.predicting, s = kNow(), sk = S.impl === 'sklearn', g = S.ghost && !H && !K.live() && S.ghost.acc0 !== R.acc0 ? S.ghost : null;
+  const upto = s < 3 ? 1 : s < 5 ? Math.min(3, R.st.nt) : R.st.nt, part = { trees: R.F.trees.slice(0, upto), proba: x => npsum(R.F.trees.slice(0, upto).map(t => t.p(x))) / upto };
+  let h = `<text class="lab-t" x="64" y="20">${s < 1 ? 'the training flowers' : s < 3 ? 'tree 1 alone' : `p(B), average of ${upto} tree${upto > 1 ? 's' : ''}`}</text>`;
+  h += plane(R, [64, 424, 30, 340], s >= 1 && !H ? part.proba : null, { test: s >= 6 && !H, query: s >= 1, boot: s === 1 || s === 2 ? R.F.trees[0].boot : null });
+  const RX = 474, tx = (y, t, c = '#b0b4ba') => `<text class="tk" x="${RX}" y="${y}" style="fill:${c}">${t}</text>`;
+  h += `<text class="lab-t" x="${RX}" y="20">the first trees, each on its own bootstrap</text>`;
+  if (s >= 3 && !H) R.F.trees.slice(0, 6).forEach((t, i) => { const c = i % 3, r = Math.floor(i / 3), l = RX + c * 112; h += plane(R, [l, l + 104, 32 + r * 92, 112 + r * 92], t.p, { mini: true, query: true }) + `<text class="tk" x="${l + 4}" y="${44 + r * 92}" style="font-size:9px;fill:${Co.W}">${i + 1}: ${d2(t.p(R.q))}</text>`; });
+  if (s >= 1) h += tx(222 + 6, `${R.st.nt} trees · seed ${R.st.seed} · ${R.st.mf === '1' ? '1 random feature per split' : 'both features (bagging)'}`, Co.W);
+  if (s >= 2 && !H) h += tx(250, `tree 1's bag: ${new Set(R.F.trees[0].boot).size} of ${N} distinct flowers`);
+  if (s >= 5 && !H) h += tx(272, `votes: ${R.votes.slice(0, 6).map(v => d2(v)).join(' ')}${R.votes.length > 6 ? ' …' : ''}`);
+  if (s >= 6 && !H) h += tx(294, `p(B) = mean = ${d4(R.pq)}`, Co.A) + tx(316, `test: forest ${d3(R.acc)}, tree 1 alone ${d3(R.acc0)}`, Co.W);
+  if (s >= 7 && !H) h += tx(338, sk ? 'RandomForestClassifier: the same trees' : 'red rings: test flowers it gets wrong', sk ? Co.A : Co.R);
+  if (H) h += tx(294, 'what share of the trees say B?', Co.A);
+  viz.innerHTML = h;
+  document.getElementById('ro1').textContent = K.hide(6) ? '?' : d4(R.pq);
+  document.getElementById('ro2').textContent = K.hide(6) ? '?' : d4(R.acc);
+  document.getElementById('ro3').textContent = K.hide(6) ? '?' : d4(R.acc0);
+  ML.ghostLabel('ro3G', g ? 'was ' + d4(g.acc0) : '');
+  syncPick(); syncM();
+  document.getElementById('codetab').textContent = sk ? 'with_sklearn.py' : 'forest.py';
+  renderMath(R); renderTable(R); renderSheet(R); renderThumbs(R); renderVR(); D.render(); renderTheory(R);
+  for (const sl of sliders) sl.sync();
+}
+function renderMath(R) {
+  const q = (st, v) => (K.hide(st) ? '?' : v), tap = i => `<span class="tm tap" data-f="${i}" role="button" tabindex="0">${i + 1}</span>`;
+  document.getElementById('math').innerHTML = `<div class="cap"><span>The math · step ${kNow() + 1} of 8</span><span>p̂(B) = (1/B) Σ p̂_b(B) (3)</span></div>` +
+    `<div class="row">trees: ${R.F.trees.slice(0, 12).map((_, i) => tap(i)).join(' ')}${R.st.nt > 12 ? ' …' : ''}</div>` +
+    `<div class="row">B = ${R.st.nt} · ${R.st.mf === '1' ? 'max_features = 1' : 'max_features = 2'} · seed ${R.st.seed}</div>` +
+    `<div class="row">forest test ${q(6, d3(R.acc))} · tree 1 test ${q(6, d3(R.acc0))}</div>` +
+    `<div class="row res">p(B) at the query = <span class="tm hl" id="mathz">${q(6, d4(R.pq))}</span></div>`;
+}
+function sentence(R) {
+  const n = v => `<span class="n">${v}</span>`, Fo = S.focus;
+  if (S.predicting) return `Your turn: what is the forest's <mark>p(B)</mark> at the cross?`;
+  if (Fo !== null && R.F.trees[+Fo]) { const i = +Fo; return `Tree ${n(i + 1)} saw ${n(new Set(R.F.trees[i].boot).size)} distinct flowers and says p(B) = ${n(d2(R.votes[i]))} at the cross.`; }
+  if (K.live()) { const m = [`The fifteen flowers.`, `Tree 1's <mark>bootstrap</mark>: faded flowers were not drawn, ×2 ones twice (formula 1).`, `<mark>Tree 1</mark> on its sample: a jagged, overfitted partition.`, `Three trees, three samples: <mark>three different trees</mark>. Their average is smoother.`, `The first six trees side by side: they agree on the big picture and differ in the details.`, `All ${n(R.st.nt)} trees <mark>vote</mark> at the cross.`, `p(B) = ${n(d3(R.pq))}; on the test flowers the forest scores ${n(d3(R.acc))}, tree 1 alone ${n(d3(R.acc0))}.`]; if (S.step <= 6) return m[S.step]; }
+  return `${n(R.st.nt)} trees average to p(B) = ${n(d3(R.pq))} at the cross. The forest gets ${n(d3(R.acc))} of the test flowers right, against ${n(d3(R.acc0))} for its first tree alone.`;
+}
+const STEPS = [
+  ['The data', '15 flowers.', R => [['15 points', '']]],
+  ['Bootstrap', 'Formula 1.', R => [[`${new Set(R.F.trees[0].boot).size} distinct`, '']]],
+  ['One tree', 'Grown on the sample.', R => [[`test ${d3(R.acc0)}`, 'blue']]],
+  ['Three trees', 'Different samples, different trees.', R => [['3 trees', '']]],
+  ['Six trees', 'Side by side.', R => [['6 shown', '']]],
+  ['All trees', () => `${S.nt} trees vote.`, R => [[`${R.st.nt} trees`, '']]],
+  ['Average', 'Formula 3.', R => [[`p(B) ${d4(R.pq)}`, 'big']]],
+  ['Test', 'Forest against one tree.', R => [[`test ${d3(R.acc)}`, 'mse']]],
+];
+
+// ---------- code ----------
+const K_ = w => T('k', w), fs = s => T('s', s);
+function code() {
+  const sk = S.impl === 'sklearn', L = [], add = (tags, ...tk) => L.push([tk, tags]);
+  add([], K_('import'), T('', ' numpy '), K_('as'), T('', ' np'));
+  if (sk) add([], K_('from'), T('', ' sklearn.ensemble '), K_('import'), T('', ' RandomForestClassifier'));
+  add([]);
+  add([0], T('', `X = np.array([${P.map(p => `[${p[0].toFixed(2)}, ${p[1].toFixed(2)}]`).join(', ')}])`));
+  add([0], T('', `y = np.array([${P.map(p => p[2]).join(', ')}])`));
+  add([7], T('', `X_test = np.array([${TEST.map(p => `[${p[0].toFixed(1)}, ${p[1].toFixed(1)}]`).join(', ')}])`));
+  add([7], T('', `y_test = np.array([${TEST.map(p => p[2]).join(', ')}])`));
+  add([6], T('', `q = np.array([${S.qx.toFixed(1)}, ${S.qy.toFixed(1)}])`), T('c', '  # the query point'));
+  add([5], T('', `n_trees, seed, max_features = ${S.nt}, ${S.seed}, ${S.mf}`));
+  add([]);
+  if (sk) {
+    add([1, 2, 3, 4, 5], T('', 'model = RandomForestClassifier(n_estimators=n_trees, max_features=max_features, random_state=seed).fit(X, y)'));
+    add([6], T('', 'p = model.predict_proba([q])[0, 1]'), T('c', '  # formula 3'));
+    add([7], T('', 'one = model.estimators_[0].score(X_test, y_test)'), T('c', '  # the first tree on its own'));
+    add([6, 7], T('', 'print(f'), fs('"p(B) at q {p:.4f}  forest test {model.score(X_test, y_test):.4f}  first tree alone {one:.4f}"'), T('', ')'));
+    return L;
+  }
+  add([1], T('', 'state = 1 + seed'));
+  add([1], K_('def'), T('', ' rand_int(k):'), T('c', '  # a tiny random generator, so the page can follow every draw'));
+  add([1], T('', '    '), K_('global'), T('', ' state'));
+  add([1], T('', '    state = state * 16807 % 2147483647'));
+  add([1], T('', '    '), K_('return'), T('', ' state % k'));
+  add([]);
+  add([2], K_('def'), T('', ' gini(c):'));
+  add([2], T('', '    p = np.bincount(c, minlength='), T('nu', '2'), T('', ') / len(c)'));
+  add([2], T('', '    '), K_('return'), T('', ' 1 - np.sum(p ** 2)'));
+  add([]);
+  add([2], K_('def'), T('', ' grow(idx):'), T('c', '  # a full-depth tree of 11.2'));
+  add([2], T('', '    '), K_('if'), T('', ' gini(y[idx]) == 0:'));
+  add([2], T('', '        '), K_('return'), T('', ' {"leaf": '), K_('True'), T('', ', "p": np.mean(y[idx])}'), T('c', '  # share of B in the leaf'));
+  add([2, 3], T('', '    feats = [rand_int(2)] '), K_('if'), T('', ' max_features == 1 '), K_('else'), T('', ' [0, 1]'), T('c', '  # formula 5'));
+  add([2], T('', '    best = (gini(y[idx]), '), K_('None'), T('', ', '), K_('None'), T('', ')'));
+  add([2], T('', '    '), K_('for'), T('', ' j '), K_('in'), T('', ' feats:'));
+  add([2], T('', '        v = np.unique(X[idx, j])'));
+  add([2], T('', '        '), K_('for'), T('', ' s '), K_('in'), T('', ' (v[:-1] + v[1:]) / 2:'));
+  add([2], T('', '            left, right = idx[X[idx, j] <= s], idx[X[idx, j] > s]'));
+  add([2], T('', '            sc = (len(left) * gini(y[left]) + len(right) * gini(y[right])) / len(idx)'));
+  add([2], T('', '            '), K_('if'), T('', ' sc < best[0]:'));
+  add([2], T('', '                best = (sc, j, s)'));
+  add([2], T('', '    '), K_('if'), T('', ' best[1] '), K_('is'), T('', ' '), K_('None'), T('', ':'));
+  add([2], T('', '        '), K_('return'), T('', ' {"leaf": '), K_('True'), T('', ', "p": np.mean(y[idx])}'));
+  add([2], T('', '    _, j, s = best'));
+  add([2], T('', '    '), K_('return'), T('', ' {"leaf": '), K_('False'), T('', ', "j": j, "s": s, "L": grow(idx[X[idx, j] <= s]), "R": grow(idx[X[idx, j] > s])}'));
+  add([]);
+  add([6], K_('def'), T('', ' predict(t, x):'));
+  add([6], T('', '    '), K_('while'), T('', ' '), K_('not'), T('', ' t["leaf"]:'));
+  add([6], T('', '        t = t["L"] '), K_('if'), T('', ' x[t["j"]] <= t["s"] '), K_('else'), T('', ' t["R"]'));
+  add([6], T('', '    '), K_('return'), T('', ' t["p"]'));
+  add([]);
+  add([1, 2, 5], T('', 'trees = []'));
+  add([1, 2, 5], K_('for'), T('', ' _ '), K_('in'), T('', ' range(n_trees):'));
+  add([1], T('', '    boot = np.array([rand_int(len(y)) '), K_('for'), T('', ' _ '), K_('in'), T('', ' range(len(y))])'), T('c', '  # formula 1'));
+  add([2, 5], T('', '    trees.append(grow(boot))'));
+  add([6], T('', 'p = np.mean([predict(t, q) '), K_('for'), T('', ' t '), K_('in'), T('', ' trees])'), T('c', '  # formula 3'));
+  add([7], T('', 'acc = '), K_('lambda'), T('', ' ts: np.mean([(np.mean([predict(t, x) '), K_('for'), T('', ' t '), K_('in'), T('', ' ts]) > 0.5) == c '), K_('for'), T('', ' x, c '), K_('in'), T('', ' zip(X_test, y_test)])'));
+  add([6, 7], T('', 'print(f'), fs('"p(B) at q {p:.4f}  forest test {acc(trees):.4f}  first tree alone {acc(trees[:1]):.4f}"'), T('', ')'));
+  return L;
+}
+const tagged = st => code().map((l, i) => (l[1].includes(+st) ? i : -1)).filter(i => i >= 0);
+const output = R => [`p(B) at q ${pf(R.pq, 4)}  forest test ${pf(R.acc, 4)}  first tree alone ${pf(R.acc0, 4)}`];
+const CX = {
+  numpy: [
+    ['state * 16807 % 2147483647', 'The Park-Miller generator: each call gives the next pseudo-random number. % k turns it into 0 … k − 1.', ''],
+    ['[rand_int(len(y)) for _ in range(len(y))]', 'n draws with replacement: the bootstrap sample, as positions into X.', '1'],
+    ['{"leaf": True, "p": np.mean(y[idx])}', 'A leaf keeps the share of B among the points that reached it, duplicates counted.', '3'],
+    ['[rand_int(2)] if max_features == 1 else [0, 1]', 'Each node may look at one random feature (a random forest) or at both (bagging).', '5'],
+    ['grow(boot)', 'A full-depth tree on the bootstrap sample.', '7'],
+    ['np.mean([predict(t, q) for t in trees])', 'The forest\'s p(B): the trees\' leaf shares averaged.', '3'],
+    ['(... > 0.5) == c', 'Predict B where p(B) is above one half, and compare with the true kind.', '3'],
+  ],
+  sklearn: [
+    ['RandomForestClassifier(n_estimators=..., max_features=..., random_state=...)', 'B trees, m features per split; random_state fixes the bootstrap samples and feature choices.', '4, 5'],
+    ['.fit(X, y)', 'Draws a bootstrap per tree (as sample weights) and grows each tree to full depth.', '1, 7'],
+    ['model.predict_proba([q])', 'The average of the trees\' leaf probabilities.', '3'],
+    ['model.estimators_[0]', 'The first fitted tree, a DecisionTreeClassifier of its own.', ''],
+    ['model.score(X_test, y_test)', 'Accuracy of the averaged prediction on new flowers.', '8'],
+  ],
+};
+function renderTable(R) {
+  const Fo = S.focus, q = (st, v) => (K.hide(st) ? '?' : v);
+  document.getElementById('tbl').innerHTML = `<tr><th>tree</th><th>p(B) at q</th><th>distinct flowers in its bag</th></tr>` +
+    R.F.trees.map((t, i) => `<tr data-f="${i}"${Fo === String(i) ? ' class="focus"' : ''} style="cursor:pointer"><td>${i + 1}</td><td>${q(5, d3(R.votes[i]))}</td><td>${new Set(t.boot).size}</td></tr>`).join('') +
+    `<tr><td>forest</td><td></td><td id="tblz">${q(6, d4(R.pq))}</td></tr>`;
+}
+function renderSheet(R) {
+  const set = (id, v) => { document.getElementById(id).innerHTML = `with the lab's settings: ${v}`; }, b = R.F.trees[0].boot, cnt = P.map((_, i) => b.filter(x => x === i).length);
+  set('fv1', `tree 1's sample: ${cnt.filter(c => c === 0).length} flowers left out, ${cnt.filter(c => c > 1).length} drawn more than once`);
+  set('fv2', `(1 − 1/15)¹⁵ = ${d3((14 / 15) ** 15)}; across all trees, ${d3(R.F.trees.reduce((s, t) => s + P.filter((_, i) => !t.boot.includes(i)).length, 0) / (R.st.nt * N))} on average`);
+  set('fv3', `p(B) = ${d4(R.pq)} from ${R.st.nt} trees`);
+  const m = R.votes.reduce((a, v) => a + v, 0) / R.votes.length, v1 = R.votes.reduce((a, v) => a + (v - m) ** 2, 0) / R.votes.length;
+  set('fv4', `the trees' votes at the cross have variance ${d3(v1)}; their average is one number, ${d3(R.pq)}`);
+  set('fv5', R.st.mf === '1' ? 'max_features = 1: each split sees one of the two features' : 'max_features = 2: bagging, every split sees both');
+  set('fv6', `flower 1 was left out by ${R.F.trees.filter(t => !t.boot.includes(0)).length} of the ${R.st.nt} trees`);
+  set('fv7', `tree 1 alone: test ${d3(R.acc0)}; the forest: ${d3(R.acc)}`);
+  set('fv8', `p(B) after 1, 5 and all ${R.st.nt} trees: ${[1, 5, R.st.nt].map(k => d2(R.votes.slice(0, k).reduce((a, v) => a + v, 0) / Math.min(k, R.votes.length))).join(', ')}`);
+  set('fv9', 'both features are used; scikit-learn reports their share in model.feature_importances_');
+}
+
+// ---------- section 3 ----------
+const vrv = document.getElementById('vr'), S3 = { rho: 0.3, B: 20 };
+function renderVR() {
+  const l = 44, r = 390, t = 16, b = 236, X = B => l + (B - 1) / 99 * (r - l), Y = v => b - v * (b - t), Bs = Array.from({ length: 100 }, (_, i) => i + 1), V = (B, rho) => rho + (1 - rho) / B;
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/><polyline points="${Bs.map(B => `${f1(X(B))},${f1(Y(V(B, 0)))}`).join(' ')}" fill="none" stroke="${Co.W}" stroke-dasharray="4 4" opacity=".6"/><polyline points="${Bs.map(B => `${f1(X(B))},${f1(Y(V(B, S3.rho)))}`).join(' ')}" fill="none" stroke="${Co.A}" stroke-width="2.6"/><line x1="${l}" x2="${r}" y1="${f1(Y(S3.rho))}" y2="${f1(Y(S3.rho))}" stroke="${Co.C}" stroke-dasharray="5 4"/><circle cx="${f1(X(S3.B))}" cy="${f1(Y(V(S3.B, S3.rho)))}" r="6" fill="${Co.A}" stroke="#0d1520" stroke-width="1.5"/>`;
+  for (const v of [1, 25, 50, 75, 100]) h += `<text class="tk" x="${f1(X(v))}" y="${b + 14}" text-anchor="middle">${v}</text>`;
+  for (const v of [0, 0.5, 1]) h += `<text class="tk" x="${l - 4}" y="${f1(Y(v) + 4)}" text-anchor="end">${v}</text>`;
+  h += `<text class="tk" x="${(l + r) / 2}" y="${b + 30}" text-anchor="middle" style="fill:#b0b4ba">number of trees B →</text><text class="tk" x="${r - 6}" y="${f1(Y(S3.rho) - 6)}" text-anchor="end" style="fill:${Co.C}">floor ρσ² = ${d2(S3.rho)}</text>`;
+  vrv.innerHTML = h;
+  const n = v => `<span class="n">${v}</span>`;
+  document.getElementById('vrSentence').innerHTML = `With ρ = ${n(d2(S3.rho))} and B = ${n(S3.B)}, the variance is ${n(d3(V(S3.B, S3.rho)))} of one tree's, and it can never go below ${n(d2(S3.rho))}.`;
+}
+document.getElementById('vrBag').addEventListener('click', () => { S3.rho = 0.6; K.render(); });
+document.getElementById('vrForest').addEventListener('click', () => { S3.rho = 0.2; K.render(); });
+
+// ---------- section 4 ----------
+const D2 = { b: 1 };
+const DER = [
+  ['Resample with replacement', '1', 'draw i₁, …, iₙ uniformly from {1, …, n}', 'rand_int(n) for each of n draws', 'One tree\'s bootstrap sample: faded flowers were never drawn, ×2 marks those drawn twice. The slider picks which tree.'],
+  ['Count who is left out', '2', 'P(i not drawn) = (1 − 1/n)ⁿ = e^{n log(1 − 1/n)} → e⁻¹', '(1 - 1 / n) ** n', 'The chance of missing a given point in all n draws, against n. It drops quickly to 1/e ≈ 0.368 (dashed): about a third of the data is out of every bag.'],
+  ['Grow a tree on the sample', '7', 'a full-depth tree: low bias, high variance', 'grow(boot)', 'The tree of the slider, grown on its own sample. It fits its sample perfectly; compared with the other trees its rectangles are quite different.'],
+  ['Average', '3', 'p̂(x) = (1/B) Σ_b p̂_b(x)', 'np.mean([predict(t, x) for t in trees])', 'The forest\'s p(B) over the plane: the average of all the trees. The hard edges of single trees blur into a smooth probability.'],
+  ['Compute the variance of the average', '4', 'Var((1/B) Σ f_b) = (1/B²)(Bσ² + B(B − 1)ρσ²) = ρσ² + (1 − ρ)σ²/B', 'rho * s2 + (1 - rho) * s2 / B', 'Each tree\'s vote at the cross (dots) and their running average (line) as trees are added. The votes jump between 0 and 1; the average settles.'],
+  ['Decorrelate the trees', '5', 'random features at each split ⇒ lower ρ ⇒ lower floor ρσ²', 'max_features = 1', 'The average correlation between the trees\' p(B) over a grid of points, measured on the lab\'s flowers with 20 trees. Be careful with what it shows: with only two features, one of which dominates, hiding a feature at a split does not make these trees less alike, and the forest can even come out more correlated than bagging. The trick pays off when there are many features and a few strong ones would otherwise sit at the top of every tree.'],
+  ['Score out of the bag', '6', 'oob(i) = average of p̂_b(xᵢ) over trees b with i ∉ bag_b', 'oob_score=True', 'For every training flower, the out-of-bag prediction from only the trees that never saw it. Green: right, red: wrong. The share right is the out-of-bag accuracy.'],
+  ['Add trees until it settles', '8', 'p̂_B(x) → E_b[p̂_b(x)] as B → ∞', 'n_estimators=500', 'Test accuracy against the number of trees, for this seed. It jumps around at first and then flattens; it does not turn down, because averaging more of the same kind of tree cannot overfit.'],
+];
+const D = ML.derCard({ der: DER, words: 'lab', draw: k => {
+  const R = fit(), bx = [52, 392, 14, 250], b = Math.min(D2.b, R.st.nt) - 1, tb = R.F.trees[b];
+  if (k === 0) return plane(R, bx, null, { boot: tb.boot }) + `<text class="tk" x="60" y="30" style="fill:${Co.W}">tree ${b + 1}: ${new Set(tb.boot).size} of 15 distinct</text>`;
+  if (k === 1) { const l = 62, r = 392, t = 20, b2 = 230, X = n => l + (n - 1) / 49 * (r - l), Y = v => b2 - (v - 0.2) / 0.85 * (b2 - t); return `<rect x="${l}" y="${t}" width="${r - l}" height="${b2 - t}" fill="#0d1520" stroke="#26292e"/><polyline points="${Array.from({ length: 50 }, (_, i) => `${f1(X(i + 1))},${f1(Y((1 - 1 / (i + 1)) ** (i + 1)))}`).join(' ')}" fill="none" stroke="${Co.A}" stroke-width="2.4"/><line x1="${l}" x2="${r}" y1="${f1(Y(1 / Math.E))}" y2="${f1(Y(1 / Math.E))}" stroke="${Co.W}" stroke-dasharray="4 4"/><text class="tk" x="${r - 6}" y="${f1(Y(1 / Math.E) - 6)}" text-anchor="end" style="fill:${Co.W}">1/e = 0.368</text><circle cx="${f1(X(15))}" cy="${f1(Y((14 / 15) ** 15))}" r="5" fill="${Co.A}"/><text class="tk" x="${f1(X(15) + 8)}" y="${f1(Y((14 / 15) ** 15) + 16)}" style="fill:${Co.A}">n = 15: ${d3((14 / 15) ** 15)}</text>` + [1, 10, 20, 30, 40, 50].map(v => `<text class="tk" x="${f1(X(v))}" y="${b2 + 14}" text-anchor="middle">${v}</text>`).join('') + `<text class="tk" x="222" y="${b2 + 30}" text-anchor="middle" style="fill:#b0b4ba">n →</text>`; }
+  if (k === 2) return plane(R, bx, tb.p, { boot: tb.boot }) + `<text class="tk" x="60" y="30" style="fill:${Co.W}">tree ${b + 1}</text>`;
+  if (k === 3) return plane(R, bx, R.F.proba, { query: true });
+  if (k === 4) { const l = 62, r = 392, t = 20, b2 = 230, v = R.votes, X = i => l + (i + 0.5) / v.length * (r - l), Y = q => b2 - q * (b2 - t); let run = 0, pts = ''; v.forEach((q, i) => { run += q; pts += `${f1(X(i))},${f1(Y(run / (i + 1)))} `; }); return `<rect x="${l}" y="${t}" width="${r - l}" height="${b2 - t}" fill="#0d1520" stroke="#26292e"/>` + v.map((q, i) => `<circle cx="${f1(X(i))}" cy="${f1(Y(q))}" r="4" fill="${q > 0.5 ? Co.A : Co.B}" opacity=".7"/>`).join('') + `<polyline points="${pts}" fill="none" stroke="${Co.W}" stroke-width="2.4"/><text class="tk" x="${l + 6}" y="${t + 14}" style="fill:${Co.W}">running average: ${d3(R.pq)}</text><text class="tk" x="222" y="${b2 + 14}" text-anchor="middle" style="fill:#b0b4ba">tree →</text>`; }
+  if (k === 5) { const grid = []; for (let i = 0; i < 8; i++) for (let j = 0; j < 8; j++) grid.push([0.6 + i * 1.2, 0.6 + j * 1.2]); const corr = mf => { const F = fit({ mf: String(mf), nt: 20 }).F, V = F.trees.map(t => grid.map(g => t.p(g))); let s = 0, c = 0; for (let a = 0; a < V.length; a++) for (let bb = a + 1; bb < V.length; bb++) { const ma = V[a].reduce((x, y) => x + y, 0) / grid.length, mb = V[bb].reduce((x, y) => x + y, 0) / grid.length; let cov = 0, va = 0, vb = 0; grid.forEach((_, q) => { cov += (V[a][q] - ma) * (V[bb][q] - mb); va += (V[a][q] - ma) ** 2; vb += (V[bb][q] - mb) ** 2; }); if (va > 0 && vb > 0) { s += cov / Math.sqrt(va * vb); c++; } } return c ? s / c : 0; }; const vals = [corr(2), corr(1)], l = 120; let h = `<rect x="56" y="16" width="336" height="226" fill="#0d1520" stroke="#26292e"/>`; vals.forEach((v, i) => { const x = l + i * 130, hh = Math.max(0, v) * 180; h += `<rect x="${x}" y="${f1(230 - hh)}" width="80" height="${f1(hh)}" rx="4" fill="${i ? Co.A : Co.C}"/><text class="tk" x="${x + 40}" y="${f1(224 - hh)}" text-anchor="middle" style="fill:${Co.W}">ρ ≈ ${d2(v)}</text><text class="tk" x="${x + 40}" y="${246}" text-anchor="middle">${i ? 'random forest' : 'bagging'}</text>`; }); return h; }
+  if (k === 6) { const oob = P.map((p, i) => { const ts = R.F.trees.filter(t => !t.boot.includes(i)); if (!ts.length) return null; return (ts.reduce((s, t) => s + t.p(p), 0) / ts.length > 0.5 ? 1 : 0) === p[2]; }); const F = frame(bx, [0, 10, 0, 10]); let h = plane(R, bx, null, {}); P.forEach((p, i) => { if (oob[i] !== null) h += `<circle cx="${f1(F.X(p[0]))}" cy="${f1(F.Y(p[1]))}" r="11" fill="none" stroke="${oob[i] ? Co.G : Co.R}" stroke-width="2.4"/>`; }); const ok = oob.filter(v => v === true).length, tot = oob.filter(v => v !== null).length; return h + `<text class="tk" x="60" y="30" style="fill:${Co.W}">out-of-bag: ${ok} of ${tot} right</text>`; }
+  const l = 62, r = 392, t = 20, b2 = 230, Bs = Array.from({ length: 30 }, (_, i) => i + 1), F = fit({ nt: 30 }).F, accs = Bs.map(B => TEST.filter(p => ((F.trees.slice(0, B).reduce((s, t) => s + t.p(p), 0) / B) > 0.5 ? 1 : 0) === p[2]).length / TEST.length), X = B => l + (B - 1) / 29 * (r - l), Y = v => b2 - (v - 0.5) / 0.55 * (b2 - t);
+  return `<rect x="${l}" y="${t}" width="${r - l}" height="${b2 - t}" fill="#0d1520" stroke="#26292e"/><polyline points="${Bs.map((B, i) => `${f1(X(B))},${f1(Y(accs[i]))}`).join(' ')}" fill="none" stroke="${Co.A}" stroke-width="2.4"/>` + [1, 10, 20, 30].map(v => `<text class="tk" x="${f1(X(v))}" y="${b2 + 14}" text-anchor="middle">${v}</text>`).join('') + [0.5, 0.75, 1].map(v => `<text class="tk" x="${l - 4}" y="${f1(Y(v) + 4)}" text-anchor="end">${v}</text>`).join('') + `<text class="tk" x="222" y="${b2 + 30}" text-anchor="middle" style="fill:#b0b4ba">trees →  ·  up: test accuracy</text>`;
+}, rows: k => { const R = fit(), tb = R.F.trees[Math.min(D2.b, R.st.nt) - 1]; return [[['distinct in the bag', new Set(tb.boot).size, 0, 'mse']], [['(14/15)^15', (14 / 15) ** 15, 3, 'mse']], [['tree p(B) at q', tb.p(R.q), 2, 'mse']], [['forest p(B) at q', R.pq, 4, 'mse']], [['votes for B', R.votes.filter(v => v > 0.5).length, 0, 'mse']], [['trees', 20, 0, 'mse']], [['trees', R.st.nt, 0, 'mse']], [['test, 30 trees', (() => { const F = fit({ nt: 30 }).F; return TEST.filter(p => (F.proba(p) > 0.5 ? 1 : 0) === p[2]).length / TEST.length; })(), 3, 'mse']]][k]; } });
+
+function renderThumbs(R) {
+  const bx = [8, 160, 6, 94], m = { mini: true };
+  ML.thumbs([plane(R, bx, null, { ...m, boot: R.F.trees[0].boot }), plane(R, bx, null, { ...m, boot: R.F.trees[1 % R.st.nt].boot }), plane(R, bx, R.F.proba, { ...m, query: true }), plane(R, bx, R.F.proba, m), plane(R, bx, R.F.trees[0].p, m), plane(R, bx, R.F.trees[R.st.nt - 1].p, m), plane(R, bx, R.F.trees[0].p, { ...m, test: true }), plane(R, bx, R.F.proba, { ...m, test: true }), plane(R, bx, R.F.proba, m)]);
+}
+function renderWex() {
+  const l = 40, r = 340; let h = `<text class="tk" x="${l}" y="20" style="fill:#b0b4ba">bootstrap: 2, 4, 4, 1, 5</text>`;
+  'ABCDE'.split('').forEach((c, i) => { const n = [1, 1, 0, 2, 1][i], x = l + 20 + i * 58; h += `<rect x="${x}" y="34" width="40" height="40" rx="6" fill="${n ? Co.C : '#0d1520'}" opacity="${n ? 0.8 : 1}" stroke="#26292e"/><text class="tk" x="${x + 20}" y="58" text-anchor="middle" style="fill:${n ? '#0d1520' : '#5a6169'};font-size:13px">${c}</text><text class="tk" x="${x + 20}" y="90" text-anchor="middle">${n ? '×' + n : 'left out'}</text>`; });
+  const t = 112, b = 262, X = B => l + (B - 1) / 49 * (r - l), Y = v => b - v / 0.27 * (b - t), V = (B, rho) => 0.25 * (rho + (1 - rho) / B);
+  h += `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  [[0.4, Co.A], [0.2, Co.B]].forEach(([rho, col]) => { h += `<polyline points="${Array.from({ length: 50 }, (_, i) => `${f1(X(i + 1))},${f1(Y(V(i + 1, rho)))}`).join(' ')}" fill="none" stroke="${col}" stroke-width="2.2"/><text class="tk" x="${r - 6}" y="${f1(Y(rho * 0.25) - 5)}" text-anchor="end" style="fill:${col}">ρ = ${rho}: floor ${rho * 0.25}</text>`; });
+  h += `<circle cx="${f1(X(3))}" cy="${f1(Y(0.15))}" r="5" fill="${Co.A}"/><text class="tk" x="${f1(X(3) + 8)}" y="${f1(Y(0.15) - 6)}" style="fill:${Co.A}">B = 3: 0.15</text><text class="tk" x="${(l + r) / 2}" y="${b + 16}" text-anchor="middle" style="fill:#b0b4ba">trees B →  ·  up: variance</text>`;
+  document.getElementById('wexfig').innerHTML = h;
+}
+function renderTheory(R) {
+  const set = (id, v) => { document.getElementById(id).textContent = v; }, a = fit({ mf: '2' }), b = fit({ mf: '1' });
+  set('th-bag', `${d3(a.acc)} for bagging and ${d3(b.acc)} for the random forest, with ${R.st.nt} trees and seed ${R.st.seed}`);
+  set('th-oob', `${P.filter((_, i) => !R.F.trees[0].boot.includes(i)).length} of 15`);
+}
+
+// ---------- kit ----------
+const sliders = [], b1 = document.getElementById('sliders'), b2 = document.getElementById('sliders2'), b3 = document.getElementById('sliders3');
+const K = GA.labKit({
+  S, id: '11.3', get file() { return S.impl === 'sklearn' ? 'with_sklearn.py' : 'forest.py'; }, nsteps: 8, compute, draw, sentence, steps: STEPS, stepMs: 1500,
+  summary: R => [[`p(B) ${d4(R.pq)}`, 'big']], codeLines: () => code().map(l => l[0]), codeHL: new Proxy({}, { get: (_, k) => tagged(k) }), focusHL: () => tagged(6),
+  output, get shown() { return [0, 0, 0, 0, 0, 0, 1, 99]; },
+  reset: () => { Object.assign(S, START); D.st.k = 0; D2.b = 1; S3.rho = 0.3; S3.B = 20; },
+  atStart: () => KEYS.every(k => S[k] === START[k]) && D2.b === 1 && S3.rho === 0.3 && S3.B === 20,
+  ghost: () => ({ acc0: compute().acc0 }),
+  snap: () => Object.fromEntries(KEYS.map(k => [k, S[k]])), restore: s => Object.assign(S, s),
+  score: () => { const R = compute(); return [R.pq, 2, 'p(B)', 'The share of B in each tree\'s leaf at the cross, averaged over the trees: formula 3.']; },
+  tol: [0.02, 0.1, 0.25], focusKey: f => f,
+  compare(out) { const m = out.match(/p\(B\) at q (\S+)/), v = m ? m[1] : '?', bad = []; for (const [k, id] of Object.entries({ formula: 'mathz', table: 'tblz', 'read-out': 'ro1' })) { const t = document.getElementById(id).textContent.replace('−', '-'); if (t !== '?' && t !== v) bad.push(`${k} shows ${t}, Python says ${v}`); } return bad; },
+});
+sliders.push(GA.slider({ box: b1, id: 's-qx', label: 'query x₁', min: 0, max: 10, step: 0.1, get: () => S.qx, set: v => { S.qx = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-qy', label: 'query x₂', min: 0, max: 10, step: 0.1, get: () => S.qy, set: v => { S.qy = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-nt', label: 'number of trees', min: 1, max: 30, step: 1, get: () => S.nt, set: v => { S.nt = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-seed', label: 'seed (random_state)', min: 0, max: 9, step: 1, get: () => S.seed, set: v => { S.seed = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b2, id: 's-b', label: 'which tree (steps 1, 3)', min: 1, max: 10, step: 1, get: () => D2.b, set: v => { D2.b = v; K.render(); } }));
+sliders.push(GA.slider({ box: b3, id: 's-rho', label: 'correlation ρ between trees', min: 0, max: 1, step: 0.05, get: () => S3.rho, set: v => { S3.rho = v; K.render(); } }));
+sliders.push(GA.slider({ box: b3, id: 's-B', label: 'number of trees B', min: 1, max: 100, step: 1, get: () => S3.B, set: v => { S3.B = v; K.render(); } }));
+const syncPick = ML.implPick(S, K), syncM = ML.implPick(S, K, 'mf', 'mpick', [['1', 'one (forest)'], ['2', 'both (bagging)']]);
+K.nudge(() => {
+  const R = compute(), R2 = fit({ nt: Math.min(30, S.nt + 1) });
+  return `<div class="nrow"><span>p(B) with ${R.st.nt} trees</span><b>${d4(R.pq)}</b></div><div class="nrow"><span>with ${R2.st.nt} trees</span><b>${d4(R2.pq)}</b></div><div class="nrow hl"><span>change</span><b>${show(R2.pq - R.pq, 4)}</b></div>
+    <p>A discrete <b>derivative</b> of p(B) with respect to the number of trees: adding tree B + 1 moves the average by (p_new − p̂)/(B + 1), so the steps shrink like 1/B. The forest converges (formula 8).</p>`;
+});
+K.breakIt('brkOne', () => { S.nt = 1; }, (A, B) => `<b>One tree.</b> A forest of one is just a tree on a bootstrap sample: p(B) at the cross is ${d2(B.pq)}, 0 or 1 unless the leaf is mixed, and test accuracy ${d3(B.acc)} against ${d3(A.acc)} for the forest of ${A.st.nt}.`);
+K.breakIt('brkBag', () => { S.mf = '2'; }, (A, B) => `<b>Bagging.</b> Every split may use both features, so the trees all reach for the strongest split first and look alike. Test accuracy ${d3(B.acc)} against ${d3(A.acc)} with one random feature per split.`);
+K.breakIt('brkSeed', () => { S.seed = (S.seed + 1) % 10; }, (A, B) => `<b>New seed.</b> Seed ${B.st.seed} draws other bootstrap samples and other features: p(B) at the cross ${d3(A.pq)} → ${d3(B.pq)}, test ${d3(A.acc)} → ${d3(B.acc)}. With more trees the seeds agree more (formula 4).`);
+ML.codex(CX); renderWex();
+K.start();
+</script>
+</body>
+</html>

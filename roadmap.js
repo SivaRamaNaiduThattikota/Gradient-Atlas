@@ -128,7 +128,7 @@ window.ROADMAP = [
   { part: 11, title: 'Trees and', accent: 'ensembles', blurb: 'Splits, forests and boosting, from the impurity formula up.', lessons: [
     ['11.1', 'Choosing a split', 'Gini, entropy and the best threshold.', 'lessons/11-1-choosing-a-split.html', 'Every possible threshold scored by impurity, with the best one marked.'],
     ['11.2', 'Growing and pruning a tree', 'Recursive splits and when to stop.', 'lessons/11-2-growing-a-tree.html', 'A tree growing level by level as its regions carve up the plane.'],
-    ['11.3', 'Random forest', 'Many noisy trees, one steady vote.', null, 'Bootstrap samples, their trees, and the vote settling as trees are added.'],
+    ['11.3', 'Random forest', 'Many noisy trees, one steady vote.', 'lessons/11-3-random-forest.html', 'Bootstrap samples, their trees, and the vote settling as trees are added.'],
     ['11.4', 'Gradient boosting', 'Each tree fits the errors of the last.', null, 'Residuals shrinking round by round as small trees are added up.'],
     ['11.5', 'XGBoost-style boosting', 'Second-order steps and a regularised tree score.', null, 'Gradients and Hessians per leaf, and the gain formula choosing each split.'],
   ]},
