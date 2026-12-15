@@ -234,7 +234,9 @@ window.ML = (() => {
       let yv = mt[mti++]; yv ^= yv >>> 11; yv ^= (yv << 7) & 0x9d2c5680; yv ^= (yv << 15) & 0xefc60000; yv ^= yv >>> 18; return yv >>> 0;
     };
     const randint = (lo, hi) => { const rng = hi - lo - 1; if (rng === 0) return lo; let mask = rng; mask |= mask >>> 1; mask |= mask >>> 2; mask |= mask >>> 4; mask |= mask >>> 8; mask |= mask >>> 16; mask >>>= 0; let v; do v = (next() & mask) >>> 0; while (v > rng); return lo + v; };
-    return { next, randint };
+    // random_sample (genrand_res53), as RandomState.uniform uses it
+    const random = () => { const a = next() >>> 5, b = next() >>> 6; return (a * 67108864 + b) / 9007199254740992; };
+    return { next, randint, random };
   }
   // scikit-learn's RandomForestClassifier: per-tree seeds, bootstrap counts as weights, max_features per node
   function sklForest(X, y, o = {}) {
@@ -380,5 +382,41 @@ window.ML = (() => {
     if (it < 250 || maxIter - 250 > 0) it = descend(Pb, it + 1, maxIter, 0.8, 300);
     return { Y, kl: err, nIter: it, P, D, cond, history };
   }
-  return { f1, sh, pf, C, npsum, svmDual, sklTree, RandomState, sklForest, sklRegTree1D, sklGBR, sklHGB, sklKMeans, sklTSNE, solveN, arrowS, uid, frame, box, codex, thumbs, noText, derCard, labHTML, implPick, ghostLabel, rng };
+  // scikit-learn's IsolationForest (max_samples = n <= 256, so every tree sees every point): per-tree seeds from
+  // RandomState(random_state), the ExtraTree random splitter with one feature per node, float32 X, depth first
+  function sklIForest(X0, { nTrees, seed = 0 }) {
+    const X = X0.map(r => r.map(Math.fround)), n = X.length, d = X[0].length, maxDepth = Math.ceil(Math.log2(Math.max(n, 2))), FT = 1e-7, RMAX = 2147483647;
+    const cAvg = m => (m <= 1 ? 0 : m === 2 ? 1 : 2 * (Math.log(m - 1) + 0.5772156649015329) - 2 * (m - 1) / m);
+    const rs0 = RandomState(seed), seeds = Array.from({ length: nTrees }, () => rs0.randint(0, 2147483647)), trees = [];
+    for (const sd of seeds) {
+      const treeRs = RandomState(sd).randint(0, 2147483647); let st = RandomState(treeRs).randint(0, RMAX) >>> 0;
+      const randr = () => { if (st === 0) st = 1; st = (st ^ (st << 13)) >>> 0; st = (st ^ (st >>> 17)) >>> 0; st = (st ^ (st << 5)) >>> 0; return st % 2147483648; };
+      const features = [...Array(d).keys()];
+      const grow = (idx, depth, nKnown) => {
+        const node = { n: idx.length, depth: depth + 1 };
+        if (depth >= maxDepth || idx.length < 2) return node;
+        let fi = d, nDrawn = 0, nFound = 0, nTotal = nKnown, nVis = 0, best = null;
+        while (fi > nTotal && (nVis < 1 || nVis <= nFound + nDrawn)) {
+          nVis++;
+          let fj = nDrawn + randr() % (fi - nFound - nDrawn);
+          if (fj < nKnown) { [features[nDrawn], features[fj]] = [features[fj], features[nDrawn]]; nDrawn++; continue; }
+          fj += nFound;
+          const f = features[fj]; let mn = X[idx[0]][f], mx = mn; for (const i of idx) { const v = X[i][f]; if (v < mn) mn = v; else if (v > mx) mx = v; }
+          if (mx <= mn + FT) { [features[fj], features[nTotal]] = [features[nTotal], features[fj]]; nFound++; nTotal++; continue; }
+          fi--; [features[fi], features[fj]] = [features[fj], features[fi]];
+          let th = (mx - mn) * randr() / RMAX + mn; if (th === mx) th = mn;
+          best = { f, th };
+        }
+        if (!best) return node;
+        const L = idx.filter(i => X[i][best.f] <= best.th), R = idx.filter(i => X[i][best.f] > best.th);
+        return Object.assign(node, { f: best.f, th: best.th, L: grow(L, depth + 1, nTotal), R: grow(R, depth + 1, nTotal) });
+      };
+      trees.push(grow([...Array(n).keys()], 0, 0));
+    }
+    const leaf = (t, x) => { while (t.L) t = Math.fround(x[t.f]) <= t.th ? t.L : t.R; return t; };
+    const pathLen = x => { let s = 0; for (const t of trees) { const lf = leaf(t, x); s += lf.depth + cAvg(lf.n) - 1; } return s; };
+    const score = x => 2 ** -(pathLen(x) / (trees.length * cAvg(n)));
+    return { trees, score, pathLen, leaf, cAvg, maxDepth };
+  }
+  return { f1, sh, pf, C, npsum, svmDual, sklTree, RandomState, sklForest, sklRegTree1D, sklGBR, sklHGB, sklKMeans, sklTSNE, sklIForest, solveN, arrowS, uid, frame, box, codex, thumbs, noText, derCard, labHTML, implPick, ghostLabel, rng };
 })();

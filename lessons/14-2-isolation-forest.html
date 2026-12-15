@@ -1,0 +1,464 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>14.2 Isolation forest · Gradient Atlas</title>
+<meta name="description" content="Isolation forests: random cuts, isolation trees, path length, the average unsuccessful-search length c(n), averaging over trees and the anomaly score 2^(-E[h]/c(n)), in NumPy and scikit-learn.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+<script src="../assets/boot.js"></script>
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <a class="brand" href="../index.html">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 5 Q13 34 24 5" fill="none" stroke="#ffc53d" stroke-width="2.2" stroke-linecap="round"/><circle cx="13" cy="15.6" r="3.4" fill="#edeef0"/></svg>
+    Gradient <em>Atlas</em>
+  </a>
+  <a class="crumb" href="../index.html#map">All lessons ›</a>
+</header>
+
+<section class="hero">
+  <div class="kicker">Part 14 · Anomalies and evaluation</div>
+  <h1>Isolation <em>forest</em></h1>
+  <p class="lede">14.1 modelled what normal looks like. An isolation forest skips the model. It asks a simpler question: how hard is it to separate this point from all the others with random cuts? A point in the middle of a crowd needs many cuts before it stands alone; a point far from everything is cut off in two or three. Build many random trees, measure how deep each point ends up, and the shallow ones are the anomalies. This lesson derives the path length, the normaliser c(n) and the score, and runs it in NumPy and with scikit-learn's IsolationForest.</p>
+  <div class="meta">
+    <div><b>Time</b><span>35 min</span></div>
+    <div><b>Level</b><span>After 11.2 and 14.1</span></div>
+    <div class="wide"><b>You will be able to</b><span>build an isolation tree from random cuts, compute a point's path length with the c(n) correction, average over trees, turn it into the 0-to-1 anomaly score, and read scikit-learn's sign conventions</span></div>
+  </div>
+</section>
+
+<h2>1 · The <em>formulas</em></h2>
+<p class="muted">Every formula of the isolation forest, numbered. n is the number of points each tree is built on, h(x) the number of edges from the root to the leaf where x lands, c(n) the average path length of an unsuccessful search in a random binary tree of n points, and s(x) the anomaly score. The last line of each card is its value for the lab's current settings, live.</p>
+<div class="fsheet" id="fsheet">
+  <div class="fcard"><div class="fn">1</div><div><h3>A random cut</h3><p class="feq">feature q ~ uniform{1, …, d}, &nbsp;split s ~ uniform(min x_q, max x_q)</p><p class="fw">No impurity, no search: pick a feature at random and a threshold at random between the smallest and largest value in the node.</p><div class="fcode"><span>NumPy</span><code>f = rng.randint(2); s = rng.uniform(lo, hi)</code><span>scikit-learn</span><code>ExtraTreeRegressor(max_features=1, splitter="random")</code></div><p class="fv" id="fv1"></p></div></div>
+  <div class="fcard"><div class="fn">2</div><div><h3>An isolation tree</h3><p class="feq">cut until a node has one point, all values equal, or depth ⌈log₂ n⌉</p><p class="fw">Repeat the cut on both sides. The depth limit is about the depth of a balanced tree: anomalies are expected above it, so deeper cuts are wasted.</p><div class="fcode"><span>NumPy</span><code>if depth &gt;= max_depth or len(idx) &lt;= 1:</code><span>scikit-learn</span><code>max_depth = ceil(log2(max_samples))</code></div><p class="fv" id="fv2"></p></div></div>
+  <div class="fcard"><div class="fn">3</div><div><h3>Path length</h3><p class="feq">h(x) = e(x) + c(n_leaf)</p><p class="fw">e(x) is the number of cuts that x passes through. If its leaf still holds n_leaf points, add how many more cuts they would need on average.</p><div class="fcode"><span>NumPy</span><code>total += depth + c(t["n"])</code><span>scikit-learn</span><code>tree_.compute_node_depths()</code></div><p class="fv" id="fv3"></p></div></div>
+  <div class="fcard"><div class="fn">4</div><div><h3>The normaliser c(n)</h3><p class="feq">c(n) = 2H(n − 1) − 2(n − 1)/n, &nbsp;H(i) ≈ ln i + 0.5772</p><p class="fw">The average depth of an unsuccessful search in a binary search tree of n keys: the expected path length of a typical point. c(1) = 0, c(2) = 1.</p><div class="fcode"><span>NumPy</span><code>2 * (np.log(m - 1) + np.euler_gamma) - 2 * (m - 1) / m</code><span>scikit-learn</span><code>_average_path_length</code></div><p class="fv" id="fv4"></p></div></div>
+  <div class="fcard"><div class="fn">5</div><div><h3>Average over trees</h3><p class="feq">E[h(x)] = (1/T) Σ_t h_t(x)</p><p class="fw">One random tree is noisy; the mean over T trees is stable. 100 trees is the usual default.</p><div class="fcode"><span>NumPy</span><code>total / len(trees)</code><span>scikit-learn</span><code>n_estimators=100</code></div><p class="fv" id="fv5"></p></div></div>
+  <div class="fcard"><div class="fn">6</div><div><h3>The anomaly score</h3><p class="feq">s(x) = 2^{−E[h(x)] / c(n)}</p><p class="fw">Path length relative to a typical point, squashed into (0, 1]: s → 1 when E[h] → 0, s = 0.5 when E[h] = c(n), s → 0 for very deep points.</p><div class="fcode"><span>NumPy</span><code>2 ** (-h(x) / c(len(X)))</code><span>scikit-learn</span><code>-model.score_samples(X)</code></div><p class="fv" id="fv6"></p></div></div>
+  <div class="fcard"><div class="fn">7</div><div><h3>Reading the score</h3><p class="feq">s ≫ 0.5: anomaly; &nbsp;s ≈ 0.5 everywhere: no clear anomalies; &nbsp;s ≪ 0.5: dense core</p><p class="fw">A threshold on s flags anomalies. scikit-learn's contamination="auto" uses 0.5; a contamination fraction sets it at a quantile instead.</p><div class="fcode"><span>NumPy</span><code>flag = s &gt; t</code><span>scikit-learn</span><code>model.predict(X) == -1</code></div><p class="fv" id="fv7"></p></div></div>
+  <div class="fcard"><div class="fn">8</div><div><h3>Subsampling</h3><p class="feq">each tree on ψ = min(256, n) points drawn without replacement</p><p class="fw">Small samples make anomalies easier to isolate (fewer neighbours crowd them) and keep each tree cheap: O(ψ log ψ) to build, O(log ψ) per query.</p><div class="fcode"><span>NumPy</span><code>all points here (n &lt; 256)</code><span>scikit-learn</span><code>max_samples="auto"</code></div><p class="fv" id="fv8"></p></div></div>
+  <div class="fcard"><div class="fn">9</div><div><h3>scikit-learn's signs</h3><p class="feq">score_samples = −s; &nbsp;decision_function = score_samples − offset_</p><p class="fw">scikit-learn makes "higher means more normal" everywhere, so its raw score is −s, and the decision function is negative for anomalies.</p><div class="fcode"><span>NumPy</span><code>s</code><span>scikit-learn</span><code>model.offset_  # −0.5 with contamination="auto"</code></div><p class="fv" id="fv9"></p></div></div>
+</div>
+
+<h2>2 · Where it is <em>used</em></h2>
+<div class="uses">
+  <div class="card"><h3>Used for</h3><ul class="tight">
+    <li><b>Tabular anomaly detection</b> at scale: transactions, logins, telemetry. Fast, little tuning, no distribution assumed.</li>
+    <li><b>Mixed and skewed features</b>, where a Gaussian (14.1) fits badly; cuts only need an order on each feature.</li>
+    <li><b>High dimensions</b>, better than density methods, since each cut looks at one feature.</li>
+    <li><b>Data cleaning</b>: finding broken rows before training a model.</li>
+  </ul></div>
+  <div class="card"><h3>Not for</h3><ul class="tight">
+    <li><b>Anomalies inside the data's range</b> in every feature, such as a point in a hole between clusters; axis-parallel cuts isolate them slowly.</li>
+    <li><b>Very many irrelevant features</b>: random cuts are wasted on them. Select features first.</li>
+    <li><b>Explaining why</b> beyond "it was easy to separate"; feature importances need extra work (for example SHAP).</li>
+    <li><b>Clusters of anomalies</b> that are dense among themselves (masking); subsampling helps but not always.</li>
+  </ul></div>
+</div>
+
+<h2>3 · The theory, <em>visually</em></h2>
+<p>How deep each point lands. For the chosen point, the bars count the trees of the lab's forest by the depth at which that point was isolated (or the depth of its leaf, plus the c(n) correction, rounded). The grey bars are the same for the most central normal point. The outliers are separated in a handful of cuts in almost every tree; the central point needs about as many as the tree allows. Pick different points to see where the two distributions sit.</p>
+<div class="card slope">
+  <p class="sentence" id="hsSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="hsv" viewBox="0 0 400 300" role="img" aria-label="How many trees isolate a point at each depth"></svg>
+  <div class="sliders two" id="sliders3"></div>
+  <div class="vplay-row"><button class="primary" id="hsOut">An outlier</button><button class="ghost" id="hsIn">A normal point</button></div>
+</div>
+<div class="th-bar" style="margin-top:18px"><button class="ghost xall" data-scope="th142">Expand all</button></div>
+<div class="theory" id="th142">
+<details class="th"><summary><b>Why random cuts find outliers</b><span>Wide gaps get cut first</span></summary>
+<div class="thb">
+<p>A cut lands uniformly between the smallest and largest value. If one point sits far from the rest along a feature, the gap between it and the others is a big share of that range, so the cut very likely falls in the gap and isolates it at once. Points inside a crowd have only tiny gaps next to them. In the lab, the outliers' average path length is <span class="mono" id="th-ho"></span>, the normal points' <span class="mono" id="th-hn"></span>.</p>
+</div></details>
+<details class="th"><summary><b>Where c(n) comes from</b><span>Binary search trees</span></summary>
+<div class="thb">
+<p>An isolation tree has the same structure as a binary search tree built on random keys, so the expected depth at which a typical point is isolated equals the average path length of an unsuccessful search: 2H(n − 1) − 2(n − 1)/n, with H the harmonic number. It grows like 2 ln n. Dividing by it makes scores comparable across sample sizes. For the lab's n = <span class="mono" id="th-n"></span>, c(n) = <span class="mono" id="th-cn"></span>.</p>
+</div></details>
+<details class="th"><summary><b>How many trees</b><span>Variance, not bias</span></summary>
+<div class="thb">
+<p>Each tree is an independent random draw, so E[h] over T trees has a variance that falls like 1/T: more trees never hurt, they only stabilise the ranking. The scores stop changing much after about 100 trees. In the lab, with <span class="mono" id="th-t"></span> trees, the spread of one outlier's path length across trees is <span class="mono" id="th-sd"></span>.</p>
+</div></details>
+<details class="th"><summary><b>Compared with the Gaussian detector</b><span>No shape assumed</span></summary>
+<div class="thb">
+<p>The Gaussian method (14.1) scores by distance from one centre in the data's own shape; it is excellent when normal is one elliptical cloud and poor when it has several clusters or odd shapes. The isolation forest assumes nothing about the shape, but its axis-parallel cuts struggle with points that are odd only in a diagonal combination. The lab's highest-scoring point has s = <span class="mono" id="th-smax"></span>.</p>
+</div></details>
+</div>
+
+<h2>4 · Derivation, step by <em>step</em></h2>
+<p>Eight steps from one random cut (formula 1) to a whole tree (2), the path length (3) and its correction (4), the average over trees (5), the score (6) and how to read it (7, 8). Each step has its own picture from the lab's data. The slider picks one tree of the forest.</p>
+<div class="card slope dcard">
+  <p class="sentence" id="cSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="der" viewBox="0 0 400 300" role="img" aria-label="A picture of the current derivation step"></svg>
+  <div class="dpills" id="dpills" role="group" aria-label="Go to a step"></div>
+  <div class="dstep" id="dstep" aria-live="polite"></div>
+  <div class="sliders two" id="sliders2"></div>
+  <div class="vplay-row"><button class="primary vplay" id="cPlay">▶ Play: derive it</button><button class="vstep" data-for="cPlay" data-dir="-1" aria-label="Step back">‹</button><button class="vstep" data-for="cPlay" data-dir="1" aria-label="Step forward">›</button><button class="ghost reset2" aria-label="Reset to the starting values">↺ Reset</button></div>
+</div>
+
+<h2>5 · A worked example, by <em>hand</em></h2>
+<p>Four values on a line: 1, 2, 3 and 10. One tree, with random cuts at 6, then 1.5, then 2.5.</p>
+<div class="wex">
+<ol class="wsteps">
+  <li><b>First cut (formula 1).</b> Uniform between 1 and 10; it lands at 6, which is likely: the gap 3 to 10 is 7/9 of the range. 10 is <b>isolated at depth 1</b>.</li>
+  <li><b>Second cut.</b> Among 1, 2, 3, it lands at 1.5: 1 is isolated at <b>depth 2</b>.</li>
+  <li><b>Third cut.</b> Between 2 and 3 at 2.5: both are isolated at <b>depth 3</b>.</li>
+  <li><b>Normaliser (formula 4).</b> c(4) = 2(ln 3 + 0.5772) − 2 × 3/4 = <b>1.852</b>: a typical point of four needs about 1.85 cuts.</li>
+  <li><b>Scores (formula 6).</b> 10: 2^(−1/1.852) = <b>0.688</b>. 1: 2^(−2/1.852) = <b>0.473</b>. 2 and 3: 2^(−3/1.852) = <b>0.325</b>.</li>
+  <li><b>What happened.</b> The far point is the only one above 0.5. With one tree this is luck; a forest averages many such trees, in most of which the first cut also lands in the wide gap.</li>
+</ol>
+<div class="card wex-fig"><svg class="plot" id="wexfig" viewBox="0 0 360 300" role="img" aria-label="The four values with the three cuts and the resulting tree"></svg></div>
+</div>
+<p class="muted">The same in code: <code>2 ** (-np.array([1, 2, 3, 3]) / (2 * (np.log(3) + np.euler_gamma) - 1.5))</code> gives <code>[0.688, 0.473, 0.325, 0.325]</code>.</p>
+
+<h2>6 · The <em>lab</em></h2>
+<p class="muted">40 normal points in one cloud and 4 outliers (red) that the first slider moves further out. Left: the points with the background shaded by the forest's score (darker orange is more anomalous), and the flagged points ringed. Right: every point's score, sorted, with the threshold. Change the outlier distance, the number of trees, the random seed and the threshold. The toggle switches between the forest in NumPy and scikit-learn's IsolationForest.</p>
+<div id="labmount"></div>
+
+<h2>7 · The code, <em>line by line</em></h2>
+<p class="muted">Both versions of the lab's code, each line with what it does and the formula it computes.</p>
+<div class="codex">
+  <div class="card"><h3>NumPy, by hand</h3><table class="cx" id="cxNumpy"></table></div>
+  <div class="card"><h3>scikit-learn</h3><table class="cx" id="cxSklearn"></table></div>
+</div>
+
+<h2>8 · Interview <em>questions</em></h2>
+<details><summary>Explain how an isolation forest detects anomalies.</summary><div class="ans">An isolation forest builds many isolation trees, each on a small random subsample. Each node picks a random feature and a random split value between that feature's minimum and maximum in the node, and the recursion stops when a point is alone, values are identical, or a depth limit of about log₂ of the sample size is reached. Anomalies are few and different, so random cuts separate them from the rest quickly: their average path length from the root is short. The path length, corrected at unfinished leaves by c(n), the expected path length of a binary search tree, is averaged over trees and turned into the score s = 2^(−E[h]/c(n)): near 1 means anomaly, around 0.5 means nothing stands out.</div></details>
+<details><summary>Why does it subsample, and what does the depth limit do?</summary><div class="ans">Subsampling, typically 256 points per tree, reduces swamping (normal points near anomalies making them harder to isolate) and masking (groups of anomalies hiding each other), and makes each tree cheap, so the method scales linearly with the data. The depth limit ⌈log₂ ψ⌉ is roughly the average depth of a balanced tree: anomalies are expected to be isolated above it, and beyond it the remaining points are all normal, so instead of cutting further their expected remaining depth is added with c(n). This keeps training and scoring at O(T ψ log ψ) and O(T log ψ) per point.</div></details>
+<details><summary>Compare isolation forests with density or distance based detectors.</summary><div class="ans">Gaussian and other density methods need a model of normal data and work best when that model is right; distance methods such as LOF or k-nearest-neighbour distances need neighbour searches that are expensive and degrade in high dimensions. Isolation forests need neither: they are fast, scale to large data, handle mixed feature scales without standardisation and need little tuning beyond the number of trees, subsample size and contamination. Their weaknesses are axis-parallel cuts, which miss anomalies that are only unusual in combinations of features (extended isolation forests use random hyperplanes), sensitivity to irrelevant features, and scores that are relative rather than calibrated probabilities.</div></details>
+
+<h2>9 · <em>Recap</em></h2>
+<ul class="tight">
+  <li>Random feature, random threshold (1), repeated into a tree with a depth limit (2).</li>
+  <li>A point's path length plus c(n) at unfinished leaves (3, 4), averaged over trees (5), gives s = 2^(−E[h]/c(n)) (6).</li>
+  <li>s near 1 flags anomalies (7); subsampling keeps it fast (8); scikit-learn reports −s (9). Next: the maths of evaluation, ROC curves and cross-validation.</li>
+</ul>
+
+<nav class="lnav" id="lnav" aria-label="Lesson navigation"></nav>
+</div>
+
+<script src="../roadmap.js"></script>
+<script src="../assets/lab.js"></script>
+<script src="../assets/ml.js"></script>
+<script>
+const { tok: T, show } = GA, { f1, sh, pf, C: Co, npsum, RandomState, sklIForest } = ML;
+const d2 = sh(2), d3 = sh(3), d4 = sh(4);
+const Z = [[-1.15, 1.78], [-0.02, -0.53], [-0.55, -0.68], [0.18, 1.05], [-0.52, -0.47], [0.58, 0.05], [1.23, -1.51], [1.09, -0.06], [-0.4, -1.94], [0.21, 0.25], [1.11, 1.24], [-0.56, 2.11], [-0.87, 0.15], [-1.09, -1.99], [-0.63, 0.05], [0.86, -0.86], [0.23, 0.51], [-0.18, -0.22], [-1.62, 0.31], [-0.82, -0.98], [0.89, 1.18], [-0.67, -1.82], [1.43, 0.7], [-0.8, -0.25], [0.7, 1.37], [-0.36, -0.24], [-0.31, -0.37], [0.42, -0.18], [1.09, -0.14], [1.61, -1.43], [0.3, 0.59], [-0.6, -0.26], [-1.31, -0.56], [-2.3, -0.38], [0.49, 0.53], [-1.08, -0.05], [-0.6, 0.14], [0.8, 0.11], [-0.26, 0.78], [-2.25, 1.04]];
+const OUT = [[3.0, 2.5], [-3.0, 1.8], [2.0, -3.0], [-2.6, -2.4]];
+const N = 44, NN = 40, CEN = [5.0, 5.0], GAMMA = 0.5772156649015329;
+const START = { shift: 1.0, trees: 50, seed: 0, t: 0.6, impl: 'numpy' };
+const S = { ...START };
+const KEYS = Object.keys(START);
+const data = sh_ => [...Z.map(z => [CEN[0] + 0.8 * z[0], CEN[1] + 0.8 * z[1]]), ...OUT.map(o => [CEN[0] + sh_ * o[0], CEN[1] + sh_ * o[1]])];
+const cAvg = m => (m <= 1 ? 0 : m === 2 ? 1 : 2 * (Math.log(m - 1) + GAMMA) - 2 * (m - 1) / m);
+// the NumPy forest, exactly: one RandomState for every tree, randint for the feature, uniform for the cut
+function npForest(X, nTrees, seed) {
+  const rng = RandomState(seed), maxDepth = Math.ceil(Math.log2(X.length)), trees = [];
+  const grow = (idx, depth) => {
+    if (depth >= maxDepth || idx.length <= 1) return { n: idx.length };
+    const f = rng.randint(0, 2); let lo = Infinity, hi = -Infinity; for (const i of idx) { lo = Math.min(lo, X[i][f]); hi = Math.max(hi, X[i][f]); }
+    if (lo === hi) return { n: idx.length };
+    const s = lo + (hi - lo) * rng.random();
+    return { f, s, L: grow(idx.filter(i => X[i][f] < s), depth + 1), R: grow(idx.filter(i => X[i][f] >= s), depth + 1) };
+  };
+  for (let k = 0; k < nTrees; k++) trees.push(grow([...Array(X.length).keys()], 0));
+  const walk = (t, x) => { let depth = 0; while (t.f !== undefined) { t = x[t.f] < t.s ? t.L : t.R; depth++; } return depth + cAvg(t.n); };
+  const h = x => { let tot = 0; for (const t of trees) tot += walk(t, x); return tot / trees.length; };
+  return { trees, h, hs: x => trees.map(t => walk(t, x)), score: x => 2 ** (-h(x) / cAvg(X.length)), maxDepth };
+}
+const CACHE = new Map();
+function fit(o = {}) {
+  const st = { ...S, ...o }, key = JSON.stringify(st); if (CACHE.has(key)) return CACHE.get(key);
+  const X = data(st.shift); let F, hs;
+  if (st.impl === 'sklearn') { const M = sklIForest(X, { nTrees: st.trees, seed: st.seed }); F = { score: M.score, h: x => M.pathLen(x) / M.trees.length, trees: M.trees, maxDepth: M.maxDepth, kind: 'sk', M }; hs = x => M.trees.map(t => { const lf = M.leaf(t, x); return lf.depth + cAvg(lf.n) - 1; }); }
+  else { F = npForest(X, st.trees, st.seed); hs = F.hs; }
+  const s = X.map(F.score), flag = s.map(v => v > st.t), outS = s.slice(NN), normMean = npsum(s.slice(0, NN)) / NN;
+  const res = { st, X, F, hs, s, flag, outS, normMean, h: X.map(F.h), nflag: flag.filter(Boolean).length, tp: flag.slice(NN).filter(Boolean).length };
+  if (CACHE.size > 60) CACHE.clear(); CACHE.set(key, res); return res;
+}
+const compute = () => fit();
+const LAST = 7, kNow = () => (K.live() ? S.step : LAST);
+
+// ---------- pictures ----------
+const XR = [-1.5, 11.5], YR = [-1.5, 11.5];
+function cutsOf(R, t) { // rectangles of one tree, in data coordinates
+  const out = [], rec = (node, box, depth) => { if (!node) return; if (R.F.kind === 'sk') { if (!node.L) { out.push({ box, depth, n: node.n }); return; } const th = node.th; rec(node.L, node.f ? [box[0], box[1], box[2], th] : [box[0], th, box[2], box[3]], depth + 1); rec(node.R, node.f ? [box[0], box[1], th, box[3]] : [th, box[1], box[2], box[3]], depth + 1); out.push({ cut: node.f ? [box[0], th, box[1], th] : [th, box[2], th, box[3]], depth }); return; } if (node.f === undefined) { out.push({ box, depth, n: node.n }); return; } const s = node.s; rec(node.L, node.f ? [box[0], box[1], box[2], s] : [box[0], s, box[2], box[3]], depth + 1); rec(node.R, node.f ? [box[0], box[1], s, box[3]] : [s, box[1], box[2], box[3]], depth + 1); out.push({ cut: node.f ? [box[0], s, box[1], s] : [s, box[2], s, box[3]], depth }); };
+  rec(t, [XR[0], XR[1], YR[0], YR[1]], 0); return out;
+}
+function plane(R, [l, r, t, b], o = {}) {
+  const sc = Math.min((r - l) / (XR[1] - XR[0]), (b - t) / (YR[1] - YR[0])), ox = l + ((r - l) - (XR[1] - XR[0]) * sc) / 2, oy = b - ((b - t) - (YR[1] - YR[0]) * sc) / 2, X0 = v => ox + (v - XR[0]) * sc, Y0 = v => oy - (v - YR[0]) * sc;
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  if (o.heat) { const nx = o.mini ? 16 : 32, cw = (XR[1] - XR[0]) / nx; for (let a = 0; a < nx; a++) for (let c = 0; c < nx; c++) { const x = [XR[0] + (a + 0.5) * cw, YR[0] + (c + 0.5) * cw], v = R.F.score(x); h += `<rect x="${f1(X0(XR[0] + a * cw))}" y="${f1(Y0(YR[0] + (c + 1) * cw))}" width="${f1(cw * sc + 0.4)}" height="${f1(cw * sc + 0.4)}" fill="${Co.A}" opacity="${f1(Math.max(0, Math.min(0.85, (v - 0.35) * 2.2)))}"/>`; } }
+  if (o.tree != null) { const parts = cutsOf(R, R.F.trees[o.tree]), maxD = o.maxDepth ?? 99; parts.forEach(p => { if (p.cut && p.depth < maxD) { const [x1, y1, x2, y2] = p.cut; h += `<line x1="${f1(X0(x1))}" y1="${f1(Y0(y1))}" x2="${f1(X0(x2))}" y2="${f1(Y0(y2))}" stroke="${p.depth === 0 ? Co.A : Co.B}" stroke-width="${p.depth === 0 ? 2.5 : 1.2}" opacity="${p.depth === 0 ? 1 : 0.7}"/>`; } }); }
+  R.X.forEach((p, i) => { const out = i >= NN, dim = o.focus != null && o.focus !== i; h += `<circle cx="${f1(X0(p[0]))}" cy="${f1(Y0(p[1]))}" r="${o.mini ? 2.4 : out ? 5.5 : 4}" fill="${o.plain ? Co.W : out ? Co.R : Co.W}" stroke="#0d1520" stroke-width="1" opacity="${dim ? 0.3 : 1}"/>`; if (o.flags && R.flag[i]) h += `<circle cx="${f1(X0(p[0]))}" cy="${f1(Y0(p[1]))}" r="${o.mini ? 4.5 : 9}" fill="none" stroke="${Co.A}" stroke-width="2"/>`; if (o.hl === i) h += `<circle cx="${f1(X0(p[0]))}" cy="${f1(Y0(p[1]))}" r="10" fill="none" stroke="${Co.C}" stroke-width="2.5"/>`; });
+  return `<clipPath id="if${l}_${t}"><rect x="${l}" y="${t}" width="${r - l}" height="${b - t}"/></clipPath><g clip-path="url(#if${l}_${t})">${h}</g>`;
+}
+function sortedScores(R, [l, r, t, b], o = {}) {
+  const ord = R.s.map((v, i) => [v, i]).sort((a, c) => c[0] - a[0]), top = 1, lo = Math.min(0.3, ...R.s) - 0.02, bw = (r - l) / N, Y0 = v => b - (v - lo) / (top - lo) * (b - t);
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  ord.forEach(([v, i], k) => { h += `<rect x="${f1(l + k * bw + 0.5)}" y="${f1(Y0(v))}" width="${f1(bw - 1)}" height="${f1(b - Y0(v))}" fill="${i >= NN ? Co.R : Co.W}" opacity="${v > R.st.t ? 1 : 0.5}"/>`; });
+  h += `<line x1="${l}" x2="${r}" y1="${f1(Y0(R.st.t))}" y2="${f1(Y0(R.st.t))}" stroke="${Co.A}" stroke-dasharray="5 4" stroke-width="1.6"/><line x1="${l}" x2="${r}" y1="${f1(Y0(0.5))}" y2="${f1(Y0(0.5))}" stroke="#5a6169"/>`;
+  if (!o.mini) h += `<text class="tk" x="${r - 4}" y="${f1(Y0(R.st.t) - 4)}" text-anchor="end" style="fill:${Co.A}">t = ${R.st.t.toFixed(2)}</text><text class="tk" x="${r - 4}" y="${f1(Y0(0.5) + 12)}" text-anchor="end">0.5</text><text class="tk" x="${l}" y="${b + 13}">most anomalous first</text>`;
+  return h;
+}
+function depthHist(R, i, j, [l, r, t, b], o = {}) {
+  const a = R.hs(R.X[i]), c = R.hs(R.X[j]), md = R.F.maxDepth + 3, cnt = v => { const h = Array(md + 1).fill(0); v.forEach(x => { h[Math.min(md, Math.round(x))]++; }); return h; }, A = cnt(a), C = cnt(c), top = Math.max(...A, ...C, 1), bw = (r - l) / (md + 1), Y0 = v => b - v / top * (b - t - 16);
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  for (let k = 0; k <= md; k++) { h += `<rect x="${f1(l + k * bw + 2)}" y="${f1(Y0(C[k]))}" width="${f1(bw / 2 - 2)}" height="${f1(b - Y0(C[k]))}" fill="#5a6169"/><rect x="${f1(l + k * bw + bw / 2)}" y="${f1(Y0(A[k]))}" width="${f1(bw / 2 - 2)}" height="${f1(b - Y0(A[k]))}" fill="${i >= NN ? Co.R : Co.B}"/>`; if (!o.mini) h += `<text class="tk" x="${f1(l + k * bw + bw / 2)}" y="${b + 13}" text-anchor="middle">${k}</text>`; }
+  if (!o.mini) h += `<text class="tk" x="${l + 4}" y="${t + 12}" style="fill:${i >= NN ? Co.R : Co.B}">point ${i}: mean ${d2(a.reduce((x, y) => x + y, 0) / a.length)}</text><text class="tk" x="${l + 4}" y="${t + 26}" style="fill:#b0b4ba">central point ${j}: mean ${d2(c.reduce((x, y) => x + y, 0) / c.length)}</text><text class="tk" x="${r - 4}" y="${b + 26}" text-anchor="end">path length →</text>`;
+  return h;
+}
+function cCurve([l, r, t, b], n, o = {}) {
+  const ms = Array.from({ length: 256 }, (_, k) => k + 1), top = cAvg(256) * 1.1, X0 = m => l + Math.log(m) / Math.log(256) * (r - l), Y0 = v => b - v / top * (b - t);
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/><polyline points="${ms.map(m => `${f1(X0(m))},${f1(Y0(cAvg(m)))}`).join(' ')}" fill="none" stroke="${Co.C}" stroke-width="2.2"/><polyline points="${ms.map(m => `${f1(X0(m))},${f1(Y0(Math.log2(m)))}`).join(' ')}" fill="none" stroke="${Co.W}" stroke-dasharray="4 3" opacity=".5"/>`;
+  h += `<circle cx="${f1(X0(n))}" cy="${f1(Y0(cAvg(n)))}" r="5" fill="${Co.A}"/>`;
+  if (!o.mini) { h += `<text class="tk" x="${l + 4}" y="${t + 12}" style="fill:${Co.C}">c(n)</text><text class="tk" x="${l + 4}" y="${t + 26}" style="fill:#b0b4ba">dashed: log₂ n, the depth limit</text>`; for (const m of [1, 4, 16, 64, 256]) h += `<text class="tk" x="${f1(X0(m))}" y="${b + 13}" text-anchor="middle">${m}</text>`; }
+  return h;
+}
+function sCurve([l, r, t, b], cn, o = {}) {
+  const X0 = hh => l + hh / (3 * cn) * (r - l), Y0 = v => b - v * (b - t), hs = Array.from({ length: 121 }, (_, k) => k / 40 * cn);
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/><polyline points="${hs.map(hh => `${f1(X0(hh))},${f1(Y0(2 ** (-hh / cn)))}`).join(' ')}" fill="none" stroke="${Co.A}" stroke-width="2.4"/><line x1="${f1(X0(cn))}" x2="${f1(X0(cn))}" y1="${t}" y2="${b}" stroke="#5a6169" stroke-dasharray="4 3"/><line x1="${l}" x2="${r}" y1="${f1(Y0(0.5))}" y2="${f1(Y0(0.5))}" stroke="#5a6169" stroke-dasharray="4 3"/>`;
+  if (!o.mini) h += `<text class="tk" x="${f1(X0(cn) + 4)}" y="${t + 14}">E[h] = c(n): s = 0.5</text><text class="tk" x="${l + 4}" y="${f1(Y0(1) + 14)}" style="fill:${Co.A}">s = 2^(−E[h]/c(n))</text><text class="tk" x="${r - 4}" y="${b + 13}" text-anchor="end">E[h] →</text>`;
+  return h;
+}
+document.getElementById('labmount').outerHTML = ML.labHTML({
+  vizLabel: 'The points over a shading of the forest\'s anomaly score, and every point\'s score sorted with the threshold', mathLabel: 'The anomaly score with the current numbers',
+  readouts: [['outliers caught', 'ro2'], ['flagged', 'ro3'], ['mean normal s', 'ro1']],
+  tools: ['<b>Predict, then reveal:</b> press "Hide the result and guess", estimate the average score of the 40 normal points, then press Reveal.', '<b>Tap to follow:</b> tap a point in the math or a row of the table to see its score and path length.', '<b>Nudge:</b> add 0.1 to the outlier distance and see how the outliers\' scores change.', '<b>Break it:</b> "One tree", "Outliers inside" and "Low threshold" make scores noisy, remove the anomalies, or flag half the crowd.', '<b>Ghost trail:</b> while you slide, "was …" shows the old mean score.'],
+  pred: { hint: 'A typical point has E[h] near c(n), which gives s = 0.5. Normal points sit in the crowd, so guess a little below or above that.', btn: 'Hide the result and guess', label: 'mean s' },
+  nudge: { hint: 'Add 0.1 to the outlier distance and measure the change in the outliers\' mean score.', btn: 'Move outliers out by 0.1' },
+  breakHint: 'Push the forest to an extreme.', breaks: [['brkOne', 'One tree'], ['brkIn', 'Outliers inside'], ['brkLow', 'Low threshold']],
+  file: 'iforest.py', tblTitle: 'The highest scores', tblNote: 'The ten most anomalous points with their average path length and score. The last row is the normal points\' mean score.',
+});
+const viz = document.getElementById('viz');
+function draw(R) {
+  const H = S.predicting, s = kNow(), sk = S.impl === 'sklearn', g = S.ghost && !H && !K.live() && S.ghost.m !== R.normMean ? S.ghost : null, Fo = S.focus === null ? null : +S.focus;
+  const o = s === 0 || H ? {} : s === 1 ? { tree: 0, maxDepth: 1 } : s === 2 ? { tree: 0 } : s === 3 ? { tree: 0, hl: NN } : s <= 5 ? { heat: true } : { heat: true, flags: true };
+  let h = `<text class="lab-t" x="64" y="20">${H || s === 0 ? 'the data' : s === 1 ? 'tree 1: the first cut' : s === 2 ? 'tree 1: every cut' : s === 3 ? 'tree 1: an outlier cut off early' : s <= 5 ? `score over ${R.st.trees} trees` : 'flagged points (rings)'}</text>`;
+  h += plane(R, [64, 424, 30, 340], { ...o, focus: Fo });
+  const RX = 474, tx = (y, t, c = '#b0b4ba') => `<text class="tk" x="${RX}" y="${y}" style="fill:${c}">${t}</text>`;
+  h += `<text class="lab-t" x="${RX}" y="20">scores, sorted</text>`;
+  if (s >= 5 && !H) h += sortedScores(R, [RX + 4, 806, 32, 140]);
+  h += tx(170, `outliers ×${R.st.shift.toFixed(1)}, ${R.st.trees} trees, seed ${R.st.seed}, t = ${R.st.t.toFixed(2)}`, Co.W);
+  if (s >= 3 && !H) h += tx(190, `c(${N}) = ${d3(cAvg(N))}, depth limit ${R.F.maxDepth}`);
+  if (s >= 4 && !H) h += tx(210, `outliers: E[h] ${R.h.slice(NN).map(d2).join(', ')}`, Co.R);
+  if (s >= 5 && !H) h += tx(230, `outliers: s ${R.outS.map(d3).join(', ')}`, Co.R);
+  if (s >= 5 && !H) h += tx(250, `normal points: mean s ${d4(R.normMean)}`, Co.W);
+  if (s >= 6 && !H) h += tx(270, `flagged ${R.nflag}: ${R.tp} of 4 outliers`, Co.A);
+  if (s >= 7 && !H && sk) h += tx(290, 'IsolationForest: the same trees as scikit-learn', Co.A);
+  if (H) h += tx(250, 'what is the normal points\' mean score?', Co.A);
+  viz.innerHTML = h;
+  document.getElementById('ro1').textContent = K.hide(5) ? '?' : d4(R.normMean);
+  document.getElementById('ro2').textContent = K.hide(6) ? '?' : `${R.tp} / 4`;
+  document.getElementById('ro3').textContent = K.hide(6) ? '?' : R.nflag;
+  ML.ghostLabel('ro1G', g ? 'was ' + d4(g.m) : '');
+  syncPick();
+  document.getElementById('codetab').textContent = sk ? 'with_sklearn.py' : 'iforest.py';
+  renderMath(R); renderTable(R); renderSheet(R); renderThumbs(R); renderHist(); D.render(); renderTheory(R);
+  for (const sl of sliders) sl.sync();
+}
+const topTen = R => R.s.map((v, i) => [v, i]).sort((a, b) => b[0] - a[0]).slice(0, 10).map(x => x[1]);
+function renderMath(R) {
+  const q = (st, v) => (K.hide(st) ? '?' : v), tap = i => `<span class="tm tap" data-f="${i}" role="button" tabindex="0" style="color:${i >= NN ? Co.R : Co.W}">${i}</span>`, i0 = NN;
+  document.getElementById('math').innerHTML = `<div class="cap"><span>The math · step ${kNow() + 1} of 8</span><span>s = 2^(−E[h]/c(n)) (6)</span></div>` +
+    `<div class="row">top: ${topTen(R).slice(0, 8).map(tap).join(' ')}</div>` +
+    `<div class="row">point ${i0}: 2^(−${q(4, d2(R.h[i0]))} / ${d3(cAvg(N))}) = ${q(5, d3(R.s[i0]))}</div>` +
+    `<div class="row">flagged ${q(6, R.nflag)} · outliers caught ${q(6, R.tp)} / 4</div>` +
+    `<div class="row res">mean s of normal points = <span class="tm hl" id="mathz">${q(5, d4(R.normMean))}</span></div>`;
+}
+function sentence(R) {
+  const n = v => `<span class="n">${v}</span>`, Fo = S.focus;
+  if (S.predicting) return `Your turn: what is the <mark>average score</mark> of the 40 normal points?`;
+  if (Fo !== null && R.X[+Fo]) { const i = +Fo; return `Point ${n(i)} (${i >= NN ? 'an outlier' : 'normal'}): average path length ${n(d2(R.h[i]))} against c(n) = ${n(d3(cAvg(N)))}, so s = ${n(d3(R.s[i]))}${R.flag[i] ? ': <mark>flagged</mark>' : ''}.`; }
+  if (K.live()) { const m = [`40 normal points and 4 outliers (red).`, `A <mark>random cut</mark>: random feature, random value (formula 1).`, `Cut each side again, down to depth ${n(R.F.maxDepth)}: one isolation tree (formula 2).`, `The ringed outlier is cut off after only a few cuts (formula 3).`, `Average the path length over ${n(R.st.trees)} trees (formula 5): outliers ${n(d2(npsum(R.h.slice(NN)) / 4))}, normal ${n(d2(npsum(R.h.slice(0, NN)) / NN))}.`, `The score 2^(−E[h]/c(n)) (formula 6), shaded over the plane.`, `Flag every point above ${n(R.st.t.toFixed(2))}: ${n(R.nflag)} flagged.`]; if (S.step <= 6) return m[S.step]; }
+  return `With ${n(R.st.trees)} trees the outliers score ${R.outS.map(v => n(d2(v))).join(', ')} and the normal points ${n(d3(R.normMean))} on average; ${n(R.tp)} of 4 outliers and ${n(R.nflag - R.tp)} normal points are above t.`;
+}
+const STEPS = [
+  ['The data', '44 points.', R => [['4 outliers', '']]],
+  ['One cut', 'Formula 1.', R => [['random', '']]],
+  ['One tree', 'Formula 2.', R => [[`depth ≤ ${R.F.maxDepth}`, 'blue']]],
+  ['Path length', 'Formula 3.', R => [['short for outliers', 'pos']]],
+  ['Average', 'Formula 5.', R => [[`E[h] ${d2(R.h[NN])}`, '']]],
+  ['Score', 'Formula 6.', R => [[`normal ${d4(R.normMean)}`, 'big']]],
+  ['Flag', 'Formula 7.', R => [[`${R.nflag} flagged`, '']]],
+  ['Result', 'Outliers caught.', R => [[`${R.tp} / 4`, 'mse']]],
+];
+
+// ---------- code ----------
+const K_ = w => T('k', w), fs = s => T('s', s);
+function code() {
+  const sk = S.impl === 'sklearn', L = [], add = (tags, ...tk) => L.push([tk, tags]);
+  add([], K_('import'), T('', ' numpy '), K_('as'), T('', ' np'));
+  if (sk) add([], K_('from'), T('', ' sklearn.ensemble '), K_('import'), T('', ' IsolationForest'));
+  add([]);
+  add([0], T('', `Z = np.array([${Z.map(z => `[${z.join(', ')}]`).join(', ')}])`));
+  add([0], T('', `shift, n_trees, seed, t = ${S.shift.toFixed(1)}, ${S.trees}, ${S.seed}, ${S.t.toFixed(2)}`));
+  add([0], T('', `X = np.vstack([5.0 + 0.8 * Z, 5.0 + shift * np.array(${JSON.stringify(OUT).replace(/,/g, ', ')})])`), T('c', '  # 40 normal, 4 outliers'));
+  if (sk) {
+    add([1, 2, 3, 4], T('', 'model = IsolationForest(n_estimators=n_trees, random_state=seed).fit(X)'));
+    add([5], T('', 's = -model.score_samples(X)'), T('c', '  # formula 9: scikit-learn reports -s'));
+  } else {
+    add([]);
+    add([2], T('', 'rng, max_depth = np.random.RandomState(seed), int(np.ceil(np.log2(len(X))))'));
+    add([3], K_('def'), T('', ' c(m):'), T('c', '  # formula 4'));
+    add([3], T('', '    '), K_('return'), T('', ' 0.0 '), K_('if'), T('', ' m <= 1 '), K_('else'), T('', ' 1.0 '), K_('if'), T('', ' m == 2 '), K_('else'), T('', ' 2 * (np.log(m - 1) + np.euler_gamma) - 2 * (m - 1) / m'));
+    add([1, 2], K_('def'), T('', ' grow(idx, depth):'));
+    add([2], T('', '    '), K_('if'), T('', ' depth >= max_depth '), K_('or'), T('', ' len(idx) <= 1:'), T('c', '  # formula 2'));
+    add([2], T('', '        '), K_('return'), T('', ' {"n": len(idx)}'));
+    add([1], T('', '    f = rng.randint(2)'), T('c', '  # formula 1: a random feature'));
+    add([1], T('', '    lo, hi = X[idx, f].min(), X[idx, f].max()'));
+    add([2], T('', '    '), K_('if'), T('', ' lo == hi:'));
+    add([2], T('', '        '), K_('return'), T('', ' {"n": len(idx)}'));
+    add([1], T('', '    s = rng.uniform(lo, hi)'), T('c', '  # and a random cut'));
+    add([2], T('', '    '), K_('return'), T('', ' {"f": f, "s": s, "L": grow(idx[X[idx, f] < s], depth + 1), "R": grow(idx[X[idx, f] >= s], depth + 1)}'));
+    add([4], T('', 'trees = [grow(np.arange(len(X)), 0) '), K_('for'), T('', ' _ '), K_('in'), T('', ' range(n_trees)]'));
+    add([3, 4], K_('def'), T('', ' h(x):'), T('c', '  # formulas 3, 5'));
+    add([3, 4], T('', '    total = 0.0'));
+    add([3, 4], T('', '    '), K_('for'), T('', ' tr '), K_('in'), T('', ' trees:'));
+    add([3], T('', '        depth = 0'));
+    add([3], T('', '        '), K_('while'), T('', ' "f" '), K_('in'), T('', ' tr:'));
+    add([3], T('', '            tr, depth = (tr["L"] '), K_('if'), T('', ' x[tr["f"]] < tr["s"] '), K_('else'), T('', ' tr["R"]), depth + 1'));
+    add([3, 4], T('', '        total += depth + c(tr["n"])'));
+    add([4], T('', '    '), K_('return'), T('', ' total / len(trees)'));
+    add([5], T('', 's = np.array([2 ** (-h(x) / c(len(X))) '), K_('for'), T('', ' x '), K_('in'), T('', ' X])'), T('c', '  # formula 6'));
+  }
+  add([5], T('', 'print('), fs('"scores of the 4 outliers:"'), T('', ', '), fs('" "'), T('', '.join(f'), fs('"{v:.4f}"'), T('', ' '), K_('for'), T('', ' v '), K_('in'), T('', ' s[40:]))'));
+  add([5], T('', 'print(f'), fs('"mean score of the 40 normal points: {np.mean(s[:40]):.4f}"'), T('', ')'));
+  add([6, 7], T('', 'print(f'), fs('"flagged (s > {t:.2f}): {np.flatnonzero(s > t).tolist()}"'), T('', ')'), T('c', '  # formula 7'));
+  return L;
+}
+const tagged = st => code().map((l, i) => (l[1].includes(+st) ? i : -1)).filter(i => i >= 0);
+const output = R => ['scores of the 4 outliers: ' + R.outS.map(v => pf(v, 4)).join(' '), `mean score of the 40 normal points: ${pf(R.normMean, 4)}`, `flagged (s > ${R.st.t.toFixed(2)}): [${R.flag.map((f, i) => (f ? i : -1)).filter(i => i >= 0).join(', ')}]`];
+const CX = {
+  numpy: [
+    ['np.random.RandomState(seed)', 'One random stream for the whole forest, so every run with the same seed builds the same trees.', ''],
+    ['f = rng.randint(2); s = rng.uniform(lo, hi)', 'A random feature and a random cut between that feature\'s smallest and largest value in the node.', '1'],
+    ['if depth >= max_depth or len(idx) <= 1', 'Stop at one point, or at the depth limit ⌈log₂ n⌉.', '2'],
+    ['grow(idx[X[idx, f] < s], depth + 1)', 'Recurse on the points left of the cut, then on the right.', '2'],
+    ['total += depth + c(tr["n"])', 'Cuts passed, plus the expected remaining cuts for an unfinished leaf.', '3, 4'],
+    ['2 ** (-h(x) / c(len(X)))', 'The score: 0.5 for a typical path, near 1 for very short ones.', '6'],
+  ],
+  sklearn: [
+    ['IsolationForest(n_estimators=n_trees, random_state=seed)', 'The same idea: ExtraTreeRegressor trees with one random feature and a random cut per node, depth limit ⌈log₂ max_samples⌉.', '1, 2'],
+    ['max_samples="auto"', 'Each tree sees min(256, n) points; with 44 points, all of them.', '8'],
+    ['model.score_samples(X)', 'Minus the score s: higher means more normal, by scikit-learn\'s convention.', '6, 9'],
+    ['contamination="auto"', 'predict() calls a point an outlier when s > 0.5.', '7'],
+    ['its random streams', 'Different from the NumPy code\'s, so the trees and the exact scores differ; the ranking is much the same.', ''],
+  ],
+};
+function renderTable(R) {
+  const Fo = S.focus, q = (st, v) => (K.hide(st) ? '?' : v);
+  document.getElementById('tbl').innerHTML = `<tr><th>point</th><th>kind</th><th>E[h]</th><th>s</th></tr>` +
+    topTen(R).map(i => `<tr data-f="${i}"${Fo === String(i) ? ' class="focus"' : ''} style="cursor:pointer"><td>${i}</td><td style="color:${i >= NN ? Co.R : Co.W}">${i >= NN ? 'outlier' : 'normal'}</td><td>${q(4, d2(R.h[i]))}</td><td>${q(5, d3(R.s[i]))}</td></tr>`).join('') +
+    `<tr><td>normal mean</td><td></td><td></td><td id="tblz">${q(5, d4(R.normMean))}</td></tr>`;
+}
+function renderSheet(R) {
+  const set = (id, v) => { document.getElementById(id).innerHTML = `with the lab's settings: ${v}`; }, t0 = R.F.trees[0], f0 = R.F.kind === 'sk' ? t0.f : t0.f, s0 = R.F.kind === 'sk' ? t0.th : t0.s;
+  set('fv1', s0 != null ? `tree 1's first cut: feature x${(f0 ?? 0) + 1} at ${d2(s0)}` : 'tree 1 did not cut');
+  set('fv2', `depth limit ⌈log₂ ${N}⌉ = ${R.F.maxDepth}`);
+  set('fv3', `outlier ${NN}: E[h] = ${d3(R.h[NN])}`);
+  set('fv4', `c(${N}) = ${d4(cAvg(N))}, c(2) = 1, c(8) = ${d3(cAvg(8))}`);
+  set('fv5', `${R.st.trees} trees; normal points' mean E[h] = ${d3(npsum(R.h.slice(0, NN)) / NN)}`);
+  set('fv6', `outlier ${NN}: s = ${d4(R.s[NN])}`);
+  set('fv7', `${R.nflag} points above t = ${R.st.t.toFixed(2)}, ${R.s.filter(v => v > 0.5).length} above 0.5`);
+  set('fv8', `ψ = min(256, ${N}) = ${N}`);
+  set('fv9', `score_samples for point ${NN} would be ${d4(-R.s[NN])}`);
+}
+
+// ---------- section 3 ----------
+const hsv = document.getElementById('hsv'), S3 = { i: NN };
+function centralIdx(R) { let b = 0; R.s.slice(0, NN).forEach((v, i) => { if (v < R.s[b]) b = i; }); return b; }
+function renderHist() {
+  const R = fit(), j = centralIdx(R);
+  hsv.innerHTML = depthHist(R, S3.i, j, [30, 390, 16, 250]);
+  const n = v => `<span class="n">${v}</span>`, a = R.hs(R.X[S3.i]);
+  document.getElementById('hsSentence').innerHTML = `Point ${n(S3.i)} (${S3.i >= NN ? 'outlier' : 'normal'}) has average path length ${n(d2(a.reduce((x, y) => x + y, 0) / a.length))}, so s = ${n(d3(R.s[S3.i]))}.`;
+}
+document.getElementById('hsOut').addEventListener('click', () => { S3.i = NN; K.render(); });
+document.getElementById('hsIn').addEventListener('click', () => { S3.i = 9; K.render(); });
+
+// ---------- section 4 ----------
+const D2 = { t: 1 };
+const DER = [
+  ['Cut at random', '1', 'q ~ U{1, …, d},  s ~ U(min x_q, max x_q)', 'f = rng.randint(2); s = rng.uniform(lo, hi)', 'Tree t\'s first cut (orange). A cut is likely to land in a wide empty gap, so it tends to separate points that sit away from the crowd.'],
+  ['Repeat into a tree', '2', 'grow(left), grow(right) until |node| ≤ 1 or depth = ⌈log₂ n⌉', 'grow(idx[X[idx, f] < s], depth + 1)', 'Every cut of tree t: orange the first, blue the rest. The plane is cut into boxes; crowded regions get many small boxes, empty ones a few big ones.'],
+  ['Count the cuts to a point', '3', 'h(x) = number of edges from the root to x\'s leaf + c(n_leaf)', 'total += depth + c(tr["n"])', 'Tree t again, with the first outlier ringed: it sits in a big box reached after a few cuts. A point in the crowd sits in a tiny box many cuts deep.'],
+  ['Correct unfinished leaves', '4', 'c(n) = 2H(n − 1) − 2(n − 1)/n,  H(i) = Σ_{k≤i} 1/k ≈ ln i + γ', 'c(m)', 'c(n) against n (log scale), with the depth limit log₂ n dashed. A leaf stopped at the limit still holding n points adds c(n), the cuts it would have needed on average.'],
+  ['Average many trees', '5', 'E[h(x)] = (1/T) Σₜ hₜ(x)', 'total / len(trees)', 'How many trees isolate the first outlier (red) and the most central normal point (grey) at each path length. The two distributions barely overlap.'],
+  ['Normalise and squash', '6', 's(x) = 2^{−E[h(x)]/c(n)}', '2 ** (-h(x) / c(len(X)))', 's against E[h]. Dividing by c(n) makes path lengths comparable across sample sizes; s is 0.5 exactly at the typical depth and climbs towards 1 as paths get short.'],
+  ['Read it over the plane', '6, 7', 's(x) for every x on a grid', 'model.score_samples(grid)', 'The forest\'s score shaded over the plane: low (pale) inside the crowd, rising towards the edges. Its contours are blocky because every cut is parallel to an axis.'],
+  ['Choose a threshold', '7', 'flag ⇔ s(x) > t', 'np.flatnonzero(s > t)', 'All 44 scores sorted, outliers in red, with the threshold t (dashed) and 0.5 (grey). Everything above t is flagged.'],
+];
+const D = ML.derCard({ der: DER, words: 'lab', draw: k => {
+  const R = fit(), bx = [52, 392, 14, 250], tt = Math.min(D2.t, R.st.trees) - 1;
+  if (k === 0) return plane(R, bx, { tree: tt, maxDepth: 1 });
+  if (k === 1) return plane(R, bx, { tree: tt });
+  if (k === 2) return plane(R, bx, { tree: tt, hl: NN });
+  if (k === 3) return cCurve([62, 392, 20, 236], N);
+  if (k === 4) return depthHist(R, NN, centralIdx(R), [52, 392, 20, 236]);
+  if (k === 5) return sCurve([62, 392, 20, 236], cAvg(N));
+  if (k === 6) return plane(R, bx, { heat: true });
+  return sortedScores(R, [62, 392, 20, 236]);
+}, rows: k => { const R = fit(), tt = Math.min(D2.t, R.st.trees) - 1, hs = R.hs(R.X[NN]); return [[['tree', tt + 1, 0, 'mse']], [['depth limit', R.F.maxDepth, 0, 'mse']], [['h in tree', hs[tt], 2, 'mse']], [['c(n)', cAvg(N), 3, 'mse']], [['E[h] outlier', R.h[NN], 2, 'mse']], [['s outlier', R.s[NN], 3, 'mse']], [['normal mean s', R.normMean, 4, 'mse']], [['flagged', R.nflag, 0, 'mse']]][k]; } });
+
+function renderThumbs(R) {
+  const bx = [8, 160, 6, 94], m = { mini: true };
+  ML.thumbs([plane(R, bx, { ...m, tree: 0, maxDepth: 1 }), plane(R, bx, { ...m, tree: 0 }), ML.noText(depthHist(R, NN, centralIdx(R), bx, m)), cCurve(bx, N, m), ML.noText(depthHist(R, NN, 9, bx, m)), sCurve(bx, cAvg(N), m), plane(R, bx, { ...m, flags: true }), ML.noText(sortedScores(R, bx, m)), plane(R, bx, { ...m, heat: true })]);
+}
+function renderWex() {
+  const l = 20, r = 340, X0 = v => l + 10 + (v - 0.5) / 10 * (r - l - 20);
+  let h = `<line x1="${l}" x2="${r}" y1="70" y2="70" stroke="#26292e"/>`;
+  [[6, Co.A, 1], [1.5, Co.B, 2], [2.5, Co.G, 3]].forEach(([c, col, k]) => { h += `<line x1="${f1(X0(c))}" x2="${f1(X0(c))}" y1="40" y2="100" stroke="${col}" stroke-width="2"/><text class="tk" x="${f1(X0(c))}" y="34" text-anchor="middle" style="fill:${col}">cut ${k}</text>`; });
+  [1, 2, 3, 10].forEach(v => { h += `<circle cx="${f1(X0(v))}" cy="70" r="6" fill="${v === 10 ? Co.R : Co.W}" stroke="#0d1520"/><text class="tk" x="${f1(X0(v))}" y="92" text-anchor="middle">${v}</text>`; });
+  const nodes = [[180, 140, 'x ≤ 6?'], [110, 190, 'x ≤ 1.5?'], [250, 190, '10: depth 1'], [60, 240, '1: depth 2'], [160, 240, 'x ≤ 2.5?']];
+  [[0, 1], [0, 2], [1, 3], [1, 4]].forEach(([a, b]) => { h += `<line x1="${nodes[a][0]}" y1="${nodes[a][1] + 4}" x2="${nodes[b][0]}" y2="${nodes[b][1] - 12}" stroke="#5a6169"/>`; });
+  nodes.forEach(([x, y, tt], k) => { h += `<text class="tk" x="${x}" y="${y}" text-anchor="middle" style="fill:${k === 2 ? Co.R : Co.W}">${tt}</text>`; });
+  h += `<text class="tk" x="160" y="284" text-anchor="middle" style="fill:#b0b4ba">2 and 3: depth 3 · s = 0.688, 0.473, 0.325, 0.325</text>`;
+  document.getElementById('wexfig').innerHTML = h;
+}
+function renderTheory(R) {
+  const set = (id, v) => { document.getElementById(id).textContent = v; }, hs = R.hs(R.X[NN]), m = hs.reduce((a, b) => a + b, 0) / hs.length;
+  set('th-ho', d2(npsum(R.h.slice(NN)) / 4)); set('th-hn', d2(npsum(R.h.slice(0, NN)) / NN)); set('th-n', N); set('th-cn', d3(cAvg(N))); set('th-t', R.st.trees);
+  set('th-sd', d2(Math.sqrt(hs.reduce((a, v) => a + (v - m) ** 2, 0) / hs.length))); set('th-smax', d3(Math.max(...R.s)));
+}
+
+// ---------- kit ----------
+const sliders = [], b1 = document.getElementById('sliders'), b2 = document.getElementById('sliders2'), b3 = document.getElementById('sliders3');
+const K = GA.labKit({
+  S, id: '14.2', get file() { return S.impl === 'sklearn' ? 'with_sklearn.py' : 'iforest.py'; }, nsteps: 8, compute, draw, sentence, steps: STEPS, stepMs: 1500,
+  summary: R => [[`normal s ${d4(R.normMean)}`, 'big']], codeLines: () => code().map(l => l[0]), codeHL: new Proxy({}, { get: (_, k) => tagged(k) }), focusHL: () => tagged(3),
+  output, get shown() { return [0, 0, 0, 0, 0, 2, 3, 99]; },
+  reset: () => { Object.assign(S, START); D.st.k = 0; D2.t = 1; S3.i = NN; },
+  atStart: () => KEYS.every(k => S[k] === START[k]) && D2.t === 1 && S3.i === NN,
+  ghost: () => { const R = compute(); return { m: R.normMean }; },
+  snap: () => Object.fromEntries(KEYS.map(k => [k, S[k]])), restore: s => Object.assign(S, s),
+  score: () => { const R = compute(); return [R.normMean, 2, 'mean s', 'The average of 2^(−E[h]/c(n)) over the 40 normal points; a typical point gives 0.5.']; },
+  tol: [0.01, 0.04, 0.1], focusKey: f => f,
+  compare(out) { const m = out.match(/normal points: (\S+)/), v = m ? m[1] : '?', bad = []; for (const [k, id] of Object.entries({ formula: 'mathz', table: 'tblz', 'read-out': 'ro1' })) { const t = document.getElementById(id).textContent.replace('−', '-'); if (t !== '?' && t !== v) bad.push(`${k} shows ${t}, Python says ${v}`); } return bad; },
+});
+sliders.push(GA.slider({ box: b1, id: 's-sh', label: 'outlier distance', min: 0, max: 2, step: 0.1, get: () => S.shift, set: v => { S.shift = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-tr', label: 'trees', min: 1, max: 100, step: 1, get: () => S.trees, set: v => { S.trees = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-sd', label: 'random seed', min: 0, max: 9, step: 1, get: () => S.seed, set: v => { S.seed = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-t', label: 'threshold t', min: 0.4, max: 0.8, step: 0.01, get: () => S.t, set: v => { S.t = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b2, id: 's-t2', label: 'tree (steps 1 to 3)', min: 1, max: 20, step: 1, get: () => D2.t, set: v => { D2.t = v; K.render(); } }));
+sliders.push(GA.slider({ box: b3, id: 's-i3', label: 'point', min: 0, max: 43, step: 1, get: () => S3.i, set: v => { S3.i = v; K.render(); } }));
+const syncPick = ML.implPick(S, K);
+K.nudge(() => {
+  const R = compute(), R2 = fit({ shift: Math.min(2, +(S.shift + 0.1).toFixed(1)) }), a = npsum(R.outS) / 4, b = npsum(R2.outS) / 4;
+  return `<div class="nrow"><span>outliers' mean s at ×${R.st.shift.toFixed(1)}</span><b>${d4(a)}</b></div><div class="nrow"><span>at ×${R2.st.shift.toFixed(1)}</span><b>${d4(b)}</b></div><div class="nrow hl"><span>change</span><b>${show(b - a, 4)}</b></div>
+    <p>A discrete <b>derivative</b> of the outliers' score with respect to their distance. Further out, the gap to the crowd is a bigger share of each feature's range, so the first cuts isolate them more often and their paths get shorter.</p>`;
+});
+K.breakIt('brkOne', () => { S.trees = 1; }, (A, B) => `<b>One tree.</b> A single random tree gives jumpy scores: the outliers score ${B.outS.map(d2).join(', ')}, and ${B.nflag - B.tp} normal points are above t. With ${A.st.trees} trees it was ${A.nflag - A.tp}. More trees average the luck away.`);
+K.breakIt('brkIn', () => { S.shift = 0.3; }, (A, B) => `<b>Outliers inside.</b> At 0.3 times their distance the "outliers" sit at the edge of the crowd: scores ${B.outS.map(d2).join(', ')}, ${B.tp} of 4 caught. Isolation needs a gap.`);
+K.breakIt('brkLow', () => { S.t = 0.45; }, (A, B) => `<b>Low threshold.</b> At t = 0.45, ${B.nflag} of 44 points are flagged, ${B.nflag - B.tp} of them normal. A typical point scores about 0.5, so thresholds below it flag the crowd.`);
+ML.codex(CX); renderWex();
+K.start();
+</script>
+</body>
+</html>
