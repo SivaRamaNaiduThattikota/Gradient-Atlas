@@ -185,8 +185,8 @@ function plane(R, [l, r, t, b], o = {}) {
   if (o.edges) for (const [p, q] of o.edges) h += `<line x1="${f1(X0(X[p][0]))}" y1="${f1(Y0(X[p][1]))}" x2="${f1(X0(X[q][0]))}" y2="${f1(Y0(X[q][1]))}" stroke="${Co.W}" opacity=".5"/>`;
   X.forEach((p, i) => {
     const x = X0(p[0]), y = Y0(p[1]), known = o.plain ? false : shown ? shown.has(i) : true, lab = R.lab[i], dim = o.focus != null && lab !== o.focus;
-    const col = o.lab ? (o.lab[i] < 0 ? '#7b8088' : CL[o.lab[i] % 5]) : !known ? Co.W : lab < 0 ? '#7b8088' : CL[lab % 5];
-    if (!o.plain && !o.lab && known && lab < 0 && (!shown || o.noise)) { const s = o.mini ? 2.2 : 4.5; h += `<path d="M${f1(x - s)} ${f1(y - s)}L${f1(x + s)} ${f1(y + s)}M${f1(x - s)} ${f1(y + s)}L${f1(x + s)} ${f1(y - s)}" stroke="#7b8088" stroke-width="2" opacity="${dim ? 0.25 : 1}"/>`; return; }
+    const col = o.lab ? (o.lab[i] < 0 ? '#5a6169' : CL[o.lab[i] % 5]) : !known ? Co.W : lab < 0 ? '#5a6169' : CL[lab % 5];
+    if (!o.plain && !o.lab && known && lab < 0 && (!shown || o.noise)) { const s = o.mini ? 2.2 : 4.5; h += `<path d="M${f1(x - s)} ${f1(y - s)}L${f1(x + s)} ${f1(y + s)}M${f1(x - s)} ${f1(y + s)}L${f1(x + s)} ${f1(y - s)}" stroke="#5a6169" stroke-width="2" opacity="${dim ? 0.25 : 1}"/>`; return; }
     const big = o.plain || !known ? 3.5 : R.core[i] ? (o.mini ? 2.8 : 5) : (o.mini ? 1.8 : 3.2);
     h += `<circle cx="${f1(x)}" cy="${f1(y)}" r="${o.mini ? Math.min(big, 2.6) : big}" fill="${col}" stroke="${!o.plain && known && !R.core[i] && lab >= 0 && !o.mini ? Co.W : '#0d1520'}" stroke-width="${!o.plain && known && !R.core[i] && lab >= 0 && !o.mini ? 1.6 : 1}" opacity="${dim ? 0.25 : o.hl != null && o.hl !== i && o.hlDim ? 0.35 : 1}"/>`;
   });
@@ -402,7 +402,7 @@ function renderWex() {
   [[2, [0, 0, 0, 1, 1, -1], [true, true, true, true, true, false]], [3, [0, 0, 0, -1, -1, -1], [false, true, false, false, false, false]]].forEach(([m, lab, core], q) => {
     const y = 90 + q * 110; h += `<text class="tk" x="${l}" y="${y - 44}" style="fill:${Co.W}">min_samples = ${m}: labels ${lab.join(', ')}</text><line x1="${l}" x2="${r}" y1="${y}" y2="${y}" stroke="#26292e"/>`;
     P.forEach((p, i) => { if (core[i]) h += `<rect x="${f1(X0(p - 1.5))}" y="${y - 14}" width="${f1(X0(1.5) - X0(-1.5))}" height="28" fill="${Co.B}" opacity=".08" stroke="${Co.B}" stroke-opacity=".4"/>`; });
-    P.forEach((p, i) => { const col = lab[i] < 0 ? '#7b8088' : CL[lab[i]]; if (lab[i] < 0) h += `<path d="M${f1(X0(p) - 5)} ${y - 5}L${f1(X0(p) + 5)} ${y + 5}M${f1(X0(p) - 5)} ${y + 5}L${f1(X0(p) + 5)} ${y - 5}" stroke="${col}" stroke-width="2"/>`; else h += `<circle cx="${f1(X0(p))}" cy="${y}" r="${core[i] ? 7 : 4.5}" fill="${col}" stroke="${core[i] ? '#0d1520' : Co.W}" stroke-width="${core[i] ? 1 : 1.6}"/>`; h += `<text class="tk" x="${f1(X0(p))}" y="${y + 26}" text-anchor="middle">${p}</text>`; });
+    P.forEach((p, i) => { const col = lab[i] < 0 ? '#5a6169' : CL[lab[i]]; if (lab[i] < 0) h += `<path d="M${f1(X0(p) - 5)} ${y - 5}L${f1(X0(p) + 5)} ${y + 5}M${f1(X0(p) - 5)} ${y + 5}L${f1(X0(p) + 5)} ${y - 5}" stroke="${col}" stroke-width="2"/>`; else h += `<circle cx="${f1(X0(p))}" cy="${y}" r="${core[i] ? 7 : 4.5}" fill="${col}" stroke="${core[i] ? '#0d1520' : Co.W}" stroke-width="${core[i] ? 1 : 1.6}"/>`; h += `<text class="tk" x="${f1(X0(p))}" y="${y + 26}" text-anchor="middle">${p}</text>`; });
   });
   h += `<text class="tk" x="${l}" y="270" style="fill:#b0b4ba">shaded: each core's ε-range</text><text class="tk" x="${l}" y="286" style="fill:#b0b4ba">big: core · small: border · cross: noise</text>`;
   document.getElementById('wexfig').innerHTML = h;
