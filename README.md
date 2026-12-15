@@ -4,7 +4,7 @@ The math behind neural networks, made visible. Each lesson shows one idea as an
 interactive diagram, the formula with live numbers, short NumPy code and its real
 output, all computed from the same values.
 
-Roadmap: 8 parts, 48 lessons, from a single neuron to a tiny GPT. See `roadmap.js`. `formulas.html` (built by `node build/cheatsheet.mjs`) lists every lesson's formula, and `quiz.html` has review questions per part.
+Roadmap: 14 parts, 75 lessons: Parts 1-8 go from a single neuron to a tiny GPT, Parts 9-14 cover the classical ML algorithms formula first (linear models, distance and margin methods, trees and ensembles, clustering, dimension reduction, anomalies and evaluation), each lab with a NumPy | scikit-learn toggle. See `roadmap.js`. `formulas.html` (built by `node build/cheatsheet.mjs`) lists every lesson's formula, and `quiz.html` has review questions per part.
 
 ## Layout
 

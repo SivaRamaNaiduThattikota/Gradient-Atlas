@@ -114,6 +114,48 @@ const QUIZ = {
     ['What does a temperature close to 0 turn sampling into?', ['Uniform random choice', 'Greedy decoding: always the most likely token', 'Top-p sampling', 'Beam search'], 1, 'Dividing the logits by a tiny τ makes the gaps enormous, so the top token takes all the probability.', '8.6'],
     ['LoRA with d = 1,000 and r = 4. How many numbers are trained for one matrix?', ['1,000,000', '4,000', '8,000', '16'], 2, 'B is 1,000 × 4 and A is 4 × 1,000: 8,000 numbers, against a million for updating W itself.', '8.7'],
   ],
+  9: [
+    ['What does the normal equation θ = (XᵀX)⁻¹Xᵀy give?', ['An approximate answer after many steps', 'The exact least-squares weights in one solve', 'The ridge weights', 'The gradient'], 1, 'Setting the gradient of the squared error to zero gives XᵀXθ = Xᵀy, solved once. Gradient descent reaches the same point step by step.', '9.1'],
+    ['Ridge adds λ‖w‖² to the loss. What happens to the solution?', ['Some weights become exactly 0', 'Every weight shrinks towards 0, and XᵀX + λI is always invertible', 'Nothing', 'The bias is removed'], 1, 'The closed form becomes (XᵀX + λI)⁻¹Xᵀy: shrunk weights and a matrix that can always be inverted. Exact zeros are what the lasso gives.', '9.3'],
+    ['Why does the lasso set weights to exactly 0?', ['Because λ is large', 'The soft-threshold step returns 0 whenever the correlation is below λ', 'Gradient descent rounds them', 'Because of the bias term'], 1, 'Coordinate descent sets each weight to S(ρ, λ)/z: inside the band −λ to λ the answer is exactly 0.', '9.4'],
+    ['What is the gradient of the log-loss of logistic regression?', ['Xᵀ(y − p)²', 'Xᵀ(p − y) / n', 'p(1 − p)', 'XᵀX'], 1, 'The sigmoid\'s derivative cancels against the log, leaving prediction minus label, times the inputs.', '9.5'],
+    ['When does the perceptron stop updating?', ['After a fixed number of epochs only', 'When every point is on the right side of the line, which happens only if the data is separable', 'When the loss is below 0.5', 'Never'], 1, 'It only updates on mistakes; with separable data the convergence theorem bounds the number of mistakes.', '9.6'],
+  ],
+  10: [
+    ['What happens to k-nearest neighbours when k = 1?', ['It underfits', 'Training accuracy is perfect and the boundary follows every point', 'It averages all points', 'It cannot predict'], 1, 'Each training point is its own nearest neighbour, so it always predicts its own label: lowest bias, highest variance.', '10.1'],
+    ['What does Gaussian naive Bayes assume?', ['Features are independent given the class, each Gaussian', 'Classes share a covariance', 'Linear boundaries', 'Equal priors'], 0, 'The likelihood is a product of one-dimensional Gaussians per class, which is what makes it so cheap.', '10.2'],
+    ['When is LDA\'s boundary linear?', ['Never', 'Always: the classes share one covariance matrix, so the quadratic terms cancel', 'Only with two features', 'Only with equal priors'], 1, 'With a shared Σ the xᵀΣ⁻¹x terms are the same for both classes and drop out of the log-odds.', '10.3'],
+    ['Which points decide a linear SVM\'s line?', ['All of them equally', 'Only the support vectors, on or inside the margin', 'The class means', 'The farthest points'], 1, 'Every other point has α = 0 and could be moved freely without changing the solution.', '10.4'],
+    ['What does the kernel trick avoid?', ['Computing dot products', 'Ever computing the feature map φ(x) itself', 'The margin', 'Support vectors'], 1, 'The dual needs only φ(x)·φ(z), which the kernel gives directly from x and z.', '10.5'],
+  ],
+  11: [
+    ['A node has 4 points of class A and 4 of class B. What is its Gini impurity?', ['0', '0.25', '0.5', '1'], 2, '1 − (½)² − (½)² = 0.5, the largest possible for two classes.', '11.1'],
+    ['Why prune a fully grown tree?', ['To make it fit the training data better', 'A full tree memorises noise; cost-complexity pruning trades leaves for test accuracy', 'Pruning is required to predict', 'To add features'], 1, 'Each split must pay α per leaf; the right α is chosen on held-out data.', '11.2'],
+    ['What does a random forest add on top of bagging?', ['Boosting', 'A random subset of features at every split, so the trees are less alike', 'Deeper trees', 'A learning rate'], 1, 'Averaging helps more when trees make different mistakes; feature sampling decorrelates them.', '11.3'],
+    ['In gradient boosting with squared error, what does each new tree fit?', ['The labels', 'The residuals y − F, the negative gradient', 'Random targets', 'The previous tree'], 1, 'The pseudo-residual −∂L/∂F is exactly y − F for squared error.', '11.4'],
+    ['XGBoost sets a leaf to −G/(H + λ). What does λ do?', ['Speeds up training', 'Shrinks leaf values, most for leaves with few points', 'Picks features', 'Nothing'], 1, 'A leaf keeps H/(H + λ) of its plain Newton step, so tiny leaves are trusted least.', '11.5'],
+  ],
+  12: [
+    ['Why can k-means never increase its objective J?', ['It uses a learning rate', 'Each step minimises J over one block, labels or centres, with the other fixed', 'It restarts', 'It sorts the data'], 1, 'Nearest-centre labels and mean centres are both exact minimisers, so J only falls until nothing changes.', '12.1'],
+    ['What does the E-step of a Gaussian mixture compute?', ['New means', 'Responsibilities: the probability each component made each point', 'The log-likelihood only', 'Cluster labels by distance'], 1, 'Bayes\' rule with the current shares and Gaussians; the M-step then refits with those weights.', '12.2'],
+    ['Which linkage tends to chain clusters together through a bridge of points?', ['Complete', 'Ward', 'Single', 'Average'], 2, 'Single linkage uses the closest pair, so one chain of near points is enough to merge two groups.', '12.3'],
+    ['In DBSCAN, what is a border point?', ['A point with many neighbours', 'A non-core point within ε of a core point', 'Noise', 'A cluster centre'], 1, 'It is reached by a core point but has too few neighbours to reach further itself.', '12.4'],
+    ['DBSCAN on two interlocking crescents, compared with k-means?', ['Both fail', 'DBSCAN follows each crescent; k-means draws a straight border through them', 'k-means wins', 'They give the same answer'], 1, 'Density chains bend with the shape; k-means borders are perpendicular bisectors.', '12.4'],
+  ],
+  13: [
+    ['What is the first principal component?', ['The longest feature', 'The eigenvector of the covariance matrix with the largest eigenvalue', 'The mean', 'A random direction'], 1, 'Maximising uᵀCu with ‖u‖ = 1 gives Cu = λu; the variance along u is λ.', '13.1'],
+    ['What does A = UΣVᵀ do to the unit circle?', ['Nothing', 'Turns it (Vᵀ), stretches it along the axes (Σ), turns it again (U): an ellipse with half-axes σ', 'Makes it a square', 'Shrinks it to a point'], 1, 'Rotations keep it a circle; only Σ changes its shape.', '13.2'],
+    ['What is the best rank-1 approximation of a matrix?', ['Its largest entry', 'σ₁u₁v₁ᵀ, by Eckart-Young', 'Its diagonal', 'The mean of its rows'], 1, 'Keeping the top singular pieces is optimal; the error is the dropped singular values.', '13.2'],
+    ['Why does t-SNE use a Student-t on the map?', ['It is faster', 'Its heavy tail lets moderately far points sit far apart in 2-D, avoiding crowding', 'It is a Gaussian', 'For the perplexity'], 1, 'A Gaussian would squeeze all moderate distances into the middle of the map.', '13.3'],
+    ['In matrix factorisation for ratings, what enters the loss?', ['Every cell, blanks as zeros', 'Only the observed ratings, plus a penalty on the factors', 'Only the blanks', 'The row means'], 1, 'Blanks are unknown, not zero; a mask keeps them out and λ keeps the vectors short.', '13.4'],
+  ],
+  14: [
+    ['A full-covariance Gaussian flags a point that an independent-features model accepts. Why?', ['It uses more data', 'The point is ordinary in each feature but unusual in combination, against the correlation', 'Rounding', 'It has a lower threshold'], 1, 'The Mahalanobis distance knows the cloud is tilted; axis-aligned contours do not.', '14.1'],
+    ['Why is accuracy a poor score for anomaly detection?', ['It is hard to compute', 'Flagging nothing is already about 99% accurate when anomalies are rare', 'It ignores the threshold', 'It needs labels'], 1, 'Precision, recall and F1 look at the rare class directly.', '14.1'],
+    ['In an isolation forest, a point has an average path length well below c(n). Its score is…', ['Near 0', 'Well above 0.5: an anomaly', 'Exactly 0.5', 'Negative'], 1, 's = 2^(−E[h]/c(n)): short paths give scores near 1.', '14.2'],
+    ['What is ROC-AUC as a probability?', ['P(prediction is right)', 'P(a random positive scores higher than a random negative)', 'P(positive)', 'The best accuracy'], 1, 'The area counts correctly ordered (positive, negative) pairs, ties counting half.', '14.3'],
+    ['A model\'s test error is high and so is its training error. Bias or variance?', ['Variance', 'Bias: it cannot fit even the training data', 'Noise only', 'Neither'], 1, 'High variance shows as a large gap between training and test error; here there is no gap, just a model too simple.', '14.3'],
+  ],
 };
 const href = Object.fromEntries(ROADMAP.flatMap(p => p.lessons).map(l => [l[0], l[3]]));
 const title = Object.fromEntries(ROADMAP.flatMap(p => p.lessons).map(l => [l[0], l[1]]));
