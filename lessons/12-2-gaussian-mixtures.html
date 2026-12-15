@@ -1,0 +1,456 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>12.2 Gaussian mixtures and EM · Gradient Atlas</title>
+<meta name="description" content="Gaussian mixture models and the EM algorithm: the mixture density, the log-likelihood, responsibilities, the M-step for weights, means and covariances, why EM climbs, and k-means as a limit, in NumPy and scikit-learn.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+<script src="../assets/boot.js"></script>
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <a class="brand" href="../index.html">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 5 Q13 34 24 5" fill="none" stroke="#ffc53d" stroke-width="2.2" stroke-linecap="round"/><circle cx="13" cy="15.6" r="3.4" fill="#edeef0"/></svg>
+    Gradient <em>Atlas</em>
+  </a>
+  <a class="crumb" href="../index.html#map">All lessons ›</a>
+</header>
+
+<section class="hero">
+  <div class="kicker">Part 12 · Learning without labels</div>
+  <h1>Gaussian mixtures and <em>EM</em></h1>
+  <p class="lede">k-means gives every point to exactly one round cluster. A Gaussian mixture says something softer and more honest: the data came from k bell-shaped clouds, each with its own centre, shape and share, and a point between two clouds belongs a bit to both. Fitting it uses EM: guess how much each cloud owns each point (E), refit each cloud to the points it owns (M), repeat. This lesson derives both steps, shows why the likelihood can only rise, and runs it in NumPy and with GaussianMixture.</p>
+  <div class="meta">
+    <div><b>Time</b><span>45 min</span></div>
+    <div><b>Level</b><span>After 12.1 and 10.2</span></div>
+    <div class="wide"><b>You will be able to</b><span>write the mixture density and its log-likelihood, compute responsibilities, derive the weight, mean and covariance updates, explain why EM never lowers the likelihood, and see k-means as the limit of tiny round clouds</span></div>
+  </div>
+</section>
+
+<h2>1 · The <em>formulas</em></h2>
+<p class="muted">Every formula of a Gaussian mixture fitted by EM, numbered. πⱼ (pi) is the share of component j, μⱼ its centre, Σⱼ its covariance matrix, rᵢⱼ the responsibility of component j for point i, and Nⱼ the total responsibility of j. The last line of each card is its value for the lab's current settings, live.</p>
+<div class="fsheet" id="fsheet">
+  <div class="fcard"><div class="fn">1</div><div><h3>The mixture</h3><p class="feq">p(x) = Σⱼ πⱼ 𝒩(x | μⱼ, Σⱼ), &nbsp;Σⱼ πⱼ = 1</p><p class="fw">Pick a component j with probability πⱼ, then draw x from its Gaussian. The density of x is the weighted sum of the k bells.</p><div class="fcode"><span>NumPy</span><code>p = sum(w[j] * dens(X, mu[j], S[j]) for j in range(k))</code><span>scikit-learn</span><code>np.exp(model.score_samples(X))</code></div><p class="fv" id="fv1"></p></div></div>
+  <div class="fcard"><div class="fn">2</div><div><h3>One Gaussian in 2-D</h3><p class="feq">𝒩(x | μ, Σ) = exp(−½ (x − μ)ᵀ Σ⁻¹ (x − μ)) / (2π √det Σ)</p><p class="fw">The quadratic form is a squared distance that knows the cloud's shape (the Mahalanobis distance). Its level sets are ellipses.</p><div class="fcode"><span>NumPy</span><code>np.einsum("ni,ij,nj->n", d, np.linalg.inv(S), d)</code><span>scikit-learn</span><code>covariance_type="full"</code></div><p class="fv" id="fv2"></p></div></div>
+  <div class="fcard"><div class="fn">3</div><div><h3>The log-likelihood</h3><p class="feq">ℓ = Σᵢ log Σⱼ πⱼ 𝒩(xᵢ | μⱼ, Σⱼ)</p><p class="fw">How probable the data is under the model. The log of a sum does not split into pieces, which is why there is no closed-form answer and EM is needed.</p><div class="fcode"><span>NumPy</span><code>np.mean(np.log(p.sum(axis=1)))</code><span>scikit-learn</span><code>model.score(X)  # the mean</code></div><p class="fv" id="fv3"></p></div></div>
+  <div class="fcard"><div class="fn">4</div><div><h3>E-step: responsibilities</h3><p class="feq">rᵢⱼ = πⱼ 𝒩(xᵢ | μⱼ, Σⱼ) / Σₗ πₗ 𝒩(xᵢ | μₗ, Σₗ)</p><p class="fw">Bayes' rule (10.2): the probability that point i came from component j. Each row sums to 1; a point between two clouds is split between them.</p><div class="fcode"><span>NumPy</span><code>r = p / p.sum(axis=1, keepdims=True)</code><span>scikit-learn</span><code>model.predict_proba(X)</code></div><p class="fv" id="fv4"></p></div></div>
+  <div class="fcard"><div class="fn">5</div><div><h3>M-step: the shares</h3><p class="feq">Nⱼ = Σᵢ rᵢⱼ, &nbsp;πⱼ = Nⱼ / n</p><p class="fw">Nⱼ is how many points component j owns, counting fractions. Its share is that count over n.</p><div class="fcode"><span>NumPy</span><code>nk = r.sum(axis=0); w = nk / len(X)</code><span>scikit-learn</span><code>model.weights_</code></div><p class="fv" id="fv5"></p></div></div>
+  <div class="fcard"><div class="fn">6</div><div><h3>M-step: the centres</h3><p class="feq">μⱼ = Σᵢ rᵢⱼ xᵢ / Nⱼ</p><p class="fw">A weighted mean: the k-means update (12.1, formula 3) with fractional memberships.</p><div class="fcode"><span>NumPy</span><code>mu = (r.T @ X) / nk[:, None]</code><span>scikit-learn</span><code>model.means_</code></div><p class="fv" id="fv6"></p></div></div>
+  <div class="fcard"><div class="fn">7</div><div><h3>M-step: the shapes</h3><p class="feq">Σⱼ = Σᵢ rᵢⱼ (xᵢ − μⱼ)(xᵢ − μⱼ)ᵀ / Nⱼ</p><p class="fw">A weighted covariance (1.4) of the points around the new centre. This is what lets the clouds stretch and tilt.</p><div class="fcode"><span>NumPy</span><code>(r[:, j, None] * (X - mu[j])).T @ (X - mu[j]) / nk[j]</code><span>scikit-learn</span><code>model.covariances_</code></div><p class="fv" id="fv7"></p></div></div>
+  <div class="fcard"><div class="fn">8</div><div><h3>EM never goes down</h3><p class="feq">ℓ(θ) ≥ Σᵢⱼ rᵢⱼ log(πⱼ𝒩ᵢⱼ / rᵢⱼ), equal at the E-step's r</p><p class="fw">Jensen's inequality gives a lower bound that touches ℓ at the current parameters. The M-step maximises the bound, so ℓ cannot fall. Like k-means, it can stop at a local maximum.</p><div class="fcode"><span>NumPy</span><code>track ll after every step</code><span>scikit-learn</span><code>model.lower_bound_, tol=1e-3</code></div><p class="fv" id="fv8"></p></div></div>
+  <div class="fcard"><div class="fn">9</div><div><h3>k-means as a limit; choosing k</h3><p class="feq">Σⱼ = σ²I, σ → 0 &nbsp;⇒ &nbsp;rᵢⱼ → 0 or 1 &nbsp;·&nbsp; BIC = −2ℓ + p log n</p><p class="fw">Shrink every cloud to the same tiny circle and the responsibilities become hard nearest-centre labels: k-means. For k, the likelihood always rises, so penalise the p parameters: BIC.</p><div class="fcode"><span>NumPy</span><code>-2 * n * ll + p * np.log(n)</code><span>scikit-learn</span><code>model.bic(X)</code></div><p class="fv" id="fv9"></p></div></div>
+</div>
+
+<h2>2 · Where it is <em>used</em></h2>
+<div class="uses">
+  <div class="card"><h3>Used for</h3><ul class="tight">
+    <li><b>Soft clustering</b>: segments with a probability per point, so borderline cases can be flagged instead of forced.</li>
+    <li><b>Density estimation</b>: a smooth p(x) for anomaly scores (14.1) or for sampling new points.</li>
+    <li><b>Clusters with shape</b>: tilted or stretched groups that k-means would cut wrongly.</li>
+    <li><b>EM in general</b>: the same idea fits hidden Markov models, topic models and missing-data problems; speech recognition used mixtures for decades.</li>
+  </ul></div>
+  <div class="card"><h3>Not for</h3><ul class="tight">
+    <li><b>Non-Gaussian shapes</b> such as rings or moons, which need many components or DBSCAN (12.4).</li>
+    <li><b>High dimensions with few points</b>: each full covariance has d(d + 1)/2 numbers; use diagonal or tied covariances.</li>
+    <li><b>Tiny clusters</b>: a component can shrink onto one or two points and its likelihood blows up; reg_covar guards against this.</li>
+    <li><b>A known best answer</b>: like k-means, EM finds a local maximum that depends on the start.</li>
+  </ul></div>
+</div>
+
+<h2>3 · The theory, <em>visually</em></h2>
+<p>Soft against hard. Two one-dimensional components sit at 0 and 4 with equal shares and the same width σ. The curve is the responsibility of the left component for a point at x: near 1 on the left, near 0 on the right, ½ exactly in the middle. With wide components the change is gentle and a point at x = 1.5 is still shared. Shrink σ and the curve sharpens into a step at the midpoint: every point goes wholly to the nearer centre, which is k-means (formula 9).</p>
+<div class="card slope">
+  <p class="sentence" id="sfSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="sfv" viewBox="0 0 400 300" role="img" aria-label="Responsibility of the left component along the line between two centres"></svg>
+  <div class="sliders two" id="sliders3"></div>
+  <div class="vplay-row"><button class="primary" id="sfHard">k-means limit</button><button class="ghost" id="sfWide">Wide clouds</button></div>
+</div>
+<div class="th-bar" style="margin-top:18px"><button class="ghost xall" data-scope="th122">Expand all</button></div>
+<div class="theory" id="th122">
+<details class="th"><summary><b>Hidden labels</b><span>What EM is really doing</span></summary>
+<div class="thb">
+<p>If we knew which component made each point, fitting would be easy: for each component, the share, mean and covariance of its points, as in Gaussian naive Bayes or LDA (10.2, 10.3). We do not know the labels, so the E-step fills them in with probabilities and the M-step does the easy fit with fractional counts. In the lab, after the last step the most uncertain point has its largest responsibility at only <span class="mono" id="th-unc"></span>.</p>
+</div></details>
+<details class="th"><summary><b>Why the likelihood rises</b><span>A bound that touches</span></summary>
+<div class="thb">
+<p>For any responsibilities r, log Σⱼ πⱼ𝒩ᵢⱼ = log Σⱼ rᵢⱼ (πⱼ𝒩ᵢⱼ / rᵢⱼ) ≥ Σⱼ rᵢⱼ log(πⱼ𝒩ᵢⱼ / rᵢⱼ), by Jensen's inequality, since log is concave. The E-step picks the r that makes this an equality. The M-step raises the bound, and the true ℓ is above the bound, so ℓ goes up. In the lab, ℓ per point went from <span class="mono" id="th-l0"></span> at the start to <span class="mono" id="th-l1"></span>.</p>
+</div></details>
+<details class="th"><summary><b>Collapse and reg_covar</b><span>Infinite likelihood</span></summary>
+<div class="thb">
+<p>Put a component exactly on one point and shrink its covariance to zero: its density there goes to infinity, and so does ℓ. That maximum is useless. Libraries add a small number to every covariance's diagonal (scikit-learn's reg_covar, 10⁻⁶ by default) and restart from several starts. The lab sets reg_covar = 0 so the code matches the formulas exactly; its data never collapses. The smallest covariance determinant in the lab now is <span class="mono" id="th-det"></span>.</p>
+</div></details>
+<details class="th"><summary><b>Choosing k with BIC</b><span>Fit against parameters</span></summary>
+<div class="thb">
+<p>More components always fit at least as well, so ℓ alone always prefers more. BIC = −2ℓ + p log n adds a cost for the p free numbers: for k full 2-D components p = 6k − 1 (two means and three covariance numbers each, and k − 1 free shares). Lower BIC is better. For the lab's fit, BIC is <span class="mono" id="th-bic"></span>.</p>
+</div></details>
+</div>
+
+<h2>4 · Derivation, step by <em>step</em></h2>
+<p>Eight steps from the mixture (formulas 1, 2) and its likelihood (3) to the E-step (4), the three M-step updates (5, 6, 7), why the loop climbs (8) and the k-means limit (9). Each step has its own picture from the lab's data. The slider picks the EM step.</p>
+<div class="card slope dcard">
+  <p class="sentence" id="cSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="der" viewBox="0 0 400 300" role="img" aria-label="A picture of the current derivation step"></svg>
+  <div class="dpills" id="dpills" role="group" aria-label="Go to a step"></div>
+  <div class="dstep" id="dstep" aria-live="polite"></div>
+  <div class="sliders two" id="sliders2"></div>
+  <div class="vplay-row"><button class="primary vplay" id="cPlay">▶ Play: derive it</button><button class="vstep" data-for="cPlay" data-dir="-1" aria-label="Step back">‹</button><button class="vstep" data-for="cPlay" data-dir="1" aria-label="Step forward">›</button><button class="ghost reset2" aria-label="Reset to the starting values">↺ Reset</button></div>
+</div>
+
+<h2>5 · A worked example, by <em>hand</em></h2>
+<p>One dimension, four points x = 0, 2, 3, 5 and two components starting at μ = 1 and 4, both with variance 1 and share ½. One EM step.</p>
+<div class="wex">
+<ol class="wsteps">
+  <li><b>E-step (formula 4).</b> With equal shares and widths, r for the left component is 1/(1 + e^{−(d₂² − d₁²)/2}), where d₁, d₂ are the distances to the two centres. x = 0: d² = 1 and 16, r = <b>0.9994</b>. x = 2: 1 and 4, r = 1/(1 + e^{−1.5}) = <b>0.8176</b>. x = 3: <b>0.1824</b>. x = 5: <b>0.0006</b>.</li>
+  <li><b>Shares (formula 5).</b> N₁ = 0.9994 + 0.8176 + 0.1824 + 0.0006 = <b>2.0</b>, so π₁ = π₂ = ½ (the problem is symmetric).</li>
+  <li><b>Centres (formula 6).</b> μ₁ = (0 × 0.9994 + 2 × 0.8176 + 3 × 0.1824 + 5 × 0.0006)/2 = <b>1.0926</b>; by symmetry μ₂ = 5 − 1.0926 = <b>3.9074</b>. Each centre moved towards the middle, pulled by the points it half owns.</li>
+  <li><b>Variances (formula 7).</b> σ₁² = Σ r (x − 1.0926)²/2 = <b>1.2692</b>, and the same for σ₂². The clouds widened, because points 2 and 3 are partly owned at a distance.</li>
+  <li><b>Likelihood (formula 3).</b> The mean log-likelihood rose from <b>−2.0111</b> to <b>−1.9841</b>, as formula 8 promises.</li>
+  <li><b>What happened.</b> With hard labels (k-means) points 0 and 2 would give centre 1, exactly. EM's centre 1.0926 is pulled a little by its 18% share of point 3.</li>
+</ol>
+<div class="card wex-fig"><svg class="plot" id="wexfig" viewBox="0 0 360 300" role="img" aria-label="The four points with both components before and after one EM step"></svg></div>
+</div>
+<p class="muted">The same in code: <code>GaussianMixture(2, means_init=[[1], [4]], precisions_init=[[[1]], [[1]]], weights_init=[0.5, 0.5], max_iter=1, tol=0, reg_covar=0).fit(x[:, None])</code> gives <code>means_ [1.0926, 3.9074]</code> and <code>score -1.9841</code>.</p>
+
+<h2>6 · The <em>lab</em></h2>
+<p class="muted">36 points from three clouds of different shapes. Left: each component's ellipse (two standard deviations), each point coloured by the component that owns most of it; points with a ring are shared, no component owning more than 90% of them. Right: the mean log-likelihood after every EM step. Change the spread, k, the number of EM steps and the starting centres. The toggle switches between EM in NumPy and scikit-learn's GaussianMixture.</p>
+<div id="labmount"></div>
+
+<h2>7 · The code, <em>line by line</em></h2>
+<p class="muted">Both versions of the lab's code, each line with what it does and the formula it computes.</p>
+<div class="codex">
+  <div class="card"><h3>NumPy, by hand</h3><table class="cx" id="cxNumpy"></table></div>
+  <div class="card"><h3>scikit-learn</h3><table class="cx" id="cxSklearn"></table></div>
+</div>
+
+<h2>8 · Interview <em>questions</em></h2>
+<details><summary>Explain the EM algorithm for a Gaussian mixture.</summary><div class="ans">A Gaussian mixture models p(x) = Σⱼ πⱼ𝒩(x | μⱼ, Σⱼ). Maximising the log-likelihood directly is hard because of the log of a sum, so EM introduces the hidden component of each point. The E-step computes responsibilities rᵢⱼ = πⱼ𝒩ᵢⱼ / Σₗ πₗ𝒩ᵢₗ, the posterior probability that point i came from component j under the current parameters. The M-step maximises the expected complete-data log-likelihood with those weights, which gives closed forms: Nⱼ = Σᵢ rᵢⱼ, πⱼ = Nⱼ/n, μⱼ = Σᵢ rᵢⱼxᵢ/Nⱼ and Σⱼ the weighted covariance around μⱼ. The two steps repeat until the log-likelihood stops improving; each iteration cannot decrease it, and it converges to a local maximum.</div></details>
+<details><summary>How is k-means related to a Gaussian mixture?</summary><div class="ans">k-means is a limiting case: take all covariances equal to σ²I, equal shares, and let σ go to 0. The responsibilities become 1 for the nearest centre and 0 otherwise, so the E-step turns into the assignment step, and the M-step's weighted means become plain means. The mixture adds soft memberships, its own shape and size per cluster, cluster shares, and a likelihood that can be compared across models with BIC. It costs more per iteration, needs more data per cluster, and can collapse without regularisation; k-means is often used to start it.</div></details>
+<details><summary>Why does EM never decrease the likelihood, and what can go wrong?</summary><div class="ans">For any distribution over the hidden labels, Jensen's inequality gives a lower bound on the log-likelihood: the expected complete log-likelihood plus the entropy of that distribution. The E-step sets the distribution to the posterior, making the bound equal to ℓ at the current parameters. The M-step maximises the bound over the parameters, so the new ℓ is at least the new bound, which is at least the old ℓ. What can go wrong: it converges to local maxima or saddle points, so use several starts; components can collapse onto single points with vanishing covariance and unbounded likelihood, so add a covariance floor; convergence can be slow when clusters overlap; and the choice of k needs a criterion like BIC or held-out likelihood.</div></details>
+
+<h2>9 · <em>Recap</em></h2>
+<ul class="tight">
+  <li>The model is a weighted sum of Gaussians (1, 2), fitted by maximising the log-likelihood (3).</li>
+  <li>The E-step computes responsibilities by Bayes' rule (4); the M-step refits shares, centres and covariances with them as weights (5, 6, 7).</li>
+  <li>The likelihood never falls (8); tiny round clouds give k-means, and BIC chooses k (9). Next: hierarchical clustering, a whole tree of clusterings at once.</li>
+</ul>
+
+<nav class="lnav" id="lnav" aria-label="Lesson navigation"></nav>
+</div>
+
+<script src="../roadmap.js"></script>
+<script src="../assets/lab.js"></script>
+<script src="../assets/ml.js"></script>
+<script>
+const { tok: T, show, npexp } = GA, { f1, sh, pf, C: Co, npsum } = ML;
+const d2 = sh(2), d3 = sh(3), d4 = sh(4);
+const MU = [[2.5, 2.5], [7.0, 3.0], [4.5, 7.0]];
+const Z = [[2.47, 0.17], [-0.84, 0.01], [-1.2, -0.26], [-0.22, -0.16], [0.28, -0.38], [-1.24, -0.9], [-0.75, -0.37], [-0.11, -0.32], [-0.72, -0.26], [-0.63, -0.15], [0.38, -0.16], [-0.86, 0.21], [0.25, -0.47], [0.48, 0.35], [-0.17, -0.76], [-0.87, 0.06], [-0.26, -0.22], [-0.57, -0.26], [-0.17, 0], [-0.37, -0.69], [0.29, 0.53], [-1.13, 1.03], [0.01, 0.35], [-0.63, 1.05], [0.5, 0.24], [-0.15, -0.01], [2.6, 0.45], [-1, -0.13], [0.06, 0.45], [-2.6, 0.4], [1.09, 0.97], [2.33, 0.18], [0.36, -0.6], [0.38, -0.02], [1.5, 0.96], [-1, 0.03]];
+const N = Z.length;
+const STARTS = [[0, 12, 24], [1, 2, 3], [5, 17, 29], [3, 4, 30], [13, 14, 15], [7, 19, 20], [25, 26, 27], [2, 22, 35], [10, 11, 33], [8, 18, 28]];
+const CL = [Co.A, Co.B, Co.G];
+const START = { spread: 0.8, k: 3, steps: 15, start: 0, impl: 'numpy' };
+const S = { ...START };
+const KEYS = Object.keys(START);
+const data = sp => Z.map((z, i) => [MU[Math.floor(i / 12)][0] + sp * z[0], MU[Math.floor(i / 12)][1] + sp * z[1]]);
+// formula 2, as the NumPy code computes it
+function dens(p, m, c) { const det = c[0] * c[3] - c[1] * c[2], d0 = p[0] - m[0], d1 = p[1] - m[1], q = (c[3] * d0 * d0 - 2 * c[1] * d0 * d1 + c[0] * d1 * d1) / det; return npexp(-0.5 * q) / (2 * Math.PI * Math.sqrt(det)); }
+const llOf = (X, th) => npsum(X.map(p => Math.log(th.mu.reduce((s, m, j) => s + th.w[j] * dens(p, m, th.S[j]), 0)))) / X.length;
+const resp = (X, th) => X.map(p => { const pp = th.mu.map((m, j) => th.w[j] * dens(p, m, th.S[j])), s = pp.reduce((a, b) => a + b, 0); return pp.map(v => v / s); });
+// EM, keeping every step for the pictures; scikit-learn's GaussianMixture gives the same numbers to 1e-12
+function em(X, idx, steps) {
+  const k = idx.length; let th = { mu: idx.map(i => [...X[i]]), w: Array(k).fill(1 / k), S: Array.from({ length: k }, () => [1, 0, 0, 1]) };
+  const hist = [{ th, ll: llOf(X, th) }];
+  for (let t = 0; t < steps; t++) {
+    const r = resp(X, th), nk = th.mu.map((_, j) => npsum(r.map(ri => ri[j])));
+    const mu = nk.map((v, j) => [X.reduce((a, p, i) => a + r[i][j] * p[0], 0) / v, X.reduce((a, p, i) => a + r[i][j] * p[1], 0) / v]);
+    const Sg = mu.map((m, j) => { let a = 0, b = 0, c = 0; X.forEach((p, i) => { const d0 = p[0] - m[0], d1 = p[1] - m[1]; a += r[i][j] * d0 * d0; b += r[i][j] * d0 * d1; c += r[i][j] * d1 * d1; }); return [a / nk[j], b / nk[j], b / nk[j], c / nk[j]]; });
+    hist[hist.length - 1].r = r; hist[hist.length - 1].nk = nk;
+    th = { mu, w: nk.map(v => v / X.length), S: Sg };
+    hist.push({ th, ll: llOf(X, th) });
+  }
+  const last = hist.at(-1); last.r = resp(X, th); last.nk = th.mu.map((_, j) => npsum(last.r.map(ri => ri[j])));
+  return { th, hist, ll: last.ll, r: last.r };
+}
+function fit(o = {}) {
+  const st = { ...S, ...o }, X = data(st.spread), idx = STARTS[st.start].slice(0, st.k), E = em(X, idx, st.steps);
+  return { st, X, idx, ...E };
+}
+const compute = () => fit();
+const LAST = 7, kNow = () => (K.live() ? S.step : LAST);
+
+// ---------- pictures ----------
+const XR = [-1.5, 10.5], YR = [-1.5, 10.5];
+// the colour of the component that owns most of the point (theme-safe hex), shared points get a ring
+const blend = r => CL[r.indexOf(Math.max(...r))];
+function ellipse(X, Y, m, c, sc = 2) { const a = c[0], b = c[1], d = c[3], tr = (a + d) / 2, df = Math.sqrt(((a - d) / 2) ** 2 + b * b), l1 = tr + df, l2 = Math.max(tr - df, 0), th = 0.5 * Math.atan2(2 * b, a - d); return Array.from({ length: 49 }, (_, i) => { const u = i / 48 * 2 * Math.PI, ex = sc * Math.sqrt(l1) * Math.cos(u), ey = sc * Math.sqrt(l2) * Math.sin(u); return `${f1(X(m[0] + ex * Math.cos(th) - ey * Math.sin(th)))},${f1(Y(m[1] + ex * Math.sin(th) + ey * Math.cos(th)))}`; }).join(' '); }
+function plane(R, [l, r, t, b], o = {}) {
+  const X = v => l + (v - XR[0]) / (XR[1] - XR[0]) * (r - l), Y = v => b - (v - YR[0]) / (YR[1] - YR[0]) * (b - t);
+  const th = 'th' in o ? o.th : R.th, rr = 'r' in o ? o.r : R.r;
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  if (th && o.ell !== false) th.mu.forEach((m, j) => { if (o.ghostTh && o.ghostTh.mu[j]) h += `<polyline points="${ellipse(X, Y, o.ghostTh.mu[j], o.ghostTh.S[j])}" fill="none" stroke="${CL[j]}" stroke-dasharray="3 3" opacity=".6"/>`; h += `<polyline points="${ellipse(X, Y, m, th.S[j])}" fill="${CL[j]}" fill-opacity="${o.mini ? 0.12 : 0.08}" stroke="${CL[j]}" stroke-width="${o.mini ? 1.2 : 2}" opacity="${o.focus != null && o.focus !== j ? 0.3 : 1}"/>`; });
+  R.X.forEach((p, i) => { const ri = rr ? rr[i] : null, c = ri && o.color !== false ? blend(ri) : Co.W, unc = ri && Math.max(...ri) < 0.9, dim = o.focus != null && ri && ri[o.focus] < 0.5; h += `<circle cx="${f1(X(p[0]))}" cy="${f1(Y(p[1]))}" r="${o.mini ? 2.4 : o.size ? o.size(i) : 4.5}" fill="${c}" stroke="${unc && !o.mini ? Co.W : '#0d1520'}" stroke-width="${unc && !o.mini ? 2 : 1}" opacity="${dim ? 0.25 : 1}"/>`; });
+  if (th && o.centres !== false) th.mu.forEach((m, j) => { const s = o.mini ? 4 : 7; h += `<path d="M${f1(X(m[0]) - s)} ${f1(Y(m[1]))}L${f1(X(m[0]))} ${f1(Y(m[1]) - s)}L${f1(X(m[0]) + s)} ${f1(Y(m[1]))}L${f1(X(m[0]))} ${f1(Y(m[1]) + s)}Z" fill="${CL[j]}" stroke="#0d1520" stroke-width="2"/>`; });
+  if (!o.mini) { for (let v = 0; v <= 10; v += 2) h += `<text class="tk" x="${f1(X(v))}" y="${b + 13}" text-anchor="middle">${v}</text>`; for (let v = 0; v <= 10; v += 5) h += `<text class="tk" x="${l - 4}" y="${f1(Y(v) + 4)}" text-anchor="end">${v}</text>`; }
+  return `<clipPath id="cp${l}${t}"><rect x="${l}" y="${t}" width="${r - l}" height="${b - t}"/></clipPath><g clip-path="url(#cp${l}${t})">${h}</g>` + (o.mini ? '' : '');
+}
+function llPlot(R, [l, r, t, b], o = {}) {
+  const v = R.hist.map(h => h.ll), lo = Math.min(...v), hi = Math.max(...v), pad = (hi - lo) * 0.1 + 1e-9, M = Math.max(v.length - 1, 1), X = i => l + i / M * (r - l), Y = q => b - (q - lo + pad) / (hi - lo + 2 * pad) * (b - t);
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/><polyline points="${v.map((q, i) => `${f1(X(i))},${f1(Y(q))}`).join(' ')}" fill="none" stroke="${Co.A}" stroke-width="2.2"/>`;
+  v.forEach((q, i) => { h += `<circle cx="${f1(X(i))}" cy="${f1(Y(q))}" r="${o.mini ? 1.8 : 3}" fill="${Co.A}"/>`; });
+  if (!o.mini) h += `<text class="tk" x="${l + 4}" y="${b - 6}">${d3(lo)}</text><text class="tk" x="${r - 4}" y="${t + 12}" text-anchor="end">${d3(hi)}</text><text class="tk" x="${l}" y="${b + 13}">start</text><text class="tk" x="${r}" y="${b + 13}" text-anchor="end">${M} steps</text>`;
+  return h;
+}
+function shareBars(R, t0, [l, r, t, b], o = {}) {
+  const nk = R.hist[t0].nk, bw = (r - l) / nk.length, top = N;
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  nk.forEach((v, j) => { const hh = v / top * (b - t - (o.mini ? 6 : 34)); h += `<rect x="${f1(l + j * bw + bw * 0.25)}" y="${f1(b - (o.mini ? 3 : 20) - hh)}" width="${f1(bw * 0.5)}" height="${f1(hh)}" fill="${CL[j]}" opacity=".85"/>`; if (!o.mini) h += `<text class="tk" x="${f1(l + j * bw + bw / 2)}" y="${f1(b - 24 - hh)}" text-anchor="middle" style="fill:${CL[j]}">N = ${d2(v)}</text><text class="tk" x="${f1(l + j * bw + bw / 2)}" y="${b - 6}" text-anchor="middle">π = ${d2(v / N)}</text>`; });
+  return h;
+}
+function softCurve([l, r, t, b], sg, o = {}) {
+  const X = v => l + (v + 2) / 8 * (r - l), Y = v => b - v * (b - t), xs = Array.from({ length: 161 }, (_, i) => -2 + i / 20), rr = x => 1 / (1 + Math.exp(((x - 0) ** 2 - (x - 4) ** 2) / (2 * sg * sg)));
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/><line x1="${f1(X(2))}" x2="${f1(X(2))}" y1="${t}" y2="${b}" stroke="#5a6169" stroke-dasharray="3 3"/>`;
+  if (o.hard) h += `<polyline points="${f1(X(-2))},${f1(Y(1))} ${f1(X(2))},${f1(Y(1))} ${f1(X(2))},${f1(Y(0))} ${f1(X(6))},${f1(Y(0))}" fill="none" stroke="${Co.W}" stroke-dasharray="4 4" opacity=".5"/>`;
+  h += `<polyline points="${xs.map(x => `${f1(X(x))},${f1(Y(rr(x)))}`).join(' ')}" fill="none" stroke="${Co.A}" stroke-width="2.4"/>`;
+  [0, 4].forEach((c, j) => { h += `<circle cx="${f1(X(c))}" cy="${b - 6}" r="5" fill="${CL[j]}"/>`; });
+  if (o.q != null) h += `<circle cx="${f1(X(o.q))}" cy="${f1(Y(rr(o.q)))}" r="5" fill="${Co.C}" stroke="#0d1520" stroke-width="1.5"/>`;
+  if (!o.mini) { for (const v of [-2, 0, 2, 4, 6]) h += `<text class="tk" x="${f1(X(v))}" y="${b + 14}" text-anchor="middle">${v}</text>`; h += `<text class="tk" x="${l - 4}" y="${t + 8}" text-anchor="end">1</text><text class="tk" x="${l - 4}" y="${b}" text-anchor="end">0</text>`; }
+  return { h, rr };
+}
+document.getElementById('labmount').outerHTML = ML.labHTML({
+  vizLabel: 'The points coloured by responsibility with each component\'s ellipse, and the log-likelihood after every EM step', mathLabel: 'The E-step for one point with the current numbers',
+  readouts: [['π₁ (orange share)', 'ro2'], ['steps', 'ro3'], ['mean log-lik', 'ro1']],
+  tools: ['<b>Predict, then reveal:</b> press "Hide the result and guess", estimate the orange component\'s final share π₁, then press Reveal.', '<b>Tap to follow:</b> tap a component in the math or a row of the table to light up the points it mostly owns.', '<b>Nudge:</b> run one more EM step and see how much the log-likelihood rises.', '<b>Break it:</b> "Bad start", "One step" and "k = 2" stop at a worse maximum, stop too early, or force three clouds into two.', '<b>Ghost trail:</b> while you slide, the old ellipses stay dashed, and "was …" shows the old log-likelihood.'],
+  pred: { hint: 'Look at the three clouds, then hide the result and estimate what share of the points the orange component will own.', btn: 'Hide the result and guess', label: 'π₁' },
+  nudge: { hint: 'Run one more EM step and measure the change in the log-likelihood.', btn: 'One more step' },
+  breakHint: 'Push EM to an extreme.', breaks: [['brkBad', 'Bad start'], ['brkOne', 'One step'], ['brkTwo', 'k = 2']],
+  file: 'gmm_em.py', tblTitle: 'Every component', tblNote: 'Each component\'s share, centre and owned count Nⱼ after the last step. The last row is the mean log-likelihood.',
+});
+const viz = document.getElementById('viz');
+function draw(R) {
+  const H = S.predicting, s = kNow(), sk = S.impl === 'sklearn', g = S.ghost && !H && !K.live() && S.ghost.ll !== R.ll ? S.ghost : null, Fo = S.focus === null ? null : +S.focus;
+  const h0 = R.hist[0], h1 = R.hist[1] || h0, h2 = R.hist[2] || h1;
+  const view = s === 0 ? { th: null, r: null } : s === 1 || H ? { th: h0.th, r: null } : s === 2 ? { th: h0.th, r: h0.r } : s === 3 ? { th: h1.th, r: h0.r } : s === 4 ? { th: h2.th, r: h1.r } : {};
+  let h = `<text class="lab-t" x="64" y="20">${s === 0 ? 'the data' : s === 1 || H ? 'the start: circles of variance 1' : s === 2 ? 'step 1: E (responsibilities)' : s === 3 ? 'step 1: M (refit)' : s === 4 ? 'after step 2' : `after ${R.st.steps} EM steps`}</text>`;
+  h += plane(R, [84, 404, 30, 340], { ...view, focus: Fo, ghostTh: g ? g.th : null });
+  const RX = 474, tx = (y, t, c = '#b0b4ba') => `<text class="tk" x="${RX}" y="${y}" style="fill:${c}">${t}</text>`;
+  h += `<text class="lab-t" x="${RX}" y="20">log-likelihood by step</text>`;
+  if (s >= 5 && !H) h += llPlot(R, [RX + 4, 806, 32, 128]);
+  h += tx(166, `spread ${R.st.spread.toFixed(1)}, k = ${R.st.k}, ${R.st.steps} steps, start ${R.st.start}`, Co.W) + tx(182, `starting centres on points ${R.idx.join(', ')}`);
+  if (s >= 1 && !H) h += tx(202, `start: mean log-lik ${d3(h0.ll)}`);
+  if (s >= 3 && !H) h += tx(222, `after step 1: ${d3(h1.ll)}`, Co.B);
+  if (s >= 5 && !H) h += tx(244, `after ${R.st.steps}: ${d4(R.ll)}`, Co.A);
+  if (s >= 7 && !H) R.th.mu.forEach((m, j) => { h += tx(266 + j * 16, `π${j + 1} = ${d2(R.th.w[j])}, centre (${d2(m[0])}, ${d2(m[1])})`, CL[j]); });
+  if (s >= 6 && !H) h += tx(322, `${R.r.filter(ri => Math.max(...ri) < 0.9).length} points shared (ringed)`, Co.W);
+  if (s >= 7 && !H && sk) h += tx(342, 'GaussianMixture: the same EM', Co.A);
+  if (H) h += tx(244, 'what share will orange own?', Co.A);
+  viz.innerHTML = h;
+  document.getElementById('ro1').textContent = K.hide(5) ? '?' : d4(R.ll);
+  document.getElementById('ro2').textContent = K.hide(7) ? '?' : d2(R.th.w[0]);
+  document.getElementById('ro3').textContent = R.st.steps;
+  ML.ghostLabel('ro1G', g ? 'was ' + d4(g.ll) : '');
+  syncPick();
+  document.getElementById('codetab').textContent = sk ? 'with_sklearn.py' : 'gmm_em.py';
+  renderMath(R); renderTable(R); renderSheet(R); renderThumbs(R); renderSoft(); D.render(); renderTheory(R);
+  for (const sl of sliders) sl.sync();
+}
+function renderMath(R) {
+  const q = (st, v) => (K.hide(st) ? '?' : v), tap = j => `<span class="tm tap" data-f="${j}" role="button" tabindex="0" style="color:${CL[j]}">${j + 1}</span>`, r0 = R.r[0];
+  document.getElementById('math').innerHTML = `<div class="cap"><span>The math · step ${kNow() + 1} of 8</span><span>rᵢⱼ = πⱼ𝒩ᵢⱼ / Σ πₗ𝒩ᵢₗ (4)</span></div>` +
+    `<div class="row">components: ${R.th.mu.map((_, j) => tap(j)).join(' ')}</div>` +
+    `<div class="row">point 1: r = ${q(5, r0.map(d2).join(', '))}</div>` +
+    `<div class="row">shares π = ${q(7, R.th.w.map(d2).join(', '))}</div>` +
+    `<div class="row res">mean log-lik = <span class="tm hl" id="mathz">${q(5, d4(R.ll))}</span></div>`;
+}
+function sentence(R) {
+  const n = v => `<span class="n">${v}</span>`, Fo = S.focus;
+  if (S.predicting) return `Your turn: what <mark>share</mark> of the points will the orange component own?`;
+  if (Fo !== null && R.th.mu[+Fo]) { const j = +Fo, nk = R.hist.at(-1).nk[j]; return `Component ${n(j + 1)}: share ${n(d2(R.th.w[j]))}, owning ${n(d2(nk))} points' worth, centred at (${n(d2(R.th.mu[j][0]))}, ${n(d2(R.th.mu[j][1]))}).`; }
+  if (K.live()) { const m = [`36 points from three clouds, no labels.`, `Start: ${n(R.st.k)} round clouds of variance 1 on points [${R.idx.join(', ')}].`, `<mark>E-step</mark>: each point is split between the clouds by Bayes' rule (formula 4).`, `<mark>M-step</mark>: each cloud refits its share, centre and shape to what it owns (formulas 5 to 7).`, `Repeat: the ellipses <mark>stretch</mark> towards the real shapes.`, `After ${n(R.st.steps)} steps the mean log-likelihood is ${n(d3(R.ll))}, never having gone down.`, `Ringed points are <mark>shared</mark>: no cloud owns more than 90% of them.`]; if (S.step <= 6) return m[S.step]; }
+  return `After ${n(R.st.steps)} EM steps from start ${n(R.st.start)}, the mean log-likelihood is ${n(d3(R.ll))} and the shares are ${R.th.w.map(v => n(d2(v))).join(', ')}.`;
+}
+const STEPS = [
+  ['The data', '36 points.', R => [['36 points', '']]],
+  ['Start', 'Round clouds.', R => [[`ℓ ${d3(R.hist[0].ll)}`, '']]],
+  ['E-step', 'Formula 4.', R => [['responsibilities', 'blue']]],
+  ['M-step', 'Formulas 5 to 7.', R => [[`ℓ ${d3((R.hist[1] || R.hist[0]).ll)}`, 'pos']]],
+  ['Step 2', 'Repeat.', R => [[`ℓ ${d3((R.hist[2] || R.hist.at(-1)).ll)}`, '']]],
+  ['All steps', () => `${S.steps} steps.`, R => [[`ℓ ${d4(R.ll)}`, 'big']]],
+  ['Shared points', 'Max r < 0.9.', R => [[`${R.r.filter(ri => Math.max(...ri) < 0.9).length} shared`, '']]],
+  ['Components', 'Shares and centres.', R => [[`π ${R.th.w.map(d2).join(', ')}`, 'mse']]],
+];
+
+// ---------- code ----------
+const K_ = w => T('k', w), fs = s => T('s', s);
+function code() {
+  const sk = S.impl === 'sklearn', L = [], add = (tags, ...tk) => L.push([tk, tags]);
+  add([], K_('import'), T('', ' numpy '), K_('as'), T('', ' np'));
+  if (sk) { add([], K_('import'), T('', ' warnings')); add([], K_('from'), T('', ' sklearn.mixture '), K_('import'), T('', ' GaussianMixture')); add([], T('', 'warnings.filterwarnings('), fs('"ignore"'), T('', ')'), T('c', '  # it warns that tol=0 never "converges"')); }
+  add([]);
+  add([0], T('', 'M = np.repeat([[2.5, 2.5], [7.0, 3.0], [4.5, 7.0]], 12, axis=0)'));
+  add([0], T('', `Z = np.array([${Z.map(z => `[${z.join(', ')}]`).join(', ')}])`));
+  add([0], T('', `spread, k, steps, start = ${S.spread.toFixed(1)}, ${S.k}, ${S.steps}, ${JSON.stringify(STARTS[S.start].slice(0, S.k)).replace(/,/g, ', ')}`));
+  add([0], T('', 'X = M + spread * Z'));
+  add([]);
+  if (sk) {
+    add([1, 2, 3, 4, 5], T('', 'model = GaussianMixture(n_components=k, covariance_type='), fs('"full"'), T('', ', max_iter=steps, tol=0, reg_covar=0,'));
+    add([1], T('', '                        weights_init=np.full(k, 1 / k), means_init=X[start], precisions_init=np.array([np.eye(2)] * k)).fit(X)'));
+    add([5], T('', 'print(f'), fs('"after {steps} EM steps: mean log-likelihood {model.score(X):.4f}"'), T('', ')'));
+    add([7], T('', 'print('), fs('"weights:"'), T('', ', '), fs('" "'), T('', '.join(f'), fs('"{v:.2f}"'), T('', ' '), K_('for'), T('', ' v '), K_('in'), T('', ' model.weights_))'));
+    add([7], T('', 'print('), fs('"means:"'), T('', ', '), fs('" "'), T('', '.join(f'), fs('"({a:.2f}, {b:.2f})"'), T('', ' '), K_('for'), T('', ' a, b '), K_('in'), T('', ' model.means_))'));
+    return L;
+  }
+  add([1], T('', 'mu, w, S = X[start].copy(), np.full(k, 1 / k), np.array([np.eye(2)] * k)'), T('c', '  # round clouds to start'));
+  add([], K_('def'), T('', ' dens(X, m, S):'), T('c', '  # formula 2'));
+  add([], T('', '    d = X - m'));
+  add([], T('', '    q = np.einsum('), fs('"ni,ij,nj->n"'), T('', ', d, np.linalg.inv(S), d)'));
+  add([], T('', '    '), K_('return'), T('', ' np.exp(-0.5 * q) / (2 * np.pi * np.sqrt(np.linalg.det(S)))'));
+  add([5], K_('for'), T('', ' step '), K_('in'), T('', ' range(steps):'));
+  add([2], T('', '    p = np.array([w[j] * dens(X, mu[j], S[j]) '), K_('for'), T('', ' j '), K_('in'), T('', ' range(k)]).T'), T('c', '  # n x k'));
+  add([2], T('', '    r = p / p.sum(axis=1, keepdims='), K_('True'), T('', ')'), T('c', '  # formula 4: E-step'));
+  add([3], T('', '    nk = r.sum(axis=0)'));
+  add([3], T('', '    w = nk / len(X)'), T('c', '  # formula 5'));
+  add([3, 4], T('', '    mu = (r.T @ X) / nk[:, '), K_('None'), T('', ']'), T('c', '  # formula 6'));
+  add([3, 4], T('', '    S = np.array([(r[:, j, '), K_('None'), T('', '] * (X - mu[j])).T @ (X - mu[j]) / nk[j] '), K_('for'), T('', ' j '), K_('in'), T('', ' range(k)])'), T('c', '  # formula 7'));
+  add([5], T('', 'p = np.array([w[j] * dens(X, mu[j], S[j]) '), K_('for'), T('', ' j '), K_('in'), T('', ' range(k)]).T'));
+  add([5], T('', 'print(f'), fs('"after {steps} EM steps: mean log-likelihood {np.mean(np.log(p.sum(axis=1))):.4f}"'), T('', ')'), T('c', '  # formula 3'));
+  add([7], T('', 'print('), fs('"weights:"'), T('', ', '), fs('" "'), T('', '.join(f'), fs('"{v:.2f}"'), T('', ' '), K_('for'), T('', ' v '), K_('in'), T('', ' w))'));
+  add([7], T('', 'print('), fs('"means:"'), T('', ', '), fs('" "'), T('', '.join(f'), fs('"({a:.2f}, {b:.2f})"'), T('', ' '), K_('for'), T('', ' a, b '), K_('in'), T('', ' mu))'));
+  return L;
+}
+const tagged = st => code().map((l, i) => (l[1].includes(+st) ? i : -1)).filter(i => i >= 0);
+const output = R => [`after ${R.st.steps} EM steps: mean log-likelihood ${pf(R.ll, 4)}`, 'weights: ' + R.th.w.map(v => pf(v, 2)).join(' '), 'means: ' + R.th.mu.map(m => `(${pf(m[0], 2)}, ${pf(m[1], 2)})`).join(' ')];
+const CX = {
+  numpy: [
+    ['mu, w, S = X[start].copy(), ...', 'Start: centres on k data points, equal shares, round clouds of variance 1.', '1'],
+    ['dens(X, m, S)', 'The 2-D Gaussian density at every point: the quadratic form with the inverse covariance, over 2π√det.', '2'],
+    ['p = np.array([w[j] * dens(...) ...]).T', 'An n × k table: share times density, for every point and component.', '1'],
+    ['r = p / p.sum(axis=1, keepdims=True)', 'Divide each row by its sum: the responsibilities.', '4'],
+    ['nk = r.sum(axis=0); w = nk / len(X)', 'How much of the data each component owns, and its new share.', '5'],
+    ['mu = (r.T @ X) / nk[:, None]', 'Responsibility-weighted means, all components in one matrix product.', '6'],
+    ['(r[:, j, None] * (X - mu[j])).T @ (X - mu[j]) / nk[j]', 'Responsibility-weighted covariance around the new centre.', '7'],
+    ['np.mean(np.log(p.sum(axis=1)))', 'The mean log-likelihood under the final parameters.', '3'],
+  ],
+  sklearn: [
+    ['GaussianMixture(n_components=k, covariance_type="full")', 'A mixture of k Gaussians, each with its own full covariance.', '1, 2'],
+    ['max_iter=steps, tol=0', 'Exactly this many EM steps: with tol=0 it never stops early.', '8'],
+    ['reg_covar=0', 'No floor added to the covariances, so it computes the plain formulas. The default 10⁻⁶ guards against collapse.', '7'],
+    ['weights_init, means_init, precisions_init', 'The same start as the NumPy code. Precision means inverse covariance; the identity is its own inverse.', ''],
+    ['model.score(X)', 'The mean log-likelihood per point under the fitted model.', '3'],
+    ['model.weights_, model.means_', 'The fitted shares and centres; model.covariances_ holds the shapes.', '5, 6, 7'],
+  ],
+};
+function renderTable(R) {
+  const Fo = S.focus, q = (st, v) => (K.hide(st) ? '?' : v), nk = R.hist.at(-1).nk;
+  document.getElementById('tbl').innerHTML = `<tr><th>comp.</th><th>share π</th><th>centre</th><th>owns Nⱼ</th></tr>` +
+    R.th.mu.map((m, j) => `<tr data-f="${j}"${Fo === String(j) ? ' class="focus"' : ''} style="cursor:pointer"><td style="color:${CL[j]}">${j + 1}</td><td>${q(7, d2(R.th.w[j]))}</td><td>${q(7, `(${d2(m[0])}, ${d2(m[1])})`)}</td><td>${q(7, d2(nk[j]))}</td></tr>`).join('') +
+    `<tr><td>ℓ / n</td><td></td><td></td><td id="tblz">${q(5, d4(R.ll))}</td></tr>`;
+}
+function renderSheet(R) {
+  const set = (id, v) => { document.getElementById(id).innerHTML = `with the lab's settings: ${v}`; }, p = R.X[0], th = R.th, ps = th.mu.map((m, j) => th.w[j] * dens(p, m, th.S[j]));
+  const c0 = th.S[0], det0 = c0[0] * c0[3] - c0[1] * c0[2];
+  set('fv1', `p(point 1) = ${ps.map(v => d4(v)).join(' + ')} = ${d4(ps.reduce((a, b) => a + b, 0))}`);
+  set('fv2', `component 1: Σ = [${d2(c0[0])}, ${d2(c0[1])}; ${d2(c0[2])}, ${d2(c0[3])}], det ${d3(det0)}`);
+  set('fv3', `ℓ / n = ${d4(R.ll)}, so ℓ = ${d3(R.ll * N)}`);
+  set('fv4', `point 1: r = ${R.r[0].map(d3).join(', ')}`);
+  const nk = R.hist.at(-1).nk;
+  set('fv5', `N = ${nk.map(d2).join(', ')}, adding up to ${d2(nk.reduce((a, b) => a + b, 0))}`);
+  set('fv6', `μ₁ = (${d2(th.mu[0][0])}, ${d2(th.mu[0][1])})`);
+  const tilt = 0.5 * Math.atan2(2 * c0[1], c0[0] - c0[3]) * 180 / Math.PI;
+  set('fv7', `component 1's ellipse is tilted ${Math.round(tilt)}° from the x-axis`);
+  set('fv8', `ℓ / n by step: ${R.hist.slice(0, 5).map(h => d3(h.ll)).join(' → ')}${R.hist.length > 5 ? ' …' : ''}`);
+  set('fv9', `BIC = ${d2(-2 * N * R.ll + (6 * R.st.k - 1) * Math.log(N))} with p = ${6 * R.st.k - 1}`);
+}
+
+// ---------- section 3 ----------
+const sfv = document.getElementById('sfv'), S3 = { sg: 1.5 };
+function renderSoft() {
+  const { h, rr } = softCurve([44, 390, 16, 236], S3.sg, { hard: true, q: 1.5 });
+  sfv.innerHTML = h + `<text class="tk" x="217" y="266" text-anchor="middle" style="fill:#b0b4ba">x  ·  up: responsibility of the left component</text>`;
+  const n = v => `<span class="n">${v}</span>`;
+  document.getElementById('sfSentence').innerHTML = `With σ = ${n(S3.sg.toFixed(1))}, a point at x = 1.5 belongs ${n(Math.round(100 * rr(1.5)) + '%')} to the left component and ${n(Math.round(100 * (1 - rr(1.5))) + '%')} to the right.`;
+}
+document.getElementById('sfHard').addEventListener('click', () => { S3.sg = 0.3; K.render(); });
+document.getElementById('sfWide').addEventListener('click', () => { S3.sg = 3; K.render(); });
+
+// ---------- section 4 ----------
+const D2 = { t: 1 };
+const DER = [
+  ['Write the model', '1, 2', 'p(x) = Σⱼ πⱼ exp(−½(x − μⱼ)ᵀΣⱼ⁻¹(x − μⱼ)) / (2π √det Σⱼ)', 'dens(X, mu[j], S[j])', 'The final mixture: each ellipse is a level set of one component, two standard deviations out. The density is high inside them and adds up where they overlap.'],
+  ['Write the log-likelihood', '3', 'ℓ = Σᵢ log Σⱼ πⱼ𝒩(xᵢ | μⱼ, Σⱼ)', 'np.log(p.sum(axis=1))', 'Each point drawn with a size proportional to how surprising it is under the final model, −log p(xᵢ). The log of a sum cannot be split per component, so setting the gradient to zero has no closed form.'],
+  ['E-step: who owns each point', '4', 'rᵢⱼ = πⱼ𝒩ᵢⱼ / Σₗ πₗ𝒩ᵢₗ', 'r = p / p.sum(axis=1, keepdims=True)', 'EM step t (slider): the clouds before the step, and every point coloured by the component that owns most of it. A ring means no cloud owns 90% of it.'],
+  ['M-step: the shares', '5', '∂/∂πⱼ [Σᵢⱼ rᵢⱼ log πⱼ + λ(Σⱼ πⱼ − 1)] = 0  ⇒  πⱼ = Nⱼ / n', 'nk = r.sum(axis=0); w = nk / len(X)', 'The owned counts Nⱼ after step t\'s E-step, and the shares they give. A Lagrange multiplier keeps the shares adding to 1.'],
+  ['M-step: the centres', '6', '∂/∂μⱼ Σᵢ rᵢⱼ log 𝒩(xᵢ | μⱼ, Σⱼ) = Σⱼ⁻¹ Σᵢ rᵢⱼ(xᵢ − μⱼ) = 0  ⇒  μⱼ = Σᵢ rᵢⱼxᵢ / Nⱼ', 'mu = (r.T @ X) / nk[:, None]', 'Step t\'s update of the centres: the old ellipse dashed, the new one solid. Each centre moves to the responsibility-weighted mean of the points.'],
+  ['M-step: the shapes', '7', 'Σⱼ = Σᵢ rᵢⱼ (xᵢ − μⱼ)(xᵢ − μⱼ)ᵀ / Nⱼ', '(r[:, j, None] * (X - mu[j])).T @ (X - mu[j]) / nk[j]', 'Setting the derivative in Σⱼ⁻¹ to zero gives the weighted covariance: the ellipses stretch and tilt to the spread of what each component owns.'],
+  ['EM climbs', '8', 'log Σⱼ πⱼ𝒩ᵢⱼ ≥ Σⱼ rᵢⱼ log(πⱼ𝒩ᵢⱼ / rᵢⱼ), equal at the E-step', 'track ll after every step', 'The mean log-likelihood after every step: a rising curve that flattens out. Jensen\'s inequality gives a bound that the E-step makes tight and the M-step pushes up.'],
+  ['Shrink to k-means', '9', 'Σⱼ = σ²I, πⱼ = 1/k:  rᵢⱼ = softmax(−‖xᵢ − μⱼ‖² / 2σ²) → nearest centre', 'σ → 0', 'Responsibility of the left of two centres along a line, for σ = 1.5 (orange) against the hard step of k-means (dashed). As σ shrinks the curve becomes the step.'],
+];
+const D = ML.derCard({ der: DER, words: 'lab', draw: k => {
+  const R = fit(), bx = [52, 392, 14, 250], t0 = Math.min(D2.t, R.hist.length - 1), hb = R.hist[t0 - 1], ha = R.hist[t0];
+  if (k === 0) return plane(R, bx, { color: false });
+  if (k === 1) { const sp = R.X.map(p => -Math.log(R.th.mu.reduce((s, m, j) => s + R.th.w[j] * dens(p, m, R.th.S[j]), 0))), mx = Math.max(...sp), mn = Math.min(...sp); return plane(R, bx, { color: false, size: i => 2 + 9 * (sp[i] - mn) / (mx - mn + 1e-9) }); }
+  if (k === 2) return plane(R, bx, { th: hb.th, r: hb.r });
+  if (k === 3) return shareBars(R, t0 - 1, [52, 392, 20, 236]);
+  if (k === 4 || k === 5) return plane(R, bx, { th: ha.th, r: hb.r, ghostTh: hb.th });
+  if (k === 6) return llPlot(R, [62, 392, 20, 236]);
+  return softCurve([52, 392, 20, 236], 1.5, { hard: true }).h;
+}, rows: k => { const R = fit(), t0 = Math.min(D2.t, R.hist.length - 1), hb = R.hist[t0 - 1], ha = R.hist[t0]; return [[['ℓ / n', R.ll, 4, 'mse']], [['ℓ', R.ll * N, 3, 'mse']], [['point 1, r₁', hb.r[0][0], 3, 'mse']], [['N₁', hb.nk[0], 2, 'mse']], [['μ₁ x', ha.th.mu[0][0], 3, 'mse']], [['Σ₁ xx', ha.th.S[0][0], 3, 'mse']], [['start', R.hist[0].ll, 3], ['end', R.ll, 3, 'mse']], [['σ', 1.5, 1, 'mse']]][k]; } });
+
+function renderThumbs(R) {
+  const bx = [8, 160, 6, 94], m = { mini: true }, h0 = R.hist[0], h1 = R.hist[1] || h0;
+  ML.thumbs([plane(R, bx, { ...m, color: false }), plane(R, bx, { ...m, th: null }), plane(R, bx, { ...m, color: false, ell: true }), plane(R, bx, { ...m, th: h0.th, r: h0.r }), ML.noText(shareBars(R, R.hist.length - 1, bx, m)), plane(R, bx, { ...m, th: h1.th, r: h0.r }), plane(R, bx, m), llPlot(R, bx, m), softCurve(bx, 0.6, { mini: true, hard: true }).h]);
+}
+function renderWex() {
+  const l = 30, r = 340, t = 16, b = 236, X = v => l + (v + 1.5) / 8 * (r - l), Y = v => b - v / 0.5 * (b - t), xs = Array.from({ length: 161 }, (_, i) => -1.5 + i / 20), Nf = (x, m, v) => Math.exp(-0.5 * (x - m) ** 2 / v) / Math.sqrt(2 * Math.PI * v);
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  [[[1, 4], 1, 0.45], [[1.0926, 3.9074], 1.2692, 1]].forEach(([ms, v, op], s) => ms.forEach((m, j) => { h += `<polyline points="${xs.map(x => `${f1(X(x))},${f1(Y(0.5 * Nf(x, m, v)))}`).join(' ')}" fill="none" stroke="${CL[j]}" stroke-width="2" opacity="${op}"${s ? '' : ' stroke-dasharray="4 4"'}/>`; }));
+  [[0, 0.9994], [2, 0.8176], [3, 0.1824], [5, 0.0006]].forEach(([x, rr]) => { h += `<circle cx="${f1(X(x))}" cy="${b - 8}" r="6" fill="${blend([rr, 1 - rr])}" stroke="#0d1520" stroke-width="1.5"/><text class="tk" x="${f1(X(x))}" y="${b - 18}" text-anchor="middle">${rr.toFixed(2)}</text>`; });
+  for (let v = 0; v <= 6; v++) h += `<text class="tk" x="${f1(X(v))}" y="${b + 14}" text-anchor="middle">${v}</text>`;
+  h += `<text class="tk" x="${l}" y="${b + 38}" style="fill:${Co.W}">dashed: start · solid: after one step</text>`;
+  document.getElementById('wexfig').innerHTML = h;
+}
+function renderTheory(R) {
+  const set = (id, v) => { document.getElementById(id).textContent = v; };
+  set('th-unc', d2(Math.min(...R.r.map(ri => Math.max(...ri))))); set('th-l0', d3(R.hist[0].ll)); set('th-l1', d3(R.ll));
+  set('th-det', d4(Math.min(...R.th.S.map(c => c[0] * c[3] - c[1] * c[2])))); set('th-bic', d2(-2 * N * R.ll + (6 * R.st.k - 1) * Math.log(N)));
+}
+
+// ---------- kit ----------
+const sliders = [], b1 = document.getElementById('sliders'), b2 = document.getElementById('sliders2'), b3 = document.getElementById('sliders3');
+const K = GA.labKit({
+  S, id: '12.2', get file() { return S.impl === 'sklearn' ? 'with_sklearn.py' : 'gmm_em.py'; }, nsteps: 8, compute, draw, sentence, steps: STEPS, stepMs: 1500,
+  summary: R => [[`ℓ/n ${d4(R.ll)}`, 'big']], codeLines: () => code().map(l => l[0]), codeHL: new Proxy({}, { get: (_, k) => tagged(k) }), focusHL: () => tagged(3),
+  output, get shown() { return [0, 0, 0, 0, 0, 1, 1, 99]; },
+  reset: () => { Object.assign(S, START); D.st.k = 0; D2.t = 1; S3.sg = 1.5; },
+  atStart: () => KEYS.every(k => S[k] === START[k]) && D2.t === 1 && S3.sg === 1.5,
+  ghost: () => { const R = compute(); return { ll: R.ll, th: R.th }; },
+  snap: () => Object.fromEntries(KEYS.map(k => [k, S[k]])), restore: s => Object.assign(S, s),
+  score: () => { const R = compute(); return [R.th.w[0], 2, 'π₁', 'The share is the orange component\'s owned count N₁ over the 36 points: formula 5.']; },
+  tol: [0.02, 0.06, 0.12], focusKey: f => f,
+  compare(out) { const m = out.match(/log-likelihood (\S+)/), v = m ? m[1] : '?', bad = []; for (const [k, id] of Object.entries({ formula: 'mathz', table: 'tblz', 'read-out': 'ro1' })) { const t = document.getElementById(id).textContent.replace('−', '-'); if (t !== '?' && t !== v) bad.push(`${k} shows ${t}, Python says ${v}`); } return bad; },
+});
+sliders.push(GA.slider({ box: b1, id: 's-sp', label: 'spread', min: 0.2, max: 1.5, step: 0.1, get: () => S.spread, set: v => { S.spread = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-k', label: 'components k', min: 1, max: 3, step: 1, get: () => S.k, set: v => { S.k = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-n', label: 'EM steps', min: 1, max: 40, step: 1, get: () => S.steps, set: v => { S.steps = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-st', label: 'starting points', min: 0, max: 9, step: 1, get: () => S.start, set: v => { S.start = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b2, id: 's-t2', label: 'EM step t (steps 3 to 6)', min: 1, max: 10, step: 1, get: () => D2.t, set: v => { D2.t = v; K.render(); } }));
+sliders.push(GA.slider({ box: b3, id: 's-sg3', label: 'width σ', min: 0.2, max: 3, step: 0.1, get: () => S3.sg, set: v => { S3.sg = v; K.render(); } }));
+const syncPick = ML.implPick(S, K);
+K.nudge(() => {
+  const R = compute(), R2 = fit({ steps: Math.min(40, S.steps + 1) });
+  return `<div class="nrow"><span>ℓ / n after ${R.st.steps}</span><b>${d4(R.ll)}</b></div><div class="nrow"><span>after ${R2.st.steps}</span><b>${d4(R2.ll)}</b></div><div class="nrow hl"><span>change</span><b>${show(R2.ll - R.ll, 4)}</b></div>
+    <p>A discrete <b>derivative</b> of the log-likelihood with respect to the step count. It is never negative (formula 8), and it shrinks towards 0 as EM settles on a maximum.</p>`;
+});
+K.breakIt('brkBad', () => { S.start = 5; S.k = 3; S.steps = 40; }, (A, B) => { const g = fit({ start: 0, k: 3, steps: 40 }).ll; return `<b>Bad start.</b> Starting on points 7, 19 and 20, EM climbs to ℓ / n = ${d3(B.ll)}${B.ll < g - 1e-6 ? `, below the ${d3(g)} that start 0 reaches. It has settled on a local maximum, a different split of the same points` : `, the same as start 0 at this spread`}.`; });
+K.breakIt('brkOne', () => { S.steps = 1; }, (A, B) => `<b>One step.</b> After a single E and M step the clouds have barely changed from their round start: ℓ / n = ${d3(B.ll)} against ${d3(A.ll)}. EM needs several steps for the shapes to emerge.`);
+K.breakIt('brkTwo', () => { S.k = 2; }, (A, B) => { const R3 = fit({ k: 3 }), b3 = -2 * N * R3.ll + 17 * Math.log(N), b2 = -2 * N * B.ll + 11 * Math.log(N); return `<b>k = 2.</b> Two components for three clouds: ℓ / n is ${d3(B.ll)} against ${d3(R3.ll)} with three, and one ellipse has to cover more than one cloud. BIC is ${d2(b2)} for k = 2 and ${d2(b3)} for k = 3, so it prefers ${b3 < b2 ? 'three' : 'two'}.`; });
+ML.codex(CX); renderWex();
+K.start();
+</script>
+</body>
+</html>
