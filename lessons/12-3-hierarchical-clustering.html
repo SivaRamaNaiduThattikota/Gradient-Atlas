@@ -1,0 +1,451 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>12.3 Hierarchical clustering · Gradient Atlas</title>
+<meta name="description" content="Agglomerative hierarchical clustering: distances, the merge loop, single, complete, average and Ward linkage, the Lance-Williams update, the dendrogram and where to cut it, in NumPy and scikit-learn.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+<script src="../assets/boot.js"></script>
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <a class="brand" href="../index.html">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 5 Q13 34 24 5" fill="none" stroke="#ffc53d" stroke-width="2.2" stroke-linecap="round"/><circle cx="13" cy="15.6" r="3.4" fill="#edeef0"/></svg>
+    Gradient <em>Atlas</em>
+  </a>
+  <a class="crumb" href="../index.html#map">All lessons ›</a>
+</header>
+
+<section class="hero">
+  <div class="kicker">Part 12 · Learning without labels</div>
+  <h1>Hierarchical <em>clustering</em></h1>
+  <p class="lede">k-means and mixtures need k up front. Hierarchical clustering does not: start with every point as its own cluster, merge the two closest clusters, and repeat until one is left. The record of the merges is a tree, the dendrogram, and every k is just a cut across it. The whole method hangs on one choice: what "the distance between two clusters" means. This lesson derives the four standard answers and runs them in NumPy and with AgglomerativeClustering.</p>
+  <div class="meta">
+    <div><b>Time</b><span>40 min</span></div>
+    <div><b>Level</b><span>After 12.1</span></div>
+    <div class="wide"><b>You will be able to</b><span>run the merge loop by hand, compute single, complete, average and Ward linkage, update a distance matrix with the Lance-Williams formula, read a dendrogram and cut it at a height or a k</span></div>
+  </div>
+</section>
+
+<h2>1 · The <em>formulas</em></h2>
+<p class="muted">Every formula of agglomerative clustering, numbered. A and B are clusters with nA and nB points, d(x, y) the distance between two points, D(A, B) the distance between two clusters (the linkage), and μ a cluster's mean. The last line of each card is its value for the lab's current settings, live.</p>
+<div class="fsheet" id="fsheet">
+  <div class="fcard"><div class="fn">1</div><div><h3>Point distances</h3><p class="feq">d(x, y) = ‖x − y‖ = √Σ (xₖ − yₖ)²</p><p class="fw">The starting n × n table. Any distance works for single, complete and average linkage; Ward needs Euclidean.</p><div class="fcode"><span>NumPy</span><code>np.sqrt(((X[:, None] - X[None]) ** 2).sum(axis=2))</code><span>scikit-learn</span><code>metric="euclidean"</code></div><p class="fv" id="fv1"></p></div></div>
+  <div class="fcard"><div class="fn">2</div><div><h3>The merge loop</h3><p class="feq">repeat: (A, B) = argmin D(A, B); replace A and B by A ∪ B</p><p class="fw">n − 1 merges take n singletons to one cluster. Each merge happens at a height, the distance D at that moment.</p><div class="fcode"><span>NumPy</span><code>i, j = divmod(int(M.argmin()), len(M))</code><span>scikit-learn</span><code>model.children_</code></div><p class="fv" id="fv2"></p></div></div>
+  <div class="fcard"><div class="fn">3</div><div><h3>Single linkage</h3><p class="feq">D(A, B) = min_{a∈A, b∈B} d(a, b)</p><p class="fw">The closest pair. Clusters can grow along chains of near points, which finds long shapes but also joins blobs through one bridge point.</p><div class="fcode"><span>NumPy</span><code>np.minimum(D[i], D[j])</code><span>scikit-learn</span><code>linkage="single"</code></div><p class="fv" id="fv3"></p></div></div>
+  <div class="fcard"><div class="fn">4</div><div><h3>Complete linkage</h3><p class="feq">D(A, B) = max_{a∈A, b∈B} d(a, b)</p><p class="fw">The farthest pair. A merge is cheap only if every point is near every other, so clusters stay compact.</p><div class="fcode"><span>NumPy</span><code>np.maximum(D[i], D[j])</code><span>scikit-learn</span><code>linkage="complete"</code></div><p class="fv" id="fv4"></p></div></div>
+  <div class="fcard"><div class="fn">5</div><div><h3>Average linkage</h3><p class="feq">D(A, B) = (1 / nA nB) Σ_{a∈A} Σ_{b∈B} d(a, b)</p><p class="fw">The mean of all cross pairs: between the two extremes. Also called UPGMA.</p><div class="fcode"><span>NumPy</span><code>(ni * D[i] + nj * D[j]) / (ni + nj)</code><span>scikit-learn</span><code>linkage="average"</code></div><p class="fv" id="fv5"></p></div></div>
+  <div class="fcard"><div class="fn">6</div><div><h3>Ward linkage</h3><p class="feq">Δ(A, B) = (nA nB / (nA + nB)) ‖μA − μB‖², &nbsp;height √(2Δ)</p><p class="fw">How much the within-cluster sum of squares (the k-means J of 12.1) grows if A and B merge. Ward merges the pair that grows it least.</p><div class="fcode"><span>NumPy</span><code>np.sqrt(((ni + nk) * a ** 2 + ...) / (ni + nj + nk))</code><span>scikit-learn</span><code>linkage="ward"  # the default</code></div><p class="fv" id="fv6"></p></div></div>
+  <div class="fcard"><div class="fn">7</div><div><h3>The Lance-Williams update</h3><p class="feq">D(A∪B, C) = αA D(A, C) + αB D(B, C) + β D(A, B) + γ |D(A, C) − D(B, C)|</p><p class="fw">Every linkage above gives the new cluster's distances from the old row values alone, so no point distances are recomputed. Single: α = ½, γ = −½; complete: γ = +½.</p><div class="fcode"><span>NumPy</span><code>D[i], D[:, i] = row, row</code><span>scikit-learn</span><code>done inside fit()</code></div><p class="fv" id="fv7"></p></div></div>
+  <div class="fcard"><div class="fn">8</div><div><h3>Cutting the dendrogram</h3><p class="feq">k clusters ⇔ cut between heights h_{n−k} and h_{n−k+1}</p><p class="fw">Stop the loop when k clusters are left, or cut the tree at a height t and keep every merge below it. A big gap between two heights is a natural place to cut.</p><div class="fcode"><span>NumPy</span><code>if len(members) == k: ...</code><span>scikit-learn</span><code>n_clusters=k or distance_threshold=t</code></div><p class="fv" id="fv8"></p></div></div>
+  <div class="fcard"><div class="fn">9</div><div><h3>The cost</h3><p class="feq">memory O(n²); time O(n³) naive, O(n² log n) with a heap, O(n²) for single</p><p class="fw">The full distance table is what limits it. Ten thousand points need a hundred million distances; beyond that, cluster a sample or use k-means first.</p><div class="fcode"><span>NumPy</span><code>D.nbytes</code><span>scikit-learn</span><code>connectivity=... to restrict merges</code></div><p class="fv" id="fv9"></p></div></div>
+</div>
+
+<h2>2 · Where it is <em>used</em></h2>
+<div class="uses">
+  <div class="card"><h3>Used for</h3><ul class="tight">
+    <li><b>Exploring structure at every scale</b>: one tree shows the 2-cluster, 3-cluster and 10-cluster views at once.</li>
+    <li><b>Biology</b>: gene-expression heatmaps with dendrograms on both axes, and family trees of species.</li>
+    <li><b>Grouping documents or embeddings</b>: topic trees, and deduplication with a distance threshold instead of a k.</li>
+    <li><b>Small to medium data</b> where an unknown k and a readable picture matter more than speed.</li>
+  </ul></div>
+  <div class="card"><h3>Not for</h3><ul class="tight">
+    <li><b>Large n</b>: the n × n distance table runs out of memory long before k-means does.</li>
+    <li><b>Changing your mind</b>: a merge is never undone, so one early wrong merge stays in the tree.</li>
+    <li><b>Noisy bridges with single linkage</b>, which chain separate groups together.</li>
+    <li><b>A model of new points</b>: there is no predict(); new points need re-clustering or a nearest-neighbour rule.</li>
+  </ul></div>
+</div>
+
+<h2>3 · The theory, <em>visually</em></h2>
+<p>The same twelve points, four linkages. Each small panel is one linkage's dendrogram, coloured by its clusters at the chosen k. The lab's data has a bridge: two points of the right-hand group lie in a line towards the left-hand group, and one point of the top group sits far above it. Single linkage joins clusters through their closest pair, so at spread 1 it chains the two lower groups into one cluster of 8 and gives the far point a cluster of its own. Complete, average and Ward judge whole clusters and keep the three groups of 4. The heights differ too: complete merges higher than single by construction, because a farthest pair is never closer than a nearest pair.</p>
+<div class="card slope">
+  <p class="sentence" id="lkSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="lkv" viewBox="0 0 400 300" role="img" aria-label="Four small dendrograms, one per linkage"></svg>
+  <div class="sliders two" id="sliders3"></div>
+  <div class="vplay-row"><button class="primary" id="lkTwo">k = 2</button><button class="ghost" id="lkThree">k = 3</button></div>
+</div>
+<div class="th-bar" style="margin-top:18px"><button class="ghost xall" data-scope="th123">Expand all</button></div>
+<div class="theory" id="th123">
+<details class="th"><summary><b>Why a tree</b><span>Nested clusterings</span></summary>
+<div class="thb">
+<p>Every merge joins two existing clusters, so the clusters at k are always unions of the clusters at k + 1: the clusterings are nested. That is what lets one picture hold them all. k-means has no such guarantee: its 3 clusters need not be unions of its 4. In the lab the largest gap between consecutive merge heights is <span class="mono" id="th-gap"></span>, which suggests cutting into <span class="mono" id="th-kgap"></span> clusters.</p>
+</div></details>
+<details class="th"><summary><b>Single linkage is a minimum spanning tree</b><span>Kruskal in disguise</span></summary>
+<div class="thb">
+<p>Merging by the closest pair is Kruskal's algorithm for the minimum spanning tree: sort all point pairs by distance and add each edge that joins two different groups. The single-linkage heights are exactly the tree's edge lengths, which is how libraries compute it in O(n²). In the lab, the single-linkage heights add up to <span class="mono" id="th-mst"></span>, the total length of that tree.</p>
+</div></details>
+<details class="th"><summary><b>Ward and k-means</b><span>The same objective, greedily</span></summary>
+<div class="thb">
+<p>Ward's Δ is exactly how much k-means' inertia J rises when two clusters merge. So Ward builds the tree by keeping J as small as possible at every step, greedily. Its cut at k is often a good start for k-means. For the lab's data, Ward's 3 clusters have J = <span class="mono" id="th-wj"></span>.</p>
+</div></details>
+<details class="th"><summary><b>Monotone heights</b><span>When the tree can fold back</span></summary>
+<div class="thb">
+<p>For all four linkages here, each merge happens at least as high as the one before, so the dendrogram never crosses itself. Linkages based on distances between centroids or medians can break this: a merged cluster can be closer to a third cluster than its parts were, giving an "inversion". The heights in the lab now are <span class="mono" id="th-mono"></span>.</p>
+</div></details>
+</div>
+
+<h2>4 · Derivation, step by <em>step</em></h2>
+<p>Eight steps from the point distances (formula 1) and the loop (2) through the four linkages (3 to 6) to the update that makes it cheap (7) and the cut (8). Each step has its own picture from the lab's data. The slider picks the merge m, the two clusters joined at that step.</p>
+<div class="card slope dcard">
+  <p class="sentence" id="cSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="der" viewBox="0 0 400 300" role="img" aria-label="A picture of the current derivation step"></svg>
+  <div class="dpills" id="dpills" role="group" aria-label="Go to a step"></div>
+  <div class="dstep" id="dstep" aria-live="polite"></div>
+  <div class="sliders two" id="sliders2"></div>
+  <div class="vplay-row"><button class="primary vplay" id="cPlay">▶ Play: derive it</button><button class="vstep" data-for="cPlay" data-dir="-1" aria-label="Step back">‹</button><button class="vstep" data-for="cPlay" data-dir="1" aria-label="Step forward">›</button><button class="ghost reset2" aria-label="Reset to the starting values">↺ Reset</button></div>
+</div>
+
+<h2>5 · A worked example, by <em>hand</em></h2>
+<p>Four points on a line: 0, 1, 3, 7. Pair distances: 0–1 is 1, 1–3 is 2, 0–3 is 3, 3–7 is 4, 1–7 is 6, 0–7 is 7.</p>
+<div class="wex">
+<ol class="wsteps">
+  <li><b>Merge 1, every linkage.</b> The closest pair is 0 and 1, at height <b>1</b>.</li>
+  <li><b>Single (formula 3).</b> D({0, 1}, 3) = min(3, 2) = 2, D({0, 1}, 7) = min(7, 6) = 6, D(3, 7) = 4. Merge {0, 1} with 3 at <b>2</b>, then 7 at min(6, 4) = <b>4</b>.</li>
+  <li><b>Complete (formula 4).</b> D({0, 1}, 3) = max(3, 2) = 3, D({0, 1}, 7) = 7, D(3, 7) = 4. Merge at <b>3</b>, then 7 at max(7, 4) = <b>7</b>.</li>
+  <li><b>Average (formula 5).</b> D({0, 1}, 3) = (3 + 2)/2 = 2.5, D({0, 1}, 7) = 6.5. Merge at <b>2.5</b>, then 7 at (2 × 6.5 + 1 × 4)/3 = <b>5.667</b>, the Lance-Williams weighting (formula 7).</li>
+  <li><b>Ward (formula 6).</b> {0, 1} and 3: means 0.5 and 3, Δ = (2 × 1/3) × 2.5² = 4.167, height √(2Δ) = <b>2.887</b>. Then {0, 1, 3} (mean 4/3) and 7: Δ = (3/4) × (17/3)² = 24.08, height <b>6.940</b>.</li>
+  <li><b>What happened.</b> All four agree on the order here, but not on the heights: single 1, 2, 4; complete 1, 3, 7. Cutting at height 3.5 gives two clusters with single linkage and complete linkage alike, but cutting at 5 gives one with single and two with complete.</li>
+</ol>
+<div class="card wex-fig"><svg class="plot" id="wexfig" viewBox="0 0 360 300" role="img" aria-label="Single and complete dendrograms of the four points side by side"></svg></div>
+</div>
+<p class="muted">The same in code: <code>AgglomerativeClustering(n_clusters=1, linkage="complete", compute_distances=True).fit([[0], [1], [3], [7]]).distances_</code> gives <code>[1, 3, 7]</code>; with <code>linkage="ward"</code>, <code>[1, 2.8868, 6.9402]</code>.</p>
+
+<h2>6 · The <em>lab</em></h2>
+<p class="muted">Twelve points in three groups of four: two points of the right group form a bridge towards the left group, and one point of the top group sits far out. Left: the points coloured by cluster at the chosen k, with a line for each merge so far between the closest pair of points it joined. Right: the dendrogram, with the cut that gives k clusters. Change the spread, the linkage (0 single, 1 complete, 2 average, 3 Ward) and k. The toggle switches between the merge loop in NumPy and scikit-learn's AgglomerativeClustering.</p>
+<div id="labmount"></div>
+
+<h2>7 · The code, <em>line by line</em></h2>
+<p class="muted">Both versions of the lab's code, each line with what it does and the formula it computes.</p>
+<div class="codex">
+  <div class="card"><h3>NumPy, by hand</h3><table class="cx" id="cxNumpy"></table></div>
+  <div class="card"><h3>scikit-learn</h3><table class="cx" id="cxSklearn"></table></div>
+</div>
+
+<h2>8 · Interview <em>questions</em></h2>
+<details><summary>Explain agglomerative clustering and the main linkage choices.</summary><div class="ans">Agglomerative clustering starts with each point as a cluster and repeatedly merges the two clusters with the smallest linkage distance until one cluster is left, recording each merge and its height in a dendrogram. Single linkage uses the closest pair of points between two clusters; it can follow elongated shapes but chains through noise. Complete linkage uses the farthest pair and gives compact clusters of similar diameter, but is sensitive to outliers. Average linkage uses the mean pairwise distance, a compromise. Ward linkage merges the pair that least increases the total within-cluster sum of squares, giving k-means-like round clusters, and is the scikit-learn default. All four can be updated from the old distance matrix with the Lance-Williams formula.</div></details>
+<details><summary>How do you choose the number of clusters from a dendrogram?</summary><div class="ans">Every horizontal cut of the dendrogram gives a clustering; cutting between merge heights h_{n−k} and h_{n−k+1} gives k clusters. A common rule is to cut in the largest gap between consecutive heights, because that is where merging becomes expensive. One can also cut at a distance threshold that means something in the domain (for deduplication, "closer than t is the same item"), or score several cuts with the silhouette or with stability under resampling. The inconsistency coefficient compares each merge's height with the heights below it to find unusually costly merges.</div></details>
+<details><summary>Hierarchical clustering or k-means: when would you choose which?</summary><div class="ans">Hierarchical clustering does not need k in advance, shows structure at every scale, works with any distance (except Ward), and is deterministic, but it needs O(n²) memory, at least O(n²) time, never undoes a merge, and has no natural way to assign new points. k-means needs k and a start, assumes round clusters and Euclidean distance, but is linear in n per iteration, scales to millions of points and gives centres that can assign new points. In practice hierarchical clustering suits exploration of up to tens of thousands of items, and k-means, or k-means followed by a hierarchy on its centres, suits large data.</div></details>
+
+<h2>9 · <em>Recap</em></h2>
+<ul class="tight">
+  <li>Start from point distances (1) and merge the closest pair of clusters, n − 1 times (2).</li>
+  <li>The linkage defines "closest": single (3), complete (4), average (5) or Ward (6), all updated from the old table by Lance-Williams (7).</li>
+  <li>The dendrogram holds every k; cut it at a gap or a k (8); the cost is the n × n table (9). Next: DBSCAN, clusters as dense regions with noise left out.</li>
+</ul>
+
+<nav class="lnav" id="lnav" aria-label="Lesson navigation"></nav>
+</div>
+
+<script src="../roadmap.js"></script>
+<script src="../assets/lab.js"></script>
+<script src="../assets/ml.js"></script>
+<script>
+const { tok: T, show } = GA, { f1, sh, pf, C: Co, npsum } = ML;
+const d2 = sh(2), d3 = sh(3), d4 = sh(4);
+const MU = [[2.0, 2.0], [7.0, 3.0], [4.5, 7.5]];
+const Z = [[-0.6, -0.4], [0.5, -0.7], [0.2, 0.6], [-0.8, 0.5], [0.6, 0.3], [-0.4, -0.6], [-3.2, -0.5], [-1.7, -0.2], [-0.7, 0.2], [0.4, 0.6], [0.9, -0.5], [1.8, 2.2]];
+const N = Z.length, LINKS = ['single', 'complete', 'average', 'ward'], CL = [Co.A, Co.B, Co.G, Co.C, Co.R, Co.W];
+const START = { spread: 1.0, link: 0, k: 3, impl: 'numpy' };
+const S = { ...START };
+const KEYS = Object.keys(START);
+const data = sp => Z.map((z, i) => [MU[Math.floor(i / 4)][0] + sp * z[0], MU[Math.floor(i / 4)][1] + sp * z[1]]);
+const dist = (a, b) => Math.sqrt((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2);
+// the NumPy loop, exactly: Lance-Williams rows, first smallest pair in row-major order.
+// AgglomerativeClustering gives the same heights (checked to 1e-6 on random data, all four linkages)
+function agglo(X, link) {
+  let act = X.map((_, i) => ({ id: i, n: 1, pts: [i], h: 0 }));
+  const D = X.map(a => X.map(b => dist(a, b))), D0 = D.map(r => r.slice()), merges = [], snaps = [D.map(r => r.slice())];
+  while (act.length > 1) {
+    let bi = 0, bj = 1, bd = Infinity;
+    for (let i = 0; i < act.length; i++) for (let j = i + 1; j < act.length; j++) if (D[i][j] < bd) { bd = D[i][j]; bi = i; bj = j; }
+    const A = act[bi], B = act[bj];
+    const row = act.map((C, m) => { if (m === bi || m === bj) return 0; const a = D[bi][m], b = D[bj][m]; if (link === 'single') return Math.min(a, b); if (link === 'complete') return Math.max(a, b); if (link === 'average') return (A.n * a + B.n * b) / (A.n + B.n); return Math.sqrt(((A.n + C.n) * a * a + (B.n + C.n) * b * b - C.n * bd * bd) / (A.n + B.n + C.n)); });
+    let pair = [A.pts[0], B.pts[0]], pd = Infinity; for (const p of A.pts) for (const q of B.pts) if (D0[p][q] < pd) { pd = D0[p][q]; pair = [p, q]; }
+    const M = { id: N + merges.length, n: A.n + B.n, pts: [...A.pts, ...B.pts], kids: [A, B], h: bd };
+    merges.push({ a: A, b: B, h: bd, pair, node: M });
+    D[bi] = row; D.forEach((r, m) => { r[bi] = row[m]; }); D.splice(bj, 1); D.forEach(r => r.splice(bj, 1));
+    act[bi] = M; act.splice(bj, 1); snaps.push(D.map(r => r.slice()));
+  }
+  return { merges, root: act[0], D0, snaps };
+}
+function labelsAt(merges, k) { const par = Array.from({ length: N }, (_, i) => i), find = x => (par[x] === x ? x : (par[x] = find(par[x]))); for (const m of merges.slice(0, N - k)) par[find(m.a.pts[0])] = find(m.b.pts[0]); const roots = [], lab = Array(N); for (let i = 0; i < N; i++) { const r = find(i); if (!roots.includes(r)) roots.push(r); lab[i] = roots.indexOf(r); } return lab; }
+function fit(o = {}) {
+  const st = { ...S, ...o }, X = data(st.spread), A = agglo(X, LINKS[st.link]), lab = labelsAt(A.merges, st.k), sizes = [...new Set(lab)].map(c => lab.filter(v => v === c).length).sort((a, b) => b - a);
+  return { st, X, ...A, heights: A.merges.map(m => m.h), lab, sizes };
+}
+const compute = () => fit();
+const LAST = 7, kNow = () => (K.live() ? S.step : LAST);
+
+// ---------- pictures ----------
+const XR = [-0.5, 10], YR = [-0.5, 10];
+function plane(R, [l, r, t, b], o = {}) {
+  const X = v => l + (v - XR[0]) / (XR[1] - XR[0]) * (r - l), Y = v => b - (v - YR[0]) / (YR[1] - YR[0]) * (b - t), upto = o.upto ?? N - 1, lab = 'lab' in o ? o.lab : R.lab;
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  R.merges.slice(0, upto).forEach((m, i) => { const [p, q] = m.pair, last = i === upto - 1 && o.hlLast; h += `<line x1="${f1(X(R.X[p][0]))}" y1="${f1(Y(R.X[p][1]))}" x2="${f1(X(R.X[q][0]))}" y2="${f1(Y(R.X[q][1]))}" stroke="${last ? Co.A : '#7b8088'}" stroke-width="${last ? 3 : 1.4}" opacity="${i >= N - (o.k ?? R.st.k) ? 0.35 : 0.9}"/>`; });
+  if (o.extra) h += o.extra(X, Y);
+  R.X.forEach((p, i) => { const c = lab ? CL[lab[i]] : Co.W, dim = o.focus != null && lab && lab[i] !== o.focus; h += `<circle cx="${f1(X(p[0]))}" cy="${f1(Y(p[1]))}" r="${o.mini ? 2.6 : 5}" fill="${c}" stroke="#0d1520" stroke-width="1" opacity="${dim ? 0.25 : 1}"/>`; if (!o.mini && o.ids) h += `<text class="tk" x="${f1(X(p[0]) + 7)}" y="${f1(Y(p[1]) - 6)}" style="font-size:9px">${i}</text>`; });
+  if (!o.mini) { for (let v = 0; v <= 10; v += 2) h += `<text class="tk" x="${f1(X(v))}" y="${b + 13}" text-anchor="middle">${v}</text>`; for (let v = 0; v <= 10; v += 5) h += `<text class="tk" x="${l - 4}" y="${f1(Y(v) + 4)}" text-anchor="end">${v}</text>`; }
+  return h;
+}
+function leafOrder(node) { return node.kids ? [...leafOrder(node.kids[0]), ...leafOrder(node.kids[1])] : [node.id]; }
+function dendro(R, [l, r, t, b], o = {}) {
+  const order = leafOrder(R.root), top = (o.top ?? R.heights.at(-1)) * 1.08, X = i => l + (order.indexOf(i) + 0.5) / N * (r - l), Y = v => b - v / top * (b - t), k = o.k ?? R.st.k, lab = o.lab ?? R.lab, upto = o.upto ?? N - 1;
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  const pos = new Map(); for (let i = 0; i < N; i++) pos.set(i, [X(i), b]);
+  R.merges.forEach((m, i) => { const pa = pos.get(m.a.id), pb = pos.get(m.b.id), y = Y(m.h), xm = (pa[0] + pb[0]) / 2; pos.set(m.node.id, [xm, y]); if (i >= upto) return; const above = i >= N - k, col = above ? '#7b8088' : CL[lab[m.node.pts[0]]]; h += `<polyline points="${f1(pa[0])},${f1(pa[1])} ${f1(pa[0])},${f1(y)} ${f1(pb[0])},${f1(y)} ${f1(pb[0])},${f1(pb[1])}" fill="none" stroke="${col}" stroke-width="${o.mini ? 1.2 : 2}"${o.hl === i ? ` style="stroke:${Co.A}" stroke-width="3.5"` : ''}/>`; });
+  if (k > 1 && k <= N && o.cut !== false) { const hc = (R.heights[N - k - 1] ?? 0) / 2 + R.heights[N - k] / 2, yc = Y(k === N ? R.heights[0] / 2 : hc); h += `<line x1="${l}" x2="${r}" y1="${f1(yc)}" y2="${f1(yc)}" stroke="${Co.R}" stroke-dasharray="5 4" stroke-width="1.6"/>`; if (!o.mini) h += `<text class="tk" x="${r - 4}" y="${f1(yc - 4)}" text-anchor="end" style="fill:${Co.R}">cut: ${k} clusters</text>`; }
+  if (!o.mini) { order.forEach((i, s) => { h += `<text class="tk" x="${f1(X(i))}" y="${b + 12}" text-anchor="middle" style="font-size:9px">${i}</text>`; }); h += `<text class="tk" x="${l + 4}" y="${t + 12}">height ${d2(R.heights.at(-1))}</text>`; }
+  return h;
+}
+function heat(Dm, [l, r, t, b], o = {}) {
+  const n = Dm.length, mx = Math.max(...Dm.flat()), cw = (r - l) / n, ch = (b - t) / n;
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  let mi = 0, mj = 1, md = Infinity; for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) if (Dm[i][j] < md) { md = Dm[i][j]; mi = i; mj = j; }
+  for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) h += `<rect x="${f1(l + j * cw)}" y="${f1(t + i * ch)}" width="${f1(cw - 0.5)}" height="${f1(ch - 0.5)}" fill="${Co.B}" opacity="${f1(0.05 + 0.9 * (1 - Dm[i][j] / mx))}"/>`;
+  if (n > 1) [[mi, mj], [mj, mi]].forEach(([i, j]) => { h += `<rect x="${f1(l + j * cw)}" y="${f1(t + i * ch)}" width="${f1(cw - 0.5)}" height="${f1(ch - 0.5)}" fill="none" stroke="${Co.A}" stroke-width="2.5"/>`; });
+  return h;
+}
+document.getElementById('labmount').outerHTML = ML.labHTML({
+  vizLabel: 'The points coloured by cluster with a line for each merge, and the dendrogram with the cut', mathLabel: 'The linkage with the current numbers',
+  readouts: [['largest cluster', 'ro2'], ['clusters k', 'ro3'], ['last merge height', 'ro1']],
+  tools: ['<b>Predict, then reveal:</b> press "Hide the result and guess", estimate how many points the largest cluster will hold, then press Reveal.', '<b>Tap to follow:</b> tap a merge in the math or a row of the table to light it up in the dendrogram.', '<b>Nudge:</b> add 0.1 to the spread and see how the last merge height changes.', '<b>Break it:</b> "Chaining", "k = 1" and "Tight blobs" let single linkage chain through the bridge, cut nothing, or shrink the groups.', '<b>Ghost trail:</b> while you slide, "was …" shows the old last merge height.'],
+  pred: { hint: 'Look at the three groups and the bridge point, then hide the result and guess the size of the largest cluster at this k.', btn: 'Hide the result and guess', label: 'points' },
+  nudge: { hint: 'Add 0.1 to the spread and measure the change in the last merge height.', btn: 'Add 0.1 to the spread' },
+  breakHint: 'Push the clustering to an extreme.', breaks: [['brkChain', 'Chaining'], ['brkOne', 'k = 1'], ['brkTight', 'Tight blobs']],
+  file: 'agglomerative.py', tblTitle: 'Every merge', tblNote: 'The two clusters joined at each merge, by their first point, and the height. Rows above the cut are greyed in the dendrogram.',
+});
+const viz = document.getElementById('viz');
+function draw(R) {
+  const H = S.predicting, s = kNow(), sk = S.impl === 'sklearn', g = S.ghost && !H && !K.live() && S.ghost.h !== R.heights.at(-1) ? S.ghost : null, Fo = S.focus === null ? null : +S.focus;
+  const upto = s <= 1 ? 0 : s === 2 || s === 3 ? 1 : s === 4 ? Math.floor((N - 1) / 2) : N - 1, showLab = s >= 6 && !H;
+  let h = `<text class="lab-t" x="64" y="20">${s === 0 ? 'the data' : s === 1 ? 'the closest pair' : s <= 3 ? 'merge 1' : s === 4 ? `the first ${upto} merges` : showLab ? `${R.st.k} clusters, ${LINKS[R.st.link]} linkage` : `all ${N - 1} merges`}</text>`;
+  h += plane(R, [84, 404, 30, 340], { upto: H ? 0 : Fo !== null ? Fo + 1 : upto, lab: showLab ? R.lab : null, hlLast: s >= 2 && s <= 4 || Fo !== null, ids: s >= 1, k: showLab ? R.st.k : 0, extra: s === 1 && !H ? (X, Y) => { const [p, q] = R.merges[0].pair; return `<line x1="${f1(X(R.X[p][0]))}" y1="${f1(Y(R.X[p][1]))}" x2="${f1(X(R.X[q][0]))}" y2="${f1(Y(R.X[q][1]))}" stroke="${Co.A}" stroke-width="3" stroke-dasharray="4 3"/>`; } : null });
+  const RX = 474, tx = (y, t, c = '#b0b4ba') => `<text class="tk" x="${RX}" y="${y}" style="fill:${c}">${t}</text>`;
+  h += `<text class="lab-t" x="${RX}" y="20">the dendrogram</text>`;
+  if (s >= 2 && !H) h += dendro(R, [RX + 4, 806, 32, 190], { upto: Fo !== null ? N - 1 : upto, cut: s >= 6, hl: Fo, k: s >= 6 ? R.st.k : 0 });
+  h += tx(222, `spread ${R.st.spread.toFixed(1)}, ${LINKS[R.st.link]} linkage, k = ${R.st.k}`, Co.W);
+  if (s >= 1 && !H) h += tx(242, `closest pair: points ${R.merges[0].pair.join(' and ')}, d = ${d3(R.heights[0])}`);
+  if (s >= 3 && !H) h += tx(262, `then each row updates by formula 7`, Co.B);
+  if (s >= 5 && !H) h += tx(282, `last merge at height ${d3(R.heights.at(-1))}`, Co.A);
+  if (s >= 7 && !H) h += tx(302, `sizes ${R.sizes.join(', ')}`, Co.W);
+  if (s >= 7 && !H && sk) h += tx(322, 'AgglomerativeClustering: the same tree', Co.A);
+  if (H) h += tx(282, 'how big is the largest cluster?', Co.A);
+  viz.innerHTML = h;
+  document.getElementById('ro1').textContent = K.hide(5) ? '?' : d3(R.heights.at(-1));
+  document.getElementById('ro2').textContent = K.hide(7) ? '?' : R.sizes[0];
+  document.getElementById('ro3').textContent = R.st.k;
+  ML.ghostLabel('ro1G', g ? 'was ' + d3(g.h) : '');
+  syncPick();
+  document.getElementById('codetab').textContent = sk ? 'with_sklearn.py' : 'agglomerative.py';
+  renderMath(R); renderTable(R); renderSheet(R); renderThumbs(R); renderLinks(); D.render(); renderTheory(R);
+  for (const sl of sliders) sl.sync();
+}
+function renderMath(R) {
+  const q = (st, v) => (K.hide(st) ? '?' : v), tap = i => `<span class="tm tap" data-f="${i}" role="button" tabindex="0">${i + 1}</span>`, form = ['min(D(A,C), D(B,C))', 'max(D(A,C), D(B,C))', '(nA·D(A,C) + nB·D(B,C)) / (nA + nB)', '√(((nA+nC)D(A,C)² + (nB+nC)D(B,C)² − nC·D(A,B)²) / (nA+nB+nC))'][R.st.link];
+  document.getElementById('math').innerHTML = `<div class="cap"><span>The math · step ${kNow() + 1} of 8</span><span>D(A∪B, C) (7)</span></div>` +
+    `<div class="row">merges: ${R.merges.map((_, i) => tap(i)).join(' ')}</div>` +
+    `<div class="row" style="font-size:.92em">${LINKS[R.st.link]}: ${form}</div>` +
+    `<div class="row">heights ${q(5, R.heights.slice(-3).map(d2).join(', '))} (last three)</div>` +
+    `<div class="row res">last merge at <span class="tm hl" id="mathz">${q(5, d3(R.heights.at(-1)))}</span></div>`;
+}
+function sentence(R) {
+  const n = v => `<span class="n">${v}</span>`, Fo = S.focus;
+  if (S.predicting) return `Your turn: with ${n(R.st.k)} clusters and ${LINKS[R.st.link]} linkage, how many points does the <mark>largest cluster</mark> hold?`;
+  if (Fo !== null && R.merges[+Fo]) { const m = R.merges[+Fo]; return `Merge ${n(+Fo + 1)} joins a cluster of ${n(m.a.n)} and one of ${n(m.b.n)} at height ${n(d3(m.h))}; the closest points it joins are ${m.pair.join(' and ')}.`; }
+  if (K.live()) { const m = [`Twelve points, each its own cluster.`, `The <mark>closest pair</mark> of points (formula 1).`, `Merge them: 11 clusters left (formula 2).`, `Update the new cluster's distances with the <mark>${LINKS[R.st.link]}</mark> rule (formula 7).`, `Keep merging the closest pair of <mark>clusters</mark>.`, `After ${n(N - 1)} merges one cluster is left; the last joined at ${n(d3(R.heights.at(-1)))}.`, `<mark>Cut</mark> the tree to keep ${n(R.st.k)} clusters (formula 8).`]; if (S.step <= 6) return m[S.step]; }
+  return `With ${LINKS[R.st.link]} linkage, cutting into ${n(R.st.k)} clusters gives sizes ${R.sizes.map(n).join(', ')}; the last merge is at height ${n(d3(R.heights.at(-1)))}.`;
+}
+const STEPS = [
+  ['The data', '12 points.', R => [['12 clusters', '']]],
+  ['Closest pair', 'Formula 1.', R => [[`d ${d3(R.heights[0])}`, '']]],
+  ['Merge', 'Formula 2.', R => [['11 clusters', 'blue']]],
+  ['Update', 'Formula 7.', R => [[LINKS[R.st.link], 'pos']]],
+  ['Repeat', 'Closest clusters.', R => [[`h ${d3(R.heights[Math.floor((N - 1) / 2) - 1])}`, '']]],
+  ['All merges', '11 merges.', R => [[`last ${d3(R.heights.at(-1))}`, 'big']]],
+  ['Cut', 'Formula 8.', R => [[`k = ${R.st.k}`, '']]],
+  ['Clusters', 'Their sizes.', R => [[`sizes ${R.sizes.join(', ')}`, 'mse']]],
+];
+
+// ---------- code ----------
+const K_ = w => T('k', w), fs = s => T('s', s);
+function code() {
+  const sk = S.impl === 'sklearn', L = [], add = (tags, ...tk) => L.push([tk, tags]);
+  add([], K_('import'), T('', ' numpy '), K_('as'), T('', ' np'));
+  if (sk) add([], K_('from'), T('', ' sklearn.cluster '), K_('import'), T('', ' AgglomerativeClustering'));
+  add([]);
+  add([0], T('', 'M = np.repeat([[2.0, 2.0], [7.0, 3.0], [4.5, 7.5]], 4, axis=0)'));
+  add([0], T('', `Z = np.array([${Z.map(z => `[${z.join(', ')}]`).join(', ')}])`));
+  add([0], T('', `spread, link, k = ${S.spread.toFixed(1)}, `), fs(`"${LINKS[S.link]}"`), T('', `, ${S.k}`));
+  add([0], T('', 'X = M + spread * Z'));
+  add([]);
+  if (sk) {
+    add([2, 3, 4, 5, 6], T('', 'model = AgglomerativeClustering(n_clusters=k, linkage=link, compute_distances='), K_('True'), T('', ').fit(X)'));
+    add([5], T('', 'print('), fs('"merge heights:"'), T('', ', '), fs('" "'), T('', '.join(f'), fs('"{h:.3f}"'), T('', ' '), K_('for'), T('', ' h '), K_('in'), T('', ' model.distances_))'));
+    add([7], T('', 'print(f'), fs('"{k} clusters, sizes {sorted(np.bincount(model.labels_).tolist(), reverse=True)}"'), T('', ')'));
+    return L;
+  }
+  add([1], T('', 'D = np.sqrt(((X[:, '), K_('None'), T('', '] - X['), K_('None'), T('', ']) ** 2).sum(axis=2))'), T('c', '  # formula 1'));
+  add([2], T('', 'members, heights, sizes = [[i] '), K_('for'), T('', ' i '), K_('in'), T('', ' range(len(X))], [], [len(X)]'));
+  add([4], K_('while'), T('', ' len(members) > 1:'));
+  add([6], T('', '    '), K_('if'), T('', ' len(members) == k:'), T('c', '  # formula 8: the cut'));
+  add([6], T('', '        sizes = sorted(map(len, members), reverse='), K_('True'), T('', ')'));
+  add([1, 2], T('', '    i, j = divmod(int((D + np.diag(np.full(len(D), np.inf))).argmin()), len(D))'), T('c', '  # formula 2'));
+  add([2], T('', '    h, a, b = D[i, j], D[i].copy(), D[j].copy()'));
+  add([3], T('', '    ni, nj, nk = len(members[i]), len(members[j]), np.array([len(m) '), K_('for'), T('', ' m '), K_('in'), T('', ' members])'));
+  add([3], T('', '    '), K_('if'), T('', ' link == '), fs('"single"'), T('', ':'));
+  add([3], T('', '        row = np.minimum(a, b)'), T('c', '  # formula 3'));
+  add([3], T('', '    '), K_('elif'), T('', ' link == '), fs('"complete"'), T('', ':'));
+  add([3], T('', '        row = np.maximum(a, b)'), T('c', '  # formula 4'));
+  add([3], T('', '    '), K_('elif'), T('', ' link == '), fs('"average"'), T('', ':'));
+  add([3], T('', '        row = (ni * a + nj * b) / (ni + nj)'), T('c', '  # formula 5'));
+  add([3], T('', '    '), K_('else'), T('', ':'));
+  add([3], T('', '        row = np.sqrt(((ni + nk) * a ** 2 + (nj + nk) * b ** 2 - nk * h ** 2) / (ni + nj + nk))'), T('c', '  # formula 6'));
+  add([3], T('', '    D[i], D[:, i] = row, row'), T('c', '  # formula 7'));
+  add([3], T('', '    D[i, i] = 0'));
+  add([3], T('', '    D = np.delete(np.delete(D, j, axis=0), j, axis=1)'));
+  add([4], T('', '    members[i] += members.pop(j)'));
+  add([4, 5], T('', '    heights.append(h)'));
+  add([5], T('', 'print('), fs('"merge heights:"'), T('', ', '), fs('" "'), T('', '.join(f'), fs('"{h:.3f}"'), T('', ' '), K_('for'), T('', ' h '), K_('in'), T('', ' heights))'));
+  add([7], T('', 'print(f'), fs('"{k} clusters, sizes {sizes}"'), T('', ')'));
+  return L;
+}
+const tagged = st => code().map((l, i) => (l[1].includes(+st) ? i : -1)).filter(i => i >= 0);
+const output = R => ['merge heights: ' + R.heights.map(v => pf(v, 3)).join(' '), `${R.st.k} clusters, sizes [${R.sizes.join(', ')}]`];
+const CX = {
+  numpy: [
+    ['D = np.sqrt(((X[:, None] - X[None]) ** 2).sum(axis=2))', 'Every point-to-point distance, by broadcasting.', '1'],
+    ['(D + np.diag(np.full(len(D), np.inf))).argmin()', 'The smallest off-diagonal entry; divmod turns its flat index into the pair (i, j).', '2'],
+    ['np.minimum / np.maximum / weighted mean / Ward', 'The new cluster\'s distances to every other cluster, from rows i and j only.', '3 to 7'],
+    ['D[i], D[:, i] = row, row', 'Row and column i now belong to the merged cluster.', '7'],
+    ['np.delete(np.delete(D, j, axis=0), j, axis=1)', 'Cluster j is gone: drop its row and column.', '2'],
+    ['members[i] += members.pop(j)', 'Keep track of which points are in each cluster.', '2'],
+    ['if len(members) == k: sizes = ...', 'Record the cluster sizes when exactly k clusters remain: the cut.', '8'],
+  ],
+  sklearn: [
+    ['AgglomerativeClustering(n_clusters=k, linkage=link)', 'The same merge loop with one of the four linkages; Ward is the default.', '2 to 6'],
+    ['compute_distances=True', 'Keep every merge height in distances_; otherwise only the labels are kept.', '2'],
+    ['model.labels_', 'Each point\'s cluster after cutting at k. The numbering is arbitrary, so the code counts sizes.', '8'],
+    ['model.children_', 'The pair merged at each step, numbered like scipy\'s linkage matrix.', '2'],
+    ['distance_threshold=t, n_clusters=None', 'Cut at a height instead of a k.', '8'],
+  ],
+};
+function renderTable(R) {
+  const Fo = S.focus, q = (st, v) => (K.hide(st) ? '?' : v);
+  document.getElementById('tbl').innerHTML = `<tr><th>merge</th><th>joins</th><th>sizes</th><th>height</th></tr>` +
+    R.merges.map((m, i) => `<tr data-f="${i}"${Fo === String(i) ? ' class="focus"' : ''} style="cursor:pointer"><td>${i + 1}</td><td>${Math.min(...m.a.pts)} + ${Math.min(...m.b.pts)}</td><td>${m.a.n} + ${m.b.n}</td><td>${q(5, d3(m.h))}</td></tr>`).join('').replace(/<td>([^<]*)<\/td><\/tr>$/, '<td id="tblz">$1</td></tr>');
+}
+function wardJ(X, lab) { const cs = [...new Set(lab)]; return npsum(cs.map(c => { const pts = X.filter((_, i) => lab[i] === c), mx = pts.reduce((a, p) => a + p[0], 0) / pts.length, my = pts.reduce((a, p) => a + p[1], 0) / pts.length; return pts.reduce((a, p) => a + (p[0] - mx) ** 2 + (p[1] - my) ** 2, 0); })); }
+function renderSheet(R) {
+  const set = (id, v) => { document.getElementById(id).innerHTML = `with the lab's settings: ${v}`; };
+  const all = R.D0.flatMap((r, i) => r.filter((_, j) => j > i));
+  set('fv1', `${all.length} pair distances, from ${d2(Math.min(...all))} to ${d2(Math.max(...all))}`);
+  set('fv2', `merge 1 joins points ${R.merges[0].pair.join(' and ')} at ${d3(R.heights[0])}`);
+  const per = LINKS.map(L => agglo(R.X, L).merges.at(-1).h);
+  set('fv3', `single linkage's last merge: ${d3(per[0])}`);
+  set('fv4', `complete linkage's last merge: ${d3(per[1])}`);
+  set('fv5', `average linkage's last merge: ${d3(per[2])}`);
+  set('fv6', `Ward's last merge: ${d3(per[3])}`);
+  set('fv7', `${LINKS[R.st.link]}: after merge 1, row ${Math.min(...R.merges[0].pair)} holds ${R.snaps[1].length - 1} updated distances`);
+  set('fv8', `k = ${R.st.k}: cut between ${d3(R.heights[N - R.st.k - 1] ?? 0)} and ${d3(R.heights[N - R.st.k] ?? R.heights.at(-1))}`);
+  set('fv9', `${N}² = ${N * N} table entries, ${N * N * 8} bytes as float64`);
+}
+
+// ---------- section 3 ----------
+const lkv = document.getElementById('lkv'), S3 = { k: 3 };
+function renderLinks() {
+  const X = data(S.spread), Rs = LINKS.map(L => { const A = agglo(X, L); return { st: { k: S3.k }, X, ...A, heights: A.merges.map(m => m.h), lab: labelsAt(A.merges, S3.k) }; }), top = Math.max(...Rs.map(R => R.heights.at(-1)));
+  let h = '';
+  Rs.forEach((R, q) => { const l = 10 + (q % 2) * 196, t = 22 + Math.floor(q / 2) * 140; h += `<text class="tk" x="${l + 2}" y="${t - 6}" style="fill:${Co.W}">${LINKS[q]}</text>` + dendro(R, [l, l + 186, t, t + 110], { mini: true, k: S3.k, top }); });
+  lkv.innerHTML = h;
+  const n = v => `<span class="n">${v}</span>`, sz = Rs.map(R => [...new Set(R.lab)].map(c => R.lab.filter(v => v === c).length).sort((a, b) => b - a));
+  document.getElementById('lkSentence').innerHTML = `At k = ${n(S3.k)}: single gives sizes ${n(sz[0].join(', '))}, complete ${n(sz[1].join(', '))}, average ${n(sz[2].join(', '))}, Ward ${n(sz[3].join(', '))}.`;
+}
+document.getElementById('lkTwo').addEventListener('click', () => { S3.k = 2; K.render(); });
+document.getElementById('lkThree').addEventListener('click', () => { S3.k = 3; K.render(); });
+
+// ---------- section 4 ----------
+const D2 = { m: 9 };
+const DER = [
+  ['Measure every pair', '1', 'dᵢⱼ = ‖xᵢ − xⱼ‖,  an n × n symmetric table with zeros on the diagonal', 'np.sqrt(((X[:, None] - X[None]) ** 2).sum(axis=2))', 'The 12 × 12 distance table: the stronger the blue, the closer the pair. The orange cells are the smallest off-diagonal pair, where the first merge happens.'],
+  ['Merge the closest', '2', '(A, B) = argmin_{A ≠ B} D(A, B);  height h = D(A, B)', 'divmod(int(M.argmin()), len(M))', 'The points with a line for each of the first m merges (slider), the last one in orange. Each merge joins the two clusters that are currently closest.'],
+  ['Single: the nearest pair', '3', 'D_single(A, B) = min_{a, b} d(a, b)', 'np.minimum(D[i], D[j])', 'Merge m\'s two clusters (orange and blue) and, in white, the closest pair between them: that line\'s length is their single-linkage distance.'],
+  ['Complete: the farthest pair', '4', 'D_complete(A, B) = max_{a, b} d(a, b)', 'np.maximum(D[i], D[j])', 'The same two clusters with the farthest pair between them. Complete linkage waits until even these are close, so clusters stay compact.'],
+  ['Average: every pair', '5', 'D_avg(A, B) = (1/nA nB) Σ_{a∈A} Σ_{b∈B} d(a, b)', '(ni * D[i] + nj * D[j]) / (ni + nj)', 'Every cross pair drawn faintly: the average of all their lengths. Averaging the rows by cluster size gives the same number without revisiting points.'],
+  ['Ward: the rise in squared error', '6', 'SSE(A∪B) − SSE(A) − SSE(B) = (nA nB/(nA+nB)) ‖μA − μB‖²', 'np.sqrt(((ni + nk) * a ** 2 + ...) / (ni + nj + nk))', 'The two clusters\' means (rings) and the merged mean (white). Merging moves every point\'s centre to the white one; the extra squared error depends only on the sizes and the gap between the means.'],
+  ['Update a row, not the table', '7', 'D(A∪B, C) = αA D(A,C) + αB D(B,C) + β D(A,B) + γ |D(A,C) − D(B,C)|', 'D[i], D[:, i] = row, row', 'The distance table after m merges: one row and column per remaining cluster. Each merge replaces two rows by one computed from them, so the table shrinks by one each step.'],
+  ['Read and cut the tree', '8', 'k clusters  ⇔  cut between h_{n−k} and h_{n−k+1}', 'if len(members) == k: ...', 'The dendrogram: each merge is a bar at its height, and the red line is the cut for the lab\'s k. Merges above the cut are grey; below it, each colour is one cluster.'],
+];
+const D = ML.derCard({ der: DER, words: 'lab', draw: k => {
+  const R = fit(), bx = [52, 392, 14, 250], m = Math.min(D2.m, N - 1), M = R.merges[m - 1];
+  if (k === 0) return heat(R.D0, [92, 352, 14, 274]);
+  if (k === 1) return plane(R, bx, { upto: m, lab: null, hlLast: true, ids: true, k: 0 });
+  const two = R.X.map((_, i) => (M.a.pts.includes(i) ? 0 : M.b.pts.includes(i) ? 1 : -1)), labs = two.map(v => (v < 0 ? 5 : v));
+  const line = (X, Y, p, q, w = 2.5, op = 1) => `<line x1="${f1(X(R.X[p][0]))}" y1="${f1(Y(R.X[p][1]))}" x2="${f1(X(R.X[q][0]))}" y2="${f1(Y(R.X[q][1]))}" stroke="${Co.W}" stroke-width="${w}" opacity="${op}"/>`;
+  const pairs = M.a.pts.flatMap(p => M.b.pts.map(q => [p, q, R.D0[p][q]]));
+  if (k === 2) { const [p, q] = pairs.reduce((a, c) => (c[2] < a[2] ? c : a)); return plane(R, bx, { upto: 0, lab: labs, extra: (X, Y) => line(X, Y, p, q) }); }
+  if (k === 3) { const [p, q] = pairs.reduce((a, c) => (c[2] > a[2] ? c : a)); return plane(R, bx, { upto: 0, lab: labs, extra: (X, Y) => line(X, Y, p, q) }); }
+  if (k === 4) return plane(R, bx, { upto: 0, lab: labs, extra: (X, Y) => pairs.map(([p, q]) => line(X, Y, p, q, 1.2, 0.35)).join('') });
+  if (k === 5) { const mean = pts => [pts.reduce((a, i) => a + R.X[i][0], 0) / pts.length, pts.reduce((a, i) => a + R.X[i][1], 0) / pts.length], ma = mean(M.a.pts), mb = mean(M.b.pts), mm = mean([...M.a.pts, ...M.b.pts]); return plane(R, bx, { upto: 0, lab: labs, extra: (X, Y) => [[ma, CL[0], 9], [mb, CL[1], 9], [mm, Co.W, 6]].map(([c, col, rr]) => `<circle cx="${f1(X(c[0]))}" cy="${f1(Y(c[1]))}" r="${rr}" fill="none" stroke="${col}" stroke-width="2.5"/>`).join('') }); }
+  if (k === 6) return heat(R.snaps[m], [92, 352, 14, 274]);
+  return dendro(R, [52, 392, 20, 236]);
+}, rows: k => { const R = fit(), m = Math.min(D2.m, N - 1), M = R.merges[m - 1], pairs = M.a.pts.flatMap(p => M.b.pts.map(q => R.D0[p][q])); const mean = pts => [pts.reduce((a, i) => a + R.X[i][0], 0) / pts.length, pts.reduce((a, i) => a + R.X[i][1], 0) / pts.length], ma = mean(M.a.pts), mb = mean(M.b.pts), dw = M.a.n * M.b.n / (M.a.n + M.b.n) * ((ma[0] - mb[0]) ** 2 + (ma[1] - mb[1]) ** 2); return [[['closest pair', R.heights[0], 3, 'mse']], [['merge m height', M.h, 3, 'mse']], [['nearest pair', Math.min(...pairs), 3, 'mse']], [['farthest pair', Math.max(...pairs), 3, 'mse']], [['mean pair', pairs.reduce((a, b) => a + b, 0) / pairs.length, 3, 'mse']], [['Δ SSE', dw, 3], ['√(2Δ)', Math.sqrt(2 * dw), 3, 'mse']], [['clusters left', N - m, 0, 'mse']], [['k', R.st.k, 0, 'mse']]][k]; } });
+
+function renderThumbs(R) {
+  const bx = [8, 160, 6, 94], m = { mini: true };
+  ML.thumbs([heat(R.D0, bx), plane(R, bx, { ...m, upto: 3, lab: null, k: 0 }), plane(R, bx, { ...m, lab: labelsAt(agglo(R.X, 'single').merges, R.st.k) }), plane(R, bx, { ...m, lab: labelsAt(agglo(R.X, 'complete').merges, R.st.k) }), plane(R, bx, { ...m, lab: labelsAt(agglo(R.X, 'average').merges, R.st.k) }), plane(R, bx, { ...m, lab: labelsAt(agglo(R.X, 'ward').merges, R.st.k) }), heat(R.snaps[4], bx), dendro(R, bx, { mini: true }), ML.noText(dendro(R, bx, { mini: true, cut: false }))]);
+}
+function renderWex() {
+  const tree = [['single', [1, 2, 4], CL[0]], ['complete', [1, 3, 7], CL[1]]], xs = { 0: 0, 1: 1, 3: 2, 7: 3 };
+  let h = '';
+  tree.forEach(([nm, hs, col], q) => { const l = 20 + q * 172, r = l + 150, t = 24, b = 236, X = i => l + (i + 0.5) / 4 * (r - l), Y = v => b - v / 7.5 * (b - t); h += `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/><text class="tk" x="${l + 4}" y="${t - 8}" style="fill:${col}">${nm}: ${hs.join(', ')}</text>`; const a = X(0), bb = X(1), c = X(2), d = X(3), m1 = (a + bb) / 2, m2 = (m1 + c) / 2; h += `<polyline points="${a},${b} ${a},${f1(Y(hs[0]))} ${bb},${f1(Y(hs[0]))} ${bb},${b}" fill="none" stroke="${col}" stroke-width="2"/><polyline points="${m1},${f1(Y(hs[0]))} ${m1},${f1(Y(hs[1]))} ${c},${f1(Y(hs[1]))} ${c},${b}" fill="none" stroke="${col}" stroke-width="2"/><polyline points="${m2},${f1(Y(hs[1]))} ${m2},${f1(Y(hs[2]))} ${d},${f1(Y(hs[2]))} ${d},${b}" fill="none" stroke="${col}" stroke-width="2"/>`; [0, 1, 3, 7].forEach((v, i) => { h += `<text class="tk" x="${f1(X(i))}" y="${b + 14}" text-anchor="middle">${v}</text>`; }); h += `<line x1="${l}" x2="${r}" y1="${f1(Y(5))}" y2="${f1(Y(5))}" stroke="${Co.R}" stroke-dasharray="4 4"/>`; });
+  h += `<text class="tk" x="20" y="276" style="fill:${Co.R}">red: a cut at height 5</text>`;
+  document.getElementById('wexfig').innerHTML = h;
+}
+function renderTheory(R) {
+  const set = (id, v) => { document.getElementById(id).textContent = v; }, hs = R.heights, gaps = hs.slice(1).map((v, i) => v - hs[i]), gi = gaps.indexOf(Math.max(...gaps));
+  set('th-gap', `${d2(gaps[gi])} (from ${d2(hs[gi])} to ${d2(hs[gi + 1])})`); set('th-kgap', N - 1 - gi);
+  set('th-mst', d3(agglo(R.X, 'single').merges.reduce((a, m) => a + m.h, 0)));
+  set('th-wj', d3(wardJ(R.X, labelsAt(agglo(R.X, 'ward').merges, 3))));
+  set('th-mono', hs.every((v, i) => i === 0 || v >= hs[i - 1] - 1e-12) ? 'all non-decreasing' : 'not monotone');
+}
+
+// ---------- kit ----------
+const sliders = [], b1 = document.getElementById('sliders'), b2 = document.getElementById('sliders2'), b3 = document.getElementById('sliders3');
+const K = GA.labKit({
+  S, id: '12.3', get file() { return S.impl === 'sklearn' ? 'with_sklearn.py' : 'agglomerative.py'; }, nsteps: 8, compute, draw, sentence, steps: STEPS, stepMs: 1500,
+  summary: R => [[`last ${d3(R.heights.at(-1))}`, 'big']], codeLines: () => code().map(l => l[0]), codeHL: new Proxy({}, { get: (_, k) => tagged(k) }), focusHL: () => tagged(4),
+  output, get shown() { return [0, 0, 0, 0, 0, 1, 1, 99]; },
+  reset: () => { Object.assign(S, START); D.st.k = 0; D2.m = 9; S3.k = 3; },
+  atStart: () => KEYS.every(k => S[k] === START[k]) && D2.m === 9 && S3.k === 3,
+  ghost: () => { const R = compute(); return { h: R.heights.at(-1) }; },
+  snap: () => Object.fromEntries(KEYS.map(k => [k, S[k]])), restore: s => Object.assign(S, s),
+  score: () => { const R = compute(); return [R.sizes[0], 0, 'largest cluster', 'Cut the tree into k clusters and count the points in the biggest one.']; },
+  tol: [0, 1, 2], focusKey: f => f,
+  compare(out) { const m = out.match(/merge heights: ([^\n]*)/), v = m ? m[1].trim().split(' ').at(-1) : '?', bad = []; for (const [k, id] of Object.entries({ formula: 'mathz', table: 'tblz', 'read-out': 'ro1' })) { const t = document.getElementById(id).textContent.replace('−', '-'); if (t !== '?' && t !== v) bad.push(`${k} shows ${t}, Python says ${v}`); } return bad; },
+});
+sliders.push(GA.slider({ box: b1, id: 's-sp', label: 'spread', min: 0.2, max: 1.5, step: 0.1, get: () => S.spread, set: v => { S.spread = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-l', label: 'linkage (0 single … 3 Ward)', min: 0, max: 3, step: 1, get: () => S.link, set: v => { S.link = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-k', label: 'clusters k', min: 1, max: 6, step: 1, full: true, get: () => S.k, set: v => { S.k = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b2, id: 's-m2', label: 'merge m (steps 2 to 7)', min: 1, max: 11, step: 1, get: () => D2.m, set: v => { D2.m = v; K.render(); } }));
+sliders.push(GA.slider({ box: b3, id: 's-k3', label: 'clusters k', min: 1, max: 6, step: 1, get: () => S3.k, set: v => { S3.k = v; K.render(); } }));
+const syncPick = ML.implPick(S, K);
+K.nudge(() => {
+  const R = compute(), R2 = fit({ spread: Math.min(1.5, +(S.spread + 0.1).toFixed(1)) }), a = R.heights.at(-1), b = R2.heights.at(-1);
+  return `<div class="nrow"><span>last merge at spread ${R.st.spread.toFixed(1)}</span><b>${d3(a)}</b></div><div class="nrow"><span>at ${R2.st.spread.toFixed(1)}</span><b>${d3(b)}</b></div><div class="nrow hl"><span>change</span><b>${show(b - a, 3)}</b></div>
+    <p>A discrete <b>derivative</b> of the top height with respect to the spread. The last merge joins the groups, so its height mostly tracks the gaps between them, which shrink as the points spread out towards each other.</p>`;
+});
+K.breakIt('brkChain', () => { S.link = 0; S.k = 3; S.spread = 1.0; }, (A, B) => `<b>Chaining.</b> Single linkage at spread 1.0 gives sizes ${B.sizes.join(', ')}: the bridge links the two lower groups into one cluster, and the far point of the top group becomes a cluster of its own. Complete linkage on the same points gives ${fit({ link: 1, k: 3, spread: 1.0 }).sizes.join(', ')}.`);
+K.breakIt('brkOne', () => { S.k = 1; }, (A, B) => `<b>k = 1.</b> The cut is above the last merge: one cluster of ${B.sizes[0]}. The tree is the same; only the cut moved. Every k comes from the same ${N - 1} merges.`);
+K.breakIt('brkTight', () => { S.spread = 0.2; }, (A, B) => `<b>Tight blobs.</b> At spread 0.2 the groups are points close together far apart: the first nine merges are below ${d3(B.heights[8])} and the last two at ${d3(B.heights[9])} and ${d3(B.heights[10])}. The big gap makes k = 3 obvious.`);
+ML.codex(CX); renderWex();
+K.start();
+</script>
+</body>
+</html>

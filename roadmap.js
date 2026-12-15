@@ -135,7 +135,7 @@ window.ROADMAP = [
   { part: 12, title: 'Finding', accent: 'clusters', blurb: 'Grouping data with no labels at all.', lessons: [
     ['12.1', 'k-means', 'Assign, average, repeat.', 'lessons/12-1-k-means.html', 'Centres hopping to the mean of their points until nothing moves.'],
     ['12.2', 'Gaussian mixtures and EM', 'Soft clusters and the expectation-maximisation loop.', 'lessons/12-2-gaussian-mixtures.html', 'Ellipses stretching to fit their points as the log-likelihood rises each round.'],
-    ['12.3', 'Hierarchical clustering', 'Merge the closest pair, again and again.', null, 'A dendrogram growing as the nearest clusters merge.'],
+    ['12.3', 'Hierarchical clustering', 'Merge the closest pair, again and again.', 'lessons/12-3-hierarchical-clustering.html', 'A dendrogram growing as the nearest clusters merge.'],
     ['12.4', 'DBSCAN', 'Clusters as dense regions, noise left out.', null, 'Core points spreading through their neighbourhoods while outliers stay alone.'],
   ]},
   { part: 13, title: 'Dimensions and', accent: 'factors', blurb: 'Fewer numbers that keep what matters.', lessons: [
