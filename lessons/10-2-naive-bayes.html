@@ -1,0 +1,463 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>10.2 Naive Bayes · Gradient Atlas</title>
+<meta name="description" content="Gaussian Naive Bayes: Bayes' rule, the independence assumption, per-feature Gaussians, log posteriors, normalising, the quadratic boundary and where the assumption breaks, in NumPy and scikit-learn.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+<script src="../assets/boot.js"></script>
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <a class="brand" href="../index.html">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 5 Q13 34 24 5" fill="none" stroke="#ffc53d" stroke-width="2.2" stroke-linecap="round"/><circle cx="13" cy="15.6" r="3.4" fill="#edeef0"/></svg>
+    Gradient <em>Atlas</em>
+  </a>
+  <a class="crumb" href="../index.html#map">All lessons ›</a>
+</header>
+
+<section class="hero">
+  <div class="kicker">Part 10 · Distance, probability and margins</div>
+  <h1>Naive <em>Bayes</em></h1>
+  <p class="lede">kNN remembered every flower. Naive Bayes summarises each kind instead: for every feature, an average and a spread. To label a new flower it asks, for each kind, how likely these measurements would be, multiplies by how common the kind is, and normalises. The "naive" part is one bold shortcut, treating the features as independent within a kind, and this lesson shows what it buys and what it costs.</p>
+  <div class="meta">
+    <div><b>Time</b><span>40 min</span></div>
+    <div><b>Level</b><span>After 10.1 and 5.1 to 5.3</span></div>
+    <div class="wide"><b>You will be able to</b><span>apply Bayes' rule to classification, fit Gaussian Naive Bayes by hand and in NumPy, work in log space with log-sum-exp, explain why the boundary is curved, and what the independence assumption does to the probabilities</span></div>
+  </div>
+</section>
+
+<h2>1 · The <em>formulas</em></h2>
+<p class="muted">Every formula of Gaussian Naive Bayes, numbered. c is a kind (A or B), x = (x₁, x₂) a flower's measurements, μ_cj and σ²_cj the mean and variance of feature j within kind c, π_c the prior. The last line of each card is its value for the lab's current settings, live.</p>
+<div class="fsheet" id="fsheet">
+  <div class="fcard"><div class="fn">1</div><div><h3>Bayes' rule</h3><p class="feq">p(c | x) = p(x | c) p(c) / p(x)</p><p class="fw">The probability of the kind given the measurements, from the probability of the measurements given the kind. p(x) is the same for every kind, so it only normalises.</p><div class="fcode"><span>NumPy</span><code>joint / joint.sum()</code><span>scikit-learn</span><code>model.predict_proba([q])</code></div><p class="fv" id="fv1"></p></div></div>
+  <div class="fcard"><div class="fn">2</div><div><h3>The naive assumption</h3><p class="feq">p(x | c) = Πⱼ p(xⱼ | c)</p><p class="fw">Within a kind, the features are treated as independent, so the likelihood of all of them is the product of one curve per feature. Easy to fit, but rarely exactly true.</p><div class="fcode"><span>NumPy</span><code>np.prod(lik_per_feature)</code><span>scikit-learn</span><code>built into GaussianNB</code></div><p class="fv" id="fv2"></p></div></div>
+  <div class="fcard"><div class="fn">3</div><div><h3>One Gaussian per feature</h3><p class="feq">p(xⱼ | c) = exp(−(xⱼ − μ_cj)² / 2σ²_cj) / √(2πσ²_cj)</p><p class="fw">The normal curve (5.1) with the kind's own mean and variance for that feature: high near μ, falling off over a few σ.</p><div class="fcode"><span>NumPy</span><code>np.exp(-(q - mu) ** 2 / (2 * var)) / np.sqrt(2 * np.pi * var)</code><span>scikit-learn</span><code>GaussianNB()</code></div><p class="fv" id="fv3"></p></div></div>
+  <div class="fcard"><div class="fn">4</div><div><h3>Fitting: three averages</h3><p class="feq">π_c = n_c / n, &nbsp;μ_cj = mean of xⱼ in kind c, &nbsp;σ²_cj = mean of (xⱼ − μ_cj)²</p><p class="fw">The maximum-likelihood estimates: the share of each kind, and each feature's mean and variance within it. No iterations: one pass over the data.</p><div class="fcode"><span>NumPy</span><code>Xc.mean(axis=0), Xc.var(axis=0)</code><span>scikit-learn</span><code>model.class_prior_, model.theta_, model.var_</code></div><p class="fv" id="fv4"></p></div></div>
+  <div class="fcard"><div class="fn">5</div><div><h3>Work in logs</h3><p class="feq">log p(c) + log p(x | c) = log π_c − ½ Σⱼ [ log(2πσ²_cj) + (xⱼ − μ_cj)² / σ²_cj ]</p><p class="fw">Multiplying many small probabilities underflows (5.3); adding their logs does not. This sum is the kind's score, the log joint.</p><div class="fcode"><span>NumPy</span><code>np.log(prior) - 0.5 * np.sum(np.log(2 * np.pi * var) + (q - mu) ** 2 / var)</code><span>scikit-learn</span><code>model.predict_joint_log_proba([q])</code></div><p class="fv" id="fv5"></p></div></div>
+  <div class="fcard"><div class="fn">6</div><div><h3>Normalise: log-sum-exp</h3><p class="feq">p(c | x) = e^(s_c − m) / Σₖ e^(s_k − m), &nbsp;m = maxₖ s_k</p><p class="fw">s_c is the score of formula 5. Subtracting the largest before exponentiating keeps the numbers in range; it is the softmax of 5.2.</p><div class="fcode"><span>NumPy</span><code>p = np.exp(s - s.max()); p / p.sum()</code><span>scikit-learn</span><code>model.predict_log_proba([q])</code></div><p class="fv" id="fv6"></p></div></div>
+  <div class="fcard"><div class="fn">7</div><div><h3>The boundary is curved</h3><p class="feq">s_A(x) = s_B(x) &nbsp;is quadratic in x when σ²_A ≠ σ²_B</p><p class="fw">Each score has (xⱼ − μ)²/σ² terms; with different variances the squares do not cancel, so the boundary is a curve: an ellipse, parabola or hyperbola.</p><div class="fcode"><span>NumPy</span><code>s[1] - s[0] == 0</code><span>scikit-learn</span><code>model.predict(grid)</code></div><p class="fv" id="fv7"></p></div></div>
+  <div class="fcard"><div class="fn">8</div><div><h3>Variance smoothing</h3><p class="feq">σ²_cj ← σ²_cj + ε, &nbsp;ε = 10⁻⁹ · maxⱼ var(xⱼ)</p><p class="fw">A tiny amount added to every variance so a feature that is constant within one kind does not divide by zero. scikit-learn's var_smoothing.</p><div class="fcode"><span>NumPy</span><code>var + 1e-9 * X.var(axis=0).max()</code><span>scikit-learn</span><code>GaussianNB(var_smoothing=1e-9)</code></div><p class="fv" id="fv8"></p></div></div>
+  <div class="fcard"><div class="fn">9</div><div><h3>Counts instead of measurements</h3><p class="feq">p(word w | c) = (count_cw + α) / (Σ_v count_cv + αV)</p><p class="fw">For text, Multinomial Naive Bayes uses word counts; α = 1 (Laplace smoothing) keeps an unseen word from zeroing a whole product. V is the vocabulary size.</p><div class="fcode"><span>NumPy</span><code>(counts + 1) / (counts.sum() + V)</code><span>scikit-learn</span><code>MultinomialNB(alpha=1.0)</code></div><p class="fv" id="fv9"></p></div></div>
+</div>
+
+<h2>2 · Where it is <em>used</em></h2>
+<div class="uses">
+  <div class="card"><h3>Used for</h3><ul class="tight">
+    <li><b>Text</b>: spam filters, topic and sentiment labels, with Multinomial or Bernoulli Naive Bayes on word counts. Fast and surprisingly hard to beat on small data.</li>
+    <li><b>A first model</b> for any classification: one pass to fit, instant predictions, no tuning.</li>
+    <li><b>Very many features or little data</b>, where its strong assumption acts as regularisation.</li>
+    <li><b>Streaming</b>: partial_fit updates the counts, means and variances as data arrives.</li>
+  </ul></div>
+  <div class="card"><h3>Not for</h3><ul class="tight">
+    <li><b>Probabilities you need to trust</b>: correlated features are counted twice, so it is often far too sure of itself (Break it → Copy a feature).</li>
+    <li><b>Strongly correlated features</b> whose combination matters: it cannot see the correlation, only each feature alone. LDA (10.3) can.</li>
+    <li><b>Features far from normal</b>, such as skewed or multi-peaked ones, with GaussianNB: transform them first or use another NB.</li>
+    <li><b>Beating a well-tuned model</b> on large data: logistic regression or trees usually win.</li>
+  </ul></div>
+</div>
+
+<h2>3 · The theory, <em>visually</em></h2>
+<p>Bayes' rule on one feature. Each kind's curve is its prior times its Gaussian, π_c·p(x₁ | c): the area under each curve is its prior. At any x₁ the posterior p(B | x₁) is the orange curve's height divided by the two heights together, drawn as the thick line at the top. Move the new flower along x₁ and change the prior of B: a bigger prior lifts B's curve everywhere and slides the boundary, where the curves cross, towards A.</p>
+<div class="card slope">
+  <p class="sentence" id="bySentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="by" viewBox="0 0 400 300" role="img" aria-label="Two prior-weighted Gaussian curves for one feature and the posterior of kind B"></svg>
+  <div class="sliders two" id="sliders3"></div>
+  <div class="vplay-row"><button class="primary" id="byData">Priors from the data</button><button class="ghost" id="byHalf">Equal priors</button></div>
+</div>
+<div class="th-bar" style="margin-top:18px"><button class="ghost xall" data-scope="th102">Expand all</button></div>
+<div class="theory" id="th102">
+<details class="th"><summary><b>Generative against discriminative</b><span>Modelling x or modelling y</span></summary>
+<div class="thb">
+<p>Logistic regression (9.5) models p(y | x) directly and only cares where the boundary goes. Naive Bayes models p(x | y), how each kind's data is spread, and gets p(y | x) by Bayes' rule: a generative model, which could even make up new flowers. Generative models need less data to reach their best, discriminative ones are better with plenty. Gaussian NB with equal variances across kinds gives exactly the log-odds of a logistic regression, with its weights fixed by the means and variances.</p>
+</div></details>
+<details class="th"><summary><b>What "naive" costs</b><span>Double counting</span></summary>
+<div class="thb">
+<p>If two features carry the same information, independence multiplies the same evidence twice, so the posterior is pushed towards 0 or 1 much harder than it should be. The ranking of the kinds is often still right, which is why the classifier works while its probabilities are poorly calibrated. For the lab's flowers the two features have correlation <span class="mono" id="th-corr"></span> within kind A.</p>
+</div></details>
+<details class="th"><summary><b>Why logs</b><span>Underflow</span></summary>
+<div class="thb">
+<p>With a thousand features, each density about 0.1, the product is 10⁻¹⁰⁰⁰, which a float64 rounds to 0 for every kind, and 0/0 has no answer. The log is −2303, no trouble at all. Formula 6 then turns scores back into probabilities without ever forming the tiny numbers. In the lab the two scores are <span class="mono" id="th-scores"></span>.</p>
+</div></details>
+<details class="th"><summary><b>The prior matters</b><span>Base rates</span></summary>
+<div class="thb">
+<p>When one kind is rare, the prior pulls hard: a measurement that is ten times more likely under the rare kind still loses if the kind is a hundred times rarer. That is right when the base rates in use match the training data, and wrong when they do not, which is why GaussianNB lets you set priors. In the lab, switching to equal priors changes p(B) from <span class="mono" id="th-prior"></span>.</p>
+</div></details>
+</div>
+
+<h2>4 · Derivation, step by <em>step</em></h2>
+<p>Eight steps from Bayes' rule (formula 1) through the naive product (2) and the Gaussians (3, 4) to the log score (5), the normalised posterior (6), the curved boundary (7) and what the assumption costs. Each step has its own picture from the lab's flowers.</p>
+<div class="card slope dcard">
+  <p class="sentence" id="cSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="der" viewBox="0 0 400 300" role="img" aria-label="A picture of the current derivation step"></svg>
+  <div class="dpills" id="dpills" role="group" aria-label="Go to a step"></div>
+  <div class="dstep" id="dstep" aria-live="polite"></div>
+  <div class="sliders two" id="sliders2"></div>
+  <div class="vplay-row"><button class="primary vplay" id="cPlay">▶ Play: derive it</button><button class="vstep" data-for="cPlay" data-dir="-1" aria-label="Step back">‹</button><button class="vstep" data-for="cPlay" data-dir="1" aria-label="Step forward">›</button><button class="ghost reset2" aria-label="Reset to the starting values">↺ Reset</button></div>
+</div>
+
+<h2>5 · A worked example, by <em>hand</em></h2>
+<p>One feature. Kind A has x = 1, 2, 3; kind B has x = 4, 6. Which kind is a new flower at x = 3.5?</p>
+<div class="wex">
+<ol class="wsteps">
+  <li><b>Fit (formula 4).</b> Priors: π_A = 3/5 = 0.6, π_B = 2/5 = 0.4. Means: μ_A = 2, μ_B = 5. Variances: σ²_A = (1 + 0 + 1)/3 = 0.667, σ²_B = (1 + 1)/2 = 1.</li>
+  <li><b>Likelihoods (formula 3).</b> p(3.5 | A) = e^(−1.5²/(2 × 0.667)) / √(2π × 0.667) = 0.1850 / 2.047 = <b>0.0904</b>. p(3.5 | B) = e^(−1.5²/2) / √(2π) = 0.3247 / 2.507 = <b>0.1295</b>. B fits better: 3.5 is 1.5 from both means, but B is wider.</li>
+  <li><b>Joints.</b> 0.6 × 0.0904 = 0.0542 for A and 0.4 × 0.1295 = 0.0518 for B.</li>
+  <li><b>Normalise (formulas 1, 6).</b> p(A | 3.5) = 0.0542 / (0.0542 + 0.0518) = <b>0.511</b>. A wins, narrowly, because it is more common.</li>
+  <li><b>Equal priors.</b> Then p(A | 3.5) = 0.0904 / (0.0904 + 0.1295) = <b>0.411</b>, and B wins. The prior decided it.</li>
+  <li><b>In logs (formula 5).</b> s_A = log 0.6 + log 0.0904 = −2.914 and s_B = log 0.4 + log 0.1295 = −2.960; e^(s_A − s_A) / (1 + e^(s_B − s_A)) = 1 / (1 + 0.955) = 0.511. Same answer, no small numbers.</li>
+</ol>
+<div class="card wex-fig"><svg class="plot" id="wexfig" viewBox="0 0 360 300" role="img" aria-label="The two prior-weighted curves for the example and the new flower at 3.5"></svg></div>
+</div>
+<p class="muted">The same in code: <code>GaussianNB().fit([[1], [2], [3], [4], [6]], [0, 0, 0, 1, 1]).predict_proba([[3.5]])</code> gives about <code>[[0.511, 0.489]]</code>.</p>
+
+<h2>6 · The <em>lab</em></h2>
+<p class="muted">The fifteen flowers of 10.1. Left: each kind's fitted Gaussian as rings at 1 and 2 standard deviations, axis-aligned because of the naive assumption, and the colour of the winning kind everywhere, with the curved boundary. Right: the score of each kind for the new flower, built from its prior and one factor per feature, then normalised. Move the new flower, switch the priors, and the code between NumPy and scikit-learn.</p>
+<div id="labmount"></div>
+
+<h2>7 · The code, <em>line by line</em></h2>
+<p class="muted">Both versions of the lab's code, each line with what it does and the formula it computes.</p>
+<div class="codex">
+  <div class="card"><h3>NumPy, by hand</h3><table class="cx" id="cxNumpy"></table></div>
+  <div class="card"><h3>scikit-learn</h3><table class="cx" id="cxSklearn"></table></div>
+</div>
+
+<h2>8 · Interview <em>questions</em></h2>
+<details><summary>What is "naive" about Naive Bayes, and why does it still work?</summary><div class="ans">It assumes the features are conditionally independent given the class, so p(x | c) factorises into a product of one-dimensional distributions. That is rarely true, but classification only needs the correct class to have the highest score, not calibrated probabilities. Even when the independence assumption distorts the probabilities, the ranking of classes is often right. The assumption also makes the model tiny (a mean and variance per feature per class), so it needs little data and does not overfit easily, which helps in high dimensions such as text.</div></details>
+<details><summary>Why compute Naive Bayes in log space?</summary><div class="ans">The product of many densities or probabilities underflows to 0 in floating point, often for every class, which makes the posterior undefined. Taking logs turns the product into a sum of log-likelihoods plus the log prior. The class with the largest log joint wins; to recover probabilities, subtract the maximum score and exponentiate (log-sum-exp), which is numerically stable. It is also cheaper, since sums replace products.</div></details>
+<details><summary>What is Laplace smoothing and why is it needed?</summary><div class="ans">In Multinomial or Bernoulli Naive Bayes, the probability of a word given a class is estimated from counts. A word that never appeared with a class in training would get probability 0, and one zero factor makes the whole product 0, so a single unseen word could veto a class. Laplace (add-one) smoothing adds α, usually 1, to every count and αV to the total, which keeps every probability positive and shrinks the estimates towards uniform. scikit-learn exposes α as the alpha parameter; GaussianNB's var_smoothing plays a similar role for variances.</div></details>
+
+<h2>9 · <em>Recap</em></h2>
+<ul class="tight">
+  <li>Bayes' rule turns p(x | c) and p(c) into p(c | x) (1). The naive assumption makes p(x | c) a product of one Gaussian per feature (2, 3), fitted by means and variances in one pass (4).</li>
+  <li>Scores are added in logs (5) and normalised with log-sum-exp (6). Different variances give a curved boundary (7); scikit-learn adds a tiny variance (8); for text, use counts with smoothing (9).</li>
+  <li>Correlated features are counted twice, making it overconfident. Next: LDA, which keeps the correlation with one shared covariance.</li>
+</ul>
+
+<nav class="lnav" id="lnav" aria-label="Lesson navigation"></nav>
+</div>
+
+<script src="../roadmap.js"></script>
+<script src="../assets/lab.js"></script>
+<script src="../assets/ml.js"></script>
+<script>
+const { tok: T, show, npexp } = GA, { f1, sh, pf, C: Co, frame, box } = ML;
+const d2 = sh(2), d3 = sh(3), d4 = sh(4);
+const P0 = [[1.23, 2.41, 0], [2.08, 1.37, 0], [2.91, 3.12, 0], [1.67, 4.05, 0], [3.54, 2.26, 0], [4.12, 4.38, 0], [5.33, 2.87, 0],
+  [6.18, 5.42, 1], [7.36, 6.71, 1], [5.47, 6.93, 1], [8.12, 4.86, 1], [6.85, 8.04, 1], [4.71, 5.62, 1], [3.48, 6.35, 1], [3.05, 2.94, 1]];
+const TIGHT = [3.00, 3.02, 2.98, 3.01, 2.99, 3.03, 2.97];
+const START = { qx: 4.5, qy: 4.0, impl: 'numpy', pr: 'data', dup: false, tight: false };
+const S = { ...START };
+const KEYS = Object.keys(START);
+const KIND = ['A', 'B'], KC = [Co.B, Co.A];
+function data(st) { let i = 0; return P0.map(([a, b, y]) => { const r = [a, y === 0 && st.tight ? TIGHT[i++] : b]; if (st.dup) r.push(a); return [r, y]; }); }
+// fit exactly as the NumPy code does: means and variances down each column (sequential sums), then the log scores
+function nb(st) {
+  const D = data(st), p = D[0][0].length;
+  const eps = 1e-9 * Math.max(...[...Array(p)].map((_, j) => { let s = 0; for (const d of D) s += d[0][j]; const m = s / D.length; let v = 0; for (const d of D) { const e = d[0][j] - m; v += e * e; } return v / D.length; }));
+  const cls = [0, 1].map(c => {
+    const Xc = D.filter(d => d[1] === c).map(d => d[0]), n = Xc.length, prior = st.pr === 'half' ? 0.5 : n / D.length;
+    const mu = [...Array(p)].map((_, j) => { let s = 0; for (const r of Xc) s += r[j]; return s / n; });
+    const vr = [...Array(p)].map((_, j) => { let s = 0; for (const r of Xc) { const d = r[j] - mu[j]; s += d * d; } return s / n + eps; });
+    return { n, prior, mu, vr };
+  });
+  return { D, p, cls, eps };
+}
+const lgauss = (x, m, v) => Math.log(2 * Math.PI * v) + (x - m) * (x - m) / v;
+function score(M, q, prior = true) {
+  const s = M.cls.map(c => { let t = 0; for (let j = 0; j < M.p; j++) t = j ? t + lgauss(q[j], c.mu[j], c.vr[j]) : lgauss(q[j], c.mu[j], c.vr[j]); return (prior ? Math.log(c.prior) : 0) + -0.5 * t; });
+  const m = Math.max(...s), e = s.map(v => npexp(v - m)), z = e[0] + e[1];
+  return { s, p: e.map(v => v / z) };
+}
+function fit(o = {}) {
+  const st = { ...S, ...o }, M = nb(st), q = st.dup ? [st.qx, st.qy, st.qx] : [st.qx, st.qy], Sc = score(M, q);
+  const lik = M.cls.map(c => q.map((x, j) => Math.exp(-0.5 * lgauss(x, c.mu[j], c.vr[j]))));
+  return { st, M, q, ...Sc, pred: Sc.p[1] > Sc.p[0] ? 1 : 0, lik };
+}
+const compute = () => fit();
+const LAST = 7, kNow = () => (K.live() ? S.step : LAST);
+
+// ---------- pictures ----------
+function plane(R, bx, o = {}) {
+  const F = frame(bx, [0, 10, 0, 10]), { X, Y } = F, [h0, h1] = box(bx), M = R.M;
+  let h = h0;
+  if (o.heat) { const nx = o.mini ? 16 : 34, ny = o.mini ? 10 : 28, [a0, a1, c0, c1] = F.range; for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) { const a = a0 + (i + 0.5) / nx * (a1 - a0), c = c0 + (j + 0.5) / ny * (c1 - c0), pp = score(M, R.st.dup ? [a, c, a] : [a, c]).p[1]; h += `<rect x="${f1(X(a) - (bx[1] - bx[0]) / nx / 2)}" y="${f1(Y(c) - (bx[3] - bx[2]) / ny / 2)}" width="${f1((bx[1] - bx[0]) / nx + 0.5)}" height="${f1((bx[3] - bx[2]) / ny + 0.5)}" fill="${pp > 0.5 ? Co.A : Co.B}" opacity="${(0.05 + 0.22 * Math.abs(pp - 0.5) * 2).toFixed(3)}"/>`; } }
+  if (o.rings !== false) M.cls.forEach((c, k) => { for (const z of [1, 2]) h += `<ellipse cx="${f1(X(c.mu[0]))}" cy="${f1(Y(c.mu[1]))}" rx="${f1(z * Math.sqrt(c.vr[0]) / F.u)}" ry="${f1(z * Math.sqrt(c.vr[1]) / F.u)}" fill="none" stroke="${KC[k]}" stroke-width="${z === 1 ? 2 : 1.2}" stroke-dasharray="${z === 1 ? '' : '4 4'}" opacity=".9"/>`; h += `<circle cx="${f1(X(c.mu[0]))}" cy="${f1(Y(c.mu[1]))}" r="${o.mini ? 2.5 : 4}" fill="${KC[k]}"/>`; });
+  R.M.D.forEach(([r, y], i) => { const xx = X(r[0]), yy = Y(r[1]), rr = o.mini ? 3 : 6, lit = o.focus === y, st = `stroke="${lit ? Co.W : '#0d1520'}" stroke-width="${lit ? 2.5 : 1.5}"`; h += y ? `<rect x="${f1(xx - rr)}" y="${f1(yy - rr)}" width="${2 * rr}" height="${2 * rr}" rx="2" fill="${Co.A}" ${st}/>` : `<circle cx="${f1(xx)}" cy="${f1(yy)}" r="${rr}" fill="${Co.B}" ${st}/>`; });
+  if (o.ghost) h += `<path d="M${f1(X(o.ghost[0]) - 6)} ${f1(Y(o.ghost[1]) - 6)}l12 12M${f1(X(o.ghost[0]) + 6)} ${f1(Y(o.ghost[1]) - 6)}l-12 12" stroke="${Co.W}" stroke-width="1.5" opacity=".4"/>`;
+  if (o.query !== false) h += `<path d="M${f1(X(R.q[0]) - 8)} ${f1(Y(R.q[1]) - 8)}l16 16M${f1(X(R.q[0]) + 8)} ${f1(Y(R.q[1]) - 8)}l-16 16" stroke="${Co.W}" stroke-width="3"/>`;
+  h += h1;
+  if (!o.mini) for (const v of [0, 2, 4, 6, 8, 10]) h += `<text class="tk" x="${f1(X(v))}" y="${bx[3] + 13}" text-anchor="middle">${v}</text><text class="tk" x="${bx[0] - 4}" y="${f1(Y(v) + 4)}" text-anchor="end">${v}</text>`;
+  return h;
+}
+// the score of each kind as stacked pieces: log prior, then each feature's log likelihood
+function scoreBars(R, [l, r, t, b], upto = 9) {
+  const names = ['prior', ...R.q.map((_, j) => `x${'₁₂₃'[j]}`)];
+  const pieces = R.M.cls.map(c => [Math.log(c.prior), ...R.q.map((x, j) => -0.5 * lgauss(x, c.mu[j], c.vr[j]))].slice(0, upto));
+  const tot = pieces.map(ps => ps.reduce((a, v) => a + v, 0)), lo = Math.min(-1, ...tot) * 1.08, X = v => r - 8 - v / lo * (r - l - 16);
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/><line x1="${f1(X(0))}" x2="${f1(X(0))}" y1="${t}" y2="${b}" stroke="#5a6169"/><text class="tk" x="${f1(X(0))}" y="${b + 12}" text-anchor="middle">0</text>`;
+  const rh = Math.min(24, (b - t) / 2 - 26);
+  pieces.forEach((ps, k) => {
+    const y0 = t + 22 + k * ((b - t) / 2); let acc = 0;
+    h += `<text class="tk" x="${l + 6}" y="${f1(y0 - 6)}" style="fill:${KC[k]}">kind ${KIND[k]}: score ${d2(tot[k])}</text>`;
+    ps.forEach((v, j) => { const x0 = X(acc), x1 = X(acc + v); h += `<rect x="${f1(x1)}" y="${f1(y0)}" width="${f1(Math.max(1, x0 - x1))}" height="${f1(rh)}" fill="${KC[k]}" opacity="${(1 - j * 0.28).toFixed(2)}" stroke="#0d1520"/>`; if (x0 - x1 > 34) h += `<text class="tk" x="${f1((x0 + x1) / 2)}" y="${f1(y0 + rh + 12)}" text-anchor="middle" style="font-size:10px">${names[j]} ${d2(v)}</text>`; acc += v; });
+  });
+  return h;
+}
+document.getElementById('labmount').outerHTML = ML.labHTML({
+  vizLabel: 'The flowers, each kind\'s Gaussian rings, the winning kind over the plane, and the score of each kind for the new flower', mathLabel: 'Bayes\' rule with the current numbers',
+  readouts: [['p(B)', 'ro1'], ['prediction', 'ro2'], ['score B − A', 'ro3']],
+  extraLeft: '<div class="featrow"><span class="muted">priors</span><span class="impl inl" id="ppick" role="group" aria-label="Priors"></span></div>',
+  tools: ['<b>Predict, then reveal:</b> press "Hide the posterior and guess", estimate p(B), then press Reveal.', '<b>Tap to follow:</b> tap a flower in the math or a row of the table to light it up.', '<b>Nudge:</b> move the new flower 0.1 to the right and see how fast p(B) changes: smooth, unlike kNN.', '<b>Break it:</b> "Copy a feature", "Far away" and "Tight kind" count x₁ twice, go far from all the data, or make kind A nearly constant in x₂.', '<b>Ghost trail:</b> while you slide, the old position stays faintly, and "was …" shows the old score gap.'],
+  pred: { hint: 'Look at where the cross sits between the rings, then hide the posterior and estimate p(B).', btn: 'Hide the posterior and guess', label: 'p(B)' },
+  nudge: { hint: 'Move the new flower 0.1 to the right and measure the change in p(B).', btn: 'Nudge q₁ +0.1' },
+  breakHint: 'Push the data or the query to an extreme.', breaks: [['brkDup', 'Copy a feature'], ['brkFar', 'Far away'], ['brkTight', 'Tight kind']],
+  file: 'naive_bayes.py', tblTitle: 'Each kind, fitted', tblNote: 'Each kind\'s prior, means and variances (formula 4), its likelihood factors for the new flower (formula 3) and its score (formula 5). The last row is p(B).',
+});
+const viz = document.getElementById('viz');
+function draw(R) {
+  const H = S.predicting, s = kNow(), sk = S.impl === 'sklearn', g = S.ghost && !H && !K.live() && (S.ghost.q[0] !== R.q[0] || S.ghost.q[1] !== R.q[1]) ? S.ghost : null;
+  let h = `<text class="lab-t" x="64" y="20">${s >= 7 && !H ? 'the winning kind over the plane' : 'each kind as a Gaussian'}</text>`;
+  h += plane(R, [64, 424, 30, 340], { heat: s >= 7 && !H, rings: s >= 2, ghost: g ? g.q : null, query: s >= 1, focus: S.focus === null ? null : +S.focus });
+  const RX = 474, tx = (y, t, c = '#b0b4ba') => `<text class="tk" x="${RX}" y="${y}" style="fill:${c}">${t}</text>`;
+  h += `<text class="lab-t" x="${RX}" y="20">each kind's score for the new flower</text>`;
+  if (s >= 4 && !H) h += scoreBars(R, [RX, 806, 32, 176], s === 4 ? 2 : 9);
+  const c = R.M.cls;
+  if (s >= 2) h += tx(222, `A: prior ${d3(c[0].prior)}, μ (${c[0].mu.map(d2).join(', ')})`, Co.B) + tx(242, `B: prior ${d3(c[1].prior)}, μ (${c[1].mu.map(d2).join(', ')})`, Co.A);
+  if (s >= 3) h += tx(264, `p(q₁|A) ${d3(R.lik[0][0])}, p(q₂|A) ${d3(R.lik[0][1])}`, Co.B) + tx(284, `p(q₁|B) ${d3(R.lik[1][0])}, p(q₂|B) ${d3(R.lik[1][1])}`, Co.A);
+  if (s >= 5 && !H) h += tx(308, `scores: A ${d3(R.s[0])}, B ${d3(R.s[1])}`, Co.W);
+  if (s >= 6 && !H) h += tx(330, `p(B) = ${d4(R.p[1])} → kind ${KIND[R.pred]}${sk ? ' (GaussianNB agrees)' : ''}`, KC[R.pred]);
+  if (R.st.dup) h += tx(354, 'x₁ is counted twice', Co.R);
+  if (H) h += tx(330, 'how likely is kind B?', Co.A);
+  viz.innerHTML = h;
+  document.getElementById('ro1').textContent = K.hide(6) ? '?' : d4(R.p[1]);
+  document.getElementById('ro2').textContent = K.hide(6) ? '?' : KIND[R.pred];
+  document.getElementById('ro3').textContent = K.hide(5) ? '?' : d3(R.s[1] - R.s[0]);
+  ML.ghostLabel('ro3G', g ? 'was ' + d3(g.gap) : '');
+  syncPick(); syncP();
+  document.getElementById('codetab').textContent = sk ? 'with_sklearn.py' : 'naive_bayes.py';
+  renderMath(R); renderTable(R); renderSheet(R); renderThumbs(R); renderBY(); D.render(); renderTheory(R);
+  for (const sl of sliders) sl.sync();
+}
+function renderMath(R) {
+  const q = (st, v) => (K.hide(st) ? '?' : v), tap = i => `<span class="tm tap" data-f="${i}" role="button" tabindex="0">${i + 1}</span>`;
+  document.getElementById('math').innerHTML = `<div class="cap"><span>The math · step ${kNow() + 1} of 8</span><span>p(B|q) = e^s_B / (e^s_A + e^s_B) (6)</span></div>` +
+    `<div class="row">kinds: ${[0, 1].map(k => `<span class="tm tap" data-f="${k}" role="button" tabindex="0">${KIND[k]}</span>`).join(' ')}</div>` +
+    `<div class="row">priors ${R.st.pr === 'half' ? '0.5, 0.5' : `${d3(R.M.cls[0].prior)}, ${d3(R.M.cls[1].prior)}`} · features ${R.M.p}</div>` +
+    `<div class="row">s_A = ${q(5, d3(R.s[0]))} · s_B = ${q(5, d3(R.s[1]))} · prediction ${q(6, KIND[R.pred])}</div>` +
+    `<div class="row res">p(B) = <span class="tm hl" id="mathz">${q(6, d4(R.p[1]))}</span></div>`;
+}
+function sentence(R) {
+  const n = v => `<span class="n">${v}</span>`, Fo = S.focus;
+  if (S.predicting) return `Your turn: what is the probability that the new flower is <mark>kind B</mark>?`;
+  if (Fo !== null) { const k = +Fo, c = R.M.cls[k]; return `Kind ${KIND[k]}: ${n(c.n)} flowers, prior ${n(d3(c.prior))}, centre (${c.mu.map(v => n(d2(v))).join(', ')}); at the new flower its likelihood factors are ${R.lik[k].map(v => n(d3(v))).join(' × ')}.`; }
+  if (K.live()) { const m = [`The fifteen flowers of 10.1.`, `The <mark>new flower</mark>, the cross.`, `<mark>Fit</mark> each kind (formula 4): a mean and a variance per feature. The rings are 1σ and 2σ.`, `<mark>Likelihoods</mark>: how high each kind's curve is at the new flower, one feature at a time (formula 3).`, `Start each score with the <mark>log prior</mark>.`, `Add each feature's <mark>log likelihood</mark> (formula 5): scores ${n(d2(R.s[0]))} and ${n(d2(R.s[1]))}.`, `<mark>Normalise</mark> (formula 6): p(B) = ${n(d3(R.p[1]))}.`]; if (S.step <= 6) return m[S.step]; }
+  return `The new flower is kind <mark>${KIND[R.pred]}</mark> with p(B) = ${n(d3(R.p[1]))}. The boundary bends because the two kinds have different spreads (formula 7).`;
+}
+const STEPS = [
+  ['The data', '15 flowers, 2 kinds.', R => [['15 points', '']]],
+  ['The query', 'The new flower q.', R => [[`(${d2(R.q[0])}, ${d2(R.q[1])})`, '']]],
+  ['Fit', 'Priors, means, variances, formula 4.', R => [[`μ_A₁ ${d2(R.M.cls[0].mu[0])}`, 'blue']]],
+  ['Likelihoods', 'One Gaussian per feature, formula 3.', R => [[`p(q₁|B) ${d3(R.lik[1][0])}`, '']]],
+  ['Log prior', 'The start of each score.', R => [[`log π_B ${d3(Math.log(R.M.cls[1].prior))}`, '']]],
+  ['Scores', 'Formula 5.', R => [[`s_B − s_A ${d3(R.s[1] - R.s[0])}`, 'pos']]],
+  ['Posterior', 'Formula 6.', R => [[`p(B) ${d4(R.p[1])}`, 'big']]],
+  ['Everywhere', 'The boundary, formula 7.', R => [[`kind ${KIND[R.pred]}`, 'mse']]],
+];
+
+// ---------- code ----------
+const K_ = w => T('k', w), fs = s => T('s', s);
+function code() {
+  const sk = S.impl === 'sklearn', L = [], add = (tags, ...tk) => L.push([tk, tags]), D = data(S), half = S.pr === 'half';
+  add([], K_('import'), T('', ' numpy '), K_('as'), T('', ' np'));
+  if (sk) add([], K_('from'), T('', ' sklearn.naive_bayes '), K_('import'), T('', ' GaussianNB'));
+  add([]);
+  add([0], T('', `X = np.array([${D.map(([r]) => `[${r.map(v => v.toFixed(2)).join(', ')}]`).join(', ')}])`), T('c', S.dup ? '  # x1 written twice' : ''));
+  add([0], T('', `y = np.array([${D.map(d => d[1]).join(', ')}])`), T('c', '  # 0 = kind A, 1 = kind B'));
+  add([1], T('', `q = np.array([${(S.dup ? [S.qx, S.qy, S.qx] : [S.qx, S.qy]).map(v => v.toFixed(2)).join(', ')}])`), T('c', '  # the new flower'));
+  add([]);
+  const fmt = v => `{', '.join(f'{v:.4f}' for v in ${v})}`;
+  if (sk) {
+    add([2], T('', 'model = GaussianNB('), T('', half ? 'priors=[0.5, 0.5]' : ''), T('', ').fit(X, y)'), T('c', '  # formula 4'));
+    add([2], K_('for'), T('', ' c '), K_('in'), T('', ' (0, 1):'));
+    add([2], T('', '    print(f'), fs(`"{'AB'[c]}: prior {model.class_prior_[c]:.4f}  mean (${fmt('model.theta_[c]')})  var (${fmt('model.var_[c]')})"`), T('', ')'));
+    add([5, 6], T('', 'p = model.predict_proba([q])[0]'), T('c', '  # formulas 5 and 6'));
+    add([6, 7], T('', 'print(f'), fs(`"p(A) {p[0]:.4f}  p(B) {p[1]:.4f}  prediction {'AB'[p.argmax()]}"`), T('', ')'));
+    return L;
+  }
+  add([2], T('', 'eps = 1e-9 * X.var(axis=0).max()'), T('c', '  # formula 8, as scikit-learn does'));
+  add([4, 5], T('', 'score = []'));
+  add([2], K_('for'), T('', ' c '), K_('in'), T('', ' (0, 1):'));
+  add([2], T('', '    Xc = X[y == c]'), T('c', '  # the flowers of kind c'));
+  add([2, 4], T('', half ? '    prior = 0.5' : '    prior = len(Xc) / len(X)'), T('c', '  # formula 4'));
+  add([2], T('', '    mu, var = Xc.mean(axis=0), Xc.var(axis=0) + eps'), T('c', '  # formula 4'));
+  add([3, 5], T('', '    log_lik = -0.5 * np.sum(np.log(2 * np.pi * var) + (q - mu) ** 2 / var)'), T('c', '  # formulas 3, 5'));
+  add([4, 5], T('', '    score.append(np.log(prior) + log_lik)'));
+  add([2], T('', '    print(f'), fs(`"{'AB'[c]}: prior {prior:.4f}  mean (${fmt('mu')})  var (${fmt('var')})"`), T('', ')'));
+  add([5], T('', 'score = np.array(score)'));
+  add([5], T('', 'print(f'), fs('"scores: A {score[0]:.4f}  B {score[1]:.4f}"'), T('', ')'));
+  add([6], T('', 'p = np.exp(score - score.max())'), T('c', '  # formula 6'));
+  add([6], T('', 'p = p / p.sum()'));
+  add([6, 7], T('', 'print(f'), fs(`"p(A) {p[0]:.4f}  p(B) {p[1]:.4f}  prediction {'AB'[p.argmax()]}"`), T('', ')'));
+  return L;
+}
+const tagged = st => code().map((l, i) => (l[1].includes(+st) ? i : -1)).filter(i => i >= 0);
+function output(R) {
+  const cl = R.M.cls.map((c, k) => `${KIND[k]}: prior ${pf(c.prior, 4)}  mean (${c.mu.map(v => pf(v, 4)).join(', ')})  var (${c.vr.map(v => pf(v, 4)).join(', ')})`), fin = `p(A) ${pf(R.p[0], 4)}  p(B) ${pf(R.p[1], 4)}  prediction ${KIND[R.pred]}`;
+  return S.impl === 'sklearn' ? [...cl, fin] : [...cl, `scores: A ${pf(R.s[0], 4)}  B ${pf(R.s[1], 4)}`, fin];
+}
+const CX = {
+  numpy: [
+    ['Xc = X[y == c]', 'A boolean mask keeps the rows of kind c.', ''],
+    ['prior = len(Xc) / len(X)', 'The share of kind c, or 0.5 with equal priors.', '4'],
+    ['eps = 1e-9 * X.var(axis=0).max()', 'The tiny variance scikit-learn adds, so the two versions agree exactly.', '8'],
+    ['Xc.mean(axis=0), Xc.var(axis=0) + eps', 'The mean and variance of each feature within the kind: down each column.', '4'],
+    ['np.log(2 * np.pi * var) + (q - mu) ** 2 / var', 'Minus twice the log of each feature\'s Gaussian at q, one number per feature.', '3, 5'],
+    ['-0.5 * np.sum(...)', 'Add the features up (the naive product, in logs) and halve.', '2, 5'],
+    ['np.log(prior) + log_lik', 'The kind\'s score, the log of prior × likelihood.', '5'],
+    ['np.exp(score - score.max()); p / p.sum()', 'Back to probabilities safely: log-sum-exp.', '6'],
+  ],
+  sklearn: [
+    ['from sklearn.naive_bayes import GaussianNB', 'Naive Bayes with a Gaussian per feature and kind.', '3'],
+    ['GaussianNB(priors=[0.5, 0.5])', 'Fixed priors; leave it out to use the shares in the data.', '4'],
+    ['.fit(X, y)', 'Computes class_prior_, theta_ (means) and var_ (variances, plus the tiny var_smoothing).', '4, 8'],
+    ['model.predict_proba([q])', 'Scores of formula 5, normalised as in formula 6.', '5, 6'],
+  ],
+};
+function renderTable(R) {
+  const q = (st, v) => (K.hide(st) ? '?' : v);
+  document.getElementById('tbl').innerHTML = `<tr><th>kind</th><th>prior</th><th>μ</th><th>σ²</th><th>p(qⱼ | c)</th><th>score</th></tr>` +
+    R.M.cls.map((c, k) => `<tr data-f="${k}"${S.focus === String(k) ? ' class="focus"' : ''} style="cursor:pointer"><td>${KIND[k]}</td><td>${d3(c.prior)}</td><td>${c.mu.map(d2).join(', ')}</td><td>${c.vr.map(d2).join(', ')}</td><td>${q(3, R.lik[k].map(d3).join(', '))}</td><td>${q(5, d3(R.s[k]))}</td></tr>`).join('') +
+    `<tr><td>p(B)</td><td></td><td></td><td></td><td></td><td id="tblz">${q(6, d4(R.p[1]))}</td></tr>`;
+}
+function renderSheet(R) {
+  const set = (id, v) => { document.getElementById(id).innerHTML = `with the lab's settings: ${v}`; }, c = R.M.cls, j = R.lik.map((l, k) => c[k].prior * l.reduce((a, v) => a * v, 1));
+  set('fv1', `joints ${j.map(v => v.toExponential(3)).join(' and ')}, so p(B) = ${d4(j[1] / (j[0] + j[1]))}`);
+  set('fv2', `p(q | B) = ${R.lik[1].map(d3).join(' × ')} = ${R.lik[1].reduce((a, v) => a * v, 1).toExponential(3)}`);
+  set('fv3', `p(q₁ | A) = ${d4(R.lik[0][0])}, p(q₁ | B) = ${d4(R.lik[1][0])}`);
+  set('fv4', `A: μ (${c[0].mu.map(d2).join(', ')}), σ² (${c[0].vr.map(d2).join(', ')}); B: μ (${c[1].mu.map(d2).join(', ')})`);
+  set('fv5', `s_A = ${d3(R.s[0])}, s_B = ${d3(R.s[1])}`);
+  set('fv6', `e^(s_B − m) / Σ = ${d4(R.p[1])}`);
+  set('fv7', `variances differ (A ${d2(c[0].vr[0])} against B ${d2(c[1].vr[0])} in x₁), so the boundary curves`);
+  const allv = [0, 1].map(jj => { const col = R.M.D.map(d => d[0][jj]), m = col.reduce((a, v) => a + v, 0) / col.length; return col.reduce((a, v) => a + (v - m) ** 2, 0) / col.length; });
+  set('fv8', `ε = 1e-9 × ${d2(Math.max(...allv))} = ${R.M.eps.toExponential(1)}`);
+  set('fv9', 'a word seen 0 times in 100 words of a kind, with V = 1000: (0 + 1) / (100 + 1000) = 0.0009, not 0');
+}
+
+// ---------- section 3 ----------
+const byv = document.getElementById('by'), S3 = { x: 4.5, pb: 0.53 };
+function renderBY() {
+  const M = nb({ ...S, dup: false, tight: false }), c = M.cls, pb = S3.pb, pri = [1 - pb, pb], l = 40, r = 390, t = 60, b = 236, X = v => l + v / 10 * (r - l);
+  const g = (x, k) => pri[k] * Math.exp(-0.5 * lgauss(x, c[k].mu[0], c[k].vr[0])), xs = Array.from({ length: 201 }, (_, i) => i / 20), top = Math.max(...xs.map(x => Math.max(g(x, 0), g(x, 1)))) * 1.1, Y = v => b - v / top * (b - t);
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/><rect x="${l}" y="14" width="${r - l}" height="36" fill="#0d1520" stroke="#26292e"/>`;
+  [0, 1].forEach(k => { h += `<path d="M${f1(X(0))} ${f1(Y(0))}${xs.map(x => `L${f1(X(x))} ${f1(Y(g(x, k)))}`).join('')}L${f1(X(10))} ${f1(Y(0))}Z" fill="${KC[k]}" fill-opacity=".18" stroke="${KC[k]}" stroke-width="2.2"/>`; });
+  h += `<polyline points="${xs.map(x => `${f1(X(x))},${f1(50 - g(x, 1) / (g(x, 0) + g(x, 1)) * 36)}`).join(' ')}" fill="none" stroke="${Co.A}" stroke-width="3"/>`;
+  const ga = g(S3.x, 0), gb = g(S3.x, 1), post = gb / (ga + gb);
+  h += `<line x1="${f1(X(S3.x))}" x2="${f1(X(S3.x))}" y1="14" y2="${b}" stroke="${Co.W}" stroke-width="1.5" opacity=".7"/><circle cx="${f1(X(S3.x))}" cy="${f1(Y(ga))}" r="5" fill="${Co.B}"/><circle cx="${f1(X(S3.x))}" cy="${f1(Y(gb))}" r="5" fill="${Co.A}"/><circle cx="${f1(X(S3.x))}" cy="${f1(50 - post * 36)}" r="5" fill="${Co.A}" stroke="#0d1520" stroke-width="1.5"/>`;
+  for (const v of [0, 2, 4, 6, 8, 10]) h += `<text class="tk" x="${f1(X(v))}" y="${b + 14}" text-anchor="middle">${v}</text>`;
+  h += `<text class="tk" x="${l + 4}" y="12" style="fill:${Co.A}">p(B | x₁)</text><text class="tk" x="${l + 6}" y="${t + 14}" style="fill:${Co.B}">π_A · p(x₁ | A)</text><text class="tk" x="${r - 6}" y="${t + 14}" text-anchor="end" style="fill:${Co.A}">π_B · p(x₁ | B)</text><text class="tk" x="${(l + r) / 2}" y="${b + 30}" text-anchor="middle" style="fill:#b0b4ba">x₁ →</text>`;
+  byv.innerHTML = h;
+  const n = v => `<span class="n">${v}</span>`;
+  document.getElementById('bySentence').innerHTML = `At x₁ = ${n(d2(S3.x))}, p(B | x₁) = ${n(d3(gb))} / (${n(d3(ga))} + ${n(d3(gb))}) = ${n(d3(post))}: <mark>${post > 0.5 ? 'B' : 'A'}</mark>, with a prior of ${n(d2(pb))} for B.`;
+}
+document.getElementById('byData').addEventListener('click', () => { S3.pb = 0.53; K.render(); });
+document.getElementById('byHalf').addEventListener('click', () => { S3.pb = 0.5; K.render(); });
+
+// ---------- section 4 ----------
+const DER = [
+  ['Start from Bayes\' rule', '1', 'p(c | x) = p(x | c) p(c) / Σₖ p(x | k) p(k)', 'joint / joint.sum()', 'Each kind gets a bar: the prior times the likelihood of the new flower, its joint probability. Dividing by the sum of the bars turns them into posteriors that add up to 1. Everything else is about computing p(x | c).'],
+  ['Assume independence', '2', 'p(x₁, x₂ | c) = p(x₁ | c) · p(x₂ | c)', 'lik[0] * lik[1]', 'A two-feature density that is a product of one-feature curves has contours aligned with the axes: no tilt, because the features cannot move together. Shown for kind A, with its two one-feature curves along the edges.'],
+  ['Pick a curve per feature', '3', 'p(xⱼ | c) = exp(−(xⱼ − μ)² / 2σ²) / √(2πσ²)', 'np.exp(-(q - mu) ** 2 / (2 * var)) / np.sqrt(2 * np.pi * var)', 'The Gaussian for x₁ in each kind, with the new flower\'s x₁ marked. Its height there is the likelihood factor for that feature.'],
+  ['Estimate the curve', '4', 'μ = (1/n_c) Σ xᵢ,  σ² = (1/n_c) Σ (xᵢ − μ)²', 'Xc.mean(axis=0), Xc.var(axis=0)', 'Maximum likelihood (5.3) for a normal curve gives the sample mean and the variance with 1/n. The dots are kind A\'s x₁ values with the mean and ±σ marked; that is all the model keeps of them.'],
+  ['Take logs', '5', 's_c = log π_c + Σⱼ log p(xⱼ | c)', 'np.log(prior) + log_lik', 'The log turns the product into a sum of pieces, drawn end to end for each kind: log prior, then one piece per feature. All are negative; the kind whose total is less negative wins.'],
+  ['Normalise safely', '6', 'p(c | x) = e^(s_c − m) / Σₖ e^(s_k − m)', 'p = np.exp(score - score.max()); p / p.sum()', 'Subtract the largest score so the biggest term is e⁰ = 1, exponentiate, divide by the sum. The two bars are the posteriors.'],
+  ['See the curved boundary', '7', 's_B − s_A = Σⱼ [ (xⱼ − μ_Aj)²/σ²_Aj − (xⱼ − μ_Bj)²/σ²_Bj ]/2 + const', 'model.predict(grid)', 'Where the two scores are equal. The squared terms have different denominators, so they do not cancel: the boundary is a conic, curving around the kind with the smaller spread.'],
+  ['Count a feature twice', '2', 'p(x₁, x₁, x₂ | c) = p(x₁ | c)² p(x₂ | c)', 'X = np.column_stack([X, X[:, 0]])', 'Copy x₁ as a third feature: the information is the same, but the product now has x₁\'s factor squared. The bars compare p(B) with x₁ once and twice: the copy pushes it towards 0 or 1 with no new evidence.'],
+];
+const D = ML.derCard({ der: DER, words: 'lab', draw: k => {
+  const R = fit(), bx = [52, 392, 14, 250], c = R.M.cls;
+  if (k === 0 || k === 5 || k === 7) {
+    const vals = k === 0 ? R.lik.map((l, kk) => c[kk].prior * l.reduce((a, v) => a * v, 1)) : k === 5 ? R.p : [fit({ dup: false }).p[1], fit({ dup: true }).p[1]], mx = Math.max(...vals) * 1.15, l = 120, b = 230, t = 34;
+    let h = `<rect x="56" y="16" width="336" height="226" fill="#0d1520" stroke="#26292e"/>`;
+    vals.forEach((v, j) => { const x = l + j * 120, hh = v / mx * (b - t); h += `<rect x="${x}" y="${f1(b - hh)}" width="80" height="${f1(hh)}" rx="4" fill="${k === 7 ? Co.A : KC[j]}" opacity="${k === 7 && j === 0 ? 0.6 : 1}"/><text class="tk" x="${x + 40}" y="${f1(b - hh - 6)}" text-anchor="middle" style="fill:${Co.W}">${k === 0 ? v.toExponential(2) : d3(v)}</text><text class="tk" x="${x + 40}" y="${b + 16}" text-anchor="middle">${k === 7 ? (j ? 'p(B), x₁ twice' : 'p(B), x₁ once') : k === 0 ? `π·p(q|${KIND[j]})` : `p(${KIND[j]} | q)`}</text>`; });
+    return h;
+  }
+  if (k === 1) { const F = frame(bx, [0, 10, 0, 10]), A = c[0]; let h = plane(R, bx, { rings: true, query: false }); const xs = Array.from({ length: 101 }, (_, i) => i / 10); h += `<polyline points="${xs.map(x => `${f1(F.X(x))},${f1(bx[3] - 40 * Math.exp(-0.5 * (x - A.mu[0]) ** 2 / A.vr[0]))}`).join(' ')}" fill="none" stroke="${Co.B}" stroke-width="2"/><polyline points="${xs.map(y => `${f1(bx[0] + 40 * Math.exp(-0.5 * (y - A.mu[1]) ** 2 / A.vr[1]))},${f1(F.Y(y))}`).join(' ')}" fill="none" stroke="${Co.B}" stroke-width="2"/>`; return h + `<text class="tk" x="${bx[0] + 50}" y="30" style="fill:${Co.B}">kind A = curve along x₁ × curve along x₂</text>`; }
+  if (k === 2 || k === 3) {
+    const l = 52, r = 392, t = 20, b = 236, X = v => l + v / 10 * (r - l), xs = Array.from({ length: 201 }, (_, i) => i / 20), pdf = (x, kk) => Math.exp(-0.5 * lgauss(x, c[kk].mu[0], c[kk].vr[0])), top = Math.max(...xs.map(x => Math.max(pdf(x, 0), pdf(x, 1)))) * 1.15, Y = v => b - v / top * (b - t);
+    let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+    (k === 2 ? [0, 1] : [0]).forEach(kk => { h += `<polyline points="${xs.map(x => `${f1(X(x))},${f1(Y(pdf(x, kk)))}`).join(' ')}" fill="none" stroke="${KC[kk]}" stroke-width="2.4"/>`; });
+    if (k === 2) { const q = R.q[0]; h += `<line x1="${f1(X(q))}" x2="${f1(X(q))}" y1="${t}" y2="${b}" stroke="${Co.W}" opacity=".6"/>` + [0, 1].map(kk => `<circle cx="${f1(X(q))}" cy="${f1(Y(pdf(q, kk)))}" r="5" fill="${KC[kk]}"/>`).join('') + `<text class="tk" x="60" y="34" style="fill:${Co.W}">at q₁ = ${d2(q)}: A ${d3(pdf(q, 0))}, B ${d3(pdf(q, 1))}</text>`; }
+    else { const A = c[0], xsA = R.M.D.filter(d => d[1] === 0).map(d => d[0][0]), sd = Math.sqrt(A.vr[0]); h += xsA.map(x => `<circle cx="${f1(X(x))}" cy="${b - 8}" r="5" fill="${Co.B}"/>`).join('') + `<line x1="${f1(X(A.mu[0]))}" x2="${f1(X(A.mu[0]))}" y1="${t}" y2="${b}" stroke="${Co.W}" stroke-width="2"/><rect x="${f1(X(A.mu[0] - sd))}" y="${t}" width="${f1(X(A.mu[0] + sd) - X(A.mu[0] - sd))}" height="${b - t}" fill="${Co.B}" opacity=".08"/><text class="tk" x="60" y="34" style="fill:${Co.W}">μ = ${d3(A.mu[0])}, σ = ${d3(sd)}</text>`; }
+    for (const v of [0, 2, 4, 6, 8, 10]) h += `<text class="tk" x="${f1(X(v))}" y="${b + 14}" text-anchor="middle">${v}</text>`;
+    return h + `<text class="tk" x="222" y="${b + 30}" text-anchor="middle" style="fill:#b0b4ba">x₁ →</text>`;
+  }
+  if (k === 4) return scoreBars(R, [56, 392, 20, 236]);
+  return plane(R, bx, { heat: true });
+}, rows: k => {
+  const R = fit(), c = R.M.cls;
+  return [[['joint A', c[0].prior * R.lik[0].reduce((a, v) => a * v, 1), 5], ['joint B', c[1].prior * R.lik[1].reduce((a, v) => a * v, 1), 5, 'mse']], [['σ₁ of A', Math.sqrt(c[0].vr[0]), 3], ['σ₂ of A', Math.sqrt(c[0].vr[1]), 3, 'mse']], [['p(q₁|A)', R.lik[0][0], 4], ['p(q₁|B)', R.lik[1][0], 4, 'mse']], [['μ', c[0].mu[0], 3], ['σ²', c[0].vr[0], 3, 'mse']], [['s_A', R.s[0], 3], ['s_B', R.s[1], 3, 'mse']], [['p(B)', R.p[1], 4, 'mse']], [['p(B)', R.p[1], 4, 'mse']], [['once', fit({ dup: false }).p[1], 4], ['twice', fit({ dup: true }).p[1], 4, 'mse']]][k];
+} });
+
+function renderThumbs(R) {
+  const bx = [8, 160, 6, 94], m = { mini: true }, X = v => 8 + v / 10 * 152, c = R.M.cls, pdf = (x, kk) => Math.exp(-0.5 * lgauss(x, c[kk].mu[0], c[kk].vr[0])), xs = Array.from({ length: 101 }, (_, i) => i / 10), top = Math.max(...xs.map(x => Math.max(pdf(x, 0), pdf(x, 1)))), curves = `${[0, 1].map(kk => `<polyline points="${xs.map(x => `${f1(X(x))},${f1(94 - pdf(x, kk) / top * 84)}`).join(' ')}" fill="none" stroke="${KC[kk]}" stroke-width="2"/>`).join('')}`;
+  ML.thumbs([plane(R, bx, { ...m, heat: true, rings: false }), plane(R, bx, { ...m }), curves, plane(R, bx, { ...m, query: false }), ML.noText(scoreBars(R, bx)), ML.noText(scoreBars(R, bx)), plane(R, bx, { ...m, heat: true }), plane(fit({ tight: true }), bx, { ...m }), `<rect x="20" y="40" width="40" height="54" fill="${Co.A}"/><rect x="70" y="20" width="40" height="74" fill="${Co.B}"/><rect x="120" y="60" width="40" height="34" fill="${Co.C}"/>`]);
+}
+function renderWex() {
+  const l = 44, r = 344, t = 16, b = 236, X = v => l + v / 8 * (r - l), xs = Array.from({ length: 161 }, (_, i) => i / 20), gA = x => 0.6 * Math.exp(-0.5 * (x - 2) ** 2 / (2 / 3)) / Math.sqrt(2 * Math.PI * 2 / 3), gB = x => 0.4 * Math.exp(-0.5 * (x - 5) ** 2) / Math.sqrt(2 * Math.PI), top = 0.32, Y = v => b - v / top * (b - t);
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  [[gA, Co.B], [gB, Co.A]].forEach(([g, col]) => { h += `<path d="M${f1(X(0))} ${f1(Y(0))}${xs.map(x => `L${f1(X(x))} ${f1(Y(g(x)))}`).join('')}L${f1(X(8))} ${f1(Y(0))}Z" fill="${col}" fill-opacity=".18" stroke="${col}" stroke-width="2.2"/>`; });
+  [1, 2, 3].forEach(x => { h += `<circle cx="${f1(X(x))}" cy="${b - 8}" r="5" fill="${Co.B}"/>`; }); [4, 6].forEach(x => { h += `<rect x="${f1(X(x) - 5)}" y="${b - 13}" width="10" height="10" rx="2" fill="${Co.A}"/>`; });
+  h += `<line x1="${f1(X(3.5))}" x2="${f1(X(3.5))}" y1="${t}" y2="${b}" stroke="${Co.W}" stroke-width="1.5"/><circle cx="${f1(X(3.5))}" cy="${f1(Y(gA(3.5)))}" r="5" fill="${Co.B}"/><circle cx="${f1(X(3.5))}" cy="${f1(Y(gB(3.5)))}" r="5" fill="${Co.A}"/><text class="tk" x="${f1(X(3.5) + 6)}" y="${t + 14}" style="fill:${Co.W}">x = 3.5</text>`;
+  h += `<text class="tk" x="${l + 6}" y="${t + 30}" style="fill:${Co.B}">0.6 × p(x | A)</text><text class="tk" x="${r - 6}" y="${t + 30}" text-anchor="end" style="fill:${Co.A}">0.4 × p(x | B)</text>`;
+  for (let v = 0; v <= 8; v += 2) h += `<text class="tk" x="${f1(X(v))}" y="${b + 14}" text-anchor="middle">${v}</text>`;
+  h += `<text class="tk" x="${l}" y="${b + 40}" style="fill:${Co.W}">0.0542 against 0.0518: p(A) = 0.511</text>`;
+  document.getElementById('wexfig').innerHTML = h;
+}
+function renderTheory(R) {
+  const set = (id, v) => { document.getElementById(id).textContent = v; }, A = P0.filter(p => p[2] === 0), m = [0, 1].map(j => A.reduce((a, p) => a + p[j], 0) / A.length), cv = A.reduce((a, p) => a + (p[0] - m[0]) * (p[1] - m[1]), 0), va = [0, 1].map(j => A.reduce((a, p) => a + (p[j] - m[j]) ** 2, 0));
+  set('th-corr', d3(cv / Math.sqrt(va[0] * va[1])));
+  set('th-scores', `${d3(R.s[0])} for A and ${d3(R.s[1])} for B`);
+  set('th-prior', `${d3(fit({ pr: 'data' }).p[1])} to ${d3(fit({ pr: 'half' }).p[1])}`);
+}
+
+// ---------- kit ----------
+const sliders = [], b1 = document.getElementById('sliders'), b3 = document.getElementById('sliders3');
+const K = GA.labKit({
+  S, id: '10.2', get file() { return S.impl === 'sklearn' ? 'with_sklearn.py' : 'naive_bayes.py'; }, nsteps: 8, compute, draw, sentence, steps: STEPS, stepMs: 1500,
+  summary: R => [[`p(B) ${d4(R.p[1])}`, 'big']], codeLines: () => code().map(l => l[0]), codeHL: new Proxy({}, { get: (_, k) => tagged(k) }), focusHL: () => tagged(2),
+  output, get shown() { return S.impl === 'sklearn' ? [0, 0, 2, 2, 2, 2, 3, 99] : [0, 0, 2, 2, 2, 3, 4, 99]; },
+  reset: () => { Object.assign(S, START); D.st.k = 0; S3.x = 4.5; S3.pb = 0.53; },
+  atStart: () => KEYS.every(k => S[k] === START[k]) && S3.x === 4.5 && S3.pb === 0.53,
+  ghost: () => { const R = compute(); return { q: R.q, gap: R.s[1] - R.s[0] }; },
+  snap: () => Object.fromEntries(KEYS.map(k => [k, S[k]])), restore: s => Object.assign(S, s),
+  score: () => { const R = compute(); return [R.p[1], 2, 'p(B)', 'Prior times one Gaussian height per feature, for each kind, then normalise: formulas 5 and 6.']; },
+  tol: [0.01, 0.05, 0.15], focusKey: f => f,
+  compare(out) { const m = out.match(/p\(B\) (\S+)/), v = m ? m[1] : '?', bad = []; for (const [k, id] of Object.entries({ formula: 'mathz', table: 'tblz', 'read-out': 'ro1' })) { const t = document.getElementById(id).textContent; if (t !== '?' && t !== v) bad.push(`${k} shows ${t}, Python says ${v}`); } return bad; },
+});
+sliders.push(GA.slider({ box: b1, id: 's-qx', label: 'new flower x₁', min: 0, max: 10, step: 0.1, get: () => S.qx, set: v => { S.qx = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-qy', label: 'new flower x₂', min: 0, max: 10, step: 0.1, get: () => S.qy, set: v => { S.qy = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: document.getElementById('sliders2'), id: 's-q2', label: 'new flower x₁', min: 0, max: 10, step: 0.1, get: () => S.qx, set: v => { S.qx = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: document.getElementById('sliders2'), id: 's-q3', label: 'new flower x₂', min: 0, max: 10, step: 0.1, get: () => S.qy, set: v => { S.qy = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b3, id: 's-x3', label: 'new flower x₁', min: 0, max: 10, step: 0.1, get: () => S3.x, set: v => { S3.x = v; K.render(); } }));
+sliders.push(GA.slider({ box: b3, id: 's-pb', label: 'prior of B', min: 0.01, max: 0.99, step: 0.01, get: () => S3.pb, set: v => { S3.pb = v; K.render(); } }));
+const syncPick = ML.implPick(S, K), syncP = ML.implPick(S, K, 'pr', 'ppick', [['data', 'from the data'], ['half', '50 / 50']]);
+K.nudge(() => {
+  const R = compute(), R2 = fit({ qx: +(S.qx + 0.1).toFixed(2) });
+  return `<div class="nrow"><span>p(B) now</span><b>${d4(R.p[1])}</b></div><div class="nrow"><span>with q₁ + 0.1</span><b>${d4(R2.p[1])}</b></div><div class="nrow hl"><span>change ÷ 0.1</span><b>${show((R2.p[1] - R.p[1]) / 0.1, 4)}</b></div>
+    <p>The <b>derivative</b> of p(B) with respect to q₁. Unlike kNN's steps, it is smooth: p(B) is a logistic function of the score difference, so the change is p(1 − p) times how fast s_B − s_A grows, largest near the boundary.</p>`;
+});
+K.breakIt('brkDup', () => { S.dup = true; }, (A, B) => `<b>Copy a feature.</b> x₁ is now also the third feature. Nothing new is known, but Naive Bayes multiplies x₁'s evidence in twice: p(B) goes from ${d3(A.p[1])} to ${d3(B.p[1])}. That is the overconfidence correlated features cause.`);
+K.breakIt('brkFar', () => { S.qx = 10; S.qy = 0; }, (A, B) => `<b>Far away.</b> At (10, 0), far from every flower, both likelihoods are tiny (scores ${d2(B.s[0])} and ${d2(B.s[1])}), yet p(B) = ${d4(B.p[1])}: the kind with the wider spread wins, very sure of itself, about a point unlike anything it has seen.`);
+K.breakIt('brkTight', () => { S.tight = true; }, (A, B) => `<b>Tight kind.</b> Kind A's x₂ values are all near 3, so its variance is ${d4(B.M.cls[0].vr[1])}. Its curve along x₂ is a spike: a flower a little off x₂ = 3 is almost impossible as an A, so p(B) = ${d4(B.p[1])}. With a variance of exactly 0, only var_smoothing (formula 8) prevents a division by zero.`);
+ML.codex(CX); renderWex();
+K.start();
+</script>
+</body>
+</html>
