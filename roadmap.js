@@ -116,7 +116,7 @@ window.ROADMAP = [
     ['9.3', 'Ridge regression', 'A penalty that keeps weights small.', 'lessons/9-3-ridge-regression.html', 'The fitted weights shrinking towards 0 as the penalty grows, with the bias-variance trade-off beside them.'],
     ['9.4', 'Lasso', 'A penalty that sets weights to exactly 0.', 'lessons/9-4-lasso.html', 'Coordinate descent and the soft threshold, with weights dropping out one by one.'],
     ['9.5', 'Logistic regression', 'Probabilities from a line, fitted by maximum likelihood.', 'lessons/9-5-logistic-regression.html', 'The sigmoid surface and its decision boundary tilting as the log-likelihood climbs.'],
-    ['9.6', 'The perceptron', 'The first learning rule, mistake by mistake.', null, 'The boundary jumping each time a point is misclassified, until none are.'],
+    ['9.6', 'The perceptron', 'The first learning rule, mistake by mistake.', 'lessons/9-6-perceptron.html', 'The boundary jumping each time a point is misclassified, until none are.'],
   ]},
   { part: 10, title: 'Distance, probability and', accent: 'margins', blurb: 'Neighbours, Bayes\' rule and the widest street between classes.', lessons: [
     ['10.1', 'k-nearest neighbours', 'Predict from the closest examples.', null, 'Circles growing around a query point until they hold k neighbours, and the vote they give.'],

@@ -1,0 +1,658 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>9.6 The perceptron · Gradient Atlas</title>
+<meta name="description" content="The perceptron: the sign rule, the mistake-driven update, why each update helps, the perceptron loss, Novikoff's mistake bound and what happens when the data cannot be separated, in NumPy and scikit-learn.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+<script src="../assets/boot.js"></script>
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <a class="brand" href="../index.html">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 5 Q13 34 24 5" fill="none" stroke="#ffc53d" stroke-width="2.2" stroke-linecap="round"/><circle cx="13" cy="15.6" r="3.4" fill="#edeef0"/></svg>
+    Gradient <em>Atlas</em>
+  </a>
+  <a class="crumb" href="../index.html#map">All lessons ›</a>
+</header>
+
+<section class="hero">
+  <div class="kicker">Part 9 · Classical ML: linear models</div>
+  <h1>The <em>perceptron</em></h1>
+  <p class="lede">The oldest learning rule in machine learning, from 1958, and still the clearest. It draws a line, checks one point at a time, and only moves when it gets a point wrong: then it adds that point to its weights. No probabilities, no loss to minimise by hand. This lesson shows why each update helps, proves that on separable data it must stop after a bounded number of mistakes, and shows what happens when no line can separate the classes.</p>
+  <div class="meta">
+    <div><b>Time</b><span>40 min</span></div>
+    <div><b>Level</b><span>After 9.5</span></div>
+    <div class="wide"><b>You will be able to</b><span>run the perceptron update by hand and in NumPy, explain geometrically why it helps, connect it to the perceptron loss and SGD, state and use Novikoff's bound (R/γ)², and fit it with scikit-learn's Perceptron</span></div>
+  </div>
+</section>
+
+<h2>1 · The <em>formulas</em></h2>
+<p class="muted">Every formula of the perceptron, numbered. Each point xᵢ has two features and a label yᵢ that is +1 or −1; w is the weight vector, b the bias and η (eta) the learning rate. The last line of each card is its value for the lab's current settings, live.</p>
+<div class="fsheet" id="fsheet">
+  <div class="fcard"><div class="fn">1</div><div><h3>The model: which side of a line</h3><p class="feq">ŷ = sign(wᵀx + b)</p><p class="fw">wᵀx + b = 0 is a straight line; points on one side get +1, on the other −1. The line is all there is: no probability, just a side.</p><div class="fcode"><span>NumPy</span><code>np.where(X @ w + b &gt; 0, 1, -1)</code><span>scikit-learn</span><code>model.predict(X)</code></div><p class="fv" id="fv1"></p></div></div>
+  <div class="fcard"><div class="fn">2</div><div><h3>The functional margin</h3><p class="feq">mᵢ = yᵢ (wᵀxᵢ + b)</p><p class="fw">Positive when point i is on its correct side, negative when it is on the wrong side, and larger the further it is from the line.</p><div class="fcode"><span>NumPy</span><code>y * (X @ w + b)</code><span>scikit-learn</span><code>y * model.decision_function(X)</code></div><p class="fv" id="fv2"></p></div></div>
+  <div class="fcard"><div class="fn">3</div><div><h3>A mistake</h3><p class="feq">yᵢ (wᵀxᵢ + b) ≤ 0</p><p class="fw">Wrong side, or exactly on the line. At the start, w = 0 and b = 0, every point is on the line, so the first point is always a mistake.</p><div class="fcode"><span>NumPy</span><code>if y[i] * (X[i] @ w + b) &lt;= 0:</code><span>scikit-learn</span><code>the same test inside fit()</code></div><p class="fv" id="fv3"></p></div></div>
+  <div class="fcard"><div class="fn">4</div><div><h3>The update</h3><p class="feq">w ← w + η yᵢ xᵢ, &nbsp;b ← b + η yᵢ</p><p class="fw">On a mistake only: add the point to w if it should be +1, subtract it if it should be −1. Correct points change nothing.</p><div class="fcode"><span>NumPy</span><code>w = w + lr * y[i] * X[i]; b = b + lr * y[i]</code><span>scikit-learn</span><code>Perceptron(eta0=1.0)</code></div><p class="fv" id="fv4"></p></div></div>
+  <div class="fcard"><div class="fn">5</div><div><h3>Why each update helps</h3><p class="feq">new margin of point i = old margin + η (‖xᵢ‖² + 1)</p><p class="fw">Put the new w and b into formula 2: the point's own margin goes up by η times its squared length plus 1 (the bias's share). It may not be fixed in one go, but it always moves the right way.</p><div class="fcode"><span>NumPy</span><code>lr * (X[i] @ X[i] + 1)</code><span>scikit-learn</span><code>no equivalent</code></div><p class="fv" id="fv5"></p></div></div>
+  <div class="fcard"><div class="fn">6</div><div><h3>The perceptron loss</h3><p class="feq">L(w, b) = Σᵢ max(0, −yᵢ(wᵀxᵢ + b))</p><p class="fw">Zero for every correct point, the size of the mistake otherwise. Its (sub)gradient for one wrong point is −yᵢxᵢ, so formula 4 is stochastic gradient descent on this loss with step η.</p><div class="fcode"><span>NumPy</span><code>np.sum(np.maximum(0, -y * (X @ w + b)))</code><span>scikit-learn</span><code>SGDClassifier(loss="perceptron")</code></div><p class="fv" id="fv6"></p></div></div>
+  <div class="fcard"><div class="fn">7</div><div><h3>Novikoff's mistake bound</h3><p class="feq">mistakes ≤ (R / γ)²</p><p class="fw">If some line separates the data with every point at distance at least γ (gamma) from it, and every point (with a 1 added for the bias) has length at most R, the perceptron makes at most (R/γ)² mistakes, then stops.</p><div class="fcode"><span>NumPy</span><code>(np.max(np.linalg.norm(X1, axis=1)) / gamma) ** 2</code><span>scikit-learn</span><code>no equivalent</code></div><p class="fv" id="fv7"></p></div></div>
+  <div class="fcard"><div class="fn">8</div><div><h3>Distance from the line</h3><p class="feq">dᵢ = |wᵀxᵢ + b| / ‖w‖</p><p class="fw">The functional margin of formula 2 divided by the length of w: the real, geometric distance. The perceptron stops at any separating line, not the one with the widest gap; that is the SVM's job (10.4).</p><div class="fcode"><span>NumPy</span><code>np.abs(X @ w + b) / np.linalg.norm(w)</code><span>scikit-learn</span><code>np.abs(model.decision_function(X)) / np.linalg.norm(model.coef_)</code></div><p class="fv" id="fv8"></p></div></div>
+  <div class="fcard"><div class="fn">9</div><div><h3>scikit-learn's Perceptron</h3><p class="feq">Perceptron() = SGDClassifier(loss="perceptron", learning_rate="constant", eta0=1, penalty=None)</p><p class="fw">The same algorithm as the NumPy loop, point by point, one pass per epoch. With shuffle=False and tol=None it visits the points in order and runs every epoch, so the two match exactly.</p><div class="fcode"><span>NumPy</span><code>for epoch in range(epochs): for i in range(n): ...</code><span>scikit-learn</span><code>Perceptron(shuffle=False, tol=None, max_iter=epochs)</code></div><p class="fv" id="fv9"></p></div></div>
+</div>
+
+<h2>2 · Where it is <em>used</em></h2>
+<div class="uses">
+  <div class="card"><h3>Used for</h3><ul class="tight">
+    <li><b>Understanding neural networks</b>: a neuron with a step activation is a perceptron, and the update is the ancestor of backpropagation (Part 2).</li>
+    <li><b>Online learning</b>: it learns from one example at a time and only does work on mistakes, which suits streams of data.</li>
+    <li><b>Large sparse problems</b>, such as text classification, where the averaged perceptron is fast and strong.</li>
+    <li><b>Structured prediction</b>: the structured perceptron trained early part-of-speech taggers and parsers.</li>
+  </ul></div>
+  <div class="card"><h3>Not for</h3><ul class="tight">
+    <li><b>Data no line can separate</b>: it never stops, and the final line depends on where it happened to stop (Break it → XOR).</li>
+    <li><b>Probabilities</b>: it only gives a side. Use logistic regression (9.5).</li>
+    <li><b>A safe margin</b>: it stops at the first separating line, often one that skims a point. The SVM (10.4) picks the widest.</li>
+    <li><b>Unscaled, uncentred features</b>: the bias learns slowly and the number of mistakes grows (Break it → Centre).</li>
+  </ul></div>
+</div>
+
+<h2>3 · The theory, <em>visually</em></h2>
+<p>One update, up close. Here the line goes through the origin (no bias), so w is just an arrow and the line is the set of points at right angles to it. The orange point should be on the +1 side, the side w points to. If it is on the wrong side, the update adds the point's arrow to w: the new w is the old one plus x, tip to tail, and the line turns towards putting the point on its correct side. Move the point and the starting w, and press the button to apply one update.</p>
+<div class="card slope">
+  <p class="sentence" id="upSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="up" viewBox="0 0 400 300" role="img" aria-label="A weight vector, its line through the origin, a point, and the weight vector after adding the point"></svg>
+  <div class="sliders two" id="sliders3"></div>
+  <div class="vplay-row"><button class="primary" id="upGo">Apply one update</button><button class="ghost" id="upBack">Start again</button></div>
+</div>
+<div class="th-bar" style="margin-top:18px"><button class="ghost xall" data-scope="th96">Expand all</button></div>
+<div class="theory" id="th96">
+<details class="th"><summary><b>Why the learning rate does not matter</b><span>Starting from 0</span></summary>
+<div class="thb">
+<p>Starting from w = 0 and b = 0, every update adds η times a point, so w and b are always η times what they would be with η = 1. Scaling w and b by the same number does not move the line, and does not change any sign in formula 3. So the perceptron makes exactly the same mistakes with any η &gt; 0. That is why scikit-learn's eta0 defaults to 1.</p>
+</div></details>
+<details class="th"><summary><b>The proof of the bound</b><span>Two inequalities</span></summary>
+<div class="thb">
+<p>Fold the bias into w by giving every point an extra feature 1. Let u be a unit vector that separates the data with margin γ, so yᵢuᵀxᵢ ≥ γ for all i. Each mistake adds yᵢxᵢ to w, so wᵀu grows by at least γ: after k mistakes, wᵀu ≥ kγ. And ‖w‖² grows by 2yᵢwᵀxᵢ + ‖xᵢ‖² ≤ 0 + R², since the point was a mistake: after k mistakes, ‖w‖ ≤ R√k. But wᵀu ≤ ‖w‖, so kγ ≤ R√k, which gives k ≤ (R/γ)². For the lab's points: <span class="mono" id="th-bound"></span>.</p>
+</div></details>
+<details class="th"><summary><b>Why centring helps</b><span>The bias is a feature too</span></summary>
+<div class="thb">
+<p>The bias is learned as the weight of a constant feature 1, but the other features are around 5. The bias moves by 1 per mistake while w moves by about 5, so a line far from the origin takes many mistakes to place, and R in the bound is large. Subtracting the mean of each feature first moves the data around the origin: R shrinks and the bound with it. With the lab's points, centring changes the number of updates from <span class="mono" id="th-centre"></span>.</p>
+</div></details>
+<details class="th"><summary><b>When no line works</b><span>Cycling, averaging and the pocket</span></summary>
+<div class="thb">
+<p>If the classes overlap, some point is always a mistake and the weights never settle; they cycle. Two simple fixes: the averaged perceptron returns the average of w over every step, which is stable and generalises well, and the pocket algorithm keeps the best w seen so far. Or use a loss that does not need separability: logistic regression (9.5) or the soft-margin SVM (10.4).</p>
+</div></details>
+<details class="th"><summary><b>From one perceptron to a network</b><span>XOR and hidden layers</span></summary>
+<div class="thb">
+<p>Minsky and Papert pointed out in 1969 that one perceptron cannot learn XOR: (0, 0) and (1, 1) on one side, (0, 1) and (1, 0) on the other. Two lines can, and a second layer can combine them. That is a neural network, and training it needed smooth activations and backpropagation (Part 2) in place of the step and the mistake rule.</p>
+</div></details>
+</div>
+
+<h2>4 · Derivation, step by <em>step</em></h2>
+<p>Eight steps from the line (formulas 1, 8) to the margin (2), the mistake (3), the update (4) and why it helps (5), the perceptron loss (6), Novikoff's bound (7) and what breaks without separability. Each step has its own picture from the lab's points, with the step's equation, code and reasoning beside it. Press › or tap a step number.</p>
+<div class="card slope dcard">
+  <p class="sentence" id="cSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="der" viewBox="0 0 400 300" role="img" aria-label="A picture of the current derivation step"></svg>
+  <div class="dpills" id="dpills" role="group" aria-label="Go to a step"></div>
+  <div class="dstep" id="dstep" aria-live="polite"></div>
+  <div class="sliders two" id="sliders2"></div>
+  <div class="vplay-row"><button class="primary vplay" id="cPlay">▶ Play: derive it</button><button class="vstep" data-for="cPlay" data-dir="-1" aria-label="Step back">‹</button><button class="vstep" data-for="cPlay" data-dir="1" aria-label="Step forward">›</button><button class="ghost reset2" aria-label="Reset to the starting values">↺ Reset</button></div>
+</div>
+
+<h2>5 · A worked example, by <em>hand</em></h2>
+<p>Four points, labels ±1: A = (1, 2) with +1, B = (2, 0) with −1, C = (0, 1) with −1 and D = (2, 3) with +1. Start at w = (0, 0), b = 0, with η = 1, and visit A, B, C, D in order.</p>
+<div class="wex">
+<ol class="wsteps">
+  <li><b>A (formula 3).</b> Margin +1 × (0 + 0) = 0 ≤ 0: a mistake. Update (formula 4): w = (1, 2), b = 1.</li>
+  <li><b>B.</b> Margin −1 × (1·2 + 2·0 + 1) = −3: a mistake. w = (1, 2) − (2, 0) = <b>(−1, 2)</b>, b = 1 − 1 = 0. By formula 5, B's margin rose by ‖B‖² + 1 = 5, from −3 to +2.</li>
+  <li><b>C.</b> Margin −1 × (−1·0 + 2·1 + 0) = −2: a mistake. w = (−1, 2) − (0, 1) = <b>(−1, 1)</b>, b = −1.</li>
+  <li><b>D.</b> Margin +1 × (−2 + 3 − 1) = 0: on the line, so a mistake. w = (−1, 1) + (2, 3) = <b>(1, 4)</b>, b = 0.</li>
+  <li><b>Second pass.</b> A: 1 + 8 + 0 = 9 &gt; 0, fine. B: −1 × 2 = −2, a mistake: w = (−1, 4), b = −1. C: −1 × 3 = −3, a mistake: w = (−1, 3), b = −2. D: −2 + 9 − 2 = 5, fine.</li>
+  <li><b>Third pass.</b> A: −1 + 6 − 2 = 3, B: −1 × (−4) = 4, C: −1 × 1 = −1, a mistake: w = (−1, 2), b = −3. <b>Fourth pass:</b> A 0, a mistake… It keeps going. Eventually it reaches w = (1, 3), b = −4 with all four margins positive: 3, 2, 1 and 7. It takes 12 updates in 6 passes, every one of them formula 4.</li>
+</ol>
+<div class="card wex-fig"><svg class="plot" id="wexfig" viewBox="0 0 360 300" role="img" aria-label="The four points and the line after each of the first passes and at the end"></svg></div>
+</div>
+<p class="muted">The same in code: <code>Perceptron(shuffle=False, tol=None, max_iter=10).fit([[1, 2], [2, 0], [0, 1], [2, 3]], [1, -1, -1, 1])</code> ends with the same coef_ and intercept_ as the hand run.</p>
+
+<h2>6 · The <em>lab</em></h2>
+<p class="muted">Ten points, green for +1 and red for −1, visited in a fixed order. Left: the line after the step you are on, with w as an arrow at right angles to it and every current mistake ringed. Right: the mistakes in each epoch, which reach 0 once a separating line is found. Move the chosen point across the line, change the number of epochs, and use Break it. The toggle on the code switches between the NumPy loop and scikit-learn's Perceptron; they make the same updates.</p>
+
+<div class="lab lab2">
+  <div class="left card">
+    <p class="sentence" id="sentence" aria-live="polite"></p>
+    <div class="stage"><svg class="plot plane viz big" id="viz" style="--voff:470px;--vasp:2.05" viewBox="0 0 820 400" role="img" aria-label="The ten points, the perceptron's line and weight arrow, and the number of mistakes in each epoch"></svg></div>
+    <div class="lossro mini">
+      <div class="mae"><span>updates in all</span><b id="ro1"></b></div>
+      <div class="mae"><span>final w₁</span><b id="ro2"></b></div>
+      <div class="mse"><span>accuracy</span><b id="ro3"></b><i id="ro3G"></i></div>
+    </div>
+    <div class="ctrl" style="margin-top:12px">
+      <button class="primary" id="play">Play</button>
+      <button id="prev" aria-label="Previous step">‹</button>
+      <button id="next" aria-label="Next step">›</button>
+      <button id="reset" class="ghost" aria-label="Reset to the starting values">↺ Reset</button>
+      <div class="dots" id="dots"></div>
+    </div>
+    <div class="sliders two" id="sliders" style="margin-top:12px"></div>
+  </div>
+
+  <div class="right"><div class="rin">
+    <div class="math" id="math" aria-label="The perceptron update with the current numbers"></div>
+    <div class="stepcard" id="stepCard" aria-live="polite"><div class="sc-h" id="stepHead"></div><div class="sc-b" id="stepBody"></div></div>
+    <details class="allsteps" id="allSteps"><summary>All 8 steps</summary><ol class="steps" id="steps" aria-label="Every step and what it gives"></ol></details>
+    <div class="tools">
+      <div class="tabs" role="tablist">
+        <button role="tab" class="tab-b" data-tab="t-pred" aria-selected="true">Predict</button>
+        <button role="tab" class="tab-b" data-tab="t-nudge" aria-selected="false">Nudge</button>
+        <button role="tab" class="tab-b" data-tab="t-break" aria-selected="false">Break it</button>
+        <button class="i-btn" data-note="n-tools" aria-label="What these tools are for">i</button>
+      </div>
+      <div class="i-note" id="n-tools" hidden>
+        <span class="t">How to use the lab</span>
+        <ul>
+          <li><b>Predict, then reveal:</b> press "Hide the run and guess", estimate how many updates the perceptron makes in all, then press Reveal.</li>
+          <li><b>Tap to follow:</b> tap a point in the math or a row of the table to light it up and see its margin.</li>
+          <li><b>Nudge:</b> move the chosen point 0.1 to the right and see how the final w₁ changes. Often it does not change at all, until the order of mistakes changes: the rule is not smooth.</li>
+          <li><b>Break it:</b> "Overlap", "Centre" and "XOR" make the classes inseparable, move the data around the origin, or set the classic case no line can solve.</li>
+          <li><b>Ghost trail:</b> while you slide, the old line stays faintly, and "was …" shows the old accuracy.</li>
+        </ul>
+      </div>
+      <div class="tab-p" id="t-pred" role="tabpanel">
+        <p class="muted">Look at the points, then hide the run and estimate the total number of updates.</p>
+        <div class="tool-row" id="predIdle"><button class="ghost" id="predStart">Hide the run and guess</button></div>
+        <div class="tool-row" id="predAsk" hidden>
+          <label for="guess" class="muted">updates</label>
+          <input class="numin wide" id="guess" type="number" step="1" placeholder="0">
+          <button class="primary" id="predReveal">Reveal</button>
+        </div>
+        <p class="live" id="predOut" aria-live="polite"></p>
+      </div>
+      <div class="tab-p" id="t-nudge" role="tabpanel" hidden>
+        <p class="muted">Move the chosen point 0.1 to the right and measure the change in the final w₁.</p>
+        <div class="tool-row"><button class="primary" id="nudgeGo">Nudge x₁ +0.1</button><button class="ghost" id="nudgeUndo" hidden>↺ Undo nudge</button></div>
+        <div class="nudge-out" id="nudgeOut" aria-live="polite"></div>
+      </div>
+      <div class="tab-p" id="t-break" role="tabpanel" hidden>
+        <p class="muted">Push the data to an extreme.</p>
+        <div class="tool-row">
+          <button class="ghost brk" id="brkOverlap">Overlap</button>
+          <button class="ghost brk" id="brkCentre">Centre</button>
+          <button class="ghost brk" id="brkXor">XOR</button>
+          <button class="ghost" id="brkUndo" hidden>Undo</button>
+        </div>
+        <p class="live" id="brkOut" aria-live="polite"></p>
+      </div>
+    </div>
+    <div class="editor" id="editor">
+      <div class="bar"><span class="tab" id="codetab">perceptron.py</span><span class="impl" id="fpick" role="group" aria-label="Write it with"></span><span class="sp"></span><button id="edit">Edit</button><button class="i-btn" data-note="n-code" aria-label="About this code">i</button></div>
+      <div class="i-note" id="n-code" hidden>
+        <span class="t">Reading this code</span>
+        <p>Every line is explained in section 7, next to the formula it computes.</p>
+      </div>
+      <pre id="code"></pre>
+      <textarea id="area" hidden spellcheck="false" autocapitalize="off" aria-label="Edit the Python code"></textarea>
+    </div>
+    <div class="term">
+      <div class="bar"><span>Terminal</span><span class="sp"></span><button id="runpy">Run in real Python</button><button class="i-btn" data-note="n-py" aria-label="How the real Python works">i</button></div>
+      <div class="i-note" id="n-py" hidden>
+        <span class="t">How "Run in real Python" works</span>
+        <ul>
+          <li><b>Pyodide is Python compiled to WebAssembly</b>, running inside the page with NumPy, and with scikit-learn when the code imports it (about 10 MB more the first time).</li>
+          <li><b>It runs the exact code in the editor</b> and compares the output with the terminal line by line.</li>
+        </ul>
+        <p><b>Checked before publishing too:</b> the build runs both versions for the starting values and 30 random settings.</p>
+      </div>
+      <pre id="term"></pre>
+      <div class="check" id="check">Numbers above are computed live. Press "Run in real Python" to check them yourself.</div>
+    </div>
+    <div class="card">
+      <h3 style="display:flex;justify-content:space-between;align-items:center">Every point, against the final line <button class="i-btn" data-note="n-tbl" aria-label="About the table">i</button></h3>
+      <div class="i-note" id="n-tbl" hidden>
+        <span class="t">Why a table?</span>
+        <p>Each point's features, label, functional margin (formula 2) and distance from the final line (formula 8), and how many times it caused an update. The last row is the total number of updates.</p>
+      </div>
+      <div class="tblwrap"><table id="tbl"></table></div>
+    </div>
+  </div></div>
+</div>
+
+<h2>7 · The code, <em>line by line</em></h2>
+<p class="muted">Both versions of the lab's code, each line with what it does and the formula it computes.</p>
+<div class="codex">
+  <div class="card"><h3>NumPy, by hand</h3><table class="cx" id="cxNumpy"></table></div>
+  <div class="card"><h3>scikit-learn</h3><table class="cx" id="cxSklearn"></table></div>
+</div>
+
+<h2>8 · Interview <em>questions</em></h2>
+<details><summary>State the perceptron update and explain why it moves the boundary the right way.</summary><div class="ans">For a misclassified point, yᵢ(wᵀxᵢ + b) ≤ 0, set w ← w + ηyᵢxᵢ and b ← b + ηyᵢ; correctly classified points cause no change. The new margin of that point is yᵢ((w + ηyᵢxᵢ)ᵀxᵢ + b + ηyᵢ) = old margin + η(‖xᵢ‖² + 1), because yᵢ² = 1, so it strictly increases. Geometrically, adding yᵢxᵢ to w rotates w towards xᵢ for a positive point and away from it for a negative one, turning the boundary so the point moves towards its correct side. One update may not fix the point, and it can break others, which is why the algorithm sweeps repeatedly.</div></details>
+<details><summary>Does the perceptron converge? State the bound.</summary><div class="ans">On linearly separable data, yes, in a finite number of updates. Fold the bias into w. If a unit vector u separates the data with margin γ (yᵢuᵀxᵢ ≥ γ) and ‖xᵢ‖ ≤ R for all i, then after k mistakes wᵀu ≥ kγ and ‖w‖² ≤ kR², and since wᵀu ≤ ‖w‖, k ≤ (R/γ)². The bound does not depend on the number of points or the dimension, only on the geometry. On non-separable data the perceptron never converges and the weights cycle; the averaged or pocket perceptron, or a convex loss such as logistic or hinge, are the usual remedies.</div></details>
+<details><summary>How are the perceptron, logistic regression and the SVM related?</summary><div class="ans">All three learn a linear boundary sign(wᵀx + b) and differ in the loss of the margin m = y(wᵀx + b). The perceptron uses max(0, −m): it is zero once a point is on the right side, so it stops at any separating line. Logistic regression uses log(1 + e⁻ᵐ): smooth, never zero, so it keeps pushing points further and gives probabilities. The SVM uses the hinge max(0, 1 − m) plus a penalty on ‖w‖: it demands a margin of at least 1 and, among separating lines, picks the one with the widest gap. The perceptron's update is SGD on its loss with a constant step.</div></details>
+
+<h2>9 · <em>Recap</em></h2>
+<ul class="tight">
+  <li>The perceptron predicts sign(wᵀx + b) (1). A point is a mistake when its margin y(wᵀx + b) ≤ 0 (2, 3), and only then w ← w + ηyx, b ← b + ηy (4).</li>
+  <li>Each update raises that point's margin by η(‖x‖² + 1) (5), and the rule is SGD on the perceptron loss (6). On separable data it stops after at most (R/γ)² mistakes (7), at some separating line, not the widest (8).</li>
+  <li>scikit-learn's Perceptron is the same loop (9). Part 9 is complete; next, Part 10 measures distance, probability and the widest margin.</li>
+</ul>
+
+<nav class="lnav" id="lnav" aria-label="Lesson navigation"></nav>
+</div>
+
+<script src="../roadmap.js"></script>
+<script src="../assets/lab.js"></script>
+<script>
+const { py, show, tok: T } = GA;
+const P0 = [[6, 7, 1], [2, 3, -1], [7, 5.5, 1], [3, 1.5, -1], [8, 8, 1], [1.5, 5, -1], [5.5, 8.5, 1], [4, 3.5, -1], [8.5, 6.5, 1], [3.5, 6, -1]];
+const XOR = [[2, 2, -1], [8, 8, -1], [2, 8, 1], [8, 2, 1]];
+const START = { k: 7, impl: 'numpy', ep: 8 };
+const S = { ...START, pts: P0.map(p => [...p]) };
+const KEYS = ['k', 'impl', 'ep'];
+const CA = '#ffc53d', CB = '#70b8ff', CC = '#d19dff', CW = '#edeef0', CR = '#e5484d', CG = '#71d083';
+const sh = dg => v => (Number.isFinite(v) ? show(v, dg) : 'nan'), d2 = sh(2), d3 = sh(3);
+const pf = (v, dg) => (Number.isNaN(v) ? 'nan' : py(v, dg));
+const f1 = v => v.toFixed(1);
+// the perceptron, exactly as both versions do it; ups has every update in order
+function perceptron(pts, ep) {
+  let w = [0, 0], b = 0; const ups = [], per = [], hits = pts.map(() => 0);
+  for (let e = 0; e < ep; e++) {
+    let m = 0;
+    pts.forEach(([x1, x2, y], i) => {
+      if (y * (((0 + x1 * w[0]) + x2 * w[1]) + b) <= 0) { w = [w[0] + (1 * y) * x1, w[1] + (1 * y) * x2]; b = b + 1 * y; m++; hits[i]++; ups.push({ e, i, w: [...w], b }); }
+    });
+    per.push({ m, w: [...w], b });
+  }
+  return { w, b, ups, per, hits };
+}
+function fit(o = {}) {
+  const pts = o.pts || S.pts, ep = o.ep ?? S.ep, R = perceptron(pts, ep), sc = pts.map(([x1, x2]) => ((0 + x1 * R.w[0]) + x2 * R.w[1]) + R.b);
+  const marg = sc.map((s, i) => pts[i][2] * s), pred = sc.map(s => (s > 0 ? 1 : -1)), acc = pred.filter((v, i) => v === pts[i][2]).length / pts.length, nw = Math.hypot(...R.w);
+  const Rr = Math.max(...pts.map(([a, c]) => Math.hypot(a, c, 1)));
+  return { pts, ep, ...R, sc, marg, pred, acc, nw, dist: sc.map(s => (nw ? Math.abs(s) / nw : NaN)), Rr, total: R.ups.length, done: R.per.length && R.per.at(-1).m === 0 };
+}
+const compute = () => fit();
+const LAST = 7;
+const kNow = () => (K.live() ? S.step : LAST);
+
+// ---------- pictures ----------
+function plane(pts, w, b, [l, r, t, b0], o = {}) {
+  const lo = o.lo ?? 0, hi = o.hi ?? 10, u = Math.max((hi - lo) / (r - l), (hi - lo) / (b0 - t)), cx = (lo + hi) / 2, A0 = cx - u * (r - l) / 2, B0 = cx - u * (b0 - t) / 2;
+  const cl = v => Math.max(-3000, Math.min(3000, v)), X = a => cl(l + (a - A0) / u), Y = c => cl(b0 - (c - B0) / u), id = 'p' + Math.random().toString(36).slice(2, 8), F = o.focus;
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b0 - t}" fill="#0d1520" stroke="#26292e"/><clipPath id="${id}"><rect x="${l}" y="${t}" width="${r - l}" height="${b0 - t}"/></clipPath><g clip-path="url(#${id})">`;
+  const hasLine = w && (w[0] !== 0 || w[1] !== 0);
+  if (hasLine) {
+    const n = Math.hypot(w[0], w[1]), ux = w[0] / n, uy = w[1] / n, c0 = -b / n, px = ux * c0, py0 = uy * c0, L = 60;
+    if (o.shade !== false) { const far = 80; h += `<polygon points="${[[px - uy * L, py0 + ux * L], [px + uy * L, py0 - ux * L], [px + uy * L + ux * far, py0 - ux * L + uy * far], [px - uy * L + ux * far, py0 + ux * L + uy * far]].map(q => `${f1(X(q[0]))},${f1(Y(q[1]))}`).join(' ')}" fill="${CG}" opacity=".07"/><polygon points="${[[px - uy * L, py0 + ux * L], [px + uy * L, py0 - ux * L], [px + uy * L - ux * far, py0 - ux * L - uy * far], [px - uy * L - ux * far, py0 + ux * L - uy * far]].map(q => `${f1(X(q[0]))},${f1(Y(q[1]))}`).join(' ')}" fill="${CR}" opacity=".07"/>`; }
+    if (o.ghost) { const [gw, gb] = o.ghost; if (gw[0] || gw[1]) { const gn = Math.hypot(...gw), gx = gw[0] / gn, gy = gw[1] / gn, g0 = -gb / gn; h += `<line x1="${f1(X(gx * g0 - gy * L))}" y1="${f1(Y(gy * g0 + gx * L))}" x2="${f1(X(gx * g0 + gy * L))}" y2="${f1(Y(gy * g0 - gx * L))}" stroke="${CW}" stroke-dasharray="5 4" opacity=".4"/>`; } }
+    h += `<line x1="${f1(X(px - uy * L))}" y1="${f1(Y(py0 + ux * L))}" x2="${f1(X(px + uy * L))}" y2="${f1(Y(py0 - ux * L))}" stroke="${CA}" stroke-width="${o.mini ? 2 : 3}"/>`;
+    if (o.arrow !== false && !o.mini) { let ax = Math.min(Math.max((lo + hi) / 2, lo + 1), hi - 1), ay = (-b - w[0] * ax) / (w[1] || 1e-9); if (Math.abs(w[1]) < Math.abs(w[0])) { ay = (lo + hi) / 2; ax = (-b - w[1] * ay) / w[0]; } const s = 1.6, x2 = X(ax + ux * s), y2 = Y(ay + uy * s); h += arrowS(X(ax), Y(ay), x2, y2, CB, 2.5) + `<text class="tk" x="${f1(x2 + 6)}" y="${f1(y2)}" style="fill:${CB}">w</text>`; }
+  }
+  pts.forEach(([x1, x2, y], i) => {
+    const wrong = hasLine ? y * (((0 + x1 * w[0]) + x2 * w[1]) + b) <= 0 : true, me = i === S.k && !o.mini && !o.nochosen, lit = F === i, rr = o.mini ? 3.5 : 6.5;
+    if (o.rings !== false && wrong && !o.mini) h += `<circle cx="${f1(X(x1))}" cy="${f1(Y(x2))}" r="12" fill="none" stroke="${CR}" stroke-width="2" stroke-dasharray="3 2"/>`;
+    h += y > 0 ? `<circle cx="${f1(X(x1))}" cy="${f1(Y(x2))}" r="${rr}" fill="${CG}" stroke="${lit ? CA : me ? CW : '#0d1520'}" stroke-width="${me || lit ? 2.5 : 1.5}"/>` : `<rect x="${f1(X(x1) - rr)}" y="${f1(Y(x2) - rr)}" width="${2 * rr}" height="${2 * rr}" rx="2" fill="${CR}" stroke="${lit ? CA : me ? CW : '#0d1520'}" stroke-width="${me || lit ? 2.5 : 1.5}"/>`;
+    if (o.labels) h += `<text class="tk" x="${f1(X(x1) + 9)}" y="${f1(Y(x2) - 7)}" style="fill:${CW}">${o.labels[i]}</text>`;
+  });
+  if (o.hl) { const [x1, x2] = pts[o.hl]; h += `<circle cx="${f1(X(x1))}" cy="${f1(Y(x2))}" r="15" fill="none" stroke="${CA}" stroke-width="2.5"/>`; }
+  h += '</g>';
+  if (!o.mini) { for (let v = Math.ceil(lo); v <= hi; v += (hi - lo > 6 ? 2 : 1)) h += `<text class="tk" x="${f1(X(v))}" y="${b0 + 13}" text-anchor="middle">${v}</text><text class="tk" x="${l - 4}" y="${f1(Y(v) + 4)}" text-anchor="end">${v}</text>`; h += `<text class="tk" x="${(l + r) / 2}" y="${b0 + 27}" text-anchor="middle" style="fill:#b0b4ba">x₁ →</text>`; }
+  return h;
+}
+function arrowS(x1, y1, x2, y2, col, wd = 2.5) {
+  const L = Math.hypot(x2 - x1, y2 - y1); if (L < 3) return '';
+  const ux = (x2 - x1) / L, uy = (y2 - y1) / L, hd = Math.min(9, L * 0.5);
+  return `<line x1="${f1(x1)}" y1="${f1(y1)}" x2="${f1(x2 - ux * hd * 0.8)}" y2="${f1(y2 - uy * hd * 0.8)}" stroke="${col}" stroke-width="${wd}"/><polygon points="${f1(x2)},${f1(y2)} ${f1(x2 - ux * hd - uy * hd * 0.55)},${f1(y2 - uy * hd + ux * hd * 0.55)} ${f1(x2 - ux * hd + uy * hd * 0.55)},${f1(y2 - uy * hd - ux * hd * 0.55)}" fill="${col}"/>`;
+}
+function mistakeBars(per, [l, r, t, b], o = {}) {
+  const mx = Math.max(1, ...per.map(q => q.m)), bw = Math.min(26, (r - l) / Math.max(per.length, 1) - 4);
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  per.forEach((q, e) => { const x = l + 4 + e * (bw + 4), hh = q.m / mx * (b - t - 16); h += `<rect x="${f1(x)}" y="${f1(b - hh)}" width="${f1(bw)}" height="${f1(Math.max(1, hh))}" rx="2" fill="${q.m ? CR : CG}"/>`; if (!o.mini) h += `<text class="tk" x="${f1(x + bw / 2)}" y="${f1(b - hh - 4)}" text-anchor="middle" style="fill:${CW}">${q.m}</text><text class="tk" x="${f1(x + bw / 2)}" y="${b + 13}" text-anchor="middle">${e + 1}</text>`; });
+  return h + (o.mini ? '' : `<text class="tk" x="${(l + r) / 2}" y="${b + 27}" text-anchor="middle" style="fill:#b0b4ba">epoch →</text>`);
+}
+
+// ---------- the lab picture ----------
+const svg = document.getElementById('viz');
+function stateAt(R, s) {   // the weights the picture shows at lab step s
+  if (s <= 1) return { w: [0, 0], b: 0, upto: 0 };
+  if (s === 2 || s === 3) { const u = R.ups[s - 2]; return u ? { w: u.w, b: u.b, upto: s - 1 } : { w: R.w, b: R.b, upto: R.total }; }
+  if (s === 4) { const n = R.ups.filter(u => u.e === 0).length; return { w: R.per[0].w, b: R.per[0].b, upto: n }; }
+  return { w: R.w, b: R.b, upto: R.total };
+}
+function draw(R) {
+  const H = S.predicting, s = kNow(), sk = S.impl === 'sklearn', F = S.focus === null ? null : +S.focus, st = stateAt(R, s);
+  const g = S.ghost && !H && !K.live() && S.ghost.acc !== undefined && (S.ghost.w[0] !== R.w[0] || S.ghost.w[1] !== R.w[1] || S.ghost.b !== R.b) ? S.ghost : null;
+  const isX = R.pts.length === 4;
+  let h = `<text class="lab-t" x="64" y="20">${s <= 1 ? 'the points, w = 0: no line yet' : s <= 3 ? `after update ${st.upto}` : s === 4 ? 'after epoch 1' : `after ${R.ep} epochs`}</text>`;
+  h += plane(R.pts, H ? [0, 0] : st.w, st.b, [64, 424, 30, 340], { focus: F, ghost: g && s >= 5 ? [g.w, g.b] : null, hl: s === 2 || s === 3 ? (R.ups[s - 2] || {}).i : null, lo: isX ? 0 : 0, hi: 10 });
+  const RX = 474, tx = (y, txt, col = '#b0b4ba') => `<text class="tk" x="${RX}" y="${y}" style="fill:${col}">${txt}</text>`;
+  h += `<text class="lab-t" x="${RX}" y="20">mistakes in each epoch</text>`;
+  h += mistakeBars(!H && s >= 6 ? R.per : s >= 4 && !H ? R.per.slice(0, 1) : [], [RX + 10, 806, 32, 170]);
+  if (s >= 1) h += tx(222, 'start: w = (0, 0), b = 0, η = 1', CW);
+  if (s >= 2 && s <= 3 && !H) { const u = R.ups[s - 2]; if (u) h += tx(244, `update ${s - 1}: point ${u.i + 1} (y = ${R.pts[u.i][2] > 0 ? '+1' : '−1'}) was a mistake`, CA) + tx(266, `w = (${d2(u.w[0])}, ${d2(u.w[1])}), b = ${d2(u.b)}`, CB); }
+  if (s >= 4 && !H) h += tx(244, `epoch 1: ${R.per[0].m} mistakes`, CR);
+  if (s >= 5 && !H) h += tx(266, `${R.total} updates in ${R.ep} epochs${R.done ? ', last epoch clean' : ', still making mistakes'}`, R.done ? CG : CR) + tx(288, `w = (${d2(R.w[0])}, ${d2(R.w[1])}), b = ${d2(R.b)}`, CB);
+  if (s >= 7 && !H) h += tx(312, `accuracy ${d2(R.acc)} · ${sk ? 'Perceptron() gives the same w' : 'same as Perceptron()'}`, CA) + tx(334, R.done ? `smallest distance to the line ${d3(Math.min(...R.dist))}` : 'no line separates these points', R.done ? CW : CR);
+  if (H) h += tx(312, 'how many updates will it need?', CA);
+  svg.innerHTML = h;
+  document.getElementById('ro1').textContent = K.hide(5) ? '?' : R.total;
+  document.getElementById('ro2').textContent = K.hide(5) ? '?' : d2(R.w[0]);
+  document.getElementById('ro3').textContent = K.hide(7) ? '?' : d2(R.acc);
+  const gEl = document.getElementById('ro3G'), gt = g ? 'was ' + d2(g.acc) : '';
+  gEl.textContent = gt; gEl.classList.remove('ghost-t'); void gEl.offsetWidth; if (gt) gEl.classList.add('ghost-t');
+  for (const b of document.querySelectorAll('#fpick [data-pick]')) b.setAttribute('aria-pressed', String(b.dataset.pick === S.impl));
+  document.getElementById('codetab').textContent = sk ? 'with_sklearn.py' : 'perceptron.py';
+  renderMath(R); renderTable(R); renderSheet(R); renderThumbs(R); renderUp(); renderDer(); renderTheory(R);
+  for (const sl of sliders) sl.sync();
+}
+function renderMath(R) {
+  const q = (st, v) => (K.hide(st) ? '?' : v), tap = i => `<span class="tm tap" data-f="${i}" role="button" tabindex="0">${i + 1}</span>`;
+  document.getElementById('math').innerHTML = `<div class="cap"><span>The math · step ${kNow() + 1} of 8</span><span>w ← w + η y x (4)</span></div>` +
+    `<div class="row">points: ${R.pts.map((_, i) => tap(i)).join(' ')} · chosen ${S.k + 1}</div>` +
+    `<div class="row">${R.ep} epochs · updates ${q(5, R.total)} · last epoch ${q(6, R.per.length ? R.per.at(-1).m : 0)} mistakes</div>` +
+    `<div class="row">b = ${q(5, d2(R.b))} · w₂ = ${q(5, d2(R.w[1]))} · accuracy ${q(7, d2(R.acc))}</div>` +
+    `<div class="row res">final w₁ = <span class="tm hl" id="mathz">${q(5, d2(R.w[0]))}</span></div>`;
+}
+function sentence(R) {
+  const n = v => `<span class="n">${v}</span>`, F = S.focus;
+  if (S.predicting) return `Your turn: how many <mark>updates</mark> will the perceptron make before it stops (or runs out of epochs)?`;
+  if (F !== null && R.pts[+F]) { const i = +F, p = R.pts[i]; return `Point ${n(i + 1)} at (${n(d2(p[0]))}, ${n(d2(p[1]))}), label ${n(p[2] > 0 ? '+1' : '−1')}: margin ${n(d2(R.marg[i]))}, caused ${n(R.hits[i])} update${R.hits[i] === 1 ? '' : 's'}.`; }
+  if (K.live()) {
+    const st = S.step, u = R.ups[st - 2];
+    const m = [`Ten points: <mark>green</mark> should be +1, <mark>red</mark> −1. They are visited in order, 1 to ${R.pts.length}.`, `Start at w = 0, b = 0: every point is <mark>on the line</mark>, so every point counts as a mistake (formula 3).`,
+      u ? `Point ${n(u.i + 1)} is a mistake: <mark>add</mark> ${R.pts[u.i][2] > 0 ? 'it' : 'minus it'} to w (formula 4).` : 'No more updates.', u ? `Point ${n(u.i + 1)} is the next mistake: <mark>update</mark> again.` : 'No more updates.',
+      `After one pass, <mark>epoch 1</mark>: ${n(R.per[0].m)} mistakes.`, R.done ? `After ${n(R.ep)} epochs the last pass had <mark>no mistakes</mark>: the line separates the points.` : `After ${n(R.ep)} epochs it is <mark>still making mistakes</mark>.`,
+      `The <mark>mistakes per epoch</mark> fall to 0 once a separating line is found.`];
+    if (st <= 6) return m[st];
+  }
+  return R.done ? `${n(R.total)} updates and the line separates every point; the closest is ${n(d2(Math.min(...R.dist)))} away. <mark>Any</mark> separating line stops it, not the widest.` : `After ${n(R.total)} updates it still gets ${n(Math.round((1 - R.acc) * R.pts.length))} point${Math.round((1 - R.acc) * R.pts.length) === 1 ? '' : 's'} wrong: <mark>no line</mark> separates these points, so it never stops.`;
+}
+const STEPS = [
+  ['The data', 'Ten points, labels ±1.', R => [[`${R.pts.length} points`, '']]],
+  ['Start', 'w = 0, b = 0.', R => [['no line', '']]],
+  ['Update 1', 'A mistake, formula 3, then formula 4.', R => [[R.ups[0] ? `point ${R.ups[0].i + 1}` : '–', 'pos']]],
+  ['Update 2', 'The next mistake.', R => [[R.ups[1] ? `point ${R.ups[1].i + 1}` : '–', 'pos']]],
+  ['Epoch 1', 'One pass over every point.', R => [[`${R.per[0].m} mistakes`, '']]],
+  ['All epochs', () => (S.impl === 'sklearn' ? 'Perceptron().fit, same loop.' : 'Repeat the pass.'), R => [[`${R.total} updates`, 'big']]],
+  ['Mistakes', 'Per epoch.', R => [[`last ${R.per.length ? R.per.at(-1).m : 0}`, 'mse']]],
+  ['Check', 'Accuracy and margins.', R => [[`accuracy ${d2(R.acc)}`, 'big']]],
+];
+
+// ---------- code + terminal ----------
+const K_ = w => T('k', w), fs = s => T('s', s);
+const num = v => (Number.isInteger(v) ? v.toFixed(1) : String(v));
+function code() {
+  const sk = S.impl === 'sklearn', L = [], add = (tags, ...tk) => L.push([tk, tags]);
+  add([], K_('import'), T('', ' numpy '), K_('as'), T('', ' np'));
+  if (sk) add([], K_('from'), T('', ' sklearn.linear_model '), K_('import'), T('', ' Perceptron'));
+  add([]);
+  add([0], T('', `X = np.array([${S.pts.map(p => `[${num(p[0])}, ${num(p[1])}]`).join(', ')}])`));
+  add([0], T('', `y = np.array([${S.pts.map(p => p[2]).join(', ')}])`), T('c', '  # +1 or -1'));
+  add([5], T('', `epochs = ${S.ep}`));
+  if (sk) {
+    add([]);
+    add([1, 2, 3, 4, 5], T('', 'model = Perceptron(shuffle='), K_('False'), T('', ', tol='), K_('None'), T('', ', max_iter=epochs).fit(X, y)'), T('c', '  # formula 9'));
+    add([6, 7], T('', 'w, b = model.coef_[0], model.intercept_[0]'));
+    add([7], T('', 'print(f'), fs('"w = ({w[0]:.2f}, {w[1]:.2f})  b = {b:.2f}  accuracy {model.score(X, y):.2f}"'), T('', ')'));
+    return L;
+  }
+  add([1], T('', 'lr = '), T('nu', '1.0'), T('c', '  # η; any value > 0 gives the same mistakes'));
+  add([1], T('', 'w, b = np.zeros(2), '), T('nu', '0.0'));
+  add([]);
+  add([5], K_('for'), T('', ' epoch '), K_('in'), T('', ' range(epochs):'));
+  add([4], T('', '    mistakes = '), T('nu', '0'));
+  add([2, 3], T('', '    '), K_('for'), T('', ' i '), K_('in'), T('', ' range(len(y)):'));
+  add([2, 3], T('', '        '), K_('if'), T('', ' y[i] * (X[i] @ w + b) <= '), T('nu', '0'), T('', ':'), T('c', '  # formula 3'));
+  add([2, 3], T('', '            w = w + lr * y[i] * X[i]'), T('c', '  # formula 4'));
+  add([2, 3], T('', '            b = b + lr * y[i]'));
+  add([4], T('', '            mistakes += '), T('nu', '1'));
+  add([4, 6], T('', '    print(f'), fs('"epoch {epoch + 1:2d}: {mistakes} mistakes  w = ({w[0]:.2f}, {w[1]:.2f})  b = {b:.2f}"'), T('', ')'));
+  add([]);
+  add([7], T('', 'pred = np.where(X @ w + b > '), T('nu', '0'), T('', ', '), T('nu', '1'), T('', ', -'), T('nu', '1'), T('', ')'), T('c', '  # formula 1'));
+  add([7], T('', 'print(f'), fs('"final: w = ({w[0]:.2f}, {w[1]:.2f})  b = {b:.2f}  accuracy {np.mean(pred == y):.2f}"'), T('', ')'));
+  return L;
+}
+const codeLines = () => code().map(l => l[0]);
+const tagged = st => code().map((l, i) => (l[1].includes(+st) ? i : -1)).filter(i => i >= 0);
+function output(R) {
+  const tail = `w = (${pf(R.w[0], 2)}, ${pf(R.w[1], 2)})  b = ${pf(R.b, 2)}  accuracy ${pf(R.acc, 2)}`;
+  if (S.impl === 'sklearn') return [tail];
+  return [...R.per.map((q, e) => `epoch ${String(e + 1).padStart(2)}: ${q.m} mistakes  w = (${pf(q.w[0], 2)}, ${pf(q.w[1], 2)})  b = ${pf(q.b, 2)}`), 'final: ' + tail];
+}
+const CX = {
+  numpy: [
+    ['X = np.array([[...], ...]); y = np.array([...])', 'The points, one row each, and their labels, +1 or −1.', ''],
+    ['lr = 1.0', 'The learning rate η. Starting from 0 it only scales w and b, so it changes nothing visible.', '4'],
+    ['w, b = np.zeros(2), 0.0', 'Start with no line at all.', ''],
+    ['for epoch in range(epochs): for i in range(len(y)):', 'Visit every point in order, again and again.', ''],
+    ['if y[i] * (X[i] @ w + b) <= 0:', 'Is point i a mistake: wrong side, or on the line?', '2, 3'],
+    ['w = w + lr * y[i] * X[i]; b = b + lr * y[i]', 'The update: add the point (for +1) or subtract it (for −1).', '4'],
+    ['np.where(X @ w + b > 0, 1, -1)', 'Predict +1 on the positive side, −1 elsewhere, as scikit-learn does.', '1'],
+  ],
+  sklearn: [
+    ['from sklearn.linear_model import Perceptron', 'The perceptron as a linear model.', '9'],
+    ['Perceptron(shuffle=False, tol=None, max_iter=epochs)', 'Keep the points in order, never stop early, run every epoch.', '9'],
+    ['.fit(X, y)', 'Runs the same mistake-driven loop: test formula 3, apply formula 4 with eta0 = 1.', '3, 4'],
+    ['model.coef_[0], model.intercept_[0]', 'w and b. coef_ is 1 × 2, intercept_ has one number.', ''],
+    ['model.score(X, y)', 'The accuracy of predict(), which puts a point on the line in the −1 class.', '1'],
+  ],
+};
+function renderCodex() {
+  const esc = GA.esc, row = ([c, w, f]) => `<tr><td><code>${esc(c)}</code></td><td>${w}</td><td class="cf">${f ? `(${f})` : ''}</td></tr>`;
+  document.getElementById('cxNumpy').innerHTML = '<tr><th>line</th><th>what it does</th><th>formula</th></tr>' + CX.numpy.map(row).join('');
+  document.getElementById('cxSklearn').innerHTML = '<tr><th>line</th><th>what it does</th><th>formula</th></tr>' + CX.sklearn.map(row).join('');
+}
+function renderTable(R) {
+  const F = S.focus, q = (st, v) => (K.hide(st) ? '?' : v);
+  document.getElementById('tbl').innerHTML = `<tr><th>#</th><th>x₁</th><th>x₂</th><th>y</th><th>margin</th><th>distance</th><th>updates</th></tr>` +
+    R.pts.map((p, i) => `<tr data-f="${i}"${F === String(i) ? ' class="focus"' : ''} style="cursor:pointer"><td>${i + 1}${i === S.k ? ' ●' : ''}</td><td>${d2(p[0])}</td><td>${d2(p[1])}</td><td>${p[2] > 0 ? '+1' : '−1'}</td><td>${q(5, d2(R.marg[i]))}</td><td>${q(5, d2(R.dist[i]))}</td><td>${q(5, R.hits[i])}</td></tr>`).join('') +
+    `<tr><td>all</td><td></td><td></td><td></td><td></td><td></td><td id="tblz">${q(5, R.total)}</td></tr>`;
+}
+
+// ---------- section 1 ----------
+function bestGamma(pts) {   // the widest margin over many directions, with the bias folded in, for the bound
+  let best = 0;
+  for (let a = 0; a < 360; a += 0.5) { const th = a * Math.PI / 180, u = [Math.cos(th), Math.sin(th)], pr = pts.map(([x1, x2, y]) => [y, u[0] * x1 + u[1] * x2]);
+    const pos = pr.filter(q => q[0] > 0).map(q => q[1]), neg = pr.filter(q => q[0] < 0).map(q => q[1]); if (!pos.length || !neg.length) continue;
+    const lo = Math.min(...pos), hi = Math.max(...neg); if (lo <= hi) continue; const c = -(lo + hi) / 2, n = Math.hypot(u[0], u[1], c), g = ((lo - hi) / 2) / n; if (g > best) best = g; }
+  return best;
+}
+function renderSheet(R) {
+  const set = (id, v) => { document.getElementById(id).innerHTML = `with the lab's settings: ${v}`; }, k = S.k, p = R.pts[k], u0 = R.ups[0], g = bestGamma(R.pts);
+  set('fv1', `point ${k + 1}: w·x + b = ${d2(R.sc[k])}, so ŷ = ${R.pred[k] > 0 ? '+1' : '−1'} (label ${p[2] > 0 ? '+1' : '−1'})`);
+  set('fv2', `margins from ${d2(Math.min(...R.marg))} to ${d2(Math.max(...R.marg))}`);
+  set('fv3', `${R.total} mistakes in ${R.ep} epochs`);
+  set('fv4', u0 ? `first update, point ${u0.i + 1}: w = (${d2(u0.w[0])}, ${d2(u0.w[1])}), b = ${d2(u0.b)}` : 'no updates');
+  set('fv5', `for point ${k + 1}: η(‖x‖² + 1) = ${d2(p[0] * p[0] + p[1] * p[1] + 1)}`);
+  set('fv6', `loss at the end = ${d2(R.marg.reduce((a, m) => a + Math.max(0, -m), 0))}`);
+  set('fv7', g > 0 ? `R = ${d2(R.Rr)}, γ ≈ ${d3(g)}, bound ${Math.floor((R.Rr / g) ** 2)}; actual ${R.total}` : 'not separable: no γ, no bound');
+  set('fv8', R.nw ? `closest point is ${d3(Math.min(...R.dist))} from the line` : 'no line yet');
+  set('fv9', `Perceptron gives w = (${d2(R.w[0])}, ${d2(R.w[1])}), b = ${d2(R.b)}, the same`);
+}
+
+// ---------- section 3: one update ----------
+const upv = document.getElementById('up');
+const S3 = { px: 1.5, py: 2.0, wa: -120, w: null };
+function renderUp() {
+  const l = 50, r = 390, t = 12, b = 262, lo = -4, hi = 4, u = Math.max((hi - lo) / (r - l), (hi - lo) / (b - t)), A0 = -u * (r - l) / 2, B0 = -u * (b - t) / 2, X = a => l + (a - A0) / u, Y = c => b - (c - B0) / u;
+  const w0 = S3.w || [2 * Math.cos(S3.wa * Math.PI / 180), 2 * Math.sin(S3.wa * Math.PI / 180)], x = [S3.px, S3.py], m0 = w0[0] * x[0] + w0[1] * x[1];
+  const id = 'u' + Math.random().toString(36).slice(2, 7), line = (w, col, wd, dash = '') => { const n = Math.hypot(...w); if (!n) return ''; const ux = -w[1] / n, uy = w[0] / n; return `<line x1="${f1(X(-9 * ux))}" y1="${f1(Y(-9 * uy))}" x2="${f1(X(9 * ux))}" y2="${f1(Y(9 * uy))}" stroke="${col}" stroke-width="${wd}" ${dash}/>`; };
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/><clipPath id="${id}"><rect x="${l}" y="${t}" width="${r - l}" height="${b - t}"/></clipPath><g clip-path="url(#${id})">`;
+  h += `<line x1="${f1(X(0))}" x2="${f1(X(0))}" y1="${t}" y2="${b}" stroke="#26292e"/><line x1="${l}" x2="${r}" y1="${f1(Y(0))}" y2="${f1(Y(0))}" stroke="#26292e"/>`;
+  h += line(w0, CA, 3) + arrowS(X(0), Y(0), X(w0[0]), Y(w0[1]), CB, 3);
+  h += arrowS(X(0), Y(0), X(x[0]), Y(x[1]), CW, 1.5) + `<circle cx="${f1(X(x[0]))}" cy="${f1(Y(x[1]))}" r="7" fill="${CG}" stroke="#0d1520" stroke-width="1.5"/>`;
+  if (m0 <= 0) { const w1 = [w0[0] + x[0], w0[1] + x[1]]; h += arrowS(X(w0[0]), Y(w0[1]), X(w1[0]), Y(w1[1]), CW, 1.6).replace('stroke-width="1.6"', 'stroke-width="1.6" stroke-dasharray="4 3"') + line(w1, CG, 2, 'stroke-dasharray="6 4"') + arrowS(X(0), Y(0), X(w1[0]), Y(w1[1]), CG, 2.2); }
+  h += '</g>';
+  h += `<text class="tk" x="${l + 8}" y="${t + 16}" style="fill:${CB}">w = (${d2(w0[0])}, ${d2(w0[1])})</text><text class="tk" x="${l + 8}" y="${t + 32}" style="fill:${CG}">point x, label +1</text>${m0 <= 0 ? `<text class="tk" x="${l + 8}" y="${t + 48}" style="fill:${CG}">dashed: w + x and its line</text>` : ''}`;
+  upv.innerHTML = h;
+  const n = v => `<span class="n">${v}</span>`;
+  document.getElementById('upSentence').innerHTML = m0 > 0 ? `The point is on its correct side, margin w·x = ${n(d2(m0))}: <mark>no update</mark>.` : `Margin w·x = ${n(d2(m0))} ≤ 0, a <mark>mistake</mark>. After w ← w + x it becomes ${n(d2(m0 + x[0] * x[0] + x[1] * x[1]))}: up by ‖x‖² = ${n(d2(x[0] * x[0] + x[1] * x[1]))}.`;
+}
+document.getElementById('upGo').addEventListener('click', () => { const w0 = S3.w || [2 * Math.cos(S3.wa * Math.PI / 180), 2 * Math.sin(S3.wa * Math.PI / 180)], x = [S3.px, S3.py]; if (w0[0] * x[0] + w0[1] * x[1] <= 0) S3.w = [w0[0] + x[0], w0[1] + x[1]]; K.render(); });
+document.getElementById('upBack').addEventListener('click', () => { S3.w = null; K.render(); });
+
+// ---------- section 4 ----------
+const dv = document.getElementById('der');
+const S2 = { k: 0, ep: 1 };
+const DER = [
+  ['Draw the line and its arrow', '8', 'wᵀx + b = 0 is a line; w is at right angles to it; distance = |wᵀx + b| / ‖w‖', 'np.abs(X @ w + b) / np.linalg.norm(w)', 'Any two points on the line differ by a vector d with wᵀd = 0, so w is perpendicular to the line and points to the +1 side. Dividing the score by ‖w‖ turns it into a real distance. The picture is the lab\'s final line.'],
+  ['Read the side as a margin', '2', 'mᵢ = yᵢ(wᵀxᵢ + b) > 0  ⇔  point i is on its correct side', 'y * (X @ w + b)', 'Multiplying the score by the label makes one rule for both classes: positive means right, negative means wrong. The picture is the line after the epochs of the slider, with the half-planes shaded; ringed points have margin ≤ 0.'],
+  ['Spot a mistake', '3', 'mistake  ⇔  yᵢ(wᵀxᵢ + b) ≤ 0', 'if y[i] * (X[i] @ w + b) <= 0:', 'The bars are every point\'s margin after the epochs of the slider. Red bars at or below 0 are the mistakes that will trigger updates in the next pass. Equal to 0 counts as a mistake, which is what gets the perceptron started from w = 0.'],
+  ['Add the point', '4', 'w ← w + η yᵢ xᵢ,  b ← b + η yᵢ', 'w = w + lr * y[i] * X[i]', 'The very first update of the lab: at w = 0 the first point is a mistake, so w becomes that point (or minus it) and b becomes ±1. The arrow is the new w, at right angles to the new line.'],
+  ['Prove it helps', '5', 'yᵢ((w + ηyᵢxᵢ)ᵀxᵢ + b + ηyᵢ) = yᵢ(wᵀxᵢ + b) + η(‖xᵢ‖² + 1)', 'lr * (X[i] @ X[i] + 1)', 'Expand with yᵢ² = 1. The two bars for every update of the run: the point\'s margin before (red) and after (green). Each one rises by exactly ‖x‖² + 1. It does not always cross 0 in one go, but it always moves up.'],
+  ['Name the loss it minimises', '6', 'L = Σᵢ max(0, −mᵢ),  ∂/∂w of one wrong point = −yᵢxᵢ', 'np.sum(np.maximum(0, -y * (X @ w + b)))', 'The perceptron loss after every update of the run. A step against one wrong point\'s subgradient, −(−yᵢxᵢ), is exactly formula 4: the perceptron is stochastic gradient descent with step η on this loss. It is not smooth and not always decreasing, but it reaches 0 on separable data.'],
+  ['Bound the mistakes', '7', 'wᵀu ≥ kγ  and  ‖w‖ ≤ R√k  ⇒  k ≤ (R/γ)²', '(R / gamma) ** 2', 'With the bias folded in and u the best unit separator: after k updates, wᵀu (orange) grows at least as fast as kγ (dashed), while ‖w‖ (blue) grows no faster than R√k (dashed). Since wᵀu ≤ ‖w‖, the two can only meet for small k: the run must stop.'],
+  ['See it fail', '7', 'no u with yᵢuᵀxᵢ > 0 for all i  ⇒  no bound, no stop', 'Perceptron(max_iter=50).fit(X_xor, y_xor)', 'The XOR points: no line puts the two green on one side and the two red on the other. The mistakes per epoch never reach 0, and the line keeps jumping. Formula 7 needs a γ > 0, and here there is none.'],
+];
+function renderDer() {
+  const R = fit(), k = S2.k, box = [56, 392, 14, 250], R2 = fit({ ep: S2.ep });
+  let h = '';
+  if (k === 0) h = plane(R.pts, R.w, R.b, box, { rings: false, nochosen: true }) + `<text class="tk" x="64" y="30" style="fill:${CW}">closest distance ${d3(Math.min(...R.dist))}</text>`;
+  else if (k === 1) h = plane(R2.pts, R2.w, R2.b, box, { nochosen: true }) + `<text class="tk" x="64" y="30" style="fill:${CW}">after ${S2.ep} epoch${S2.ep > 1 ? 's' : ''}</text>`;
+  else if (k === 2) {
+    const l = 62, r = 392, t = 20, b = 236, vals = R2.marg, mx = Math.max(1, ...vals.map(Math.abs)), Y = v => (t + b) / 2 - v / mx * ((b - t) / 2 - 8), bw = (r - l) / vals.length - 6;
+    h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/><line x1="${l}" x2="${r}" y1="${f1(Y(0))}" y2="${f1(Y(0))}" stroke="#5a6169"/>`;
+    vals.forEach((v, i) => { const x = l + 3 + i * (bw + 6); h += `<rect x="${f1(x)}" y="${f1(Math.min(Y(0), Y(v)))}" width="${f1(bw)}" height="${f1(Math.max(1, Math.abs(Y(v) - Y(0))))}" rx="2" fill="${v <= 0 ? CR : CG}"/><text class="tk" x="${f1(x + bw / 2)}" y="${b + 13}" text-anchor="middle">${i + 1}</text>`; });
+    h += `<text class="tk" x="${l + 6}" y="${t + 14}" style="fill:${CW}">margins after ${S2.ep} epoch${S2.ep > 1 ? 's' : ''}: ${vals.filter(v => v <= 0).length} at or below 0</text><text class="tk" x="222" y="${b + 28}" text-anchor="middle" style="fill:#b0b4ba">point →</text>`;
+  } else if (k === 3) { const u = R.ups[0]; h = u ? plane(R.pts, u.w, u.b, box, { hl: u.i, nochosen: true }) + `<text class="tk" x="64" y="30" style="fill:${CB}">w = (${d2(u.w[0])}, ${d2(u.w[1])}), b = ${d2(u.b)}</text>` : plane(R.pts, [0, 0], 0, box, {}); }
+  else if (k === 4) {
+    const l = 62, r = 392, t = 20, b = 236, us = R.ups.slice(0, 16), pairs = us.map((u, j) => { const prev = j ? R.ups[j - 1] : { w: [0, 0], b: 0 }, [x1, x2, y] = R.pts[u.i], before = y * (((0 + x1 * prev.w[0]) + x2 * prev.w[1]) + prev.b); return [before, before + x1 * x1 + x2 * x2 + 1]; });
+    const mx = Math.max(1, ...pairs.flat().map(Math.abs)), Y = v => (t + b) / 2 - v / mx * ((b - t) / 2 - 8), bw = (r - l) / Math.max(pairs.length, 1) / 2 - 2;
+    h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/><line x1="${l}" x2="${r}" y1="${f1(Y(0))}" y2="${f1(Y(0))}" stroke="#5a6169"/>`;
+    pairs.forEach(([a, c], j) => { const x = l + 3 + j * (2 * bw + 4); [[a, CR], [c, CG]].forEach(([v, col], q) => { h += `<rect x="${f1(x + q * bw)}" y="${f1(Math.min(Y(0), Y(v)))}" width="${f1(bw)}" height="${f1(Math.max(1, Math.abs(Y(v) - Y(0))))}" rx="1" fill="${col}"/>`; }); });
+    h += `<text class="tk" x="${l + 6}" y="${t + 14}" style="fill:${CW}">each update: margin before (red), after (green)</text><text class="tk" x="222" y="${b + 16}" text-anchor="middle" style="fill:#b0b4ba">update →</text>`;
+  } else if (k === 5) {
+    const l = 62, r = 392, t = 20, b = 236, L = [R.pts.reduce((a, [x1, x2, y]) => a, 0), ...R.ups.map(u => R.pts.reduce((a, [x1, x2, y]) => a + Math.max(0, -y * (((0 + x1 * u.w[0]) + x2 * u.w[1]) + u.b)), 0))], mx = Math.max(1, ...L), X = i => l + i / Math.max(L.length - 1, 1) * (r - l), Y = v => b - v / mx * (b - t);
+    h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/><polyline points="${L.map((v, i) => `${f1(X(i))},${f1(Y(v))}`).join(' ')}" fill="none" stroke="${CA}" stroke-width="2.4"/>` + L.map((v, i) => `<circle cx="${f1(X(i))}" cy="${f1(Y(v))}" r="2.5" fill="${CA}"/>`).join('');
+    h += `<text class="tk" x="${r - 6}" y="${t + 14}" text-anchor="end" style="fill:${CA}">perceptron loss, final ${d2(L.at(-1))}</text><text class="tk" x="222" y="${b + 16}" text-anchor="middle" style="fill:#b0b4ba">update →</text>`;
+  } else if (k === 6) {
+    const g = bestGamma(R.pts);
+    if (g <= 0) h = `<text class="tk" x="70" y="120" style="fill:${CR}">these points are not separable: no γ, no bound</text>`;
+    else {
+      let best = null; for (let a = 0; a < 360; a += 0.5) { const th = a * Math.PI / 180, u = [Math.cos(th), Math.sin(th)], pr = R.pts.map(([x1, x2, y]) => [y, u[0] * x1 + u[1] * x2]), pos = pr.filter(q => q[0] > 0).map(q => q[1]), neg = pr.filter(q => q[0] < 0).map(q => q[1]), lo = Math.min(...pos), hi = Math.max(...neg); if (lo > hi) { const c = -(lo + hi) / 2, n = Math.hypot(u[0], u[1], c), gg = ((lo - hi) / 2) / n; if (!best || gg > best[0]) best = [gg, [u[0] / n, u[1] / n, c / n]]; } }
+      const uu = best[1], K1 = R.ups.length, wu = [0, ...R.ups.map(q => q.w[0] * uu[0] + q.w[1] * uu[1] + q.b * uu[2])], nw = [0, ...R.ups.map(q => Math.hypot(q.w[0], q.w[1], q.b))];
+      const l = 62, r = 392, t = 20, b = 236, mx = Math.max(...nw, R.Rr * Math.sqrt(K1)) * 1.05, X = i => l + i / Math.max(K1, 1) * (r - l), Y = v => b - v / mx * (b - t);
+      h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+      h += `<polyline points="${wu.map((v, i) => `${f1(X(i))},${f1(Y(i * best[0]))}`).join(' ')}" fill="none" stroke="${CA}" stroke-dasharray="4 4"/><polyline points="${nw.map((v, i) => `${f1(X(i))},${f1(Y(R.Rr * Math.sqrt(i)))}`).join(' ')}" fill="none" stroke="${CB}" stroke-dasharray="4 4"/>`;
+      h += `<polyline points="${wu.map((v, i) => `${f1(X(i))},${f1(Y(v))}`).join(' ')}" fill="none" stroke="${CA}" stroke-width="2.4"/><polyline points="${nw.map((v, i) => `${f1(X(i))},${f1(Y(v))}`).join(' ')}" fill="none" stroke="${CB}" stroke-width="2.4"/>`;
+      h += `<text class="tk" x="${l + 6}" y="${t + 14}" style="fill:${CB}">‖w‖ and R√k</text><text class="tk" x="${l + 6}" y="${t + 30}" style="fill:${CA}">wᵀu and kγ</text><text class="tk" x="${r - 6}" y="${b - 8}" text-anchor="end" style="fill:${CW}">R = ${d2(R.Rr)}, γ = ${d3(best[0])}, bound ${Math.floor((R.Rr / best[0]) ** 2)}</text><text class="tk" x="222" y="${b + 16}" text-anchor="middle" style="fill:#b0b4ba">update k →</text>`;
+    }
+  } else { const Rx = fit({ pts: XOR, ep: 12 }); h = plane(XOR, Rx.w, Rx.b, [56, 236, 30, 210], { nochosen: true, arrow: false }) + mistakeBars(Rx.per, [250, 392, 30, 210], {}) + `<text class="tk" x="64" y="24" style="fill:${CW}">XOR after 12 epochs</text>`; }
+  dv.innerHTML = h;
+  const [name, f, eq, cd0, why] = DER[k], n = v => `<span class="n">${v}</span>`;
+  document.getElementById('cSentence').innerHTML = `Step ${n(k + 1)} of 8: <mark>${name.toLowerCase()}</mark>, formula ${n(f)}.`;
+  document.getElementById('dstep').innerHTML = `<p class="feq">${eq}</p><code>${GA.esc(cd0)}</code><p>${why}</p>`;
+  document.getElementById('dpills').innerHTML = DER.map((d, i) => `<button class="chip-b" data-ds="${i}" aria-pressed="${i === k}" title="${d[0]}">${i + 1}</button>`).join('');
+}
+document.getElementById('dpills').addEventListener('click', e => { const b = e.target.closest('[data-ds]'); if (b) { S2.k = +b.dataset.ds; renderDer(); } });
+GA.stepper('cPlay', { ms: 16000, steps: 7, frame: t => { S2.k = Math.round(t * 7); renderDer(); }, end: () => {}, note: () => {
+  const R = fit(), i = S2.k, R2 = fit({ ep: S2.ep }), g = bestGamma(R.pts);
+  const rows = [
+    [['‖w‖', R.nw, 2], ['closest distance', Math.min(...R.dist), 3, 'mse']],
+    [['wrong side', R2.marg.filter(v => v <= 0).length, 0, 'mse']],
+    [['smallest margin', Math.min(...R2.marg), 2, 'mse']],
+    [['b after update 1', R.ups[0] ? R.ups[0].b : 0, 0, 'mse']],
+    [['updates', R.total, 0, 'mse']],
+    [['final loss', R.marg.reduce((a, m) => a + Math.max(0, -m), 0), 2, 'mse']],
+    [['γ', g, 3], ['bound', g > 0 ? Math.floor((R.Rr / g) ** 2) : 0, 0, 'mse']],
+    [['XOR mistakes in epoch 12', fit({ pts: XOR, ep: 12 }).per.at(-1).m, 0, 'mse']],
+  ][i];
+  return { title: DER[i][0], rows, text: 'The numbers for this step, with the lab\'s points.' };
+} });
+
+// ---------- small pictures ----------
+function renderThumbs(R) {
+  const box = [8, 160, 6, 94], m = { mini: true }, u0 = R.ups[0];
+  const pic = [
+    plane(R.pts, R.w, R.b, box, m), plane(R.pts, R.w, R.b, box, { ...m, shade: true }),
+    plane(R.pts, R.per[0].w, R.per[0].b, box, m), u0 ? plane(R.pts, u0.w, u0.b, box, m) : '',
+    (() => { const x = [1.2, 1.0]; return `<line x1="83" y1="90" x2="140" y2="40" stroke="${CB}" stroke-width="2.5"/><line x1="83" y1="90" x2="120" y2="60" stroke="${CW}" stroke-width="1.5"/><line x1="140" y1="40" x2="${f1(140 + 37 * x[0] / 1.2)}" y2="${f1(40 - 30 * x[1])}" stroke="${CW}" stroke-dasharray="3 3"/><line x1="83" y1="90" x2="${f1(140 + 37)}" y2="${f1(10)}" stroke="${CG}" stroke-width="2.2"/>`; })(),
+    `<polyline points="10,10 83,90 156,90" fill="none" stroke="${CA}" stroke-width="2.5"/><line x1="83" y1="4" x2="83" y2="96" stroke="#26292e"/>`,
+    mistakeBars(R.per, box, m), plane(R.pts, R.w, R.b, box, m),
+    mistakeBars(fit({ pts: XOR, ep: 10 }).per, box, m),
+  ];
+  document.querySelectorAll('#fsheet .fcard').forEach((c, i) => {
+    let s = c.querySelector('svg.fthumb');
+    if (!s) { s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('class', 'plot fthumb'); s.setAttribute('viewBox', '0 0 166 100'); s.setAttribute('aria-hidden', 'true'); c.appendChild(s); }
+    s.innerHTML = pic[i] || '';
+  });
+}
+function renderWex() {
+  const P = [[1, 2, 1], [2, 0, -1], [0, 1, -1], [2, 3, 1]], steps = [[[1, 4], 0, 'after pass 1', CB, 0.7], [[-1, 3], -2, 'after pass 2', CC, 0.7], [[1, 3], -4, 'final', CA, 1]];
+  let h = '';
+  const l = 40, r = 340, t = 16, b = 256, lo = -1, hi = 4, u = Math.max((hi - lo) / (r - l), (hi - lo) / (b - t)), A0 = (lo + hi) / 2 - u * (r - l) / 2, B0 = (lo + hi) / 2 - u * (b - t) / 2, X = a => l + (a - A0) / u, Y = c => b - (c - B0) / u;
+  const id = 'w' + Math.random().toString(36).slice(2, 7);
+  h += `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/><clipPath id="${id}"><rect x="${l}" y="${t}" width="${r - l}" height="${b - t}"/></clipPath><g clip-path="url(#${id})">`;
+  steps.forEach(([w, bb, nm, col, op], j) => { const yA = (-bb - w[0] * -2) / w[1], yB = (-bb - w[0] * 6) / w[1]; h += `<line x1="${f1(X(-2))}" y1="${f1(Y(yA))}" x2="${f1(X(6))}" y2="${f1(Y(yB))}" stroke="${col}" stroke-width="${j === 2 ? 3 : 2}" opacity="${op}" ${j < 2 ? 'stroke-dasharray="6 4"' : ''}/>`; });
+  P.forEach(([x1, x2, y], i) => { h += y > 0 ? `<circle cx="${f1(X(x1))}" cy="${f1(Y(x2))}" r="7" fill="${CG}" stroke="#0d1520" stroke-width="1.5"/>` : `<rect x="${f1(X(x1) - 7)}" y="${f1(Y(x2) - 7)}" width="14" height="14" rx="2" fill="${CR}" stroke="#0d1520" stroke-width="1.5"/>`; h += `<text class="tk" x="${f1(X(x1) + 10)}" y="${f1(Y(x2) - 8)}" style="fill:${CW}">${'ABCD'[i]}</text>`; });
+  h += '</g>';
+  steps.forEach(([, , nm, col], j) => { h += `<text class="tk" x="${l + 8}" y="${t + 16 + j * 16}" style="fill:${col}">${nm}</text>`; });
+  for (let v = 0; v <= 4; v++) h += `<text class="tk" x="${f1(X(v))}" y="${b + 14}" text-anchor="middle">${v}</text><text class="tk" x="${l - 5}" y="${f1(Y(v) + 4)}" text-anchor="end">${v}</text>`;
+  h += `<text class="tk" x="${l}" y="${b + 34}" style="fill:${CW}">final: x₁ + 3x₂ − 4 = 0, after 12 updates</text>`;
+  document.getElementById('wexfig').innerHTML = h;
+}
+function renderTheory(R) {
+  const set = (id, v) => { document.getElementById(id).textContent = v; }, g = bestGamma(R.pts);
+  set('th-bound', g > 0 ? `R = ${d2(R.Rr)}, γ ≈ ${d3(g)}, so at most ${Math.floor((R.Rr / g) ** 2)} mistakes; the run made ${R.total}` : 'the points are not separable now, so there is no bound');
+  const mx = [0, 1].map(j => R.pts.reduce((a, p) => a + p[j], 0) / R.pts.length), C = fit({ pts: R.pts.map(([a, c, y]) => [+(a - mx[0]).toFixed(2), +(c - mx[1]).toFixed(2), y]), ep: 30 });
+  set('th-centre', `${fit({ ep: 30 }).total} to ${C.total}`);
+}
+
+// ---------- sliders + kit ----------
+const sliders = [];
+const box1 = document.getElementById('sliders'), box2 = document.getElementById('sliders2'), box3 = document.getElementById('sliders3');
+const K = GA.labKit({
+  S, id: '9.6', get file() { return S.impl === 'sklearn' ? 'with_sklearn.py' : 'perceptron.py'; }, nsteps: 8, compute, draw, sentence, steps: STEPS, stepMs: 1500,
+  summary: R => [[`${R.total} updates`, 'big']],
+  codeLines, codeHL: new Proxy({}, { get: (_, k) => tagged(k) }),
+  focusHL: () => tagged(2),
+  output, get shown() { return S.impl === 'sklearn' ? [0, 0, 0, 0, 0, 0, 0, 99] : [0, 0, 0, 0, 1, S.ep, S.ep, 99]; },
+  reset: () => { Object.assign(S, START, { pts: P0.map(p => [...p]) }); S2.k = 0; S2.ep = 1; S3.px = 1.5; S3.py = 2.0; S3.wa = -120; S3.w = null; },
+  atStart: () => KEYS.every(k => S[k] === START[k]) && S.pts.length === P0.length && S.pts.every((p, i) => p.every((v, j) => v === P0[i][j])) && S2.ep === 1 && S3.px === 1.5 && S3.py === 2.0 && S3.wa === -120 && S3.w === null,
+  ghost: () => { const R = compute(); return { acc: R.acc, w: R.w, b: R.b }; },
+  snap: () => ({ k: S.k, impl: S.impl, ep: S.ep, pts: S.pts.map(p => [...p]) }), restore: s => { Object.assign(S, s, { pts: s.pts.map(p => [...p]) }); },
+  score: () => { const R = compute(); return [R.total, 0, 'number of updates', 'On separable points it is at most (R/γ)², formula 7.']; },
+  tol: [0.5, 3, 8], focusKey: f => f,
+  compare(out) {
+    const m = out.match(/(?:final: |^)w = \(([^,]+),/m), v = m ? m[1] : '?', bad = [];
+    for (const [k, id] of Object.entries({ formula: 'mathz', 'read-out': 'ro2' })) { const t = document.getElementById(id).textContent.replace('−', '-'); if (t !== '?' && t !== v) bad.push(`${k} shows ${t}, Python says ${v}`); }
+    return bad;
+  },
+});
+const kOk = () => Math.min(S.k, S.pts.length - 1);
+sliders.push(GA.slider({ box: box1, id: 's-x1', label: 'x₁ of the chosen point', min: 0, max: 10, step: 0.1, get: () => S.pts[kOk()][0], set: v => { S.pts[kOk()][0] = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: box1, id: 's-x2', label: 'x₂ of the chosen point', min: 0, max: 10, step: 0.1, get: () => S.pts[kOk()][1], set: v => { S.pts[kOk()][1] = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: box1, id: 's-k', label: 'chosen point', min: 0, max: 9, step: 1, get: () => S.k, set: v => { S.k = Math.min(v, S.pts.length - 1); K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: box1, id: 's-ep', label: 'epochs', min: 1, max: 15, step: 1, get: () => S.ep, set: v => { S.ep = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: box2, id: 's-ep2', label: 'epochs (steps 2, 3)', min: 1, max: 8, step: 1, get: () => S2.ep, set: v => { S2.ep = v; K.render(); } }));
+sliders.push(GA.slider({ box: box3, id: 's-px', label: 'point x₁', min: -3.5, max: 3.5, step: 0.1, get: () => S3.px, set: v => { S3.px = v; K.render(); } }));
+sliders.push(GA.slider({ box: box3, id: 's-py', label: 'point x₂', min: -3.5, max: 3.5, step: 0.1, get: () => S3.py, set: v => { S3.py = v; K.render(); } }));
+sliders.push(GA.slider({ box: box3, id: 's-wa', label: 'starting angle of w', min: -180, max: 180, step: 5, get: () => S3.wa, set: v => { S3.wa = v; S3.w = null; K.render(); } }));
+const fpick = document.getElementById('fpick');
+fpick.innerHTML = [['numpy', 'NumPy'], ['sklearn', 'scikit-learn']].map(([k, t]) => `<button class="chip-b" data-pick="${k}" aria-pressed="false">${t}</button>`).join('');
+fpick.addEventListener('click', e => { const b = e.target.closest('[data-pick]'); if (!b || b.dataset.pick === S.impl) return; S.impl = b.dataset.pick; K.changed(); });
+K.nudge(() => {
+  const R = compute(), pts2 = S.pts.map(p => [...p]); pts2[kOk()][0] = +(pts2[kOk()][0] + 0.1).toFixed(2);
+  const R2 = fit({ pts: pts2 });
+  return `<div class="nrow"><span>final w₁ now</span><b>${d2(R.w[0])}</b></div>
+    <div class="nrow"><span>with point ${kOk() + 1} moved 0.1 right</span><b>${d2(R2.w[0])}</b></div>
+    <div class="nrow hl"><span>change ÷ 0.1</span><b>${show((R2.w[0] - R.w[0]) / 0.1, 2)}</b></div>
+    <p>A finite-difference <b>derivative</b> of the final w₁ with respect to one coordinate. It is 0 when the same points make the same mistakes, and jumps when the order of mistakes changes: the perceptron's answer is not a smooth function of the data, unlike every model before it in this part.</p>`;
+});
+K.breakIt('brkOverlap', () => { S.pts[7] = [6.5, 6.5, -1]; S.k = 7; }, (A, B) =>
+  `<b>Overlap.</b> Point 8, a −1, now sits at (6.5, 6.5) among the +1 points. No line separates the classes, so after ${B.ep} epochs it still makes ${B.per.at(-1).m} mistake${B.per.at(-1).m === 1 ? '' : 's'} per pass and the line keeps moving. More epochs do not help.`);
+K.breakIt('brkCentre', () => { const mx = [0, 1].map(j => S.pts.reduce((a, p) => a + p[j], 0) / S.pts.length); S.pts = S.pts.map(([a, c, y]) => [+(a - mx[0] + 5).toFixed(2), +(c - mx[1] + 5).toFixed(2), y]); }, (A, B) => {
+  const mx = [0, 1].map(j => A.pts.reduce((a, p) => a + p[j], 0) / A.pts.length), C = fit({ pts: A.pts.map(([a, c, y]) => [+(a - mx[0]).toFixed(2), +(c - mx[1]).toFixed(2), y]), ep: B.ep });
+  return `<b>Centre.</b> Here the points are moved so their mean is (5, 5), the middle of the plot, which leaves the bias still far from the origin: ${B.total} updates. Subtracting the means altogether, so the data sits around (0, 0), needs only ${C.total}: the bias no longer has to be built up 1 at a time.`; });
+K.breakIt('brkXor', () => { S.pts = XOR.map(p => [...p]); S.k = 0; S.ep = 15; }, (A, B) =>
+  `<b>XOR.</b> Two +1 points on one diagonal, two −1 on the other. No single line can separate them, so every epoch has mistakes, ${B.per.at(-1).m} in the last, and the line never settles. This is the example that showed a single perceptron is not enough; a second layer fixes it (Part 2).`);
+renderCodex(); renderWex();
+K.start();
+</script>
+</body>
+</html>
