@@ -130,7 +130,7 @@ window.ROADMAP = [
     ['11.2', 'Growing and pruning a tree', 'Recursive splits and when to stop.', 'lessons/11-2-growing-a-tree.html', 'A tree growing level by level as its regions carve up the plane.'],
     ['11.3', 'Random forest', 'Many noisy trees, one steady vote.', 'lessons/11-3-random-forest.html', 'Bootstrap samples, their trees, and the vote settling as trees are added.'],
     ['11.4', 'Gradient boosting', 'Each tree fits the errors of the last.', 'lessons/11-4-gradient-boosting.html', 'Residuals shrinking round by round as small trees are added up.'],
-    ['11.5', 'XGBoost-style boosting', 'Second-order steps and a regularised tree score.', null, 'Gradients and Hessians per leaf, and the gain formula choosing each split.'],
+    ['11.5', 'XGBoost-style boosting', 'Second-order steps and a regularised tree score.', 'lessons/11-5-xgboost-style.html', 'Gradients and Hessians per leaf, and the gain formula choosing each split.'],
   ]},
   { part: 12, title: 'Finding', accent: 'clusters', blurb: 'Grouping data with no labels at all.', lessons: [
     ['12.1', 'k-means', 'Assign, average, repeat.', null, 'Centres hopping to the mean of their points until nothing moves.'],

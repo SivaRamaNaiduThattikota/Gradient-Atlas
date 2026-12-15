@@ -283,5 +283,35 @@ window.ML = (() => {
     for (let m = 0; m < rounds; m++) { const r = y.map((v, i) => v - F[i]), t = sklRegTree1D(x, r, depth); trees.push(t); for (let i = 0; i < n; i++) F[i] += lr * t.predict(x[i]); }
     return { init, trees, F, predict: (v, upto = rounds) => { let s = init; for (let m = 0; m < Math.min(upto, trees.length); m++) s += lr * trees[m].predict(v); return s; } };
   }
-  return { f1, sh, pf, C, npsum, svmDual, sklTree, RandomState, sklForest, sklRegTree1D, sklGBR, solveN, arrowS, uid, frame, box, codex, thumbs, noText, derCard, labHTML, implPick, ghostLabel, rng };
+  // scikit-learn's HistGradientBoostingRegressor on one feature, squared error: bins at midpoints,
+  // float32 gradients, constant hessian 1, gain G²/(H+λ) form, smaller child by sums, larger by subtraction
+  function sklHGB(x, y, { rounds, lr, depth, lam, minLeaf = 1 }) {
+    const n = y.length, vals = [...new Set(x)].sort((a, b) => a - b), th = vals.slice(0, -1).map((v, i) => (v + vals[i + 1]) * 0.5), nb = vals.length;
+    const bin = x.map(v => { let k = 0; while (k < th.length && th[k] < v) k++; return k; });
+    const value = (G, H) => -G / (H + lam + 1e-15);
+    const init = npsum(y) / n, raw = Array(n).fill(init), trees = [];
+    for (let m = 0; m < rounds; m++) {
+      const g = raw.map((r, i) => Math.fround(r - y[i]));
+      const hist = idx => { const hg = Array(nb).fill(0), hc = Array(nb).fill(0); for (const i of idx) { hg[bin[i]] += g[i]; hc[bin[i]]++; } return { hg, hc }; };
+      const leaves = [];
+      const grow = (idx, d, G, H, hs) => {
+        const node = { idx, G, H, v: value(G, H) };
+        if (d >= depth || idx.length < 2 * minLeaf) { leaves.push(node); return node; }
+        let best = { gain: -1 }, gl = 0, cl = 0;
+        for (let b = 0; b < nb - 1; b++) { gl += hs.hg[b]; cl += hs.hc[b]; const cr = idx.length - cl; if (cl < minLeaf) continue; if (cr < minLeaf) break; const hl = cl * 1, hr = H - hl, gr = G - gl; const gain = G * value(G, H) - gl * value(gl, hl) - gr * value(gr, hr); if (gain > best.gain && gain > 0) best = { gain, b, gl, gr, hl, hr }; }
+        if (best.gain <= 0) { leaves.push(node); return node; }
+        const L = idx.filter(i => bin[i] <= best.b), R = idx.filter(i => bin[i] > best.b);
+        let hL, hR; if (L.length < R.length) { hL = hist(L); hR = { hg: hs.hg.map((v, k) => v - hL.hg[k]), hc: hs.hc.map((v, k) => v - hL.hc[k]) }; } else { hR = hist(R); hL = { hg: hs.hg.map((v, k) => v - hR.hg[k]), hc: hs.hc.map((v, k) => v - hR.hc[k]) }; }
+        node.th = th[best.b]; node.gain = best.gain; node.L = grow(L, d + 1, best.gl, best.hl, hL); node.R = grow(R, d + 1, best.gr, best.hr, hR);
+        return node;
+      };
+      const all = [...Array(n).keys()]; let G0 = 0; for (const i of all) G0 += g[i];
+      const root = grow(all, 0, G0, n * 1, hist(all));
+      for (const lf of leaves) { lf.v *= lr; for (const i of lf.idx) raw[i] += lf.v; }
+      const pred = v => { let t = root; while (t.L) t = v <= t.th ? t.L : t.R; return t.v; };
+      trees.push({ root, predict: pred, g });
+    }
+    return { init, trees, F: raw, predict: (v, upto = rounds) => { let s = init; for (let m = 0; m < Math.min(upto, trees.length); m++) s += trees[m].predict(v); return s; } };
+  }
+  return { f1, sh, pf, C, npsum, svmDual, sklTree, RandomState, sklForest, sklRegTree1D, sklGBR, sklHGB, solveN, arrowS, uid, frame, box, codex, thumbs, noText, derCard, labHTML, implPick, ghostLabel, rng };
 })();

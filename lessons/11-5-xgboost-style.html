@@ -1,0 +1,523 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>11.5 XGBoost-style boosting · Gradient Atlas</title>
+<meta name="description" content="XGBoost-style boosting: a second-order Taylor expansion of the loss, a regularised objective, the optimal leaf weight -G/(H+λ), the structure score and the split gain, in NumPy and with HistGradientBoostingRegressor.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+<script src="../assets/boot.js"></script>
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <a class="brand" href="../index.html">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 5 Q13 34 24 5" fill="none" stroke="#ffc53d" stroke-width="2.2" stroke-linecap="round"/><circle cx="13" cy="15.6" r="3.4" fill="#edeef0"/></svg>
+    Gradient <em>Atlas</em>
+  </a>
+  <a class="crumb" href="../index.html#map">All lessons ›</a>
+</header>
+
+<section class="hero">
+  <div class="kicker">Part 11 · Trees and ensembles</div>
+  <h1>XGBoost-style <em>boosting</em></h1>
+  <p class="lede">In 11.4 each tree was fitted to the residuals, and the split and the leaf values came from squared error. XGBoost, LightGBM and scikit-learn's HistGradientBoosting do one more thing: they write the loss of the next tree as a parabola in its leaf values, using the first and second derivatives, and add a penalty on those values. Out of that one parabola fall three formulas: the best value for a leaf, a score for a whole tree, and the gain of a split. This lesson derives them and runs them in NumPy and with HistGradientBoostingRegressor.</p>
+  <div class="meta">
+    <div><b>Time</b><span>45 min</span></div>
+    <div><b>Level</b><span>After 11.4 and 9.5</span></div>
+    <div class="wide"><b>You will be able to</b><span>expand a loss to second order around the current model, write the regularised objective, derive the leaf weight −G/(H+λ), the structure score and the split gain, and explain what λ and γ do and where each library puts them</span></div>
+  </div>
+</section>
+
+<h2>1 · The <em>formulas</em></h2>
+<p class="muted">Every formula of XGBoost-style boosting, numbered. gᵢ and hᵢ are the first and second derivatives of point i's loss with respect to its current prediction, G and H their sums over the points in a leaf, w a leaf's value, T the number of leaves, λ (lambda) the penalty on leaf values and γ (gamma) the price of each leaf. The last line of each card is its value for the lab's current settings, live.</p>
+<div class="fsheet" id="fsheet">
+  <div class="fcard"><div class="fn">1</div><div><h3>A second-order expansion</h3><p class="feq">L(yᵢ, F + w) ≈ L(yᵢ, F) + gᵢ w + ½ hᵢ w²</p><p class="fw">Around the current prediction F, the loss of moving by w is a parabola: gᵢ = ∂L/∂F is its slope and hᵢ = ∂²L/∂F² its curvature. 11.4 used only the slope.</p><div class="fcode"><span>NumPy</span><code>g, h = F - y, np.ones(len(y))</code><span>scikit-learn</span><code>computed inside fit() each round</code></div><p class="fv" id="fv1"></p></div></div>
+  <div class="fcard"><div class="fn">2</div><div><h3>The regularised objective</h3><p class="feq">Obj = Σᵢ L(yᵢ, F + w(xᵢ)) + γT + ½λ Σⱼ wⱼ²</p><p class="fw">The loss plus a price γ for each of the T leaves and a ridge penalty (9.3) on the leaf values. Big values and many leaves both cost something.</p><div class="fcode"><span>NumPy</span><code>lam = 1.0</code><span>scikit-learn</span><code>l2_regularization=lam</code></div><p class="fv" id="fv2"></p></div></div>
+  <div class="fcard"><div class="fn">3</div><div><h3>Per-leaf sums</h3><p class="feq">Gⱼ = Σ_{i in leaf j} gᵢ, &nbsp;Hⱼ = Σ_{i in leaf j} hᵢ</p><p class="fw">Every point in a leaf gets the same w, so the leaf only needs two numbers: the total slope and the total curvature of its points.</p><div class="fcode"><span>NumPy</span><code>G, H = g[idx].sum(), len(idx)</code><span>scikit-learn</span><code>gradient and hessian histograms</code></div><p class="fv" id="fv3"></p></div></div>
+  <div class="fcard"><div class="fn">4</div><div><h3>The best leaf weight</h3><p class="feq">wⱼ* = −Gⱼ / (Hⱼ + λ)</p><p class="fw">The bottom of leaf j's parabola: a Newton step (2.7) for the leaf, shrunk by λ. A leaf with few points (small H) is shrunk the most.</p><div class="fcode"><span>NumPy</span><code>{"w": -G / (H + lam)}</code><span>scikit-learn</span><code>predictor.nodes["value"]</code></div><p class="fv" id="fv4"></p></div></div>
+  <div class="fcard"><div class="fn">5</div><div><h3>The structure score</h3><p class="feq">Obj* = −½ Σⱼ Gⱼ² / (Hⱼ + λ) + γT</p><p class="fw">Put the best weights back in: how good a tree's shape is, before any values are chosen. Lower is better. It plays the role of impurity in 11.1.</p><div class="fcode"><span>NumPy</span><code>-0.5 * G ** 2 / (H + lam)</code><span>scikit-learn</span><code>sum_gradient * value</code></div><p class="fv" id="fv5"></p></div></div>
+  <div class="fcard"><div class="fn">6</div><div><h3>The gain of a split</h3><p class="feq">Gain = ½ [G_L²/(H_L+λ) + G_R²/(H_R+λ) − G²/(H+λ)] − γ</p><p class="fw">How much the score drops when a leaf splits into L and R. The tree takes the split with the largest gain, and does not split at all if no gain is positive.</p><div class="fcode"><span>NumPy</span><code>gain = 0.5 * (GL ** 2 / (nL + lam) + ...)</code><span>scikit-learn</span><code>predictor.nodes["gain"]</code></div><p class="fv" id="fv6"></p></div></div>
+  <div class="fcard"><div class="fn">7</div><div><h3>For squared error</h3><p class="feq">L = ½(y − F)² &nbsp;⇒ &nbsp;g = F − y, &nbsp;h = 1</p><p class="fw">The slope is minus the residual, the curvature is 1. So G is minus the residual sum, H is the point count, and w* = (sum of residuals)/(n + λ): the mean residual, pulled towards 0.</p><div class="fcode"><span>NumPy</span><code>g = F - y</code><span>scikit-learn</span><code>loss="squared_error"</code></div><p class="fv" id="fv7"></p></div></div>
+  <div class="fcard"><div class="fn">8</div><div><h3>For log-loss</h3><p class="feq">p = σ(F): &nbsp;g = p − y, &nbsp;h = p(1 − p)</p><p class="fw">For classification F is the log-odds (9.5). Points the model is already sure of have h near 0, so they hardly change H. This is where second order matters.</p><div class="fcode"><span>NumPy</span><code>p = 1 / (1 + np.exp(-F)); g, h = p - y, p * (1 - p)</code><span>scikit-learn</span><code>HistGradientBoostingClassifier</code></div><p class="fv" id="fv8"></p></div></div>
+  <div class="fcard"><div class="fn">9</div><div><h3>Histograms</h3><p class="feq">bin x into ≤ 255 values; G and H per bin; splits only between bins</p><p class="fw">LightGBM and HistGradientBoosting sum g and h per bin once, then every split is a running sum over the bins. One child's histogram is the parent's minus its sibling's.</p><div class="fcode"><span>NumPy</span><code>np.unique(x[idx]) as the candidates</code><span>scikit-learn</span><code>max_bins=255</code></div><p class="fv" id="fv9"></p></div></div>
+</div>
+
+<h2>2 · Where it is <em>used</em></h2>
+<div class="uses">
+  <div class="card"><h3>Used for</h3><ul class="tight">
+    <li><b>Most production tabular models</b>: XGBoost, LightGBM, CatBoost and HistGradientBoosting all grow their trees with these formulas.</li>
+    <li><b>Any twice-differentiable loss</b>: squared error, log-loss, Poisson, Tweedie, ranking losses. The tree code stays the same; only g and h change.</li>
+    <li><b>Large data</b>: with histograms, each split costs one pass over at most 255 bins, not over all the rows.</li>
+    <li><b>Built-in regularisation</b>: λ, γ, minimum leaf size and a learning rate, all inside one objective.</li>
+  </ul></div>
+  <div class="card"><h3>Not for</h3><ul class="tight">
+    <li><b>Losses with no useful second derivative</b>, such as absolute error, where h is 0 almost everywhere. Libraries patch these with special leaf rules.</li>
+    <li><b>Small data with no tuning</b>: a dozen knobs interact, and the defaults can overfit a few hundred rows.</li>
+    <li><b>Images, sound and text</b>, where neural networks learn the features.</li>
+    <li><b>Smooth extrapolation</b>: like every tree model, predictions are flat beyond the training range.</li>
+  </ul></div>
+</div>
+
+<h2>3 · The theory, <em>visually</em></h2>
+<p>What λ does to the leaves. Take the first tree of the lab's data at depth 3 and hold its shape fixed. Each curve is one leaf's value w = −G/(H + λ) as λ grows, labelled with its number of points H. At λ = 0 every leaf sits at its mean residual. As λ grows, every value is pulled towards 0, and leaves with one or two points are pulled first: they keep only H/(H + λ) of their value. Move the λ marker to see how much each leaf keeps.</p>
+<div class="card slope">
+  <p class="sentence" id="lamSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="lamv" viewBox="0 0 400 300" role="img" aria-label="Leaf values against lambda, one curve per leaf"></svg>
+  <div class="sliders two" id="sliders3"></div>
+  <div class="vplay-row"><button class="primary" id="lamZero">λ = 0</button><button class="ghost" id="lamFive">λ = 5</button></div>
+</div>
+<div class="th-bar" style="margin-top:18px"><button class="ghost xall" data-scope="th115">Expand all</button></div>
+<div class="theory" id="th115">
+<details class="th"><summary><b>Newton steps, not gradient steps</b><span>Why the second derivative</span></summary>
+<div class="thb">
+<p>11.4 fitted a tree to the slopes and set each leaf to the mean residual. Here each leaf jumps straight to the bottom of its own parabola, −G/H: one Newton step (2.7) per leaf. For squared error the curvature is 1 everywhere, so with λ = 0 the two are the same tree. For log-loss they differ: points with p near 0 or 1 have tiny h and count for little in H. In the lab the first tree's root has G = <span class="mono" id="th-g0"></span>, because F₀ is the mean and the slopes sum to zero.</p>
+</div></details>
+<details class="th"><summary><b>λ as fake points</b><span>A ridge penalty on the leaves</span></summary>
+<div class="thb">
+<p>w = −G/(H + λ) is the mean residual as if every leaf held λ extra points with residual 0. A leaf with 20 points barely notices λ = 1; a leaf with 1 point keeps half its value. So λ stops the tree from trusting single noisy points. With the lab's λ = <span class="mono" id="th-lam"></span>, a 1-point leaf keeps <span class="mono" id="th-keep"></span> of its value.</p>
+</div></details>
+<details class="th"><summary><b>γ as a price per leaf</b><span>Pruning while growing</span></summary>
+<div class="thb">
+<p>A split adds one leaf, so the objective charges γ for it, and the split is made only if the score drop beats γ. That is cost-complexity pruning (11.2) built into the growing. XGBoost calls it gamma, LightGBM min_split_gain. scikit-learn's HistGradientBoosting has no γ; it limits trees with max_leaf_nodes, max_depth and min_samples_leaf instead. The lab's NumPy code uses γ = 0, so it splits on any positive gain, as scikit-learn does.</p>
+</div></details>
+<details class="th"><summary><b>Histograms and leaf-wise growth</b><span>How the libraries go fast</span></summary>
+<div class="thb">
+<p>Sorting every feature at every node is slow. Binning each feature into at most 255 values once, then summing g and h per bin, makes a split search a running sum over 255 numbers. Children are cheap too: build the smaller child's histogram and subtract it from the parent's. LightGBM and HistGradientBoosting also grow leaf-wise, always splitting the leaf with the largest gain, up to max_leaf_nodes. The lab has <span class="mono" id="th-bins"></span> distinct x values, fewer than 255 bins, so the bins are the values themselves and the NumPy and scikit-learn trees can be compared directly.</p>
+</div></details>
+</div>
+
+<h2>4 · Derivation, step by <em>step</em></h2>
+<p>Eight steps from the second-order expansion (formula 1) and the objective (2) to the leaf sums (3), the best weight (4), the structure score (5) and the gain (6), and then what g and h are for squared error and log-loss (7, 8). Each step has its own picture from the lab's data. The slider picks the round.</p>
+<div class="card slope dcard">
+  <p class="sentence" id="cSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="der" viewBox="0 0 400 300" role="img" aria-label="A picture of the current derivation step"></svg>
+  <div class="dpills" id="dpills" role="group" aria-label="Go to a step"></div>
+  <div class="dstep" id="dstep" aria-live="polite"></div>
+  <div class="sliders two" id="sliders2"></div>
+  <div class="vplay-row"><button class="primary vplay" id="cPlay">▶ Play: derive it</button><button class="vstep" data-for="cPlay" data-dir="-1" aria-label="Step back">‹</button><button class="vstep" data-for="cPlay" data-dir="1" aria-label="Step forward">›</button><button class="ghost reset2" aria-label="Reset to the starting values">↺ Reset</button></div>
+</div>
+
+<h2>5 · A worked example, by <em>hand</em></h2>
+<p>The four points of 11.4: x = 1, 2, 3, 4 with y = 1, 3, 2, 4. Squared error, stumps, λ = 1, ν = 1, two rounds.</p>
+<div class="wex">
+<ol class="wsteps">
+  <li><b>Start.</b> F₀ = mean of y = <b>2.5</b>, training error 1.25.</li>
+  <li><b>Slopes (formula 7).</b> g = F₀ − y = (1.5, −0.5, 0.5, −1.5), h = (1, 1, 1, 1). At the root G = 0, H = 4.</li>
+  <li><b>Gains (formula 6).</b> Split at 1.5: G_L = 1.5, H_L = 1, G_R = −1.5, H_R = 3, so ½[2.25/2 + 2.25/4 − 0] = <b>0.844</b>. At 2.5: ½[1/3 + 1/3] = 0.333. At 3.5: 0.844 again. The first of the tie wins: <b>x ≤ 1.5</b>.</li>
+  <li><b>Weights (formula 4).</b> Left: −1.5/(1 + 1) = <b>−0.75</b>. Right: 1.5/(3 + 1) = <b>0.375</b>. Plain boosting (11.4) would use −1.5 and 0.5: the 1-point leaf kept half, the 3-point leaf three quarters. F₁ = (1.75, 2.875, 2.875, 2.875), training error <b>0.652</b>.</li>
+  <li><b>Round 2.</b> g = (0.75, −0.125, 0.875, −1.125). Gains 0.144, 0.062 and <b>0.584</b>: split at x ≤ 3.5, weights −1.5/4 = −0.375 and 1.125/2 = 0.5625. F₂ = (1.375, 2.5, 2.5, 3.4375), training error <b>0.239</b>.</li>
+  <li><b>What happened.</b> The same two splits as 11.4, but every step is smaller, and smaller still where a leaf has fewer points. λ works like a learning rate that depends on the leaf size.</li>
+</ol>
+<div class="card wex-fig"><svg class="plot" id="wexfig" viewBox="0 0 360 300" role="img" aria-label="The four points and the model after rounds 0, 1 and 2"></svg></div>
+</div>
+<p class="muted">The same in code: <code>HistGradientBoostingRegressor(max_iter=2, learning_rate=1, max_depth=1, l2_regularization=1, min_samples_leaf=1).fit([[1], [2], [3], [4]], [1, 3, 2, 4]).predict([[1], [4]])</code> gives <code>[1.375, 3.4375]</code>.</p>
+
+<h2>6 · The <em>lab</em></h2>
+<p class="muted">The data of 11.4: twenty training points (dots) and twenty test points (rings) of a noisy wave. Left: the boosted model, with the residuals it still leaves as red lines. Right: training and test error by round, and the last tree drawn over its points' −g (the residuals). Change the learning rate, the rounds, the tree depth, λ and the query x. The toggle switches between the formulas in NumPy and scikit-learn's HistGradientBoostingRegressor.</p>
+<div id="labmount"></div>
+
+<h2>7 · The code, <em>line by line</em></h2>
+<p class="muted">Both versions of the lab's code, each line with what it does and the formula it computes.</p>
+<div class="codex">
+  <div class="card"><h3>NumPy, by hand</h3><table class="cx" id="cxNumpy"></table></div>
+  <div class="card"><h3>scikit-learn</h3><table class="cx" id="cxSklearn"></table></div>
+</div>
+
+<h2>8 · Interview <em>questions</em></h2>
+<details><summary>What does XGBoost do differently from classic gradient boosting?</summary><div class="ans">Classic gradient boosting fits each tree to the negative gradients by least squares and then sets the leaf values with a separate line search. XGBoost expands the loss to second order around the current predictions, L ≈ L + g w + ½ h w², adds a regularisation term γT + ½λΣw², and grows each tree directly against that objective: leaf weights are −G/(H + λ), and splits are chosen by the gain in the structure score. On top of that come the engineering parts: histogram or sorted-block split finding, sparsity-aware handling of missing values, column and row subsampling, and parallel split search. LightGBM adds leaf-wise growth and gradient-based sampling; CatBoost adds ordered boosting for categorical features.</div></details>
+<details><summary>Derive the optimal leaf weight and the split gain.</summary><div class="ans">For a fixed tree, the objective splits into a sum over leaves. Leaf j holds the points with the same value w, so its part is Σ_{i in j}(gᵢ w + ½ hᵢ w²) + ½λw² = G w + ½(H + λ)w². Setting the derivative G + (H + λ)w to 0 gives w* = −G/(H + λ), and putting it back gives −½G²/(H + λ). The objective of the tree is the sum of these over the leaves plus γT. Splitting a leaf into L and R replaces −½G²/(H+λ) by −½G_L²/(H_L+λ) − ½G_R²/(H_R+λ) and adds one leaf, so the improvement is ½[G_L²/(H_L+λ) + G_R²/(H_R+λ) − G²/(H+λ)] − γ. The tree takes the split with the largest gain and stops where none is positive.</div></details>
+<details><summary>Which settings regularise XGBoost or LightGBM, and how?</summary><div class="ans">The learning rate shrinks every tree. λ (reg_lambda, l2_regularization) shrinks leaf values, most for small leaves, and lowers every gain; α (reg_alpha) is an L1 penalty that can set leaf values to 0. γ (gamma, min_split_gain) charges a fixed price per split. min_child_weight (minimum H in a child) and min_child_samples stop splits that leave a child with little curvature or few rows. max_depth and num_leaves cap tree size. subsample and colsample_bytree train each tree on random rows and features. The number of rounds is set by early stopping on a validation set. Typical tuning fixes a small learning rate, sets the tree size, then tunes λ, min_child_weight and subsampling.</div></details>
+
+<h2>9 · <em>Recap</em></h2>
+<ul class="tight">
+  <li>Each leaf's loss is a parabola from g and h (1), with a price on leaves and leaf values (2); a leaf needs only G and H (3).</li>
+  <li>Its best value is −G/(H + λ) (4), the tree's score is −½ΣG²/(H + λ) + γT (5), and a split is worth the drop in that score (6).</li>
+  <li>For squared error g = F − y and h = 1 (7); for log-loss g = p − y and h = p(1 − p) (8); histograms make the split search fast (9). Next: Part 12, learning without labels.</li>
+</ul>
+
+<nav class="lnav" id="lnav" aria-label="Lesson navigation"></nav>
+</div>
+
+<script src="../roadmap.js"></script>
+<script src="../assets/lab.js"></script>
+<script src="../assets/ml.js"></script>
+<script>
+const { tok: T, show } = GA, { f1, sh, pf, C: Co, npsum, sklHGB } = ML;
+const d2 = sh(2), d3 = sh(3), d4 = sh(4);
+const XS = [0.06, 0.09, 0.44, 1.64, 1.98, 2.16, 2.53, 3.87, 4.35, 5.47, 5.97, 6.98, 7.15, 7.79, 8.63, 9.57, 9.67, 9.73, 9.76, 9.83];
+const YS = [0.35, 0.16, 1.07, 2.36, 1.73, 2.11, 1.32, -0.21, -0.96, -0.62, -0.06, 2.35, 2.65, 2.74, 3.5, 1.28, 1.56, 0.47, 1.38, 0.21];
+const XT = [1.79, 1.82, 1.91, 2.54, 3.63, 3.76, 4.05, 4.17, 4.32, 4.98, 5.03, 5.55, 6.25, 6.38, 6.87, 7.67, 8.3, 8.96, 9.05, 9.18];
+const YT = [2.5, 1.57, 2.19, 1.53, -0.67, -0.53, -1.48, -0.89, -1.02, -1.08, -0.28, -0.38, 0.89, 0.89, 2.24, 2.78, 3.49, 2.01, 2.15, 2.56];
+const N = XS.length, ALL = [...Array(N).keys()];
+const START = { lr: 0.3, rounds: 20, depth: 2, lam: 1, q: 5.0, impl: 'numpy' };
+const S = { ...START };
+const KEYS = Object.keys(START);
+// the NumPy version, exactly: exact greedy split search with the gain formula, first best split wins
+function npFit(idx, depth, g, lam) {
+  const G = npsum(idx.map(i => g[i])), H = idx.length, node = { G, H, w: -G / (H + lam) };
+  if (depth === 0 || idx.length < 2) return node;
+  const v = [...new Set(idx.map(i => XS[i]))].sort((a, b) => a - b);
+  let best = [0, null];
+  for (let q = 0; q < v.length - 1; q++) {
+    const s = (v[q] + v[q + 1]) / 2, L = idx.filter(i => XS[i] <= s), R = idx.filter(i => XS[i] > s), GL = npsum(L.map(i => g[i])), GR = npsum(R.map(i => g[i]));
+    const gain = 0.5 * (GL ** 2 / (L.length + lam) + GR ** 2 / (R.length + lam) - G ** 2 / (H + lam));
+    if (gain > best[0]) best = [gain, s];
+  }
+  if (best[1] === null) return node;
+  const s = best[1];
+  return Object.assign(node, { s, gain: best[0], L: npFit(idx.filter(i => XS[i] <= s), depth - 1, g, lam), R: npFit(idx.filter(i => XS[i] > s), depth - 1, g, lam) });
+}
+const npW = (t, x) => { while (t.s !== undefined) t = x <= t.s ? t.L : t.R; return t.w; };
+const leavesOf = t => (t.s === undefined ? [t] : [...leavesOf(t.L), ...leavesOf(t.R)]);
+function npXGB(rounds, lr, depth, lam) {
+  const init = npsum(YS) / N; let F = Array(N).fill(init), Ft = Array(XT.length).fill(init); const trees = [], hist = [];
+  for (let m = 0; m < rounds; m++) {
+    const g = F.map((f, i) => f - YS[i]), t = npFit(ALL, depth, g, lam);
+    trees.push({ g, root: t, w: x => npW(t, x) });
+    F = F.map((f, i) => f + lr * npW(t, XS[i])); Ft = Ft.map((f, i) => f + lr * npW(t, XT[i]));
+    hist.push([npsum(YS.map((y, i) => (y - F[i]) ** 2)) / N, npsum(YT.map((y, i) => (y - Ft[i]) ** 2)) / XT.length]);
+  }
+  return { init, trees, F, Ft, hist, predict: (x, upto = rounds) => { let s = init; for (let m = 0; m < Math.min(upto, trees.length); m++) s = s + lr * trees[m].w(x); return s; } };
+}
+function skXGB(rounds, lr, depth, lam) {
+  const M = sklHGB(XS, YS, { rounds, lr, depth, lam }), hist = [];
+  let F = Array(N).fill(M.init), Ft = Array(XT.length).fill(M.init);
+  M.trees.forEach(t => { F = F.map((f, i) => f + t.predict(XS[i])); Ft = Ft.map((f, i) => f + t.predict(XT[i])); hist.push([npsum(YS.map((y, i) => (y - F[i]) ** 2)) / N, npsum(YT.map((y, i) => (y - Ft[i]) ** 2)) / XT.length]); });
+  // the same tree shape as the NumPy one, for the pictures: leaves hold lr * w, gains are twice formula 6
+  const conv = n => (n.L ? { G: n.G, H: n.H, w: n.v, s: n.th, gain: n.gain / 2, L: conv(n.L), R: conv(n.R) } : { G: n.G, H: n.H, w: n.v / lr });
+  const trees = M.trees.map(t => { const root = conv(t.root); return { g: t.g, root, w: x => npW(root, x) }; });
+  return { init: M.init, trees, F, Ft, hist, predict: M.predict };
+}
+function fit(o = {}) {
+  const st = { ...S, ...o }, G = st.impl === 'sklearn' ? skXGB(st.rounds, st.lr, st.depth, st.lam) : npXGB(st.rounds, st.lr, st.depth, st.lam);
+  const mse0 = npsum(YS.map(y => (y - G.init) ** 2)) / N, train = npsum(YS.map((y, i) => (y - G.F[i]) ** 2)) / N, test = npsum(YT.map((y, i) => (y - G.Ft[i]) ** 2)) / XT.length;
+  return { st, G, mse0, train, test, fq: G.predict(st.q) };
+}
+const compute = () => fit();
+const LAST = 7, kNow = () => (K.live() ? S.step : LAST);
+// gain of every root split for round m's slopes, at a given lambda
+function gains(g, lam) {
+  const G = npsum(g), out = [];
+  for (let q = 0; q < N - 1; q++) { const s = (XS[q] + XS[q + 1]) / 2, L = ALL.filter(i => XS[i] <= s), R = ALL.filter(i => XS[i] > s), GL = npsum(L.map(i => g[i])), GR = npsum(R.map(i => g[i])); out.push([s, 0.5 * (GL ** 2 / (L.length + lam) + GR ** 2 / (R.length + lam) - G ** 2 / (N + lam))]); }
+  return out;
+}
+
+// ---------- pictures ----------
+const XR = [0, 10], YR = [-2, 4.2];
+function chart(R, [l, r, t, b], o = {}) {
+  const X = v => l + (v - XR[0]) / (XR[1] - XR[0]) * (r - l), Y = v => b - (Math.min(Math.max(v, YR[0]), YR[1]) - YR[0]) / (YR[1] - YR[0]) * (b - t), upto = o.upto ?? R.st.rounds;
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/><line x1="${l}" x2="${r}" y1="${f1(Y(0))}" y2="${f1(Y(0))}" stroke="#26292e"/>`;
+  if (o.test) XT.forEach((x, i) => { h += `<circle cx="${f1(X(x))}" cy="${f1(Y(YT[i]))}" r="${o.mini ? 2.2 : 4.5}" fill="none" stroke="${Co.B}" stroke-width="1.6" opacity=".7"/>`; });
+  const xs = Array.from({ length: 401 }, (_, i) => i / 40), fF = x => R.G.predict(x, upto);
+  if (o.resid) XS.forEach((x, i) => { const f = fF(x); h += `<line x1="${f1(X(x))}" x2="${f1(X(x))}" y1="${f1(Y(YS[i]))}" y2="${f1(Y(f))}" stroke="${Co.R}" stroke-width="1.6" opacity=".8"/>`; });
+  if (o.model !== false) h += `<polyline points="${xs.map(x => `${f1(X(x))},${f1(Y(fF(x)))}`).join(' ')}" fill="none" stroke="${Co.A}" stroke-width="${o.mini ? 1.8 : 2.6}"/>`;
+  if (o.ghost) h += `<polyline points="${xs.map(x => `${f1(X(x))},${f1(Y(o.ghost(x)))}`).join(' ')}" fill="none" stroke="${Co.W}" stroke-dasharray="4 4" opacity=".4"/>`;
+  XS.forEach((x, i) => { h += `<circle cx="${f1(X(x))}" cy="${f1(Y(YS[i]))}" r="${o.mini ? 2.4 : 4.5}" fill="${Co.W}" stroke="#0d1520" stroke-width="1"/>`; });
+  if (o.query) { const fq = fF(R.st.q); h += `<line x1="${f1(X(R.st.q))}" x2="${f1(X(R.st.q))}" y1="${t}" y2="${b}" stroke="${Co.C}" stroke-dasharray="4 4"/><circle cx="${f1(X(R.st.q))}" cy="${f1(Y(fq))}" r="6" fill="${Co.C}" stroke="#0d1520" stroke-width="1.5"/>`; }
+  if (!o.mini) { for (let v = 0; v <= 10; v += 2) h += `<text class="tk" x="${f1(X(v))}" y="${b + 13}" text-anchor="middle">${v}</text>`; for (const v of [-2, 0, 2, 4]) h += `<text class="tk" x="${l - 4}" y="${f1(Y(v) + 4)}" text-anchor="end">${v}</text>`; }
+  return h;
+}
+function lossPlot(R, [l, r, t, b], o = {}) {
+  const H = R.G.hist, M = Math.max(H.length, 1), top = Math.max(R.mse0, ...H.flat()) * 1.05, X = m => l + m / M * (r - l), Y = v => b - v / top * (b - t);
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  [[0, Co.W, 'train'], [1, Co.B, 'test']].forEach(([k, col, nm]) => { h += `<polyline points="${[[0, R.mse0], ...H.map((q, m) => [m + 1, q[k]])].map(([m, v]) => `${f1(X(m))},${f1(Y(v))}`).join(' ')}" fill="none" stroke="${col}" stroke-width="2.2"/>`; if (!o.mini) h += `<text class="tk" x="${r - 4}" y="${f1(Y(H.length ? H.at(-1)[k] : R.mse0) - 5)}" text-anchor="end" style="fill:${col}">${nm}</text>`; });
+  if (!o.mini) h += `<text class="tk" x="${l}" y="${b + 13}">0</text><text class="tk" x="${r}" y="${b + 13}" text-anchor="end">${M} rounds</text>`;
+  return h;
+}
+// round m's -g as dots and the tree's leaf weights w over them
+function treePlot(R, m, [l, r, t, b], o = {}) {
+  const T0 = R.G.trees[m]; if (!T0) return '';
+  const rr = T0.g.map(v => -v), top = Math.max(1, ...rr.map(Math.abs)) * 1.15, X = v => l + v / 10 * (r - l), Y = v => (t + b) / 2 - v / top * ((b - t) / 2), xs = Array.from({ length: 401 }, (_, i) => i / 40);
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/><line x1="${l}" x2="${r}" y1="${f1(Y(0))}" y2="${f1(Y(0))}" stroke="#5a6169"/>`;
+  XS.forEach((x, i) => { h += `<circle cx="${f1(X(x))}" cy="${f1(Y(rr[i]))}" r="3" fill="${Co.R}"/>`; });
+  if (o.plain) { const p = npFit(ALL, R.st.depth, T0.g, 0); h += `<polyline points="${xs.map(x => `${f1(X(x))},${f1(Y(npW(p, x)))}`).join(' ')}" fill="none" stroke="${Co.W}" stroke-dasharray="4 4" opacity=".6"/>`; }
+  h += `<polyline points="${xs.map(x => `${f1(X(x))},${f1(Y(T0.w(x)))}`).join(' ')}" fill="none" stroke="${Co.C}" stroke-width="2.2"/>`;
+  return h + `<text class="tk" x="${l + 4}" y="${t + 12}" style="fill:${Co.C};font-size:10px">tree ${m + 1}: w = −G/(H+λ) over −g (red)</text>`;
+}
+function gainPlot(R, m, [l, r, t, b], lams) {
+  const T0 = R.G.trees[m]; if (!T0) return '';
+  const cs = lams.map(lam => gains(T0.g, lam)), top = Math.max(1e-9, ...cs.flat().map(p => p[1])) * 1.12, X = v => l + v / 10 * (r - l), Y = v => b - Math.max(v, 0) / top * (b - t), cols = [Co.W, Co.A];
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  cs.forEach((c, k) => { h += `<polyline points="${c.map(([s, v]) => `${f1(X(s))},${f1(Y(v))}`).join(' ')}" fill="none" stroke="${cols[k]}" stroke-width="2.2" opacity="${k ? 1 : 0.55}"/>`; const bi = c.reduce((a, p, i) => (p[1] > c[a][1] ? i : a), 0); h += `<circle cx="${f1(X(c[bi][0]))}" cy="${f1(Y(c[bi][1]))}" r="5" fill="${cols[k]}" stroke="#0d1520" stroke-width="1.5"/><text class="tk" x="${l + 6}" y="${t + 14 + k * 15}" style="fill:${cols[k]}">λ = ${lams[k]}: best x ≤ ${d2(c[bi][0])}, gain ${d3(c[bi][1])}</text>`; });
+  for (let v = 0; v <= 10; v += 2) h += `<text class="tk" x="${f1(X(v))}" y="${b + 13}" text-anchor="middle">${v}</text>`;
+  return h;
+}
+function leafBars(R, m, [l, r, t, b]) {
+  const T0 = R.G.trees[m]; if (!T0) return '';
+  const lv = leavesOf(T0.root), sc = lv.map(n => -0.5 * n.G ** 2 / (n.H + R.st.lam)), top = Math.max(1e-9, ...sc.map(Math.abs)) * 1.15, bw = (r - l) / lv.length;
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  sc.forEach((v, j) => { const hh = Math.abs(v) / top * (b - t - 30); h += `<rect x="${f1(l + j * bw + bw * 0.2)}" y="${t + 8}" width="${f1(bw * 0.6)}" height="${f1(hh)}" fill="${Co.B}" opacity=".85"/><text class="tk" x="${f1(l + j * bw + bw / 2)}" y="${b - 6}" text-anchor="middle">H ${lv[j].H}</text>`; });
+  return h + `<text class="tk" x="${r - 6}" y="${b - 22}" text-anchor="end" style="fill:${Co.B}">score ${d3(npsum(sc))}</text>`;
+}
+function taylorPlot([l, r, t, b], o = {}) {
+  const F0 = 0.5, sg = v => 1 / (1 + Math.exp(-v)), Lf = F => Math.log(1 + Math.exp(-F)), p = sg(F0), g = p - 1, hh = p * (1 - p), X = v => l + (v + 3) / 7 * (r - l), Y = v => b - v / 3.2 * (b - t), xs = Array.from({ length: 141 }, (_, i) => -3 + i / 20);
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  h += `<polyline points="${xs.map(x => `${f1(X(x))},${f1(Y(Math.min(Lf(x), 3.2)))}`).join(' ')}" fill="none" stroke="${Co.W}" stroke-width="2.2"/>`;
+  h += `<polyline points="${xs.map(x => `${f1(X(x))},${f1(Y(Math.min(Math.max(Lf(F0) + g * (x - F0), 0), 3.2)))}`).join(' ')}" fill="none" stroke="${Co.R}" stroke-dasharray="4 4"/>`;
+  h += `<polyline points="${xs.map(x => `${f1(X(x))},${f1(Y(Math.min(Math.max(Lf(F0) + g * (x - F0) + 0.5 * hh * (x - F0) ** 2, 0), 3.2)))}`).join(' ')}" fill="none" stroke="${Co.A}" stroke-width="2.2"/>`;
+  h += `<circle cx="${f1(X(F0))}" cy="${f1(Y(Lf(F0)))}" r="5" fill="${Co.C}" stroke="#0d1520" stroke-width="1.5"/>`;
+  if (!o.mini) h += `<text class="tk" x="${l + 6}" y="${t + 14}" style="fill:${Co.W}">log-loss for y = 1</text><text class="tk" x="${l + 6}" y="${t + 29}" style="fill:${Co.R}">first order: L + g w</text><text class="tk" x="${l + 6}" y="${t + 44}" style="fill:${Co.A}">second order: + ½ h w²</text><text class="tk" x="${f1(X(F0))}" y="${b + 13}" text-anchor="middle">F = ${F0}</text>`;
+  return h;
+}
+function hessPlot([l, r, t, b], o = {}) {
+  const sg = v => 1 / (1 + Math.exp(-v)), X = v => l + (v + 6) / 12 * (r - l), Y = v => b - v * (b - t), xs = Array.from({ length: 121 }, (_, i) => -6 + i / 10);
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  h += `<polyline points="${xs.map(x => `${f1(X(x))},${f1(Y(sg(x)))}`).join(' ')}" fill="none" stroke="${Co.B}" stroke-width="2"/>`;
+  h += `<polyline points="${xs.map(x => `${f1(X(x))},${f1(Y(4 * sg(x) * (1 - sg(x)) * 0.25 * 3))}`).join(' ')}" fill="none" stroke="${Co.A}" stroke-width="2.4"/>`;
+  if (!o.mini) h += `<text class="tk" x="${l + 6}" y="${t + 14}" style="fill:${Co.B}">p = σ(F)</text><text class="tk" x="${l + 6}" y="${t + 29}" style="fill:${Co.A}">h = p(1 − p), ×3 to show</text><text class="tk" x="${(l + r) / 2}" y="${b + 13}" text-anchor="middle">F (log-odds) from −6 to 6</text>`;
+  return h;
+}
+document.getElementById('labmount').outerHTML = ML.labHTML({
+  vizLabel: 'The boosted model with its residuals, the training and test error by round, and the last tree over its points\' negative gradients', mathLabel: 'The leaf weight formula with the current numbers',
+  readouts: [['F(query)', 'ro1'], ['test mse', 'ro2'], ['train mse', 'ro3']],
+  tools: ['<b>Predict, then reveal:</b> press "Hide the model and guess", estimate F at the query x, then press Reveal.', '<b>Tap to follow:</b> tap a round in the math or a row of the table to see its tree.', '<b>Nudge:</b> raise λ by 0.5 and see how much the training error changes.', '<b>Break it:</b> "λ = 0", "Huge λ" and "Deep, no λ" switch the penalty off, make it dominate, or let deep trees chase single points.', '<b>Ghost trail:</b> while you slide, the old model stays faintly, and "was …" shows the old training error.'],
+  pred: { hint: 'Look at the points near the query x, then hide the model and estimate F there.', btn: 'Hide the model and guess', label: 'F(q)' },
+  nudge: { hint: 'Raise λ by 0.5 and measure the change in the training error.', btn: 'Add 0.5 to λ' },
+  breakHint: 'Push the penalty to an extreme.', breaks: [['brkZero', 'λ = 0'], ['brkHuge', 'Huge λ'], ['brkDeep', 'Deep, no λ']],
+  file: 'xgb_style.py', tblTitle: 'Every round', tblNote: 'The training and test error after each round. The last row is F at the query.',
+});
+const viz = document.getElementById('viz');
+function draw(R) {
+  const H = S.predicting, s = kNow(), sk = S.impl === 'sklearn', g = S.ghost && !H && !K.live() && S.ghost.train !== R.train ? S.ghost : null;
+  const Fo = S.focus === null ? null : +S.focus, upto = s <= 1 ? 0 : s === 2 || s === 3 ? 1 : s === 4 ? Math.min(2, R.st.rounds) : R.st.rounds;
+  let h = `<text class="lab-t" x="64" y="20">${upto === 0 ? 'the start: F₀ = mean of y' : `the model after ${upto} round${upto > 1 ? 's' : ''}`}</text>`;
+  h += chart(R, [64, 424, 30, 340], { upto: Fo !== null ? Fo + 1 : upto, resid: s >= 1 && !H, test: s >= 6 && !H, query: s >= 6, model: !H, ghost: g ? g.f : null });
+  const RX = 474, tx = (y, t, c = '#b0b4ba') => `<text class="tk" x="${RX}" y="${y}" style="fill:${c}">${t}</text>`;
+  h += `<text class="lab-t" x="${RX}" y="20">error by round</text>`;
+  if (s >= 5 && !H) h += lossPlot(R, [RX + 4, 806, 32, 120]);
+  if (s >= 2 && !H) h += treePlot(R, Fo !== null ? Fo : Math.max(0, upto - 1), [RX + 4, 806, 130, 200]);
+  if (s >= 0) h += tx(222, `ν = ${R.st.lr}, ${R.st.rounds} rounds, depth ${R.st.depth}, λ = ${R.st.lam}`, Co.W);
+  if (s >= 1) h += tx(244, `F₀ = ȳ = ${d4(R.G.init)}, train mse ${d4(R.mse0)}`);
+  if (s >= 5 && !H) h += tx(266, `after ${R.st.rounds}: train ${d4(R.train)}, test ${d4(R.test)}`, Co.A);
+  if (s >= 6 && !H) h += tx(288, `F(${R.st.q.toFixed(1)}) = ${d4(R.fq)}`, Co.C);
+  if (s >= 7 && !H) h += tx(310, sk ? 'HistGradientBoostingRegressor: the same formulas' : 'red: what the model still misses', sk ? Co.A : Co.R);
+  if (H) h += tx(288, `what is F at x = ${R.st.q.toFixed(1)}?`, Co.A);
+  viz.innerHTML = h;
+  document.getElementById('ro1').textContent = K.hide(6) ? '?' : d4(R.fq);
+  document.getElementById('ro2').textContent = K.hide(5) ? '?' : d4(R.test);
+  document.getElementById('ro3').textContent = K.hide(5) ? '?' : d4(R.train);
+  ML.ghostLabel('ro3G', g ? 'was ' + d4(g.train) : '');
+  syncPick();
+  document.getElementById('codetab').textContent = sk ? 'with_sklearn.py' : 'xgb_style.py';
+  renderMath(R); renderTable(R); renderSheet(R); renderThumbs(R); renderLam(); D.render(); renderTheory(R);
+  for (const sl of sliders) sl.sync();
+}
+function renderMath(R) {
+  const q = (st, v) => (K.hide(st) ? '?' : v), tap = i => `<span class="tm tap" data-f="${i}" role="button" tabindex="0">${i + 1}</span>`, lf = leavesOf(R.G.trees[0].root)[0];
+  document.getElementById('math').innerHTML = `<div class="cap"><span>The math · step ${kNow() + 1} of 8</span><span>w = −G/(H + λ) (4)</span></div>` +
+    `<div class="row">rounds: ${R.G.trees.slice(0, 15).map((_, i) => tap(i)).join(' ')}${R.st.rounds > 15 ? ' …' : ''}</div>` +
+    `<div class="row">tree 1, first leaf: −(${d3(lf.G)}) / (${lf.H} + ${R.st.lam}) = ${d3(lf.w)}</div>` +
+    `<div class="row">train mse ${q(5, d4(R.train))} · test mse ${q(5, d4(R.test))}</div>` +
+    `<div class="row res">F(${R.st.q.toFixed(1)}) = <span class="tm hl" id="mathz">${q(6, d4(R.fq))}</span></div>`;
+}
+function sentence(R) {
+  const n = v => `<span class="n">${v}</span>`, Fo = S.focus;
+  if (S.predicting) return `Your turn: what does the boosted model predict at <mark>x = ${R.st.q.toFixed(1)}</mark>?`;
+  if (Fo !== null && R.G.hist[+Fo]) { const m = +Fo, lv = leavesOf(R.G.trees[m].root); return `After round ${n(m + 1)}: train ${n(d4(R.G.hist[m][0]))}, test ${n(d4(R.G.hist[m][1]))}. Tree ${n(m + 1)} has ${n(lv.length)} leaves, sized ${lv.map(t => t.H).join(', ')}.`; }
+  if (K.live()) { const m = [`Twenty training points of a noisy wave.`, `Start flat at the <mark>mean</mark>, ${n(d3(R.G.init))}. Red: the residuals, which are −g (formula 7).`, `Round 1: split by the <mark>gain</mark> (formula 6), leaves at −G/(H + λ) (formula 4).`, `Add ${n(R.st.lr)} of it: the model <mark>bends</mark> towards the points.`, `Round 2 fits what is <mark>still left</mark>.`, `All ${n(R.st.rounds)} rounds: training error ${n(d3(R.train))}.`, `On <mark>test points</mark> (rings): ${n(d3(R.test))}. F at the query: ${n(d3(R.fq))}.`]; if (S.step <= 6) return m[S.step]; }
+  return `With λ = ${n(R.st.lam)} and ${n(R.st.rounds)} rounds of ν = ${n(R.st.lr)}, the training error is ${n(d3(R.train))} and the test error ${n(d3(R.test))}.`;
+}
+const STEPS = [
+  ['The data', '20 points.', R => [['20 points', '']]],
+  ['Start', 'F₀ = mean.', R => [[`F₀ ${d3(R.G.init)}`, '']]],
+  ['Gain → tree', 'Formulas 4, 6.', R => [['tree 1', 'blue']]],
+  ['Update', 'F + ν w.', R => [[R.G.hist[0] ? `mse ${d3(R.G.hist[0][0])}` : '–', 'pos']]],
+  ['Round 2', 'Fit what is left.', R => [[R.G.hist[1] ? `mse ${d3(R.G.hist[1][0])}` : '–', '']]],
+  ['All rounds', () => `${S.rounds} rounds.`, R => [[`train ${d4(R.train)}`, '']]],
+  ['Test', 'Fresh points.', R => [[`test ${d4(R.test)}`, 'big']]],
+  ['Query', 'F at the chosen x.', R => [[`F ${d3(R.fq)}`, 'mse']]],
+];
+
+// ---------- code ----------
+const K_ = w => T('k', w), fs = s => T('s', s);
+function code() {
+  const sk = S.impl === 'sklearn', L = [], add = (tags, ...tk) => L.push([tk, tags]);
+  add([], K_('import'), T('', ' numpy '), K_('as'), T('', ' np'));
+  if (sk) add([], K_('from'), T('', ' sklearn.ensemble '), K_('import'), T('', ' HistGradientBoostingRegressor'));
+  add([]);
+  add([0], T('', `x = np.array([${XS.map(v => v.toFixed(2)).join(', ')}])`));
+  add([0], T('', `y = np.array([${YS.map(v => v.toFixed(2)).join(', ')}])`));
+  add([6], T('', `x_test = np.array([${XT.map(v => v.toFixed(2)).join(', ')}])`));
+  add([6], T('', `y_test = np.array([${YT.map(v => v.toFixed(2)).join(', ')}])`));
+  add([1], T('', `lr, rounds, depth, lam, q = ${S.lr}, ${S.rounds}, ${S.depth}, ${S.lam}, ${S.q.toFixed(1)}`));
+  add([1], T('', 'print(f'), fs('"start: mean {y.mean():.4f}  train mse {np.mean((y - y.mean()) ** 2):.4f}"'), T('', ')'));
+  add([]);
+  if (sk) {
+    add([2, 3, 4, 5], T('', 'model = HistGradientBoostingRegressor(max_iter=rounds, learning_rate=lr, max_depth=depth, l2_regularization=lam,'));
+    add([2, 3, 4, 5], T('', '                                      min_samples_leaf=1, early_stopping='), K_('False'), T('', ').fit(x.reshape(-1, 1), y)'));
+    add([5, 6], T('', 'mse = '), K_('lambda'), T('', ' a, b: np.mean((b - model.predict(a.reshape(-1, 1))) ** 2)'));
+    add([5, 6, 7], T('', 'print(f'), fs('"after {rounds} rounds: train mse {mse(x, y):.4f}  test mse {mse(x_test, y_test):.4f}  F(q) {model.predict([[q]])[0]:.4f}"'), T('', ')'));
+    return L;
+  }
+  add([2], K_('def'), T('', ' fit_tree(idx, depth, g):'), T('c', '  # squared error, so h = 1 and H = len(idx)'));
+  add([2], T('', '    G, H = g[idx].sum(), len(idx)'), T('c', '  # formula 3'));
+  add([2], T('', '    leaf = {"w": -G / (H + lam)}'), T('c', '  # formula 4'));
+  add([2], T('', '    '), K_('if'), T('', ' depth == 0 '), K_('or'), T('', ' len(idx) < 2:'));
+  add([2], T('', '        '), K_('return'), T('', ' leaf'));
+  add([2], T('', '    v = np.unique(x[idx])'));
+  add([2], T('', '    best = (0.0, '), K_('None'), T('', ')'), T('c', '  # gamma = 0: any positive gain splits'));
+  add([2], T('', '    '), K_('for'), T('', ' s '), K_('in'), T('', ' (v[:-1] + v[1:]) / 2:'));
+  add([2], T('', '        L, R = idx[x[idx] <= s], idx[x[idx] > s]'));
+  add([2], T('', '        GL, GR = g[L].sum(), g[R].sum()'));
+  add([2], T('', '        gain = 0.5 * (GL ** 2 / (len(L) + lam) + GR ** 2 / (len(R) + lam) - G ** 2 / (H + lam))'), T('c', '  # formula 6'));
+  add([2], T('', '        '), K_('if'), T('', ' gain > best[0]:'));
+  add([2], T('', '            best = (gain, s)'));
+  add([2], T('', '    '), K_('if'), T('', ' best[1] '), K_('is'), T('', ' '), K_('None'), T('', ':'));
+  add([2], T('', '        '), K_('return'), T('', ' leaf'));
+  add([2], T('', '    s = best[1]'));
+  add([2], T('', '    '), K_('return'), T('', ' {"s": s, "L": fit_tree(idx[x[idx] <= s], depth - 1, g), "R": fit_tree(idx[x[idx] > s], depth - 1, g)}'));
+  add([]);
+  add([3], K_('def'), T('', ' predict(t, v):'));
+  add([3], T('', '    '), K_('while'), T('', ' "s" '), K_('in'), T('', ' t:'));
+  add([3], T('', '        t = t["L"] '), K_('if'), T('', ' v <= t["s"] '), K_('else'), T('', ' t["R"]'));
+  add([3], T('', '    '), K_('return'), T('', ' t["w"]'));
+  add([]);
+  add([1], T('', 'F, F_test, Fq = np.full(len(y), y.mean()), np.full(len(y_test), y.mean()), y.mean()'));
+  add([5], K_('for'), T('', ' m '), K_('in'), T('', ' range(rounds):'));
+  add([2], T('', '    g = F - y'), T('c', '  # formula 7: the slope of squared error'));
+  add([2], T('', '    tree = fit_tree(np.arange(len(y)), depth, g)'));
+  add([3], T('', '    F = F + lr * np.array([predict(tree, v) '), K_('for'), T('', ' v '), K_('in'), T('', ' x])'));
+  add([6], T('', '    F_test = F_test + lr * np.array([predict(tree, v) '), K_('for'), T('', ' v '), K_('in'), T('', ' x_test])'));
+  add([7], T('', '    Fq = Fq + lr * predict(tree, q)'));
+  add([5, 6, 7], T('', 'print(f'), fs('"after {rounds} rounds: train mse {np.mean((y - F) ** 2):.4f}  test mse {np.mean((y_test - F_test) ** 2):.4f}  F(q) {Fq:.4f}"'), T('', ')'));
+  return L;
+}
+const tagged = st => code().map((l, i) => (l[1].includes(+st) ? i : -1)).filter(i => i >= 0);
+const output = R => [`start: mean ${pf(R.G.init, 4)}  train mse ${pf(R.mse0, 4)}`, `after ${R.st.rounds} rounds: train mse ${pf(R.train, 4)}  test mse ${pf(R.test, 4)}  F(q) ${pf(R.fq, 4)}`];
+const CX = {
+  numpy: [
+    ['G, H = g[idx].sum(), len(idx)', 'The two sums a leaf needs. With squared error every h is 1, so H is just the number of points.', '3, 7'],
+    ['{"w": -G / (H + lam)}', 'The leaf\'s best value: the bottom of its parabola, shrunk by λ.', '4'],
+    ['gain = 0.5 * (...)', 'How much the structure score falls if this leaf splits at s.', '5, 6'],
+    ['best = (0.0, None); if gain > best[0]', 'Keep the first split with the largest gain, and only if that gain is positive. γ = 0 here.', '6'],
+    ['g = F - y', 'Each point\'s slope at the current model. Its minus is the residual of 11.4.', '7'],
+    ['F = F + lr * np.array([...])', 'Add the new tree\'s leaf values at every point, scaled by the learning rate.', '2'],
+  ],
+  sklearn: [
+    ['HistGradientBoostingRegressor(max_iter=..., learning_rate=..., max_depth=...)', 'Boosting with histogram trees grown by the gain formula. max_iter is the number of rounds.', '6, 9'],
+    ['l2_regularization=lam', 'λ in the leaf weight and in the gain. Its gain leaves out the ½, which does not change which split wins.', '4, 6'],
+    ['min_samples_leaf=1', 'The default is 20, which would stop most splits on 20 points.', ''],
+    ['early_stopping=False', 'Run all the rounds; by default it stops early only for more than 10,000 rows anyway.', ''],
+    ['.fit(x.reshape(-1, 1), y)', 'Bins x, starts at the mean, then each round computes g and h, builds histograms and grows a tree.', '3, 9'],
+  ],
+};
+function renderTable(R) {
+  const Fo = S.focus, q = (st, v) => (K.hide(st) ? '?' : v);
+  document.getElementById('tbl').innerHTML = `<tr><th>round</th><th>train mse</th><th>test mse</th></tr>` +
+    R.G.hist.map((h, m) => `<tr data-f="${m}"${Fo === String(m) ? ' class="focus"' : ''} style="cursor:pointer"><td>${m + 1}</td><td>${q(5, d4(h[0]))}</td><td>${q(5, d4(h[1]))}</td></tr>`).join('') +
+    `<tr><td>F(q)</td><td></td><td id="tblz">${q(6, d4(R.fq))}</td></tr>`;
+}
+function renderSheet(R) {
+  const set = (id, v) => { document.getElementById(id).innerHTML = `with the lab's settings: ${v}`; }, t0 = R.G.trees[0], lv = leavesOf(t0.root), lam = R.st.lam;
+  const p0 = 1 / (1 + Math.exp(-R.G.init));
+  set('fv1', `round 1, point 1: g = ${d3(t0.g[0])}, h = 1`);
+  set('fv2', `λ = ${lam}, γ = 0; tree 1 has T = ${lv.length} leaves, ½λΣw² = ${d3(0.5 * lam * npsum(lv.map(n => n.w ** 2)))}`);
+  set('fv3', `tree 1, first leaf: G = ${d3(lv[0].G)}, H = ${lv[0].H}`);
+  set('fv4', `its weight −G/(H + λ) = ${d3(lv[0].w)}, against ${d3(-lv[0].G / lv[0].H)} with λ = 0`);
+  set('fv5', `tree 1's score −½ΣG²/(H + λ) = ${d3(npsum(lv.map(n => -0.5 * n.G ** 2 / (n.H + lam))))}`);
+  set('fv6', t0.root.s !== undefined ? `tree 1's first split x ≤ ${d2(t0.root.s)} gains ${d3(t0.root.gain)}` : 'tree 1 did not split');
+  set('fv7', `round 1: g from ${d2(Math.min(...t0.g))} to ${d2(Math.max(...t0.g))}, summing to ${d3(Math.abs(npsum(t0.g)) < 5e-4 ? 0 : npsum(t0.g))}`);
+  set('fv8', `if F₀ = ${d3(R.G.init)} were a log-odds: p = ${d3(p0)}, h = ${d3(p0 * (1 - p0))}`);
+  set('fv9', `${new Set(XS).size} distinct x values, so ${new Set(XS).size - 1} candidate splits at the root`);
+}
+
+// ---------- section 3 ----------
+const lamv = document.getElementById('lamv'), S3 = { lam: 2 };
+let LT = null;
+function lamTree() { if (!LT) { const init = npsum(YS) / N; LT = leavesOf(npFit(ALL, 3, YS.map(y => init - y), 0)); } return LT; }
+function renderLam() {
+  const lv = lamTree(), l = 44, r = 390, t = 16, b = 236, top = Math.max(...lv.map(n => Math.abs(n.G / n.H))) * 1.1, X = v => l + v / 10 * (r - l), Y = v => (t + b) / 2 - v / top * ((b - t) / 2), ls = Array.from({ length: 101 }, (_, i) => i / 10);
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/><line x1="${l}" x2="${r}" y1="${f1(Y(0))}" y2="${f1(Y(0))}" stroke="#5a6169"/>`;
+  const hs = lv.map(n => n.H), hmin = Math.min(...hs), hmax = Math.max(...hs);
+  lv.forEach(n => { const col = n.H === hmin ? Co.R : n.H === hmax ? Co.B : Co.W; h += `<polyline points="${ls.map(v => `${f1(X(v))},${f1(Y(-n.G / (n.H + v)))}`).join(' ')}" fill="none" stroke="${col}" stroke-width="2" opacity="${col === Co.W ? 0.55 : 1}"/><text class="tk" x="${l + 4}" y="${f1(Y(-n.G / n.H) + 4)}" style="fill:${col}">H ${n.H}</text>`; const wv = -n.G / (n.H + S3.lam); h += `<circle cx="${f1(X(S3.lam))}" cy="${f1(Y(wv))}" r="4" fill="${col}" stroke="#0d1520"/>`; });
+  h += `<line x1="${f1(X(S3.lam))}" x2="${f1(X(S3.lam))}" y1="${t}" y2="${b}" stroke="${Co.A}" stroke-dasharray="4 4"/>`;
+  for (const v of [0, 2, 4, 6, 8, 10]) h += `<text class="tk" x="${f1(X(v))}" y="${b + 14}" text-anchor="middle">${v}</text>`;
+  h += `<text class="tk" x="${(l + r) / 2}" y="${b + 30}" text-anchor="middle" style="fill:#b0b4ba">λ →  ·  up: leaf value w</text>`;
+  lamv.innerHTML = h;
+  const n = v => `<span class="n">${v}</span>`, pc = H => `${Math.round(100 * H / (H + S3.lam))}%`;
+  document.getElementById('lamSentence').innerHTML = `At λ = ${n(S3.lam)} the ${hmin}-point leaf keeps ${n(pc(hmin))} of its value, the ${hmax}-point leaf ${n(pc(hmax))}.`;
+}
+document.getElementById('lamZero').addEventListener('click', () => { S3.lam = 0; K.render(); });
+document.getElementById('lamFive').addEventListener('click', () => { S3.lam = 5; K.render(); });
+
+// ---------- section 4 ----------
+const D2 = { m: 1 };
+const DER = [
+  ['Expand the loss to second order', '1', 'L(y, F + w) ≈ L(y, F) + g w + ½ h w²,  g = ∂L/∂F,  h = ∂²L/∂F²', 'g, h = F - y, np.ones(len(y))', 'Log-loss for one positive point (white) and its expansions around F = 0.5: the tangent (red) only knows the slope, the parabola (orange) also bends with the curve. Near F it is a close fit; for squared error it is exact.'],
+  ['Write the objective of one tree', '2', 'Obj = Σᵢ [gᵢ w(xᵢ) + ½ hᵢ w(xᵢ)²] + γT + ½λ Σⱼ wⱼ²', 'lam = 1.0', 'The constant L(y, F) is dropped: it does not depend on the new tree. What is left is a parabola in the leaf values, plus the penalty. The picture shows round m\'s points and the slopes −g the tree must follow.'],
+  ['Group the points by leaf', '3', 'Obj = Σⱼ [Gⱼ wⱼ + ½(Hⱼ + λ) wⱼ²] + γT', 'G, H = g[idx].sum(), len(idx)', 'Every point in leaf j gets the same wⱼ, so its terms add into one parabola per leaf. The bars are the leaves of round m\'s tree, labelled with H; their heights are each leaf\'s best score, step 5.'],
+  ['Minimise each leaf', '4', '∂/∂wⱼ: Gⱼ + (Hⱼ + λ) wⱼ = 0  ⇒  wⱼ* = −Gⱼ / (Hⱼ + λ)', '{"w": -G / (H + lam)}', 'Round m\'s tree (blue) over the points\' −g (red), and the same split with λ = 0 (dashed): the plain mean residuals. Every leaf sits a little closer to zero, the small ones most.'],
+  ['Score the shape', '5', 'Obj* = −½ Σⱼ Gⱼ² / (Hⱼ + λ) + γT', '-0.5 * G ** 2 / (H + lam)', 'Put w* back in: each leaf contributes −½G²/(H + λ), the bars. The sum scores the tree\'s shape without choosing any values. A leaf whose slopes cancel (G near 0) scores nothing.'],
+  ['Compare before and after a split', '6', 'Gain = ½[G_L²/(H_L+λ) + G_R²/(H_R+λ) − G²/(H+λ)] − γ', 'gain = 0.5 * (GL ** 2 / (len(L) + lam) + ...)', 'The gain of every root split of round m, for λ = 0 (white) and the lab\'s λ (orange). The peak is the split the tree takes. λ lowers every gain, and most where a side has few points.'],
+  ['Squared error: g and h', '7', 'L = ½(y − F)²  ⇒  g = F − y,  h = 1', 'g = F - y', 'For squared error the slope is minus the residual (red lines) and the curvature is 1 for every point. So G is minus a residual sum, H a count, and w* = sum of residuals / (n + λ).'],
+  ['Log-loss: g and h', '8', 'p = σ(F):  g = p − y,  h = p(1 − p)', 'g, h = p - y, p * (1 - p)', 'For classification the curvature depends on F: largest at p = ½ and near 0 when the model is sure. Sure points barely add to H, so leaves of uncertain points take bigger steps.'],
+];
+const D = ML.derCard({ der: DER, words: 'lab', draw: k => {
+  const R = fit(), bx = [52, 392, 14, 250], m = Math.min(D2.m, R.st.rounds) - 1;
+  if (k === 0) return taylorPlot([52, 392, 14, 236]);
+  if (k === 1) return treePlot(R, m, [52, 392, 20, 236]).replace(/<polyline[^>]*stroke-width="2.2"\/>/, '').replace(/<text[^>]*>tree [^<]*<\/text>/, `<text class="tk" x="58" y="32" style="fill:${Co.R}">round ${m + 1}: each point's −g, to be fitted</text>`);
+  if (k === 2 || k === 4) return leafBars(R, m, [52, 392, 20, 236]);
+  if (k === 3) return treePlot(R, m, [52, 392, 20, 236], { plain: true });
+  if (k === 5) return gainPlot(R, m, [52, 392, 20, 236], [0, R.st.lam]);
+  if (k === 6) return chart(R, bx, { upto: m, resid: true }) + `<text class="tk" x="60" y="30" style="fill:${Co.R}">round ${m + 1}: −g = y − F</text>`;
+  return hessPlot([52, 392, 20, 236]);
+}, rows: k => { const R = fit(), m = Math.min(D2.m, R.st.rounds) - 1, t = R.G.trees[m], lv = leavesOf(t.root); return [[['h for squared error', 1, 0, 'mse']], [['λ', R.st.lam, 1, 'mse']], [['leaves T', lv.length, 0, 'mse']], [['first leaf w', lv[0].w, 3, 'mse']], [['score', npsum(lv.map(n => -0.5 * n.G ** 2 / (n.H + R.st.lam))), 3, 'mse']], [['root gain', t.root.gain ?? 0, 3, 'mse']], [['G at the root', Math.abs(t.root.G) < 5e-4 ? 0 : t.root.G, 3, 'mse']], [['h at p = ½', 0.25, 2, 'mse']]][k]; } });
+
+function renderThumbs(R) {
+  const bx = [8, 160, 6, 94], m = { mini: true };
+  ML.thumbs([taylorPlot(bx, m), chart(R, bx, m), ML.noText(leafBars(R, 0, bx)), ML.noText(treePlot(R, 0, bx)), ML.noText(leafBars(R, Math.min(1, R.st.rounds - 1), bx)), ML.noText(gainPlot(R, 0, bx, [0, R.st.lam])), chart(R, bx, { ...m, upto: 0, resid: true }), hessPlot(bx, m), chart(R, bx, { ...m, test: true })]);
+}
+function renderWex() {
+  const l = 40, r = 340, t = 16, b = 236, X = v => l + (v - 0.5) / 4 * (r - l), Y = v => b - (v - 0.5) / 4 * (b - t), ys = [1, 3, 2, 4], steps = [[[2.5, 2.5, 2.5, 2.5], Co.W, 'F₀ = 2.5'], [[1.75, 2.875, 2.875, 2.875], Co.B, 'F₁ (x ≤ 1.5)'], [[1.375, 2.5, 2.5, 3.4375], Co.A, 'F₂ (x ≤ 3.5)']];
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  steps.forEach(([F, col, nm], j) => { let d = ''; F.forEach((v, i) => { const x0 = X(i + 0.5), x1 = X(i + 1.5); d += `${i ? 'L' : 'M'}${f1(x0)} ${f1(Y(v))}L${f1(x1)} ${f1(Y(v))}`; }); h += `<path d="${d}" fill="none" stroke="${col}" stroke-width="2.4" opacity="${0.5 + 0.25 * j}"/><text class="tk" x="${l + 6}" y="${t + 16 + j * 16}" style="fill:${col}">${nm}</text>`; });
+  ys.forEach((y, i) => { h += `<circle cx="${f1(X(i + 1))}" cy="${f1(Y(y))}" r="6" fill="${Co.W}" stroke="#0d1520" stroke-width="1.5"/>`; });
+  for (let v = 1; v <= 4; v++) h += `<text class="tk" x="${f1(X(v))}" y="${b + 14}" text-anchor="middle">${v}</text>`;
+  h += `<text class="tk" x="${l}" y="${b + 38}" style="fill:${Co.W}">training error 1.25 → 0.652 → 0.239</text>`;
+  document.getElementById('wexfig').innerHTML = h;
+}
+function renderTheory(R) {
+  const set = (id, v) => { document.getElementById(id).textContent = v; }, G0 = R.G.trees[0].root.G;
+  set('th-g0', d3(Math.abs(G0) < 5e-4 ? 0 : G0)); set('th-lam', R.st.lam); set('th-keep', `${Math.round(100 / (1 + R.st.lam))}%`); set('th-bins', new Set(XS).size);
+}
+
+// ---------- kit ----------
+const sliders = [], b1 = document.getElementById('sliders'), b2 = document.getElementById('sliders2'), b3 = document.getElementById('sliders3');
+const K = GA.labKit({
+  S, id: '11.5', get file() { return S.impl === 'sklearn' ? 'with_sklearn.py' : 'xgb_style.py'; }, nsteps: 8, compute, draw, sentence, steps: STEPS, stepMs: 1500,
+  summary: R => [[`F(q) ${d4(R.fq)}`, 'big']], codeLines: () => code().map(l => l[0]), codeHL: new Proxy({}, { get: (_, k) => tagged(k) }), focusHL: () => tagged(3),
+  output, get shown() { return [0, 1, 1, 1, 1, 1, 2, 99]; },
+  reset: () => { Object.assign(S, START); D.st.k = 0; D2.m = 1; S3.lam = 2; },
+  atStart: () => KEYS.every(k => S[k] === START[k]) && D2.m === 1 && S3.lam === 2,
+  ghost: () => { const R = compute(); return { train: R.train, f: x => R.G.predict(x) }; },
+  snap: () => Object.fromEntries(KEYS.map(k => [k, S[k]])), restore: s => Object.assign(S, s),
+  score: () => { const R = compute(); return [R.fq, 2, 'F(q)', 'F₀ plus ν times each tree\'s leaf value at the query.']; },
+  tol: [0.02, 0.15, 0.4], focusKey: f => f,
+  compare(out) { const m = out.match(/F\(q\) (\S+)/), v = m ? m[1] : '?', bad = []; for (const [k, id] of Object.entries({ formula: 'mathz', table: 'tblz', 'read-out': 'ro1' })) { const t = document.getElementById(id).textContent.replace('−', '-'); if (t !== '?' && t !== v) bad.push(`${k} shows ${t}, Python says ${v}`); } return bad; },
+});
+sliders.push(GA.slider({ box: b1, id: 's-lr', label: 'learning rate ν', min: 0.1, max: 1, step: 0.1, get: () => S.lr, set: v => { S.lr = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-m', label: 'rounds', min: 1, max: 100, step: 1, get: () => S.rounds, set: v => { S.rounds = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-d', label: 'tree depth', min: 1, max: 4, step: 1, get: () => S.depth, set: v => { S.depth = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-lam', label: 'penalty λ', min: 0, max: 10, step: 0.5, get: () => S.lam, set: v => { S.lam = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-q', label: 'query x', min: 0, max: 10, step: 0.1, full: true, get: () => S.q, set: v => { S.q = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b2, id: 's-m2', label: 'round m', min: 1, max: 20, step: 1, get: () => D2.m, set: v => { D2.m = v; K.render(); } }));
+sliders.push(GA.slider({ box: b3, id: 's-l3', label: 'λ marker', min: 0, max: 10, step: 0.5, get: () => S3.lam, set: v => { S3.lam = v; K.render(); } }));
+const syncPick = ML.implPick(S, K);
+K.nudge(() => {
+  const R = compute(), R2 = fit({ lam: Math.min(10, S.lam + 0.5) });
+  return `<div class="nrow"><span>train mse at λ = ${R.st.lam}</span><b>${d4(R.train)}</b></div><div class="nrow"><span>at λ = ${R2.st.lam}</span><b>${d4(R2.train)}</b></div><div class="nrow hl"><span>change</span><b>${show(R2.train - R.train, 4)}</b></div>
+    <p>A discrete <b>derivative</b> of the training error with respect to λ: a bigger penalty shrinks every leaf, so the model usually fits the training points a little less closely. The test error went from ${d4(R.test)} to ${d4(R2.test)}.</p>`;
+});
+K.breakIt('brkZero', () => { S.lam = 0; }, (A, B) => `<b>λ = 0.</b> Leaves sit at their plain mean residuals, as in 11.4: training error ${d4(B.train)} against ${d4(A.train)}, test ${d4(B.test)} against ${d4(A.test)}.`);
+K.breakIt('brkHuge', () => { S.lam = 10; }, (A, B) => `<b>Huge λ.</b> With λ = 10 a leaf of 5 points keeps only a third of its value, so every round moves the model a little: training error ${d4(B.train)}, test ${d4(B.test)}. More rounds or a larger ν would make up for it.`);
+K.breakIt('brkDeep', () => { S.depth = 4; S.lam = 0; S.lr = 1; }, (A, B) => `<b>Deep, no λ.</b> Depth-4 trees with full steps and no penalty: training error ${d4(B.train)}, test ${d4(B.test)}. Single-point leaves take their whole residual, noise included.`);
+ML.codex(CX); renderWex();
+K.start();
+</script>
+</body>
+</html>
