@@ -1,0 +1,445 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>11.1 Choosing a split · Gradient Atlas</title>
+<meta name="description" content="How a decision tree chooses a split: Gini impurity, entropy, the weighted child impurity, information gain, candidate thresholds and why concave impurities work, in NumPy and scikit-learn.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+<script src="../assets/boot.js"></script>
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <a class="brand" href="../index.html">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 5 Q13 34 24 5" fill="none" stroke="#ffc53d" stroke-width="2.2" stroke-linecap="round"/><circle cx="13" cy="15.6" r="3.4" fill="#edeef0"/></svg>
+    Gradient <em>Atlas</em>
+  </a>
+  <a class="crumb" href="../index.html#map">All lessons ›</a>
+</header>
+
+<section class="hero">
+  <div class="kicker">Part 11 · Trees and ensembles</div>
+  <h1>Choosing a <em>split</em></h1>
+  <p class="lede">A decision tree asks one yes/no question at a time: is x₁ at most 4.4? Every model in this part is built from such questions. This lesson is about the one decision everything rests on: which question to ask. It needs a number for how mixed a group is, impurity, and a rule for comparing the groups a question creates. Both come from a few lines of maths, and scanning every possible threshold turns out to be cheap.</p>
+  <div class="meta">
+    <div><b>Time</b><span>35 min</span></div>
+    <div><b>Level</b><span>After Part 10</span></div>
+    <div class="wide"><b>You will be able to</b><span>compute Gini impurity and entropy by hand, score a split by its weighted child impurity and gain, find the best threshold by scanning midpoints, explain why misclassification error is a poor criterion, and read scikit-learn's first split</span></div>
+  </div>
+</section>
+
+<h2>1 · The <em>formulas</em></h2>
+<p class="muted">Every formula for choosing a split, numbered. A node holds n points; p_k is the share of class k among them; a split sends n_L points left and n_R right. The last line of each card is its value for the lab's current settings, live.</p>
+<div class="fsheet" id="fsheet">
+  <div class="fcard"><div class="fn">1</div><div><h3>Gini impurity</h3><p class="feq">G = 1 − Σₖ p_k²</p><p class="fw">The chance that two points drawn at random from the node, with replacement, are of different classes. 0 for a pure node, 0.5 for an even two-class mix.</p><div class="fcode"><span>NumPy</span><code>1 - np.sum((np.bincount(c) / len(c)) ** 2)</code><span>scikit-learn</span><code>DecisionTreeClassifier(criterion="gini")</code></div><p class="fv" id="fv1"></p></div></div>
+  <div class="fcard"><div class="fn">2</div><div><h3>Entropy</h3><p class="feq">H = −Σₖ p_k log₂ p_k</p><p class="fw">The average number of yes/no questions needed to name a point's class. 0 when pure, 1 bit for an even two-class mix.</p><div class="fcode"><span>NumPy</span><code>-np.sum(p[p &gt; 0] * np.log2(p[p &gt; 0]))</code><span>scikit-learn</span><code>DecisionTreeClassifier(criterion="entropy")</code></div><p class="fv" id="fv2"></p></div></div>
+  <div class="fcard"><div class="fn">3</div><div><h3>Misclassification error</h3><p class="feq">E = 1 − maxₖ p_k</p><p class="fw">The share the node gets wrong if it predicts its majority class. The number we care about at the end, but a poor guide for growing (formula 7).</p><div class="fcode"><span>NumPy</span><code>1 - np.max(np.bincount(c)) / len(c)</code><span>scikit-learn</span><code>not offered as a criterion</code></div><p class="fv" id="fv3"></p></div></div>
+  <div class="fcard"><div class="fn">4</div><div><h3>The score of a split</h3><p class="feq">I_split = (n_L/n) I(left) + (n_R/n) I(right)</p><p class="fw">The children's impurities, each weighted by its share of the points. A good split makes this small.</p><div class="fcode"><span>NumPy</span><code>(nl * imp(y[left]) + nr * imp(y[~left])) / len(y)</code><span>scikit-learn</span><code>tree_.impurity, tree_.n_node_samples</code></div><p class="fv" id="fv4"></p></div></div>
+  <div class="fcard"><div class="fn">5</div><div><h3>Gain</h3><p class="feq">Δ = I(parent) − I_split</p><p class="fw">How much the split lowers impurity. With entropy it is called information gain. The tree picks the feature and threshold with the largest Δ.</p><div class="fcode"><span>NumPy</span><code>imp(y) - split_score(j, s)</code><span>scikit-learn</span><code>model.feature_importances_  # sums of these gains</code></div><p class="fv" id="fv5"></p></div></div>
+  <div class="fcard"><div class="fn">6</div><div><h3>Which thresholds to try</h3><p class="feq">s ∈ { (v₍ᵢ₎ + v₍ᵢ₊₁₎)/2 } for the sorted distinct values v of a feature</p><p class="fw">Moving a threshold between two neighbouring values changes nothing, so only one threshold per gap matters: the midpoint. n − 1 candidates per feature at most.</p><div class="fcode"><span>NumPy</span><code>v = np.unique(X[:, j]); (v[:-1] + v[1:]) / 2</code><span>scikit-learn</span><code>tree_.threshold</code></div><p class="fv" id="fv6"></p></div></div>
+  <div class="fcard"><div class="fn">7</div><div><h3>Why concavity matters</h3><p class="feq">I strictly concave ⇒ I(parent) ≥ I_split, with equality only if both children have the parent's mix</p><p class="fw">The parent's class mix is the weighted average of the children's, and a concave curve lies above its chords. Gini and entropy are strictly concave; misclassification error is not, so it often sees no gain in a useful split.</p><div class="fcode"><span>NumPy</span><code>imp(p_parent) &gt;= wl * imp(p_left) + wr * imp(p_right)</code><span>scikit-learn</span><code>why only gini, entropy and log_loss are offered</code></div><p class="fv" id="fv7"></p></div></div>
+  <div class="fcard"><div class="fn">8</div><div><h3>Regression trees</h3><p class="feq">I = (1/n) Σᵢ (yᵢ − ȳ)², &nbsp;the node predicts ȳ</p><p class="fw">For numbers, impurity is the variance and a split is scored by the weighted variance of the children: the drop in squared error.</p><div class="fcode"><span>NumPy</span><code>np.var(y[left]) * nl + np.var(y[~left]) * nr</code><span>scikit-learn</span><code>DecisionTreeRegressor(criterion="squared_error")</code></div><p class="fv" id="fv8"></p></div></div>
+  <div class="fcard"><div class="fn">9</div><div><h3>What it costs</h3><p class="feq">sort each feature once, then sweep: O(d · n log n) per node</p><p class="fw">Sweeping the sorted values moves one point from right to left at a time, so the class counts, and every candidate's score, update in constant time.</p><div class="fcode"><span>NumPy</span><code>np.argsort(X[:, j])</code><span>scikit-learn</span><code>the splitter's sorted sweep</code></div><p class="fv" id="fv9"></p></div></div>
+</div>
+
+<h2>2 · Where it is <em>used</em></h2>
+<div class="uses">
+  <div class="card"><h3>Used for</h3><ul class="tight">
+    <li><b>Every tree model</b>: decision trees (11.2), random forests (11.3) and boosting (11.4, 11.5) all choose splits this way.</li>
+    <li><b>Feature importance</b>: summing each feature's gains over the tree is scikit-learn's feature_importances_.</li>
+    <li><b>Quick, readable rules</b>: one well-chosen split, a "decision stump", is a surprisingly strong first model.</li>
+    <li><b>Binning a number</b> into two groups as well as possible, for reports or features.</li>
+  </ul></div>
+  <div class="card"><h3>Not for</h3><ul class="tight">
+    <li><b>Diagonal boundaries</b>: each question uses one feature, so a slanted line needs many splits in a staircase.</li>
+    <li><b>Judging features by gain alone</b>: features with many distinct values get more chances and look better than they are.</li>
+    <li><b>Smooth predictions</b>: a split jumps; predictions are flat within each side.</li>
+    <li><b>Very small nodes</b>: with a handful of points, the best split is mostly noise.</li>
+  </ul></div>
+</div>
+
+<h2>3 · The theory, <em>visually</em></h2>
+<p>Why Gini and entropy and not the error rate. A parent node with share p of class B is split into two children with shares p_L and p_R. The parent's share is the weighted average of the children's, so the parent sits on the straight chord between them, horizontally. Its impurity is the curve's height there; the split's score is the chord's height. For a curved (concave) impurity the curve is always above the chord: every real split gains something. For the error rate, two straight pieces, the chord often lies right on the curve: no gain, though the split is useful.</p>
+<div class="card slope">
+  <p class="sentence" id="ccSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="cc" viewBox="0 0 400 300" role="img" aria-label="Gini, entropy and error against the class share, with a chord between two children"></svg>
+  <div class="sliders two" id="sliders3"></div>
+  <div class="vplay-row"><button class="primary" id="ccErr">A split error cannot see</button><button class="ghost" id="ccPure">A perfect split</button></div>
+</div>
+<div class="th-bar" style="margin-top:18px"><button class="ghost xall" data-scope="th111">Expand all</button></div>
+<div class="theory" id="th111">
+<details class="th"><summary><b>Gini or entropy?</b><span>Almost always the same split</span></summary>
+<div class="thb">
+<p>For two classes, Gini is 2p(1 − p) and entropy is a slightly rounder curve with the same shape, so they rank splits almost identically: studies find them disagreeing on a few per cent of splits. Gini avoids a logarithm and is a little faster; entropy has the information-theory reading. For the lab's flowers the best split is <span class="mono" id="th-same"></span>.</p>
+</div></details>
+<details class="th"><summary><b>Greedy, one step at a time</b><span>Not the best tree</span></summary>
+<div class="thb">
+<p>The tree takes the best split now without asking whether a worse split now would allow better ones later. Finding the truly best tree is NP-hard; the greedy rule is fast and works well, and its short-sightedness is part of why ensembles of trees beat single trees.</p>
+</div></details>
+<details class="th"><summary><b>The sweep</b><span>Constant work per threshold</span></summary>
+<div class="thb">
+<p>Sort the points by a feature. Start with everything on the right, then move points left one at a time; each move changes one class count on each side, so both children's impurities update in a few operations. Every candidate threshold is scored in one pass: <span class="mono" id="th-cand"></span> candidates for the lab's 15 flowers.</p>
+</div></details>
+<details class="th"><summary><b>Gain favours many values</b><span>A bias to know</span></summary>
+<div class="thb">
+<p>A feature with a distinct value for every point, like an ID, can always find a split that isolates one point and looks pure, so raw gain over-rates it. C4.5 divides by the split's own entropy (gain ratio); permutation importance (14.3) measures importance on held-out data instead.</p>
+</div></details>
+</div>
+
+<h2>4 · Derivation, step by <em>step</em></h2>
+<p>Eight steps from the meaning of Gini (formula 1) and entropy (2) to scoring a split (4), the gain (5), why midpoints suffice (6), why concave impurities guarantee a gain (7) and the regression version (8). Each step has its own picture from the lab's flowers.</p>
+<div class="card slope dcard">
+  <p class="sentence" id="cSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="der" viewBox="0 0 400 300" role="img" aria-label="A picture of the current derivation step"></svg>
+  <div class="dpills" id="dpills" role="group" aria-label="Go to a step"></div>
+  <div class="dstep" id="dstep" aria-live="polite"></div>
+  <div class="sliders two" id="sliders2"></div>
+  <div class="vplay-row"><button class="primary vplay" id="cPlay">▶ Play: derive it</button><button class="vstep" data-for="cPlay" data-dir="-1" aria-label="Step back">‹</button><button class="vstep" data-for="cPlay" data-dir="1" aria-label="Step forward">›</button><button class="ghost reset2" aria-label="Reset to the starting values">↺ Reset</button></div>
+</div>
+
+<h2>5 · A worked example, by <em>hand</em></h2>
+<p>Six points on one feature: x = 1, 2, 3, 4, 5, 6 with classes 0, 0, 1, 0, 1, 1. Score every threshold with Gini.</p>
+<div class="wex">
+<ol class="wsteps">
+  <li><b>The parent (formula 1).</b> Three of each: G = 1 − (0.5² + 0.5²) = <b>0.5</b>.</li>
+  <li><b>Candidates (formula 6).</b> The midpoints 1.5, 2.5, 3.5, 4.5 and 5.5.</li>
+  <li><b>s = 2.5 (formula 4).</b> Left {0, 0}: G = 0. Right {1, 0, 1, 1}: G = 1 − (0.25² + 0.75²) = 0.375. Score = (2 × 0 + 4 × 0.375)/6 = <b>0.25</b>, gain 0.25.</li>
+  <li><b>s = 3.5.</b> Left {0, 0, 1}: G = 1 − (4/9 + 1/9) = 0.444. Right {0, 1, 1}: 0.444. Score 0.444, gain only <b>0.056</b>: the split in the middle is the worst.</li>
+  <li><b>All five.</b> Gains 0.10, 0.25, 0.056, 0.25, 0.10. Two thresholds tie at 0.25; scikit-learn keeps the first it meets in its scan, <b>s = 2.5</b>.</li>
+  <li><b>With the error rate (formula 3).</b> The parent's error is 0.5. At s = 2.5 the children's errors are 0 and 0.25, weighted (2 × 0 + 4 × 0.25)/6 = 0.167: a gain here too, but at s = 1.5 the error stays at (1 × 0 + 5 × 0.4)/6 = 0.333 while Gini still sees 0.1. Error is blind to many such improvements.</li>
+</ol>
+<div class="card wex-fig"><svg class="plot" id="wexfig" viewBox="0 0 360 300" role="img" aria-label="The six points and the Gini gain of every threshold"></svg></div>
+</div>
+<p class="muted">The same in code: <code>DecisionTreeClassifier(max_depth=1).fit([[1], [2], [3], [4], [5], [6]], [0, 0, 1, 0, 1, 1]).tree_.threshold[0]</code> gives <code>2.5</code>.</p>
+
+<h2>6 · The <em>lab</em></h2>
+<p class="muted">The fifteen flowers of Part 10. Left: a trial split (dashed) at the threshold of the slider, and the best split (solid), with each side coloured by its majority. Right: the score of every threshold on the chosen feature, the trial and the best marked. Change the feature, the criterion and the threshold, and move flower 15. The toggle switches between scanning every split in NumPy and scikit-learn's DecisionTreeClassifier with one split.</p>
+<div id="labmount"></div>
+
+<h2>7 · The code, <em>line by line</em></h2>
+<p class="muted">Both versions of the lab's code, each line with what it does and the formula it computes.</p>
+<div class="codex">
+  <div class="card"><h3>NumPy, by hand</h3><table class="cx" id="cxNumpy"></table></div>
+  <div class="card"><h3>scikit-learn</h3><table class="cx" id="cxSklearn"></table></div>
+</div>
+
+<h2>8 · Interview <em>questions</em></h2>
+<details><summary>What are Gini impurity and entropy, and how does a tree use them?</summary><div class="ans">For a node with class proportions p_k, Gini impurity is 1 − Σp_k², the probability that two randomly drawn samples have different classes, and entropy is −Σp_k log₂ p_k, the expected information needed to identify the class. Both are 0 for a pure node and largest for an even mix. To choose a split, the tree computes, for each feature and candidate threshold, the impurity of each child weighted by its share of the samples, and picks the split that lowers the parent's impurity the most (the gain). In practice the two criteria pick nearly the same splits; Gini is slightly cheaper to compute.</div></details>
+<details><summary>Why not grow trees by minimising misclassification error directly?</summary><div class="ans">Misclassification error, 1 − max p_k, is piecewise linear in the class proportions, not strictly concave. A split can make both children purer, moving them towards 0 and 1, while leaving the weighted error unchanged, because the majority class stays the same on both sides; the tree then sees zero gain and may stop or pick arbitrarily, missing splits that enable good later splits. Gini and entropy are strictly concave, so any split that changes the class mix strictly reduces the weighted impurity. Error is still the right measure for pruning and evaluation.</div></details>
+<details><summary>How many thresholds must be considered for a numeric feature, and how fast is it?</summary><div class="ans">Only one per gap between consecutive distinct sorted values, typically the midpoint, because any threshold within a gap gives the same partition: at most n − 1 candidates. After sorting the feature once (O(n log n)), sweeping from left to right moves one sample across at a time, so class counts and impurities update in constant time per candidate. Choosing the best split of a node therefore costs O(d · n log n) for d features, or less with pre-sorting or histograms, as LightGBM and HistGradientBoosting do with binned features.</div></details>
+
+<h2>9 · <em>Recap</em></h2>
+<ul class="tight">
+  <li>Gini 1 − Σp² (1) and entropy −Σp log₂ p (2) measure how mixed a node is; the error rate (3) is what we finally care about.</li>
+  <li>A split is scored by its children's weighted impurity (4); the best has the largest gain (5), searched over the midpoints between sorted values (6).</li>
+  <li>Concave impurities guarantee a gain for any split that changes the mix (7); regression uses the variance (8); one sort and a sweep make it fast (9). Next: growing a whole tree, and pruning it back.</li>
+</ul>
+
+<nav class="lnav" id="lnav" aria-label="Lesson navigation"></nav>
+</div>
+
+<script src="../roadmap.js"></script>
+<script src="../assets/lab.js"></script>
+<script src="../assets/ml.js"></script>
+<script>
+const { tok: T, show } = GA, { f1, sh, pf, C: Co, frame, box } = ML;
+const d2 = sh(2), d3 = sh(3), d4 = sh(4);
+const P0 = [[1.23, 2.41, 0], [2.08, 1.37, 0], [2.91, 3.12, 0], [1.67, 4.05, 0], [3.54, 2.26, 0], [4.12, 4.38, 0], [5.33, 2.87, 0],
+  [6.18, 5.42, 1], [7.36, 6.71, 1], [5.47, 6.93, 1], [8.12, 4.86, 1], [6.85, 8.04, 1], [4.71, 5.62, 1], [3.48, 6.35, 1], [3.05, 2.94, 1]];
+const START = { bx: 3.05, t: 4.0, feat: '0', crit: 'gini', impl: 'numpy' };
+const S = { ...START };
+const KEYS = Object.keys(START);
+const KC = [Co.B, Co.A], KIND = ['A', 'B'];
+function data(st) { const P = P0.map(p => [...p]); P[14][0] = st.bx; return P; }
+const gini = c => { const n = c.length, k1 = c.filter(v => v === 1).length, p = [(n - k1) / n, k1 / n]; return 1 - (p[0] ** 2 + p[1] ** 2); };
+const entr = c => { const n = c.length, k1 = c.filter(v => v === 1).length, p = [(n - k1) / n, k1 / n].filter(v => v > 0); let s = 0; p.forEach((v, i) => { s = i ? s + v * Math.log2(v) : v * Math.log2(v); }); return -s; };
+const errr = c => { const n = c.length, k1 = c.filter(v => v === 1).length; return 1 - Math.max(k1, n - k1) / n; };
+const IMP = { gini, entropy: entr };
+function scoreOf(P, j, s, imp) { const L = P.filter(p => p[j] <= s).map(p => p[2]), R = P.filter(p => p[j] > s).map(p => p[2]); if (!L.length || !R.length) return { sc: imp === gini ? NaN : (L.length ? L.length * imp(L) : 0) / P.length + (R.length ? R.length * imp(R) : 0) / P.length, L, R }; /* an empty side: NumPy gives nan for Gini, 0 for entropy (the p > 0 mask drops the nan) */ return { sc: (L.length * imp(L) + R.length * imp(R)) / P.length, L, R }; }
+function cands(P, j) { const v = [...new Set(P.map(p => p[j]))].sort((a, b) => a - b); return v.slice(0, -1).map((a, i) => (a + v[i + 1]) / 2); }
+function fit(o = {}) {
+  const st = { ...S, ...o }, P = data(st), imp = IMP[st.crit], y = P.map(p => p[2]), root = imp(y), j = +st.feat;
+  const trial = scoreOf(P, j, st.t, imp), all = [0, 1].map(jj => cands(P, jj).map(s => ({ j: jj, s, sc: scoreOf(P, jj, s, imp).sc })));
+  let best = { sc: Infinity }; for (const c of all.flat()) if (c.sc < best.sc) best = c;
+  const bs = scoreOf(P, best.j, best.s, imp);
+  return { st, P, y, root, imp, j, trial, all, best: { ...best, L: bs.L, R: bs.R }, gain: root - best.sc };
+}
+const compute = () => fit();
+const LAST = 7, kNow = () => (K.live() ? S.step : LAST);
+const maj = c => (c.filter(v => v === 1).length > c.length / 2 ? 1 : 0);
+
+// ---------- pictures ----------
+function plane(R, bx, o = {}) {
+  const F = frame(bx, [0, 10, 0, 10]), { X, Y } = F, [h0, h1] = box(bx), [a0, a1, c0, c1] = F.range;
+  let h = h0;
+  if (o.regions) { const b = R.best, L = maj(b.L), Rr = maj(b.R); if (b.j === 0) h += `<rect x="${f1(X(a0))}" y="${f1(Y(c1))}" width="${f1(X(b.s) - X(a0))}" height="${f1(Y(c0) - Y(c1))}" fill="${KC[L]}" opacity=".12"/><rect x="${f1(X(b.s))}" y="${f1(Y(c1))}" width="${f1(X(a1) - X(b.s))}" height="${f1(Y(c0) - Y(c1))}" fill="${KC[Rr]}" opacity=".12"/>`; else h += `<rect x="${f1(X(a0))}" y="${f1(Y(b.s))}" width="${f1(X(a1) - X(a0))}" height="${f1(Y(c0) - Y(b.s))}" fill="${KC[L]}" opacity=".12"/><rect x="${f1(X(a0))}" y="${f1(Y(c1))}" width="${f1(X(a1) - X(a0))}" height="${f1(Y(b.s) - Y(c1))}" fill="${KC[Rr]}" opacity=".12"/>`; }
+  const ln = (j, s, col, dash, wd) => (j === 0 ? `<line x1="${f1(X(s))}" x2="${f1(X(s))}" y1="${bx[2]}" y2="${bx[3]}" stroke="${col}" stroke-width="${wd}" ${dash ? 'stroke-dasharray="6 4"' : ''}/>` : `<line x1="${bx[0]}" x2="${bx[1]}" y1="${f1(Y(s))}" y2="${f1(Y(s))}" stroke="${col}" stroke-width="${wd}" ${dash ? 'stroke-dasharray="6 4"' : ''}/>`);
+  if (o.trial) h += ln(R.j, R.st.t, Co.W, true, 2);
+  if (o.best) h += ln(R.best.j, R.best.s, Co.C, false, o.mini ? 2 : 3);
+  if (o.ghost) h += ln(o.ghost.j, o.ghost.s, Co.W, true, 1.2).replace('stroke-dasharray="6 4"', 'stroke-dasharray="3 3" opacity=".4"');
+  R.P.forEach(([a, b, y], i) => { const rr = o.mini ? 3 : 6, st = `stroke="${o.focus === i || (i === 14 && !o.mini) ? Co.W : '#0d1520'}" stroke-width="${o.focus === i || (i === 14 && !o.mini) ? 2.5 : 1.5}"`; h += y ? `<rect x="${f1(X(a) - rr)}" y="${f1(Y(b) - rr)}" width="${2 * rr}" height="${2 * rr}" rx="2" fill="${Co.A}" ${st}/>` : `<circle cx="${f1(X(a))}" cy="${f1(Y(b))}" r="${rr}" fill="${Co.B}" ${st}/>`; });
+  h += h1;
+  if (!o.mini) for (const v of [0, 2, 4, 6, 8, 10]) h += `<text class="tk" x="${f1(X(v))}" y="${bx[3] + 13}" text-anchor="middle">${v}</text><text class="tk" x="${bx[0] - 4}" y="${f1(Y(v) + 4)}" text-anchor="end">${v}</text>`;
+  return h;
+}
+function curve(R, [l, r, t, b], o = {}) {
+  const j = o.j ?? R.j, C = R.all[j], top = Math.max(R.root, ...C.map(c => c.sc)) * 1.1, X = s => l + s / 10 * (r - l), Y = v => b - v / top * (b - t);
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/><line x1="${l}" x2="${r}" y1="${f1(Y(R.root))}" y2="${f1(Y(R.root))}" stroke="${Co.W}" stroke-dasharray="4 4" opacity=".6"/>`;
+  const xs = Array.from({ length: 201 }, (_, i) => i / 20), sc = xs.map(s => { const v = scoreOf(R.P, j, s, R.imp).sc; return Number.isNaN(v) ? R.root : v; });
+  h += `<polyline points="${xs.map((s, i) => `${f1(X(s))},${f1(Y(sc[i]))}`).join(' ')}" fill="none" stroke="${Co.C}" stroke-width="2.2"/>`;
+  C.forEach(c => { h += `<circle cx="${f1(X(c.s))}" cy="${f1(Y(c.sc))}" r="${o.mini ? 1.8 : 3}" fill="${Co.C}"/>`; });
+  if (o.trial && !Number.isNaN(R.trial.sc)) h += `<circle cx="${f1(X(R.st.t))}" cy="${f1(Y(R.trial.sc))}" r="5.5" fill="${Co.W}" stroke="#0d1520" stroke-width="1.5"/>`;
+  if (o.best && R.best.j === j) h += `<circle cx="${f1(X(R.best.s))}" cy="${f1(Y(R.best.sc))}" r="6" fill="${Co.A}" stroke="#0d1520" stroke-width="1.5"/>`;
+  if (!o.mini) h += `<text class="tk" x="${r - 4}" y="${f1(Y(R.root) - 5)}" text-anchor="end" style="fill:${Co.W}">parent ${d3(R.root)}</text><text class="tk" x="${(l + r) / 2}" y="${b + 14}" text-anchor="middle" style="fill:#b0b4ba">threshold on x${j + 1} →</text>`;
+  return h;
+}
+document.getElementById('labmount').outerHTML = ML.labHTML({
+  vizLabel: 'The flowers with the trial and best splits, and the score of every threshold', mathLabel: 'The split score with the current numbers',
+  readouts: [['best threshold', 'ro1'], ['gain', 'ro2'], ['trial score', 'ro3']],
+  extraLeft: '<div class="featrow"><span class="muted">feature</span><span class="impl inl" id="jpick" role="group" aria-label="Feature"></span><span class="muted">criterion</span><span class="impl inl" id="cpick" role="group" aria-label="Criterion"></span></div>',
+  tools: ['<b>Predict, then reveal:</b> press "Hide the best and guess", estimate the best threshold, then press Reveal.', '<b>Tap to follow:</b> tap a flower in the math or a row of the table to light it up.', '<b>Nudge:</b> move the trial threshold by 0.1: the score only changes when a flower crosses it.', '<b>Break it:</b> "Mix it", "Pure split" and "Error rate" move flower 15 to make the data harder or easier, or score with the error rate to see it go blind.', '<b>Ghost trail:</b> while you slide, the old best split stays faintly, and "was …" shows the old trial score.'],
+  pred: { hint: 'Look at the flowers, then hide the best split and estimate its threshold on the chosen feature.', btn: 'Hide the best and guess', label: 'threshold' },
+  nudge: { hint: 'Move the trial threshold 0.1 to the right and measure the change in its score.', btn: 'Nudge threshold +0.1' },
+  breakHint: 'Push the data or the criterion to an extreme.', breaks: [['brkMix', 'Mix it'], ['brkPure', 'Pure split'], ['brkErr', 'Error rate']],
+  file: 'best_split.py', tblTitle: 'Every flower, against the best split', tblNote: 'Each flower, its kind and the side of the best split it falls on. The last row is the best threshold.',
+});
+const viz = document.getElementById('viz');
+function draw(R) {
+  const H = S.predicting, s = kNow(), sk = S.impl === 'sklearn', g = S.ghost && !H && !K.live() && (S.ghost.j !== R.best.j || S.ghost.s !== R.best.s || S.ghost.tr !== R.trial.sc) ? S.ghost : null;
+  let h = `<text class="lab-t" x="64" y="20">${s >= 6 && !H ? 'the best split, majority on each side' : 'a trial split'}</text>`;
+  h += plane(R, [64, 424, 30, 340], { trial: s >= 1, best: s >= 6 && !H, regions: s >= 7 && !H, ghost: g ? g : null });
+  const RX = 474, tx = (y, t, c = '#b0b4ba') => `<text class="tk" x="${RX}" y="${y}" style="fill:${c}">${t}</text>`;
+  h += `<text class="lab-t" x="${RX}" y="20">score of every threshold, ${R.st.crit}</text>`;
+  if (s >= 4) h += curve(R, [RX + 4, 806, 32, 176], { trial: true, best: s >= 6 && !H });
+  if (s >= 1) h += tx(222, `parent ${R.st.crit}: ${d4(R.root)}`, Co.W);
+  if (s >= 2) h += tx(244, `trial x${R.j + 1} ≤ ${R.st.t.toFixed(1)}: left ${R.trial.L.length}, right ${R.trial.R.length}`);
+  if (s >= 3) h += tx(266, `trial score ${d4(R.trial.sc)}, gain ${d4(R.root - R.trial.sc)}`, Co.W);
+  if (s >= 5) h += tx(288, `${R.all[0].length + R.all[1].length} midpoints tried over both features`, Co.C);
+  if (s >= 6 && !H) h += tx(310, `best: x${R.best.j + 1} ≤ ${d4(R.best.s)}, gain ${d4(R.gain)}`, Co.A);
+  if (s >= 7 && !H) h += tx(332, sk ? 'DecisionTreeClassifier finds the same' : 'majority on each side shaded', Co.A);
+  if (H) h += tx(310, 'where is the best threshold?', Co.A);
+  viz.innerHTML = h;
+  document.getElementById('ro1').textContent = K.hide(6) ? '?' : d4(R.best.s);
+  document.getElementById('ro2').textContent = K.hide(6) ? '?' : d4(R.gain);
+  document.getElementById('ro3').textContent = K.hide(3) ? '?' : d4(R.trial.sc);
+  ML.ghostLabel('ro3G', g ? 'was ' + d4(g.tr) : '');
+  syncPick(); syncJ(); syncC();
+  document.getElementById('codetab').textContent = sk ? 'with_sklearn.py' : 'best_split.py';
+  renderMath(R); renderTable(R); renderSheet(R); renderThumbs(R); renderCC(); D.render(); renderTheory(R);
+  for (const sl of sliders) sl.sync();
+}
+function renderMath(R) {
+  const q = (st, v) => (K.hide(st) ? '?' : v), tap = i => `<span class="tm tap" data-f="${i}" role="button" tabindex="0">${i + 1}</span>`;
+  document.getElementById('math').innerHTML = `<div class="cap"><span>The math · step ${kNow() + 1} of 8</span><span>Δ = I(parent) − Σ (n_c/n) I(child) (5)</span></div>` +
+    `<div class="row">flowers: ${R.P.map((_, i) => tap(i)).join(' ')}</div>` +
+    `<div class="row">trial x${R.j + 1} ≤ ${R.st.t.toFixed(1)}: score ${q(3, d4(R.trial.sc))}</div>` +
+    `<div class="row">best feature x${q(6, R.best.j + 1)} · gain ${q(6, d4(R.gain))}</div>` +
+    `<div class="row res">best threshold = <span class="tm hl" id="mathz">${q(6, d4(R.best.s))}</span></div>`;
+}
+function sentence(R) {
+  const n = v => `<span class="n">${v}</span>`, Fo = S.focus;
+  if (S.predicting) return `Your turn: where should the <mark>best threshold</mark> go?`;
+  if (Fo !== null) { const i = +Fo, p = R.P[i]; return `Flower ${n(i + 1)}, kind ${KIND[p[2]]}: x${R.best.j + 1} = ${n(d2(p[R.best.j]))}, so it goes <mark>${p[R.best.j] <= R.best.s ? 'left' : 'right'}</mark> of the best split.`; }
+  if (K.live()) { const m = [`Fifteen flowers, kinds <mark>A</mark> and <mark>B</mark>.`, `The parent node holds them all: ${R.st.crit} ${n(d3(R.root))} (formula ${R.st.crit === 'gini' ? 1 : 2}).`, `A <mark>trial split</mark>: x${R.j + 1} ≤ ${n(R.st.t.toFixed(1))} sends ${n(R.trial.L.length)} left.`, `Its <mark>score</mark>: the children's impurities weighted by size (formula 4), ${n(d3(R.trial.sc))}.`, `Every threshold's score on x${R.j + 1}: the curve. Flat between flowers (formula 6).`, `Only the <mark>midpoints</mark> need checking: ${n(R.all[0].length + R.all[1].length)} on both features.`, `The <mark>best</mark>: x${R.best.j + 1} ≤ ${n(d3(R.best.s))}, gain ${n(d3(R.gain))}.`]; if (S.step <= 6) return m[S.step]; }
+  return `The best first question is <mark>x${R.best.j + 1} ≤ ${d3(R.best.s)}</mark>: it cuts ${R.st.crit} from ${n(d3(R.root))} to ${n(d3(R.best.sc))}.`;
+}
+const STEPS = [
+  ['The data', '15 flowers.', R => [['15 points', '']]],
+  ['Parent', 'Impurity of all of them.', R => [[`${d3(R.root)}`, '']]],
+  ['Trial split', 'One feature, one threshold.', R => [[`left ${R.trial.L.length}`, '']]],
+  ['Score it', 'Formula 4.', R => [[`${d4(R.trial.sc)}`, 'blue']]],
+  ['Every threshold', 'The score curve.', R => [[`${R.all[R.j].length} gaps`, '']]],
+  ['Midpoints', 'Formula 6.', R => [[`${R.all[0].length + R.all[1].length} in all`, '']]],
+  ['Best', 'Largest gain, formula 5.', R => [[`x${R.best.j + 1} ≤ ${d3(R.best.s)}`, 'big']]],
+  ['Regions', 'Majority on each side.', R => [[`gain ${d4(R.gain)}`, 'mse']]],
+];
+
+// ---------- code ----------
+const K_ = w => T('k', w), fs = s => T('s', s);
+function code() {
+  const sk = S.impl === 'sklearn', L = [], add = (tags, ...tk) => L.push([tk, tags]), P = data(S), ent = S.crit === 'entropy';
+  add([], K_('import'), T('', ' numpy '), K_('as'), T('', ' np'));
+  if (sk) add([], K_('from'), T('', ' sklearn.tree '), K_('import'), T('', ' DecisionTreeClassifier'));
+  add([]);
+  add([0], T('', `X = np.array([${P.map(p => `[${p[0].toFixed(2)}, ${p[1].toFixed(2)}]`).join(', ')}])`));
+  add([0], T('', `y = np.array([${P.map(p => p[2]).join(', ')}])`), T('c', '  # 0 = kind A, 1 = kind B'));
+  if (sk) {
+    add([1, 4, 5, 6], T('', 'model = DecisionTreeClassifier(max_depth=1, criterion='), fs(`"${S.crit}"`), T('', ', random_state=0).fit(X, y)'));
+    add([6], T('', 'tr = model.tree_'), T('c', '  # node 0 is the root, 1 and 2 its children'));
+    add([3, 6], T('', 'score = (tr.n_node_samples[1] * tr.impurity[1] + tr.n_node_samples[2] * tr.impurity[2]) / tr.n_node_samples[0]'), T('c', '  # formula 4'));
+    add([1], T('', 'print(f'), fs('"parent {tr.impurity[0]:.4f}"'), T('', ')'));
+    add([6, 7], T('', 'print(f'), fs('"best x{tr.feature[0] + 1} <= {tr.threshold[0]:.4f}  score {score:.4f}  gain {tr.impurity[0] - score:.4f}"'), T('', ')'));
+    return L;
+  }
+  add([2], T('', `feat, t = ${S.feat}, ${S.t.toFixed(1)}`), T('c', `  # a trial split: x${+S.feat + 1} <= ${S.t.toFixed(1)}`));
+  add([]);
+  add([1], K_('def'), T('', ' impurity(c):'));
+  add([1], T('', '    p = np.bincount(c, minlength='), T('nu', '2'), T('', ') / len(c)'), T('c', '  # class shares'));
+  if (ent) add([1], T('', '    '), K_('return'), T('', ' -np.sum(p[p > 0] * np.log2(p[p > 0]))'), T('c', '  # formula 2'));
+  else add([1], T('', '    '), K_('return'), T('', ' 1 - np.sum(p ** 2)'), T('c', '  # formula 1'));
+  add([]);
+  add([3], K_('def'), T('', ' split_score(j, s):'));
+  add([3], T('', '    left = X[:, j] <= s'));
+  add([3], T('', '    nl, nr = left.sum(), (~left).sum()'));
+  add([3], T('', '    '), K_('return'), T('', ' (nl * impurity(y[left]) + nr * impurity(y[~left])) / len(y)'), T('c', '  # formula 4'));
+  add([]);
+  add([1, 3], T('', 'print(f'), fs('"parent {impurity(y):.4f}  trial x{feat + 1} <= {t}: {split_score(feat, t):.4f}"'), T('', ')'));
+  add([5, 6], T('', 'best = (np.inf, '), K_('None'), T('', ', '), K_('None'), T('', ')'));
+  add([5, 6], K_('for'), T('', ' j '), K_('in'), T('', ' range(X.shape[1]):'));
+  add([5], T('', '    v = np.unique(X[:, j])'), T('c', '  # sorted distinct values'));
+  add([5], T('', '    '), K_('for'), T('', ' s '), K_('in'), T('', ' (v[:-1] + v[1:]) / 2:'), T('c', '  # formula 6: the midpoints'));
+  add([6], T('', '        sc = split_score(j, s)'));
+  add([6], T('', '        '), K_('if'), T('', ' sc < best[0]:'), T('c', '  # first best wins a tie'));
+  add([6], T('', '            best = (sc, j, s)'));
+  add([6, 7], T('', 'print(f'), fs('"best x{best[1] + 1} <= {best[2]:.4f}  score {best[0]:.4f}  gain {impurity(y) - best[0]:.4f}"'), T('', ')'), T('c', '  # formula 5'));
+  return L;
+}
+const tagged = st => code().map((l, i) => (l[1].includes(+st) ? i : -1)).filter(i => i >= 0);
+function output(R) {
+  const best = `best x${R.best.j + 1} <= ${pf(R.best.s, 4)}  score ${pf(R.best.sc, 4)}  gain ${pf(R.gain, 4)}`;
+  return S.impl === 'sklearn' ? [`parent ${pf(R.root, 4)}`, best] : [`parent ${pf(R.root, 4)}  trial x${R.j + 1} <= ${R.st.t.toFixed(1)}: ${pf(R.trial.sc, 4)}`, best];
+}
+const CX = {
+  numpy: [
+    ['np.bincount(c, minlength=2) / len(c)', 'Count each class in the node and divide: the shares p_k.', '1'],
+    ['1 - np.sum(p ** 2)', 'Gini impurity.', '1'],
+    ['-np.sum(p[p > 0] * np.log2(p[p > 0]))', 'Entropy; the mask skips empty classes, since 0 · log 0 counts as 0.', '2'],
+    ['left = X[:, j] <= s', 'True for the points that go left at this threshold.', ''],
+    ['(nl * impurity(y[left]) + nr * impurity(y[~left])) / len(y)', 'The weighted impurity of the two children. ~left flips True and False.', '4'],
+    ['(v[:-1] + v[1:]) / 2', 'Every midpoint between neighbouring sorted values.', '6'],
+    ['if sc < best[0]', 'Keep the lowest score; a later equal score does not replace it.', '5'],
+  ],
+  sklearn: [
+    ['DecisionTreeClassifier(max_depth=1, criterion=...)', 'A tree with a single split, a "stump".', '1, 2'],
+    ['.fit(X, y)', 'Sorts each feature, sweeps the thresholds and keeps the best, exactly as formula 5.', '5, 6'],
+    ['model.tree_', 'The fitted tree as arrays: one entry per node, the root first.', ''],
+    ['tr.feature[0], tr.threshold[0]', 'The root\'s question: feature index and threshold.', '6'],
+    ['tr.impurity, tr.n_node_samples', 'Each node\'s impurity and number of points, to compute the score.', '4'],
+  ],
+};
+function renderTable(R) {
+  const Fo = S.focus, q = (st, v) => (K.hide(st) ? '?' : v);
+  document.getElementById('tbl').innerHTML = `<tr><th>#</th><th>x₁</th><th>x₂</th><th>kind</th><th>trial side</th><th>best side</th></tr>` +
+    R.P.map((p, i) => `<tr data-f="${i}"${Fo === String(i) ? ' class="focus"' : ''} style="cursor:pointer"><td>${i + 1}</td><td>${d2(p[0])}</td><td>${d2(p[1])}</td><td>${KIND[p[2]]}</td><td>${p[R.j] <= R.st.t ? 'left' : 'right'}</td><td>${q(6, p[R.best.j] <= R.best.s ? 'left' : 'right')}</td></tr>`).join('') +
+    `<tr><td>best</td><td></td><td></td><td></td><td></td><td id="tblz">${q(6, d4(R.best.s))}</td></tr>`;
+}
+function renderSheet(R) {
+  const set = (id, v) => { document.getElementById(id).innerHTML = `with the lab's settings: ${v}`; }, y = R.y, n1 = y.filter(v => v).length;
+  set('fv1', `parent: ${15 - n1} A and ${n1} B, Gini ${d4(gini(y))}`);
+  set('fv2', `parent entropy ${d4(entr(y))} bits`);
+  set('fv3', `parent error ${d4(errr(y))}`);
+  set('fv4', `trial: ${R.trial.L.length} left, ${R.trial.R.length} right, score ${d4(R.trial.sc)}`);
+  set('fv5', `best gain ${d4(R.gain)} at x${R.best.j + 1} ≤ ${d3(R.best.s)}`);
+  set('fv6', `${R.all[0].length} midpoints on x₁, ${R.all[1].length} on x₂`);
+  const L = R.best.L, Rr = R.best.R, eg = errr(y) - (L.length * errr(L) + Rr.length * errr(Rr)) / y.length;
+  set('fv7', `the best split's error gain is ${d4(eg)}, against ${d4(R.gain)} for ${R.st.crit}`);
+  const v = c => { const m = c.reduce((a, b) => a + b, 0) / c.length; return c.reduce((a, b) => a + (b - m) ** 2, 0) / c.length; };
+  set('fv8', `with x₂ as the number to predict, the best x₁ split cuts its variance from ${d3(v(R.P.map(p => p[1])))} to ${d3(Math.min(...cands(R.P, 0).map(s => { const a = R.P.filter(p => p[0] <= s).map(p => p[1]), b = R.P.filter(p => p[0] > s).map(p => p[1]); return (a.length * v(a) + b.length * v(b)) / R.P.length; })))}`);
+  set('fv9', `2 features × 15 points: 2 sorts and ${R.all[0].length + R.all[1].length} constant-time updates`);
+}
+
+// ---------- section 3 ----------
+const ccv = document.getElementById('cc'), S3 = { pl: 0.2, pr: 0.7, wl: 0.5 };
+const g2 = p => 2 * p * (1 - p), h2 = p => (p <= 0 || p >= 1 ? 0 : -(p * Math.log2(p) + (1 - p) * Math.log2(1 - p))), e2 = p => Math.min(p, 1 - p);
+function renderCC() {
+  const l = 44, r = 390, t = 16, b = 236, X = p => l + p * (r - l), Y = v => b - v / 1.05 * (b - t), ps = Array.from({ length: 101 }, (_, i) => i / 100), pp = S3.wl * S3.pl + (1 - S3.wl) * S3.pr;
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  [[h2, Co.B, 'entropy'], [g2, Co.C, 'Gini × 2'], [e2, Co.W, 'error × 2']].forEach(([fn, col, nm], j) => { const sc = nm === 'entropy' ? 1 : 2; h += `<polyline points="${ps.map(p => `${f1(X(p))},${f1(Y(fn(p) * sc))}`).join(' ')}" fill="none" stroke="${col}" stroke-width="2.2" ${nm.startsWith('error') ? 'stroke-dasharray="5 4"' : ''}/><text class="tk" x="${r - 6}" y="${t + 14 + j * 15}" text-anchor="end" style="fill:${col}">${nm}</text>`;
+    const yl = fn(S3.pl) * sc, yr = fn(S3.pr) * sc, ych = S3.wl * yl + (1 - S3.wl) * yr; h += `<line x1="${f1(X(S3.pl))}" y1="${f1(Y(yl))}" x2="${f1(X(S3.pr))}" y2="${f1(Y(yr))}" stroke="${col}" stroke-width="1.2" opacity=".7"/><circle cx="${f1(X(pp))}" cy="${f1(Y(fn(pp) * sc))}" r="4.5" fill="${col}"/><circle cx="${f1(X(pp))}" cy="${f1(Y(ych))}" r="4" fill="none" stroke="${col}" stroke-width="2"/>`; });
+  h += `<line x1="${f1(X(pp))}" x2="${f1(X(pp))}" y1="${t}" y2="${b}" stroke="${Co.W}" opacity=".4"/>`;
+  for (const v of [0, 0.25, 0.5, 0.75, 1]) h += `<text class="tk" x="${f1(X(v))}" y="${b + 14}" text-anchor="middle">${v}</text>`;
+  h += `<text class="tk" x="${(l + r) / 2}" y="${b + 30}" text-anchor="middle" style="fill:#b0b4ba">share of class B →</text>`;
+  ccv.innerHTML = h;
+  const sc = (fn, k) => fn(pp) * k - (S3.wl * fn(S3.pl) + (1 - S3.wl) * fn(S3.pr)) * k, n = v => `<span class="n">${v}</span>`, ge = sc(e2, 1);
+  document.getElementById('ccSentence').innerHTML = `Gain: Gini ${n(d3(sc(g2, 1)))}, entropy ${n(d3(sc(h2, 1)))}, error ${n(d3(ge))}. ${Math.abs(ge) < 1e-9 && sc(g2, 1) > 1e-6 ? 'The error rate <mark>sees nothing</mark>.' : 'The dots are the parent, the rings the split\'s score.'}`;
+}
+document.getElementById('ccErr').addEventListener('click', () => { S3.pl = 0.6; S3.pr = 0.9; S3.wl = 0.5; K.render(); });
+document.getElementById('ccPure').addEventListener('click', () => { S3.pl = 0; S3.pr = 1; S3.wl = 0.5; K.render(); });
+
+// ---------- section 4 ----------
+const DER = [
+  ['Read Gini as a chance', '1', 'P(two draws differ) = 1 − Σₖ P(both class k) = 1 − Σₖ p_k²', '1 - np.sum(p ** 2)', 'Draw two flowers at random from the node. They match if both are A (p_A²) or both B (p_B²); Gini is the chance they do not. The bars are the parent\'s shares and their squares.'],
+  ['Read entropy as questions', '2', 'H = Σₖ p_k log₂(1/p_k)', '-np.sum(p * np.log2(p))', 'A class with share p takes about log₂(1/p) yes/no questions to single out; weight by how often it occurs. The curve is entropy for two classes against the share of B, with the parent marked.'],
+  ['Weight the children', '4', 'I_split = (n_L/n) I_L + (n_R/n) I_R', '(nl * imp(L) + nr * imp(R)) / n', 'The trial split\'s two children: their sizes and impurities as boxes, width the share of points and height the impurity. The score is the total area.'],
+  ['Subtract: the gain', '5', 'Δ = I(parent) − I_split', 'impurity(y) - split_score(j, s)', 'The gain of every threshold on the chosen feature: high where the split separates well. The highest point is the best threshold.'],
+  ['Only gaps matter', '6', 'the partition only changes when s crosses a value: try one s per gap', '(v[:-1] + v[1:]) / 2', 'The score as a function of the threshold is a staircase, flat between flowers, so checking one point per flat step, the midpoint, is enough. The dots are those midpoints.'],
+  ['Why a gain is guaranteed', '7', 'p_parent = (n_L/n)p_L + (n_R/n)p_R  and I concave  ⇒  I(p_parent) ≥ (n_L/n)I(p_L) + (n_R/n)I(p_R)', 'Jensen\'s inequality', 'The best split\'s children on the Gini curve: the parent (dot) is above the chord between them (ring) at the parent\'s share, by exactly the gain. That is Jensen\'s inequality for a concave function.'],
+  ['See where error fails', '3', 'E piecewise linear: if both children keep the same majority, error gain = 0', '1 - np.max(np.bincount(c)) / len(c)', 'The same picture for the error rate. Its two straight pieces mean that when both children are on the same side of 0.5 the chord lies on the curve: no gain, although the split made both children purer.'],
+  ['Do it for numbers', '8', 'I = Var(y),  Δ = Var(parent) − Σ (n_c/n) Var(child)', 'np.var(y[left]) * nl + np.var(y[~left]) * nr', 'Use x₂ as a number to predict from x₁. Each side of the best threshold predicts its mean (the flat lines), and the split is chosen to make the squared distances to those means smallest.'],
+];
+const D = ML.derCard({ der: DER, words: 'lab', draw: k => {
+  const R = fit(), l = 62, r = 392, t = 20, b = 236;
+  if (k === 0) { const n1 = R.y.filter(v => v).length, p = [(15 - n1) / 15, n1 / 15]; let h = `<rect x="56" y="16" width="336" height="226" fill="#0d1520" stroke="#26292e"/>`; p.forEach((v, i) => { const x = 110 + i * 130; h += `<rect x="${x}" y="${f1(b - v * 190)}" width="40" height="${f1(v * 190)}" fill="${KC[i]}"/><rect x="${x + 46}" y="${f1(b - v * v * 190)}" width="40" height="${f1(v * v * 190)}" fill="${KC[i]}" opacity=".5"/><text class="tk" x="${x + 20}" y="${b + 14}" text-anchor="middle">p = ${d2(v)}</text><text class="tk" x="${x + 66}" y="${b + 14}" text-anchor="middle">p² = ${d2(v * v)}</text>`; }); return h + `<text class="tk" x="64" y="34" style="fill:${Co.W}">Gini = 1 − ${d3(p[0] ** 2)} − ${d3(p[1] ** 2)} = ${d3(gini(R.y))}</text>`; }
+  if (k === 1 || k === 5 || k === 6) { const fn = k === 1 ? h2 : k === 5 ? g2 : e2, X = p => l + p * (r - l), top = k === 1 ? 1.05 : 0.55, Y = v => b - v / top * (b - t), ps = Array.from({ length: 101 }, (_, i) => i / 100), pr = c => c.filter(v => v).length / c.length;
+    let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/><polyline points="${ps.map(p => `${f1(X(p))},${f1(Y(fn(p)))}`).join(' ')}" fill="none" stroke="${k === 1 ? Co.B : k === 5 ? Co.C : Co.W}" stroke-width="2.4"/>`;
+    const p0 = pr(R.y); if (k === 1) return h + `<circle cx="${f1(X(p0))}" cy="${f1(Y(fn(p0)))}" r="6" fill="${Co.A}"/><text class="tk" x="${l + 6}" y="${t + 14}" style="fill:${Co.B}">parent: H = ${d3(fn(p0))} bits</text>`;
+    const pl = pr(R.best.L), prr = pr(R.best.R), wl = R.best.L.length / 15, ych = wl * fn(pl) + (1 - wl) * fn(prr);
+    return h + `<line x1="${f1(X(pl))}" y1="${f1(Y(fn(pl)))}" x2="${f1(X(prr))}" y2="${f1(Y(fn(prr)))}" stroke="${Co.A}" stroke-width="1.6"/><circle cx="${f1(X(pl))}" cy="${f1(Y(fn(pl)))}" r="4.5" fill="${Co.A}"/><circle cx="${f1(X(prr))}" cy="${f1(Y(fn(prr)))}" r="4.5" fill="${Co.A}"/><circle cx="${f1(X(p0))}" cy="${f1(Y(fn(p0)))}" r="6" fill="${Co.W}"/><circle cx="${f1(X(p0))}" cy="${f1(Y(ych))}" r="6" fill="none" stroke="${Co.W}" stroke-width="2"/><text class="tk" x="${l + 6}" y="${t + 14}" style="fill:${Co.W}">gain ${d3(fn(p0) - ych)}</text>`; }
+  if (k === 2) { const T = R.trial, n = 15, wl = T.L.length / n, il = T.L.length ? R.imp(T.L) : 0, ir = T.R.length ? R.imp(T.R) : 0, tsc = Number.isNaN(T.sc) ? R.root : T.sc, W = r - l - 20, H = b - t - 40; return `<rect x="56" y="16" width="336" height="226" fill="#0d1520" stroke="#26292e"/><rect x="${l + 10}" y="${f1(b - il * H)}" width="${f1(wl * W)}" height="${f1(il * H)}" fill="${Co.C}" opacity=".7"/><rect x="${f1(l + 10 + wl * W)}" y="${f1(b - ir * H)}" width="${f1((1 - wl) * W)}" height="${f1(ir * H)}" fill="${Co.C}" opacity=".45"/><line x1="${l + 10}" x2="${l + 10 + W}" y1="${f1(b - R.root * H)}" y2="${f1(b - R.root * H)}" stroke="${Co.W}" stroke-dasharray="4 4"/><text class="tk" x="${l + 14}" y="${t + 14}" style="fill:${Co.W}">left ${T.L.length} × ${d3(il)} + right ${T.R.length} × ${d3(ir)}, ÷ 15 = ${d3(tsc)}</text>`; }
+  if (k === 3 || k === 4) { const C = R.all[R.j], X = s => l + s / 10 * (r - l), gs = C.map(c => R.root - c.sc), top = Math.max(0.05, ...gs) * 1.15, Y = v => b - Math.max(v, 0) / top * (b - t); let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`; if (k === 3) h += `<polyline points="${C.map((c, i) => `${f1(X(c.s))},${f1(Y(gs[i]))}`).join(' ')}" fill="none" stroke="${Co.A}" stroke-width="2.2"/>`; else { const xs = Array.from({ length: 401 }, (_, i) => i / 40); h += `<polyline points="${xs.map(s => { const v = scoreOf(R.P, R.j, s, R.imp).sc; return `${f1(X(s))},${f1(Y(Number.isNaN(v) ? 0 : R.root - v))}`; }).join(' ')}" fill="none" stroke="${Co.C}" stroke-width="2"/>`; R.P.forEach(p => { h += `<line x1="${f1(X(p[R.j]))}" x2="${f1(X(p[R.j]))}" y1="${b - 8}" y2="${b}" stroke="${KC[p[2]]}" stroke-width="2"/>`; }); } C.forEach((c, i) => { h += `<circle cx="${f1(X(c.s))}" cy="${f1(Y(gs[i]))}" r="3.5" fill="${Co.A}"/>`; }); return h + `<text class="tk" x="222" y="${b + 14}" text-anchor="middle" style="fill:#b0b4ba">threshold on x${R.j + 1} →</text><text class="tk" x="${l + 6}" y="${t + 14}" style="fill:${Co.A}">gain</text>`; }
+  const xs = R.P.map(p => p[0]), ys = R.P.map(p => p[1]), v = c => { const m = c.reduce((a, b) => a + b, 0) / c.length; return [m, c.reduce((a, b) => a + (b - m) ** 2, 0) / c.length]; };
+  let bs = null; cands(R.P, 0).forEach(s => { const a = ys.filter((_, i) => xs[i] <= s), c = ys.filter((_, i) => xs[i] > s), sc = (a.length * v(a)[1] + c.length * v(c)[1]) / 15; if (!bs || sc < bs.sc) bs = { s, sc, ma: v(a)[0], mc: v(c)[0] }; });
+  const X = q => l + q / 10 * (r - l), Y = q => b - q / 10 * (b - t);
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/><line x1="${f1(X(bs.s))}" x2="${f1(X(bs.s))}" y1="${t}" y2="${b}" stroke="${Co.C}" stroke-width="2"/><line x1="${l}" x2="${f1(X(bs.s))}" y1="${f1(Y(bs.ma))}" y2="${f1(Y(bs.ma))}" stroke="${Co.A}" stroke-width="2.5"/><line x1="${f1(X(bs.s))}" x2="${r}" y1="${f1(Y(bs.mc))}" y2="${f1(Y(bs.mc))}" stroke="${Co.A}" stroke-width="2.5"/>`;
+  xs.forEach((x, i) => { const m = x <= bs.s ? bs.ma : bs.mc; h += `<line x1="${f1(X(x))}" x2="${f1(X(x))}" y1="${f1(Y(ys[i]))}" y2="${f1(Y(m))}" stroke="${Co.R}" opacity=".6"/><circle cx="${f1(X(x))}" cy="${f1(Y(ys[i]))}" r="4.5" fill="${Co.W}"/>`; });
+  return h + `<text class="tk" x="${l + 6}" y="${t + 14}" style="fill:${Co.A}">x₁ ≤ ${d2(bs.s)}: variance → ${d3(bs.sc)}</text><text class="tk" x="222" y="${b + 14}" text-anchor="middle" style="fill:#b0b4ba">x₁ → · up: x₂, the number to predict</text>`;
+}, rows: k => { const R = fit(); return [[['Gini', gini(R.y), 4, 'mse']], [['entropy', entr(R.y), 4, 'mse']], [['trial score', R.trial.sc, 4, 'mse']], [['best gain', R.gain, 4, 'mse']], [['midpoints', R.all[R.j].length, 0, 'mse']], [['gain', R.gain, 4, 'mse']], [['error of parent', errr(R.y), 4, 'mse']], [['parent variance of x₂', (() => { const ys = R.P.map(p => p[1]), m = ys.reduce((a, b) => a + b, 0) / 15; return ys.reduce((a, b) => a + (b - m) ** 2, 0) / 15; })(), 3, 'mse']]][k]; } });
+
+function renderThumbs(R) {
+  const bx = [8, 160, 6, 94], m = { mini: true }, cur = (fn, col, k = 1) => `<polyline points="${Array.from({ length: 51 }, (_, i) => `${f1(8 + i * 3.04)},${f1(92 - fn(i / 50) * k * 84)}`).join(' ')}" fill="none" stroke="${col}" stroke-width="2.2"/>`;
+  ML.thumbs([cur(g2, Co.C, 2), cur(h2, Co.B), cur(e2, Co.W, 2), plane(R, bx, { ...m, trial: true }), ML.noText(curve(R, bx, { mini: true, best: true })), plane(R, bx, { ...m, best: true }), cur(g2, Co.C, 2) + cur(e2, Co.W, 2), plane(R, bx, { ...m, best: true, regions: true }), ML.noText(curve(R, bx, { mini: true, trial: true }))]);
+}
+function renderWex() {
+  const l = 44, r = 344, t = 110, b = 236, X = v => l + (v - 0.5) / 6 * (r - l), gains = [[1.5, 0.1], [2.5, 0.25], [3.5, 0.0556], [4.5, 0.25], [5.5, 0.1]], Y = v => b - v / 0.3 * (b - t);
+  let h = `<rect x="${l}" y="20" width="${r - l}" height="70" fill="#0d1520" stroke="#26292e"/>`;
+  [0, 0, 1, 0, 1, 1].forEach((c, i) => { const x = X(i + 1); h += c ? `<rect x="${f1(x - 8)}" y="47" width="16" height="16" rx="2" fill="${Co.A}"/>` : `<circle cx="${f1(x)}" cy="55" r="8" fill="${Co.B}"/>`; h += `<text class="tk" x="${f1(x)}" y="84" text-anchor="middle">${i + 1}</text>`; });
+  h += `<line x1="${f1(X(2.5))}" x2="${f1(X(2.5))}" y1="20" y2="90" stroke="${Co.C}" stroke-width="2.5"/><rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  gains.forEach(([s, g]) => { h += `<rect x="${f1(X(s) - 14)}" y="${f1(Y(g))}" width="28" height="${f1(b - Y(g))}" rx="2" fill="${g === 0.25 ? Co.A : Co.C}" opacity="${g === 0.25 ? 1 : 0.6}"/><text class="tk" x="${f1(X(s))}" y="${f1(Y(g) - 4)}" text-anchor="middle" style="fill:${Co.W}">${g}</text><text class="tk" x="${f1(X(s))}" y="${b + 14}" text-anchor="middle">${s}</text>`; });
+  h += `<text class="tk" x="${l}" y="${t - 6}" style="fill:#b0b4ba">Gini gain of each threshold</text><text class="tk" x="${l}" y="${b + 36}" style="fill:${Co.W}">a tie at 2.5 and 4.5: the first one is kept</text>`;
+  document.getElementById('wexfig').innerHTML = h;
+}
+function renderTheory(R) {
+  const set = (id, v) => { document.getElementById(id).textContent = v; }, a = fit({ crit: 'gini' }), b = fit({ crit: 'entropy' });
+  set('th-same', `x${a.best.j + 1} ≤ ${d3(a.best.s)} with Gini and x${b.best.j + 1} ≤ ${d3(b.best.s)} with entropy`);
+  set('th-cand', `${R.all[0].length + R.all[1].length}`);
+}
+
+// ---------- kit ----------
+const sliders = [], b1 = document.getElementById('sliders'), b3 = document.getElementById('sliders3');
+const K = GA.labKit({
+  S, id: '11.1', get file() { return S.impl === 'sklearn' ? 'with_sklearn.py' : 'best_split.py'; }, nsteps: 8, compute, draw, sentence, steps: STEPS, stepMs: 1500,
+  summary: R => [[`x${R.best.j + 1} ≤ ${d3(R.best.s)}`, 'big']], codeLines: () => code().map(l => l[0]), codeHL: new Proxy({}, { get: (_, k) => tagged(k) }), focusHL: () => tagged(3),
+  output, get shown() { return [0, 1, 1, 1, 1, 1, 2, 99]; },
+  reset: () => { Object.assign(S, START); D.st.k = 0; S3.pl = 0.2; S3.pr = 0.7; S3.wl = 0.5; },
+  atStart: () => KEYS.every(k => S[k] === START[k]) && S3.pl === 0.2 && S3.pr === 0.7 && S3.wl === 0.5,
+  ghost: () => { const R = compute(); return { j: R.best.j, s: R.best.s, tr: R.trial.sc }; },
+  snap: () => Object.fromEntries(KEYS.map(k => [k, S[k]])), restore: s => Object.assign(S, s),
+  score: () => { const R = compute(); return [R.best.s, 2, 'best threshold', 'The midpoint that makes the weighted child impurity smallest: formulas 4 to 6.']; },
+  tol: [0.05, 0.3, 0.8], focusKey: f => f,
+  compare(out) { const m = out.match(/best x\d <= (\S+)/), v = m ? m[1] : '?', bad = []; for (const [k, id] of Object.entries({ formula: 'mathz', table: 'tblz', 'read-out': 'ro1' })) { const t = document.getElementById(id).textContent.replace('−', '-'); if (t !== '?' && t !== v) bad.push(`${k} shows ${t}, Python says ${v}`); } return bad; },
+});
+sliders.push(GA.slider({ box: b1, id: 's-t', label: 'trial threshold', min: 0, max: 10, step: 0.1, get: () => S.t, set: v => { S.t = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-bx', label: 'flower 15 (a B) x₁', min: 0, max: 10, step: 0.01, get: () => S.bx, set: v => { S.bx = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: document.getElementById('sliders2'), id: 's-t2', label: 'trial threshold', min: 0, max: 10, step: 0.1, get: () => S.t, set: v => { S.t = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b3, id: 's-pl', label: 'share of B, left child', min: 0, max: 1, step: 0.01, get: () => S3.pl, set: v => { S3.pl = v; K.render(); } }));
+sliders.push(GA.slider({ box: b3, id: 's-pr', label: 'share of B, right child', min: 0, max: 1, step: 0.01, get: () => S3.pr, set: v => { S3.pr = v; K.render(); } }));
+sliders.push(GA.slider({ box: b3, id: 's-wl', label: 'share of points going left', min: 0.05, max: 0.95, step: 0.05, get: () => S3.wl, set: v => { S3.wl = v; K.render(); } }));
+const syncPick = ML.implPick(S, K), syncJ = ML.implPick(S, K, 'feat', 'jpick', [['0', 'x₁'], ['1', 'x₂']]), syncC = ML.implPick(S, K, 'crit', 'cpick', [['gini', 'Gini'], ['entropy', 'entropy']]);
+K.nudge(() => {
+  const R = compute(), R2 = fit({ t: +(S.t + 0.1).toFixed(2) });
+  return `<div class="nrow"><span>trial score now</span><b>${d4(R.trial.sc)}</b></div><div class="nrow"><span>threshold + 0.1</span><b>${d4(R2.trial.sc)}</b></div><div class="nrow hl"><span>change ÷ 0.1</span><b>${show((R2.trial.sc - R.trial.sc) / 0.1, 4)}</b></div>
+    <p>A finite-difference <b>derivative</b> of the split score with respect to the threshold. It is 0 unless a flower crosses the threshold, then it jumps: a staircase with no slope to follow, which is why trees search the gaps instead of using gradients.</p>`;
+});
+K.breakIt('brkMix', () => { S.bx = 1.5; }, (A, B) => `<b>Mix it.</b> Flower 15, a B, now sits at x₁ = 1.5, deep among the As. The parent is unchanged but no threshold isolates it cheaply: the best gain drops from ${d3(A.gain)} to ${d3(B.gain)}.`);
+K.breakIt('brkPure', () => { S.bx = 8.0; }, (A, B) => `<b>Pure split.</b> Flower 15 joins the other Bs at x₁ = 8. Now one threshold can separate the kinds: best x${B.best.j + 1} ≤ ${d3(B.best.s)}, score ${d4(B.best.sc)}, so both children are ${B.best.sc < 1e-9 ? 'completely pure' : 'almost pure'}.`);
+K.breakIt('brkErr', () => {}, (A) => { const L = A.best.L, R = A.best.R, eg = errr(A.y) - (L.length * errr(L) + R.length * errr(R)) / A.y.length, t2 = A.all[A.j].map(c => { const s = scoreOf(A.P, A.j, c.s, errr); return errr(A.y) - s.sc; }), zero = t2.filter(g => Math.abs(g) < 1e-12).length; return `<b>Error rate.</b> Scored by the error rate instead, the best split gains ${d4(eg)} and ${zero} of the ${t2.length} thresholds on x${A.j + 1} gain exactly nothing, although ${A.st.crit} sees a gain for almost all of them. That is why trees grow with Gini or entropy (formula 7).`; });
+ML.codex(CX); renderWex();
+K.start();
+</script>
+</body>
+</html>
