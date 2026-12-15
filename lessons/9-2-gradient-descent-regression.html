@@ -1,0 +1,816 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>9.2 Linear regression by gradient descent · Gradient Atlas</title>
+<meta name="description" content="Fit the least-squares line by walking downhill: the update rule, the learning-rate limit from the curvature, why scaling matters, and SGD, in NumPy and scikit-learn.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+<script src="../assets/boot.js"></script>
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <a class="brand" href="../index.html">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 5 Q13 34 24 5" fill="none" stroke="#ffc53d" stroke-width="2.2" stroke-linecap="round"/><circle cx="13" cy="15.6" r="3.4" fill="#edeef0"/></svg>
+    Gradient <em>Atlas</em>
+  </a>
+  <a class="crumb" href="../index.html#map">All lessons ›</a>
+</header>
+
+<section class="hero">
+  <div class="kicker">Part 9 · Classical ML: linear models</div>
+  <h1>Linear regression by gradient <em>descent</em></h1>
+  <p class="lede">9.1 jumped straight to the best line with one formula. This lesson gets the same line by walking downhill on the loss, one step at a time. You will derive exactly how big a step can be before the walk blows up, see why unscaled features make it crawl, and run it in NumPy (all houses per step) and in scikit-learn's SGDRegressor (one house per step).</p>
+  <div class="meta">
+    <div><b>Time</b><span>45 min</span></div>
+    <div><b>Level</b><span>After 9.1, 2.6 and 3.2</span></div>
+    <div class="wide"><b>You will be able to</b><span>write the update rule, derive the learning-rate limit 2/λmax and the convergence rate from the Hessian, explain why standardising features helps, and read every line of a NumPy and a scikit-learn gradient-descent fit</span></div>
+  </div>
+</section>
+
+<h2>1 · The <em>formulas</em></h2>
+<p class="muted">Every formula of gradient descent for least squares, numbered. The rest of the lesson refers to them by number. The last line of each card is its value for the lab's current settings, live.</p>
+<div class="fsheet" id="fsheet">
+  <div class="fcard"><div class="fn">1</div><div><h3>The loss</h3><p class="feq">L(w) = (1/n) ‖y − Xw‖²</p><p class="fw">The mean squared error of 9.1. w = (w₀, w₁) holds the intercept and the slope, X has a 1 and the size on each row. Gradient descent walks down this bowl.</p><div class="fcode"><span>NumPy</span><code>np.mean((X @ w - y) ** 2)</code><span>scikit-learn</span><code>np.mean((y - sgd.predict(X)) ** 2)</code></div><p class="fv" id="fv1"></p></div></div>
+  <div class="fcard"><div class="fn">2</div><div><h3>The gradient</h3><p class="feq">∇L(w) = (2/n) Xᵀ(Xw − y)</p><p class="fw">The slope of the loss in each weight's direction. It points uphill, so the walk goes the other way, −∇L.</p><div class="fcode"><span>NumPy</span><code>grad = 2 / n * X.T @ (X @ w - y)</code><span>scikit-learn</span><code>computed inside partial_fit(), one house at a time (9)</code></div><p class="fv" id="fv2"></p></div></div>
+  <div class="fcard"><div class="fn">3</div><div><h3>The update</h3><p class="feq">w ← w − η ∇L(w)</p><p class="fw">η (eta) is the learning rate, the size of each step. Start anywhere, here at w = (0, 0), and repeat.</p><div class="fcode"><span>NumPy</span><code>w = w - lr * grad</code><span>scikit-learn</span><code>SGDRegressor(learning_rate="constant", eta0=lr)</code></div><p class="fv" id="fv3"></p></div></div>
+  <div class="fcard"><div class="fn">4</div><div><h3>The Hessian, and the gradient as a distance</h3><p class="feq">H = ∇²L = (2/n) XᵀX &nbsp;·&nbsp; ∇L(w) = H (w − w*)</p><p class="fw">H holds the second derivatives, the curvature of the bowl. It is the same everywhere because the loss is quadratic. w* is the best w, the answer of 9.1.</p><div class="fcode"><span>NumPy</span><code>H = 2 / n * X.T @ X</code><span>scikit-learn</span><code>never formed: SGD only needs gradients</code></div><p class="fv" id="fv4"></p></div></div>
+  <div class="fcard"><div class="fn">5</div><div><h3>The error after t steps</h3><p class="feq">wₜ − w* = (I − ηH)ᵗ (w₀ − w*)</p><p class="fw">I is the identity matrix. Each step multiplies the distance from the answer by the same matrix, so the error shrinks (or grows) geometrically.</p><div class="fcode"><span>NumPy</span><code>np.linalg.matrix_power(np.eye(2) - lr * H, t) @ (w0 - w_star)</code><span>scikit-learn</span><code>no equivalent: watch sgd.coef_ after each partial_fit()</code></div><p class="fv" id="fv5"></p></div></div>
+  <div class="fcard"><div class="fn">6</div><div><h3>The speed limit</h3><p class="feq">0 &lt; η &lt; 2 / λ_max(H)</p><p class="fw">λ_max is the largest eigenvalue of H, the curvature of the steepest direction. Past this limit the walk overshoots further every step and diverges.</p><div class="fcode"><span>NumPy</span><code>2 / np.linalg.eigvalsh(H).max()</code><span>scikit-learn</span><code>choose eta0 below it, or learning_rate="adaptive"</code></div><p class="fv" id="fv6"></p></div></div>
+  <div class="fcard"><div class="fn">7</div><div><h3>The speed, and the condition number</h3><p class="feq">rate = maxᵢ |1 − ηλᵢ| &nbsp;·&nbsp; κ = λ_max / λ_min &nbsp;·&nbsp; best rate (κ − 1)/(κ + 1)</p><p class="fw">The share of the error left after each step. κ (kappa) says how stretched the bowl is; the best fixed η = 2/(λ_max + λ_min) still leaves (κ − 1)/(κ + 1).</p><div class="fcode"><span>NumPy</span><code>np.abs(1 - lr * np.linalg.eigvalsh(H)).max()</code><span>scikit-learn</span><code>np.linalg.cond(X) ** 2  is κ</code></div><p class="fv" id="fv7"></p></div></div>
+  <div class="fcard"><div class="fn">8</div><div><h3>Standardise the feature</h3><p class="feq">z = (x − μ) / σ &nbsp;·&nbsp; back: slope = w₁/σ, intercept = w₀ − slope·μ</p><p class="fw">μ (mu) is the mean of x, σ (sigma) its standard deviation. z has mean 0 and spread 1, which makes the bowl round (κ = 1).</p><div class="fcode"><span>NumPy</span><code>(x - x.mean()) / x.std()</code><span>scikit-learn</span><code>StandardScaler().fit_transform(X)</code></div><p class="fv" id="fv8"></p></div></div>
+  <div class="fcard"><div class="fn">9</div><div><h3>Stochastic gradient: one example at a time</h3><p class="feq">gᵢ = 2 (xᵢᵀw − yᵢ) xᵢ &nbsp;·&nbsp; (1/n) Σᵢ gᵢ = ∇L(w)</p><p class="fw">xᵢ = (1, sizeᵢ) is row i of X. One house's gradient is a noisy guess of the full one, right on average. scikit-learn's squared loss is ½(ŷ − y)², so its gᵢ is (ŷᵢ − yᵢ)xᵢ, half of this.</p><div class="fcode"><span>NumPy</span><code>2 * (X[i] @ w - y[i]) * X[i]</code><span>scikit-learn</span><code>sgd.partial_fit(X, y)  # one step per row</code></div><p class="fv" id="fv9"></p></div></div>
+</div>
+
+<h2>2 · Where it is <em>used</em></h2>
+<div class="uses">
+  <div class="card"><h3>Used for</h3><ul class="tight">
+    <li><b>Big data</b>: millions of rows or thousands of features, where forming XᵀX (9.1) is too slow or too big for memory.</li>
+    <li><b>Streaming data</b>: partial_fit updates the model batch by batch as new rows arrive, without refitting from scratch.</li>
+    <li><b>Every model without a closed form</b>: logistic regression (9.5), neural networks (Parts 2 to 8) and most of deep learning train with exactly this loop.</li>
+    <li><b>Warm starts</b>: continue from yesterday's weights instead of solving again.</li>
+  </ul></div>
+  <div class="card"><h3>Not for</h3><ul class="tight">
+    <li><b>Small dense problems</b> like the eight houses: the normal equation or lstsq (9.1) is exact and faster.</li>
+    <li><b>Unscaled features</b>: the bowl becomes a narrow valley and the walk crawls or diverges (Break it → Sizes in m²).</li>
+    <li><b>When you need the exact answer</b>: gradient descent stops near w*, never exactly on it, and SGD with a constant step keeps jittering.</li>
+    <li><b>Losses with corners</b> such as absolute error: the gradient jumps, and you need subgradients or a smaller, shrinking step.</li>
+  </ul></div>
+</div>
+
+<h2>3 · The theory, <em>visually</em></h2>
+<p>Take a slice through the bowl: keep the intercept at its best value and look at the loss as a function of the slope alone. It is a parabola. Each gradient-descent step jumps from the current point to w − η·L′(w). Small η: short hops that creep down one side. Bigger: the hops land on the other side and bounce in. Too big: each bounce lands higher than the last. Move η and watch which one you get.</p>
+<div class="card slope">
+  <p class="sentence" id="balSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="ball" viewBox="0 0 400 300" role="img" aria-label="The loss as a function of the slope, with ten gradient-descent jumps drawn on it"></svg>
+  <div class="sliders two" id="sliders3"></div>
+  <div class="vplay-row"><button class="primary" id="balUnder">Just under the limit</button><button class="ghost" id="balOver">Just over it</button></div>
+</div>
+<div class="th-bar" style="margin-top:18px"><button class="ghost xall" data-scope="th92">Expand all</button></div>
+<div class="theory" id="th92">
+<details class="th"><summary><b>Why walk when 9.1 can jump?</b><span>Cost per step against cost of the formula</span></summary>
+<div class="thb">
+<p>The normal equation forms XᵀX, about n·d² multiplications, and solves a d × d system, about d³ more. One gradient step only needs Xw and Xᵀ(Xw − y), about 2·n·d multiplications, and never stores a d × d matrix. For the lab that is <span class="mono" id="th-cost"></span> multiplications per step. With d = 100,000 features the matrix alone would have 10 billion entries, while a step still costs one pass over the data.</p>
+</div></details>
+<details class="th"><summary><b>Where the limit comes from</b><span>Curvature decides the step size</span></summary>
+<div class="thb">
+<p>A step of size η along a direction with curvature λ multiplies the error in that direction by 1 − ηλ (formula 5). When ηλ goes past 2 that number is below −1: the walk lands on the far side, further out than it started, and every step makes it worse. The steepest direction, with the largest λ, hits this first, so the limit is 2/λmax (formula 6). For the lab's houses: <span class="mono" id="th-lim"></span>.</p>
+</div></details>
+<details class="th"><summary><b>Why unscaled features crawl</b><span>The condition number κ</span></summary>
+<div class="thb">
+<p>The intercept's column is all 1s and the size column is around 1.3, so the two columns of X point in nearly the same direction. The bowl is then a long, narrow valley: very steep across, almost flat along. η has to be small enough for the steep direction, and then the flat direction barely moves. The stretch is κ = λmax/λmin (formula 7): <span class="mono" id="th-kappa"></span>. Standardising (formula 8) makes the columns perpendicular and equally long, so κ = 1.</p>
+</div></details>
+<details class="th"><summary><b>Full batch, mini-batch, stochastic</b><span>How many examples per step</span></summary>
+<div class="thb">
+<p>Full-batch gradient descent, the NumPy toggle, averages the gradient over all n examples before each step: smooth, but each step reads the whole dataset. Stochastic gradient descent, scikit-learn's SGDRegressor, steps after every single example (formula 9): n cheap, noisy steps per pass. Mini-batches of 32 to 1024 examples sit in between and are what deep learning uses (3.3). With a constant η, SGD never settles exactly; it jitters around w* at a distance that shrinks with η. With the lab's settings, the final loss is <span class="mono" id="th-sgd"></span>.</p>
+</div></details>
+<details class="th"><summary><b>When to stop</b><span>max_iter, tol and early stopping</span></summary>
+<div class="thb">
+<p>Real code stops when the loss stops improving: scikit-learn's SGDRegressor runs up to max_iter passes and stops when the loss has improved by less than tol for n_iter_no_change passes in a row; early_stopping=True measures that on a held-out slice of the data instead. The lab turns both off (tol=None) and runs a fixed number of passes, so you can see the whole curve.</p>
+</div></details>
+<details class="th"><summary><b>Faster than plain steps</b><span>Newton, momentum and Adam</span></summary>
+<div class="thb">
+<p>Newton's method divides the gradient by the curvature: w ← w − H⁻¹∇L. For a quadratic loss that lands on w* in one step from anywhere, here <span class="mono" id="th-newton"></span>, which is exactly the normal equation again. It needs H, though, which is what we wanted to avoid. Momentum and Adam (3.6) are cheap middle grounds: they keep a running average of past gradients, which speeds up the flat direction of a narrow valley.</p>
+</div></details>
+</div>
+
+<h2>4 · Derivation, step by <em>step</em></h2>
+<p>Nine steps from the gradient (formula 2) to the update (3), the error recursion (5), the speed limit (6), the speed (7), scaling (8) and the stochastic gradient (9). Each step has its own picture from the lab's houses, with its equation, code and reasoning beside it. Press › or tap a step number.</p>
+<div class="card slope dcard">
+  <p class="sentence" id="cSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="der" viewBox="0 0 400 300" role="img" aria-label="A picture of the current derivation step, drawn from the lab's data"></svg>
+  <div class="dpills" id="dpills" role="group" aria-label="Go to a step"></div>
+  <div class="dstep" id="dstep" aria-live="polite"></div>
+  <div class="sliders two" id="sliders2"></div>
+  <div class="vplay-row"><button class="primary vplay" id="cPlay">▶ Play: derive it</button><button class="vstep" data-for="cPlay" data-dir="-1" aria-label="Step back">‹</button><button class="vstep" data-for="cPlay" data-dir="1" aria-label="Step forward">›</button><button class="ghost reset2" aria-label="Reset to the starting values">↺ Reset</button></div>
+</div>
+
+<h2>5 · A worked example, by <em>hand</em></h2>
+<p>The three points of 9.1, (1, 2), (2, 3) and (3, 5), whose best line is ŷ = 1/3 + 1.5x. Start at w = (0, 0) with η = 0.05 and take three steps. The drawing shows each step's line getting closer, and the loss after each one.</p>
+<div class="wex">
+<ol class="wsteps">
+  <li><b>Set up.</b> X has rows (1, 1), (1, 2), (1, 3), y = (2, 3, 5) and n = 3. H = (2/3)XᵀX = (2/3)[[3, 6], [6, 14]] = [[2, 4], [4, 9.333]]. Its eigenvalues are 11.09 and 0.240, so η must stay below 2 / 11.09 = 0.180 (formula 6). 0.05 is safe.</li>
+  <li><b>Step 1 (formulas 2, 3).</b> At w = (0, 0), Xw − y = (−2, −3, −5). Xᵀ(Xw − y) = (−2 − 3 − 5, −2 − 6 − 15) = (−10, −23), so ∇L = (2/3)(−10, −23) = (−6.667, −15.333). w = (0, 0) − 0.05 × ∇L = <b>(0.333, 0.767)</b>. The loss drops from 12.667 to 2.565.</li>
+  <li><b>Step 2.</b> Xw = (1.100, 1.867, 2.633), so Xw − y = (−0.900, −1.133, −2.367) and Xᵀ(Xw − y) = (−4.400, −10.267). ∇L = (−2.933, −6.844), and w = <b>(0.480, 1.109)</b>. Loss 0.562.</li>
+  <li><b>Step 3.</b> The same again gives w = <b>(0.544, 1.262)</b> and loss 0.164. The intercept has already passed the answer, 0.333: it went down the steep side first.</li>
+  <li><b>Where it is heading (formulas 5, 7).</b> Along the steep direction each step keeps |1 − 0.05 × 11.09| = 0.45 of the error, so that part is gone in a few steps. Along the flat one it keeps 1 − 0.05 × 0.240 = 0.988, so it needs about 400 steps to get within 1% (0.988⁴⁰⁰ ≈ 0.008). κ = 46: a narrow valley, even for three points.</li>
+</ol>
+<div class="card wex-fig"><svg class="plot" id="wexfig" viewBox="0 0 360 330" role="img" aria-label="The three points with the lines after steps 1, 2 and 3 and the best line, and a bar chart of the loss after each step"></svg></div>
+</div>
+<p class="muted">The same in code: <code>w = np.zeros(2)</code>, then three times <code>w = w - 0.05 * 2 / 3 * X.T @ (X @ w - y)</code>, gives <code>[0.5436, 1.2621]</code>.</p>
+
+<h2>6 · The <em>lab</em></h2>
+<p class="muted">The eight houses of 9.1. Left: the loss bowl seen from above, with every point a pair (w₀, w₁), rings of equal loss and the answer of the normal equation as the green dot. The walk starts at (0, 0). Right: the loss after each step. Change the learning rate, the number of steps and whether the size is standardised. The toggle on the code switches between NumPy, one step per pass using all eight houses, and scikit-learn's SGDRegressor, one step per house; the terminal follows.</p>
+
+<div class="lab lab2">
+  <div class="left card">
+    <p class="sentence" id="sentence" aria-live="polite"></p>
+    <div class="stage"><svg class="plot plane viz big" id="viz" style="--voff:470px;--vasp:2.05" viewBox="0 0 820 400" role="img" aria-label="The loss bowl with the gradient-descent path from (0, 0), and the loss after each step"></svg></div>
+    <div class="lossro mini">
+      <div class="mae"><span>final loss</span><b id="ro1"></b></div>
+      <div class="mae"><span>final slope</span><b id="ro2"></b></div>
+      <div class="mse"><span>η limit 2/λmax</span><b id="ro3"></b><i id="ro3G"></i></div>
+    </div>
+    <div class="ctrl" style="margin-top:12px">
+      <button class="primary" id="play">Play</button>
+      <button id="prev" aria-label="Previous step">‹</button>
+      <button id="next" aria-label="Next step">›</button>
+      <button id="reset" class="ghost" aria-label="Reset to the starting values">↺ Reset</button>
+      <div class="dots" id="dots"></div>
+    </div>
+    <div class="sliders two" id="sliders" style="margin-top:12px"></div>
+    <div class="featrow"><span class="muted">size feature</span><span class="impl inl" id="xpick" role="group" aria-label="Size feature"></span></div>
+  </div>
+
+  <div class="right"><div class="rin">
+    <div class="math" id="math" aria-label="The update rule with the current numbers"></div>
+    <div class="stepcard" id="stepCard" aria-live="polite"><div class="sc-h" id="stepHead"></div><div class="sc-b" id="stepBody"></div></div>
+    <details class="allsteps" id="allSteps"><summary>All 8 steps</summary><ol class="steps" id="steps" aria-label="Every step and what it gives"></ol></details>
+    <div class="tools">
+      <div class="tabs" role="tablist">
+        <button role="tab" class="tab-b" data-tab="t-pred" aria-selected="true">Predict</button>
+        <button role="tab" class="tab-b" data-tab="t-nudge" aria-selected="false">Nudge</button>
+        <button role="tab" class="tab-b" data-tab="t-break" aria-selected="false">Break it</button>
+        <button class="i-btn" data-note="n-tools" aria-label="What these tools are for">i</button>
+      </div>
+      <div class="i-note" id="n-tools" hidden>
+        <span class="t">How to use the lab</span>
+        <ul>
+          <li><b>Predict, then reveal:</b> press "Hide the results and guess", estimate the largest learning rate that still converges, then press Reveal.</li>
+          <li><b>Tap to follow:</b> tap a step number in the math or a row of the table to light up that point on the path and on the loss curve.</li>
+          <li><b>Nudge:</b> raise η by 0.01 and see how much the final loss changes.</li>
+          <li><b>Break it:</b> "Too big", "Too small" and "Sizes in m²" push η past the limit, make it crawl, or stretch the bowl until nothing works. Undo restores your values.</li>
+          <li><b>Ghost trail:</b> while you slide, the old path stays faintly, and "was …" shows the old limit.</li>
+        </ul>
+      </div>
+      <div class="tab-p" id="t-pred" role="tabpanel">
+        <p class="muted">Look at the bowl, then hide the results and estimate the largest η that still converges.</p>
+        <div class="tool-row" id="predIdle"><button class="ghost" id="predStart">Hide the results and guess</button></div>
+        <div class="tool-row" id="predAsk" hidden>
+          <label for="guess" class="muted">largest η</label>
+          <input class="numin wide" id="guess" type="number" step="0.01" placeholder="0.00">
+          <button class="primary" id="predReveal">Reveal</button>
+        </div>
+        <p class="live" id="predOut" aria-live="polite"></p>
+      </div>
+      <div class="tab-p" id="t-nudge" role="tabpanel" hidden>
+        <p class="muted">Add 0.01 to the learning rate and measure the change in the final loss.</p>
+        <div class="tool-row"><button class="primary" id="nudgeGo">Nudge η +0.01</button><button class="ghost" id="nudgeUndo" hidden>↺ Undo nudge</button></div>
+        <div class="nudge-out" id="nudgeOut" aria-live="polite"></div>
+      </div>
+      <div class="tab-p" id="t-break" role="tabpanel" hidden>
+        <p class="muted">Push the walk to an extreme.</p>
+        <div class="tool-row">
+          <button class="ghost brk" id="brkBig">Too big</button>
+          <button class="ghost brk" id="brkTiny">Too small</button>
+          <button class="ghost brk" id="brkUnits">Sizes in m²</button>
+          <button class="ghost" id="brkUndo" hidden>Undo</button>
+        </div>
+        <p class="live" id="brkOut" aria-live="polite"></p>
+      </div>
+    </div>
+    <div class="editor" id="editor">
+      <div class="bar"><span class="tab" id="codetab">gradient_descent.py</span><span class="impl" id="fpick" role="group" aria-label="Write it with"></span><span class="sp"></span><button id="edit">Edit</button><button class="i-btn" data-note="n-code" aria-label="About this code">i</button></div>
+      <div class="i-note" id="n-code" hidden>
+        <span class="t">Reading this code</span>
+        <p>Every line is explained in section 7, next to the formula it computes. The NumPy version steps once per pass over all houses; the scikit-learn version steps once per house.</p>
+      </div>
+      <pre id="code"></pre>
+      <textarea id="area" hidden spellcheck="false" autocapitalize="off" aria-label="Edit the Python code"></textarea>
+    </div>
+    <div class="term">
+      <div class="bar"><span>Terminal</span><span class="sp"></span><button id="runpy">Run in real Python</button><button class="i-btn" data-note="n-py" aria-label="How the real Python works">i</button></div>
+      <div class="i-note" id="n-py" hidden>
+        <span class="t">How "Run in real Python" works</span>
+        <ul>
+          <li><b>Pyodide is Python compiled to WebAssembly</b>, running inside the page with NumPy, and with scikit-learn when the code imports it (about 10 MB more the first time).</li>
+          <li><b>It runs the exact code in the editor</b> and compares the output with the terminal line by line.</li>
+        </ul>
+        <p><b>Checked before publishing too:</b> the build runs both versions for the starting values and 30 random settings.</p>
+      </div>
+      <pre id="term"></pre>
+      <div class="check" id="check">Numbers above are computed live. Press "Run in real Python" to check them yourself.</div>
+    </div>
+    <div class="card">
+      <h3 style="display:flex;justify-content:space-between;align-items:center">The walk, step by step <button class="i-btn" data-note="n-tbl" aria-label="About the table">i</button></h3>
+      <div class="i-note" id="n-tbl" hidden>
+        <span class="t">Why a table?</span>
+        <p>The weights and the loss at the steps the code prints. The last row is the learning-rate limit of formula 6 for the current features.</p>
+      </div>
+      <table id="tbl"></table>
+    </div>
+  </div></div>
+</div>
+
+<h2>7 · The code, <em>line by line</em></h2>
+<p class="muted">Both versions of the lab's code, each line with what it does and the formula it computes. Lines marked (8) only appear with the size standardised.</p>
+<div class="codex">
+  <div class="card"><h3>NumPy, by hand</h3><table class="cx" id="cxNumpy"></table></div>
+  <div class="card"><h3>scikit-learn</h3><table class="cx" id="cxSklearn"></table></div>
+</div>
+
+<h2>8 · Interview <em>questions</em></h2>
+<details><summary>Why does gradient descent need feature scaling, and why does the normal equation not?</summary><div class="ans">Gradient descent's speed depends on the shape of the loss surface. For least squares the Hessian is (2/n)XᵀX; when features have very different scales or are correlated, its eigenvalues are far apart, the condition number κ = λmax/λmin is large, and the surface is a narrow valley. The learning rate must stay below 2/λmax for the steep direction, so the flat direction shrinks by only about 1 − 2/κ per step. Standardising each feature to mean 0 and standard deviation 1 brings κ close to 1. The normal equation solves the linear system directly, so the scale only affects rounding, not the number of steps. Tree models do not care about scale at all.</div></details>
+<details><summary>What is the largest learning rate for which gradient descent on linear regression converges?</summary><div class="ans">The error evolves as wₜ₊₁ − w* = (I − ηH)(wₜ − w*) with H = (2/n)XᵀX. In the eigenbasis of H each component is multiplied by 1 − ηλᵢ, so the walk converges exactly when |1 − ηλᵢ| &lt; 1 for every eigenvalue, that is 0 &lt; η &lt; 2/λmax. The fastest fixed rate is η = 2/(λmax + λmin), which reduces the error by (κ − 1)/(κ + 1) per step. In practice λmax is estimated (power iteration, or a line search), or η is tuned on a log grid and decayed.</div></details>
+<details><summary>Batch, mini-batch and stochastic gradient descent: what is the difference, and why does SGD need a decaying learning rate?</summary><div class="ans">Batch gradient descent uses all n examples for each step: exact gradient, smooth convergence, expensive steps. Stochastic gradient descent uses one example: the gradient is an unbiased but noisy estimate, steps are cheap and the noise can help escape flat regions, but with a constant learning rate it never settles; it keeps moving around the minimum at a distance that scales with η. Mini-batches average b examples, reducing the noise variance by a factor b and using vectorised hardware well. To converge exactly, SGD needs a learning rate that decreases, for example η₀/t^p as in scikit-learn's "invscaling", so that the steps add up to infinity but their squares do not.</div></details>
+
+<h2>9 · <em>Recap</em></h2>
+<ul class="tight">
+  <li>Gradient descent repeats w ← w − η∇L with ∇L = (2/n)Xᵀ(Xw − y) (formulas 2, 3) and reaches the same w as the normal equation, approximately.</li>
+  <li>The error is multiplied by I − ηH each step (5). It converges only for η &lt; 2/λmax (6), and the speed is set by κ = λmax/λmin (7).</li>
+  <li>Standardising the features makes κ = 1 and the walk fast (8). SGD steps on one example at a time (9): cheap and noisy. Next: ridge regression adds a penalty that also improves κ.</li>
+</ul>
+
+<nav class="lnav" id="lnav" aria-label="Lesson navigation"></nav>
+</div>
+
+<script src="../roadmap.js"></script>
+<script src="../assets/lab.js"></script>
+<script>
+const { py, show, tok: T } = GA;
+const X0 = [0.62, 0.81, 1.03, 1.12, 1.29, 1.51, 1.78, 2.04], Y0 = [1.9, 2.4, 2.6, 3.1, 3.4, 3.9, 4.6, 5.0], N = 8;
+const START = { k: 2, impl: 'numpy', feat: 'raw', lr: 0.3, ep: 30, units: 1 };
+const S = { ...START, ys: [...Y0] };
+const KEYS = ['k', 'impl', 'feat', 'lr', 'ep', 'units'];
+const CA = '#ffc53d', CB = '#70b8ff', CC = '#d19dff', CW = '#edeef0', CR = '#e5484d', CG = '#71d083';
+const sh = dg => v => (Number.isFinite(v) ? show(v, dg) : 'nan'), d1 = sh(1), d2 = sh(2), d3 = sh(3), d4 = sh(4);
+const zf = v => (Math.abs(v) < 5e-10 ? 0 : v);
+const pf = (v, dg) => (Number.isNaN(v) ? 'nan' : v === Infinity ? 'inf' : v === -Infinity ? '-inf' : py(v, dg));
+const f1 = v => v.toFixed(1);
+function npsum(a) {   // numpy's pairwise sum of a contiguous float64 array
+  const n = a.length;
+  if (n < 8) { let r = 0; for (const v of a) r += v; return r; }
+  const r = a.slice(0, 8); let i = 8; for (; i < n - (n % 8); i += 8) for (let j = 0; j < 8; j++) r[j] += a[i + j];
+  let res = ((r[0] + r[1]) + (r[2] + r[3])) + ((r[4] + r[5]) + (r[6] + r[7])); for (; i < n; i++) res += a[i]; return res;
+}
+// LAPACK's 2 x 2 LU with partial pivoting, as np.linalg.solve does it
+function solve2(A, b) {
+  let [[a, c], [d, e]] = A, [p, q] = b;
+  if (Math.abs(d) > Math.abs(a)) { [a, c, d, e] = [d, e, a, c]; [p, q] = [q, p]; }
+  const l = d * (1 / a), u = e - l * c, w1 = (q - l * p) / u;
+  return [(p - c * w1) / a, w1];
+}
+const xr = (u = S.units) => X0.map(x => (u === 1 ? x : +(x * 100).toFixed(2)));
+function stats(x) { const m = npsum(x) / N, d = x.map(v => v - m), s = Math.sqrt(npsum(d.map(v => v * v)) / N); return { m, s }; }
+function sums(c, ys) {
+  let a00 = 0, a01 = 0, a11 = 0, b0 = 0, b1 = 0;
+  for (let i = 0; i < N; i++) { a00 += 1 * 1; a01 += 1 * c[i]; a11 += c[i] * c[i]; b0 += 1 * ys[i]; b1 += c[i] * ys[i]; }
+  return [[[a00, a01], [a01, a11]], [b0, b1]];
+}
+function eig(A) {   // eigenvalues of H = (2/n) A, largest first
+  const h00 = 2 / N * A[0][0], h01 = 2 / N * A[0][1], h11 = 2 / N * A[1][1], tr = h00 + h11, dt = h00 * h11 - h01 * h01, l1 = tr / 2 + Math.sqrt(Math.max(0, tr * tr / 4 - dt));
+  return { h00, h01, h11, l1, l2: dt / l1 };
+}
+// the run the code does: NumPy full-batch steps, or scikit-learn's SGD, one house per step
+function run(o = {}) {
+  const ys = o.ys || S.ys, impl = o.impl || S.impl, feat = o.feat || S.feat, lr = o.lr ?? S.lr, ep = o.ep ?? S.ep, units = o.units ?? S.units;
+  const x = xr(units), st = stats(x), std = feat === 'std', f = std ? x.map(v => (v - st.m) / st.s) : x;
+  const [Af, bf] = sums(f, ys), [Ar, br] = sums(x, ys), best = solve2(Ar, br), wsF = solve2(Af, bf), E = eig(Af);
+  const lossF = w => npsum(f.map((v, i) => { const r = (w[0] + v * w[1]) - ys[i]; return r * r; })) / N;
+  const L0 = lossF([0, 0]), Lb = lossF(wsF), g0 = [2 / N * -bf[0], 2 / N * -bf[1]], sk = impl === 'sklearn', lbl = sk ? 'epoch' : 'step';
+  const path = [[0, 0]], sPath = [[0, 0]], losses = [L0], cps = [{ t: 0, w: [0, 0], loss: L0 }], lines = [];
+  let w = [0, 0], loss = L0, div = 0;
+  if (!sk) lines.push(`start: w0 ${pf(0, 4)}  w1 ${pf(0, 4)}  loss ${pf(L0, 4)}`);
+  for (let t = 0; t < ep; t++) {
+    if (!sk) {
+      let gA = 0, gB = 0;
+      for (let i = 0; i < N; i++) { const r = (w[0] + f[i] * w[1]) - ys[i]; gA += 0.25 * r; gB += (0.25 * f[i]) * r; }
+      w = [w[0] - lr * gA, w[1] - lr * gB];
+    } else {
+      let b = w[0], c = w[1];
+      for (let i = 0; i < N; i++) {
+        let d = (c * f[i] + b) - ys[i];
+        if (d < -1e12) d = -1e12; else if (d > 1e12) d = 1e12;
+        const u = -lr * d;
+        if (u !== 0) { c = c + f[i] * u; b = b + u; }
+        sPath.push([b, c]);
+      }
+      w = [b, c];
+    }
+    loss = lossF(w); path.push(w); losses.push(loss);
+    if (loss > 1e6) { lines.push(`${lbl} ${t + 1}: diverged, loss above a million`); div = t + 1; break; }
+    if (t === 0 || (t + 1) % 10 === 0 || t === ep - 1) {
+      lines.push(`${lbl} ${String(t + 1).padStart(3)}  w0 ${pf(w[0], 4).padStart(8)}  w1 ${pf(w[1], 4).padStart(8)}  loss ${pf(loss, 4)}`);
+      cps.push({ t: t + 1, w, loss });
+    }
+  }
+  let fin = null;
+  if (loss <= 1e6) {
+    const a = std ? w[1] / st.s : w[1], b = std ? w[0] - a * st.m : w[0];
+    fin = { a, b }; lines.push(`final: intercept ${pf(b, 4)}  slope ${pf(a, 4)}`);
+  }
+  lines.push(`normal equation: intercept ${pf(best[0], 4)}  slope ${pf(best[1], 4)}`);
+  return { x, f, st, std, ys, Af, bf, wsF, best, lossF, ...E, lim: 2 / E.l1, L0, Lb, g0, path, sPath, losses, cps, lines, div, fin, impl, lr, ep, units, lbl };
+}
+const compute = () => run();
+const LAST = 7;
+const kNow = () => (K.live() ? S.step : LAST);
+const rateOf = (R, lr = S.lr) => Math.max(Math.abs(1 - lr * R.l1), Math.abs(1 - lr * R.l2));
+const bowlOf = (feat = 'raw', units = 1) => run({ feat, units, impl: 'numpy', ep: 1 });
+const gradOf = (R, w) => [2 / N * ((R.Af[0][0] * w[0] + R.Af[0][1] * w[1]) - R.bf[0]), 2 / N * ((R.Af[1][0] * w[0] + R.Af[1][1] * w[1]) - R.bf[1])];
+function walk(R, w, lr, n) { const p = [w]; for (let i = 0; i < n; i++) { const g = gradOf(R, w); w = [w[0] - lr * g[0], w[1] - lr * g[1]]; p.push(w); } return p; }
+
+// ---------- drawing helpers ----------
+function arrowS(x1, y1, x2, y2, col, wd = 2.5) {
+  const L = Math.hypot(x2 - x1, y2 - y1); if (L < 3) return '';
+  const ux = (x2 - x1) / L, uy = (y2 - y1) / L, hd = Math.min(9, L * 0.5);
+  return `<line x1="${f1(x1)}" y1="${f1(y1)}" x2="${f1(x2 - ux * hd * 0.8)}" y2="${f1(y2 - uy * hd * 0.8)}" stroke="${col}" stroke-width="${wd}"/><polygon points="${f1(x2)},${f1(y2)} ${f1(x2 - ux * hd - uy * hd * 0.55)},${f1(y2 - uy * hd + ux * hd * 0.55)} ${f1(x2 - ux * hd + uy * hd * 0.55)},${f1(y2 - uy * hd - ux * hd * 0.55)}" fill="${col}"/>`;
+}
+// the bowl from above: rings of equal loss around w*, with optional path, arrows, axes, field
+function bowl(R, [l, r, t, b], o = {}) {
+  const ws = R.wsF, pts = [[0, 0], ws, ...(o.extra || [])], d0 = Math.hypot(ws[0], ws[1]);
+  if (o.path) for (const p of o.path) if (Math.hypot(p[0] - ws[0], p[1] - ws[1]) <= 1.6 * d0) pts.push(p);
+  const ext = j => { const lo = Math.min(...pts.map(p => p[j])), hi = Math.max(...pts.map(p => p[j])), sp = Math.max(hi - lo, o.span || 0.8); return [lo - 0.15 * sp, hi + 0.15 * sp]; };
+  // the same scale on both axes, so circles look like circles and arrows cross the rings at right angles
+  let [A0, A1] = ext(0), [B0, B1] = ext(1);
+  const u = Math.max((A1 - A0) / (r - l), (B1 - B0) / (b - t)), ca = (A0 + A1) / 2, cb = (B0 + B1) / 2;
+  A0 = ca - u * (r - l) / 2; A1 = ca + u * (r - l) / 2; B0 = cb - u * (b - t) / 2; B1 = cb + u * (b - t) / 2;
+  const cl = v => Math.max(-4000, Math.min(4000, v));
+  const X = a => cl(l + (a - A0) / (A1 - A0) * (r - l)), Y = c => cl(b - (c - B0) / (B1 - B0) * (b - t));
+  const m00 = R.Af[0][0] / N, m01 = R.Af[0][1] / N, m11 = R.Af[1][1] / N, tr = m00 + m11, dt = m00 * m11 - m01 * m01, q1 = tr / 2 + Math.sqrt(Math.max(0, tr * tr / 4 - dt)), q2 = Math.max(dt / q1, 1e-12);
+  const th = Math.atan2(q1 - m00, m01), v1 = [Math.cos(th), Math.sin(th)], v2 = [-Math.sin(th), Math.cos(th)], D = Math.max(R.L0 - R.Lb, 1e-9);
+  const id = 'b' + Math.random().toString(36).slice(2, 8);
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/><clipPath id="${id}"><rect x="${l}" y="${t}" width="${r - l}" height="${b - t}"/></clipPath><g clip-path="url(#${id})">`;
+  [1.8, 1, 0.5, 0.25, 0.1, 0.03, 0.006].forEach((q, j) => {
+    const d = q * D, p = Array.from({ length: 73 }, (_, i) => { const a = i / 72 * 2 * Math.PI, c1 = Math.sqrt(d / q1) * Math.cos(a), c2 = Math.sqrt(d / q2) * Math.sin(a); return [ws[0] + c1 * v1[0] + c2 * v2[0], ws[1] + c1 * v1[1] + c2 * v2[1]]; });
+    h += `<path d="${p.map((z, i) => `${i ? 'L' : 'M'}${f1(X(z[0]))} ${f1(Y(z[1]))}`).join('')}Z" fill="${CC}" fill-opacity="${(0.04 + 0.025 * j).toFixed(3)}" stroke="${CC}" stroke-opacity=".5"/>`;
+  });
+  if (o.axes) for (const [v, lab] of [[v1, `λ₁ = ${d3(2 * q1)}`], [v2, `λ₂ = ${d3(2 * q2)}`]]) { const k = 50; h += `<line x1="${f1(X(ws[0] - k * v[0]))}" y1="${f1(Y(ws[1] - k * v[1]))}" x2="${f1(X(ws[0] + k * v[0]))}" y2="${f1(Y(ws[1] + k * v[1]))}" stroke="${CW}" stroke-dasharray="4 4" opacity=".55"/>`; void lab; }
+  if (o.field) {
+    const pa = [];
+    for (let i = 0; i < 8; i++) for (let j = 0; j < 6; j++) { const w = [A0 + (i + 0.5) / 8 * (A1 - A0), B0 + (j + 0.5) / 6 * (B1 - B0)], g = gradOf(R, w); pa.push([w, [X(w[0]), Y(w[1])], [X(w[0] - g[0]) - X(w[0]), Y(w[1] - g[1]) - Y(w[1])]]); }
+    const mx = Math.max(...pa.map(p => Math.hypot(p[2][0], p[2][1]))) || 1;
+    for (const [, [px, py0], [dx, dy]] of pa) { const L = Math.hypot(dx, dy) || 1, s = 26 * Math.sqrt(L / mx) / L; h += arrowS(px, py0, px + dx * s, py0 + dy * s, CB, 1.6); }
+  }
+  if (o.errs) for (const p of o.errs) h += `<line x1="${f1(X(ws[0]))}" y1="${f1(Y(ws[1]))}" x2="${f1(X(p[0]))}" y2="${f1(Y(p[1]))}" stroke="${CW}" opacity=".28"/>`;
+  if (o.ghost) h += `<polyline points="${o.ghost.map(p => `${f1(X(p[0]))},${f1(Y(p[1]))}`).join(' ')}" fill="none" stroke="${CW}" stroke-width="1.5" stroke-dasharray="5 4" opacity=".35"/>`;
+  if (o.spath) h += `<polyline points="${o.spath.map(p => `${f1(X(p[0]))},${f1(Y(p[1]))}`).join(' ')}" fill="none" stroke="${CB}" stroke-width="1.2" opacity=".75"/>`;
+  if (o.path) {
+    h += `<polyline points="${o.path.map(p => `${f1(X(p[0]))},${f1(Y(p[1]))}`).join(' ')}" fill="none" stroke="${CA}" stroke-width="2.2"/>`;
+    o.path.forEach((p, i) => { if (i) h += `<circle cx="${f1(X(p[0]))}" cy="${f1(Y(p[1]))}" r="${o.path.length > 25 ? 2.2 : 3.2}" fill="${CA}"/>`; });
+  }
+  if (o.arrows) {
+    const px = o.arrows.map(([from, v]) => [X(from[0]), Y(from[1]), X(from[0] + v[0]) - X(from[0]), Y(from[1] + v[1]) - Y(from[1])]);
+    const s = o.fit ? o.fit / (Math.max(...px.map(p => Math.hypot(p[2], p[3]))) || 1) : 1;
+    o.arrows.forEach(([, , col, wd], i) => { const [x0, y0, dx, dy] = px[i]; h += arrowS(x0, y0, x0 + dx * s, y0 + dy * s, col, wd || 2.5); });
+  }
+  h += `<circle cx="${f1(X(ws[0]))}" cy="${f1(Y(ws[1]))}" r="${o.mini ? 3.5 : 5.5}" fill="${CG}" stroke="#0d1520" stroke-width="1.5"/>`;
+  if (o.start) h += `<circle cx="${f1(X(0))}" cy="${f1(Y(0))}" r="${o.mini ? 3 : 5}" fill="${CW}"/>`;
+  if (o.trial) h += `<circle cx="${f1(X(o.trial[0]))}" cy="${f1(Y(o.trial[1]))}" r="5" fill="${CW}" stroke="#0d1520" stroke-width="1.5"/>`;
+  if (o.dot) h += `<circle cx="${f1(X(o.dot[0]))}" cy="${f1(Y(o.dot[1]))}" r="5" fill="${CA}" stroke="${CW}" stroke-width="1.5"/>`;
+  if (o.focus) h += `<circle cx="${f1(X(o.focus[0]))}" cy="${f1(Y(o.focus[1]))}" r="9" fill="none" stroke="${CW}" stroke-width="2.5"/>`;
+  h += '</g>';
+  if (!o.mini) {
+    const nice = v => (Math.abs(v) >= 10 ? v.toFixed(0) : Math.abs(v) >= 1 ? v.toFixed(1) : v.toFixed(2));
+    h += `<text class="tk" x="${l}" y="${b + 14}">${nice(A0)}</text><text class="tk" x="${r}" y="${b + 14}" text-anchor="end">${nice(A1)}</text><text class="tk" x="${(l + r) / 2}" y="${b + 28}" text-anchor="middle" style="fill:#b0b4ba">intercept w₀ →</text>`;
+    h += `<text class="tk" x="${l - 5}" y="${b}" text-anchor="end">${nice(B0)}</text><text class="tk" x="${l - 5}" y="${t + 9}" text-anchor="end">${nice(B1)}</text><text class="tk" x="${l - 10}" y="${(t + b) / 2}" text-anchor="middle" style="fill:#b0b4ba" transform="rotate(-90 ${l - 10} ${(t + b) / 2})">slope w₁ →</text>`;
+  }
+  return h;
+}
+// the loss after each step, on a log scale
+function curve(R, [l, r, t, b], o = {}) {
+  const ls = R.losses, lo = Math.log10(Math.max(R.Lb, 1e-6)) - 0.3, hi = Math.max(Math.log10(R.L0) + 0.5, lo + 1);
+  const X = i => l + i / Math.max(R.ep, 1) * (r - l), Y = v => b - (Math.min(Math.max(Math.log10(Math.max(v, 1e-12)), lo), hi) - lo) / (hi - lo) * (b - t);
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  const lab = d => (d >= 0 ? String(10 ** d) : '0.' + '0'.repeat(-d - 1) + '1');
+  for (let d = Math.ceil(lo); d <= Math.floor(hi); d++) h += `<line x1="${l}" x2="${r}" y1="${f1(Y(10 ** d))}" y2="${f1(Y(10 ** d))}" stroke="#1a2130"/><text class="tk" x="${l - 5}" y="${f1(Y(10 ** d) + 4)}" text-anchor="end">${lab(d)}</text>`;
+  h += `<line x1="${l}" x2="${r}" y1="${f1(Y(R.Lb))}" y2="${f1(Y(R.Lb))}" stroke="${CG}" stroke-dasharray="5 4"/><text class="tk" x="${l + 6}" y="${f1(Y(R.Lb) - 5)}" style="fill:${CG}">normal equation</text>`;
+  if (o.ghost) h += `<polyline points="${o.ghost.map((v, i) => `${f1(X(i))},${f1(Y(v))}`).join(' ')}" fill="none" stroke="${CW}" stroke-dasharray="5 4" opacity=".35"/>`;
+  if (o.show) {
+    h += `<polyline points="${ls.map((v, i) => `${f1(X(i))},${f1(Y(v))}`).join(' ')}" fill="none" stroke="${CA}" stroke-width="2.2"/>`;
+    if (o.focusT !== null && o.focusT !== undefined) h += `<circle cx="${f1(X(o.focusT))}" cy="${f1(Y(ls[o.focusT]))}" r="6" fill="none" stroke="${CW}" stroke-width="2.5"/>`;
+    if (R.div) h += `<text class="tk" x="${f1(Math.min(X(R.div), r - 60))}" y="${t + 14}" style="fill:${CR}">diverged</text>`;
+  }
+  return h + `<text class="tk" x="${l}" y="${b + 14}">0</text><text class="tk" x="${r}" y="${b + 14}" text-anchor="end">${R.ep}</text><text class="tk" x="${(l + r) / 2}" y="${b + 14}" text-anchor="middle" style="fill:#b0b4ba">${R.lbl}</text>`;
+}
+
+// ---------- the lab picture ----------
+const svg = document.getElementById('viz');
+function draw(R) {
+  const H = S.predicting, s = kNow(), fi = S.focus === null ? null : +S.focus, sk = S.impl === 'sklearn';
+  const g = S.ghost && !H && !K.live() && S.ghost.key !== keyOf() ? S.ghost : null;
+  const upto = s >= 5 ? R.path.length : s === 4 ? 2 : 0, cp = fi !== null && R.cps[fi] ? R.cps[fi] : null;
+  let h = `<text class="lab-t" x="64" y="20">loss bowl over (w₀, w₁)${R.std ? ', z' : ''}${R.units === 100 ? ', m²' : ''}</text>`;
+  h += bowl(R, [64, 428, 30, 330], {
+    path: !H && upto ? R.path.slice(0, upto) : null, spath: !H && sk && s >= 5 ? R.sPath : null, ghost: g && s >= 5 ? g.path : null,
+    start: s >= 2, arrows: s === 3 && !H ? [[[0, 0], [-R.lr * R.g0[0], -R.lr * R.g0[1]], CB]] : null, focus: cp ? cp.w : null,
+  });
+  const RX = 470, n = v => v;
+  h += `<text class="lab-t" x="${RX}" y="20">loss per ${R.lbl}, log scale</text>`;
+  h += curve(R, [RX + 46, 806, 32, 178], { show: !H && s >= 5, ghost: g && s >= 5 ? g.losses : null, focusT: cp ? cp.t : null });
+  const tx = (y, txt, col = '#b0b4ba') => `<text class="tk" x="${RX}" y="${y}" style="fill:${col}">${txt}</text>`;
+  if (s >= 1) h += tx(222, `feature: ${R.std ? 'z = (x − μ)/σ' : 'x as it is'}${R.units === 100 ? ', in m²' : ''}`, CW) + tx(244, `H eigenvalues λ = ${d3(R.l1)}, ${d3(R.l2)}`);
+  if (s >= 2) h += tx(266, `start at w = (0, 0), loss ${d4(R.L0)}`);
+  if (s >= 3) {
+    if (H) h += tx(288, `limit 2/λmax = ?, your η = ${S.lr.toFixed(2)}`, CA) + tx(310, 'what is the largest safe η?', CA);
+    else h += tx(288, `limit 2/λmax = ${d3(R.lim)}, your η = ${S.lr.toFixed(2)}`, S.lr < R.lim ? CG : CR) + tx(310, `per step ${pctOf(rateOf(R))} of the error is left`);
+  }
+  if (sk && s >= 5 && !H) h += tx(332, 'blue: one step per house, 8 per epoch', CB);
+  if (s >= 7 && !H) h += tx(356, R.fin ? `final: intercept ${d4(R.fin.b)}, slope ${d4(R.fin.a)}` : `diverged at ${R.lbl} ${R.div}`, R.fin ? CA : CR) + tx(378, `normal equation: ${d4(R.best[0])}, ${d4(R.best[1])}`, CG);
+  void n;
+  svg.innerHTML = h;
+  document.getElementById('ro1').textContent = K.hide(6) ? '?' : R.div ? 'diverged' : d4(R.losses.at(-1));
+  document.getElementById('ro2').textContent = K.hide(7) ? '?' : R.fin ? d4(R.fin.a) : 'diverged';
+  document.getElementById('ro3').textContent = K.hide(3) ? '?' : d3(R.lim);
+  const gEl = document.getElementById('ro3G'), gt = g && Number.isFinite(g.lim) && g.lim !== R.lim ? 'was ' + d3(g.lim) : '';
+  gEl.textContent = gt; gEl.classList.remove('ghost-t'); void gEl.offsetWidth; if (gt) gEl.classList.add('ghost-t');
+  for (const b of document.querySelectorAll('#fpick [data-pick]')) b.setAttribute('aria-pressed', String(b.dataset.pick === S.impl));
+  for (const b of document.querySelectorAll('#xpick [data-pick]')) b.setAttribute('aria-pressed', String(b.dataset.pick === S.feat));
+  document.getElementById('codetab').textContent = sk ? 'with_sklearn.py' : 'gradient_descent.py';
+  renderMath(R); renderTable(R); renderSheet(R); renderThumbs(); renderBall(); renderDer(); renderTheory(R);
+  for (const sl of sliders) sl.sync();
+}
+const pctOf = v => (v >= 10 ? 'more than 1000%' : show(v * 100, 1) + '%');
+const keyOf = () => JSON.stringify([S.k, S.impl, S.feat, S.lr, S.ep, S.units, S.ys]);
+
+function renderMath(R) {
+  const q = (st, v) => (K.hide(st) ? '?' : v), tap = (i, c) => `<span class="tm tap" data-f="${i}" role="button" tabindex="0">${c.t}</span>`;
+  document.getElementById('math').innerHTML = `<div class="cap"><span>The math · step ${kNow() + 1} of 8</span><span>w ← w − η∇L (3)</span></div>` +
+    `<div class="row">${R.lbl}s printed: ${R.cps.map((c, i) => tap(i, c)).join(' ')}</div>` +
+    `<div class="row">H = (2/n)XᵀX (4): λ = ${q(1, d3(R.l1))}, ${q(1, d3(R.l2))} · limit 2/λmax (6) = ${q(3, d3(R.lim))}</div>` +
+    `<div class="row">η = ${S.lr.toFixed(2)} · error left per step (7) = ${q(3, d3(rateOf(R)))}</div>` +
+    `<div class="row res">final slope = <span class="tm hl" id="mathz">${q(7, R.fin ? d4(R.fin.a) : 'diverged')}</span></div>`;
+}
+function sentence(R) {
+  const n = v => `<span class="n">${v}</span>`, F = S.focus;
+  if (S.predicting) return `Your turn: what is the <mark>largest learning rate</mark> for which this walk still converges?`;
+  if (F !== null && R.cps[+F]) { const c = R.cps[+F]; return `After ${R.lbl} ${n(c.t)}: w = (${n(d3(c.w[0]))}, ${n(d3(c.w[1]))}), loss ${n(d4(c.loss))}, against the best ${n(d4(R.Lb))}.`; }
+  if (K.live()) {
+    const st = S.step, p1 = R.path[1];
+    const m = [`The loss bowl over the two weights. The <mark>green dot</mark> is the answer of 9.1.`,
+      R.std ? `The size is <mark>standardised</mark> (formula 8): the rings are nearly circles, λ = ${n(d3(R.l1))} and ${n(d3(R.l2))}.` : `The size is used <mark>as it is</mark>: a narrow valley, λ = ${n(d3(R.l1))} and ${n(d3(R.l2))}.`,
+      `<mark>Start</mark> at w = (0, 0), where the loss is ${n(d4(R.L0))}.`,
+      `The <mark>gradient</mark> at the start (formula 2), times −η: the first step's arrow.`,
+      `<mark>One step</mark>: w = (${n(d3(p1[0]))}, ${n(d3(p1[1]))})${S.impl === 'sklearn' ? ' after one pass of eight per-house steps' : ''}.`,
+      R.div ? `The walk <mark>diverges</mark> at ${R.lbl} ${n(R.div)}: η is past the limit ${n(d3(R.lim))}.` : `<mark>All ${R.ep} ${R.lbl}s</mark>: the path heads for the green dot.`,
+      `The <mark>loss curve</mark> on the right: a straight slope on a log scale means a fixed share of the error goes each step.`];
+    if (st <= 6) return m[st];
+  }
+  if (!R.fin) return `η = ${n(S.lr.toFixed(2))} is past the limit ${n(d3(R.lim))}, so the walk <mark>diverges</mark>. Lower it${R.std ? '' : ', or standardise the size'}.`;
+  const gap = Math.abs(R.fin.a - R.best[1]);
+  return `After ${n(R.ep)} ${R.lbl}s the slope is ${n(d4(R.fin.a))}, the normal equation says ${n(d4(R.best[1]))}: ${gap < 5e-4 ? '<mark>the same</mark> to 3 decimals' : `still <mark>${d3(gap)} away</mark>`}${S.impl === 'sklearn' && gap >= 5e-4 ? ', and a constant-step SGD keeps jittering around the answer' : ''}.`;
+}
+const STEPS = [
+  ['The bowl', 'Rings of equal loss over (w₀, w₁), formula 1.', R => [[`best ${d4(R.Lb)}`, '']]],
+  ['Feature', () => (S.feat === 'std' ? 'z = (x − μ)/σ, formula 8.' : 'X = [1, x], the size as it is.'), R => [[`λ ${d3(R.l1)}, ${d3(R.l2)}`, 'blue']]],
+  ['Start', 'w = (0, 0).', R => [[`loss ${d4(R.L0)}`, '']]],
+  ['Gradient', 'Formula 2 at the start; the limit, formula 6.', R => [[`limit ${d3(R.lim)}`, 'pos']]],
+  ['First step', () => (S.impl === 'sklearn' ? 'One pass: a step per house, formula 9.' : 'w − η∇L, formula 3.'), R => [[`w₁ ${d3(R.path[1][1])}`, '']]],
+  ['Every step', 'Repeat formula 3.', R => [[R.div ? `diverged at ${R.div}` : `${R.ep} ${R.lbl}s`, '']]],
+  ['Loss curve', 'The loss after each step, formula 1.', R => [[R.div ? 'diverged' : `loss ${d4(R.losses.at(-1))}`, 'big']]],
+  ['Compare', 'Back to price per 100 m² and against 9.1.', R => [[R.fin ? `slope ${d4(R.fin.a)}` : 'diverged', 'big']]],
+];
+
+// ---------- code + terminal: NumPy by hand, or scikit-learn ----------
+const K_ = w => T('k', w);
+const fs = s => T('s', s);
+const arr = a => `np.array([${a.map(v => v.toFixed(2)).join(', ')}])`;
+function code() {
+  const sk = S.impl === 'sklearn', std = S.feat === 'std', L = [], add = (tags, ...tk) => L.push([tk, tags]);
+  const xl = [T('', `x = ${arr(xr())}`), T('c', S.units === 1 ? '  # size, 100 m²' : '  # size, m²')], yl = [T('', `y = ${arr(S.ys)}`), T('c', '  # price, 100k')];
+  if (!sk) {
+    add([], K_('import'), T('', ' numpy '), K_('as'), T('', ' np'));
+    add([]);
+    add([0], ...xl); add([0], ...yl);
+    add([1], T('', `lr, steps = ${S.lr.toFixed(2)}, ${S.ep}`), T('c', '  # η of formula 3, and how many steps'));
+    add([1], T('', 'n = len(y)'));
+    if (std) { add([1], T('', 'm, s = x.mean(), x.std()')); add([1], T('', 'X = np.column_stack([np.ones(n), (x - m) / s])'), T('c', '  # formula 8')); }
+    else add([1], T('', 'X = np.column_stack([np.ones(n), x])'));
+    add([]);
+    add([2], T('', 'w = np.zeros(2)'), T('c', '  # start at w0 = w1 = 0'));
+    add([2], T('', 'print(f'), fs('"start: w0 {w[0]:.4f}  w1 {w[1]:.4f}  loss {np.mean((X @ w - y) ** 2):.4f}"'), T('', ')'));
+    add([5], K_('for'), T('', ' step '), K_('in'), T('', ' range(steps):'));
+    add([3], T('', '    grad = 2 / n * X.T @ (X @ w - y)'), T('c', '  # formula 2'));
+    add([4], T('', '    w = w - lr * grad'), T('c', '  # formula 3'));
+    add([6], T('', '    loss = np.mean((X @ w - y) ** 2)'), T('c', '  # formula 1'));
+    add([5], T('', '    '), K_('if'), T('', ' loss > '), T('nu', '1e6'), T('', ':'));
+    add([5], T('', '        print(f'), fs('"step {step + 1}: diverged, loss above a million"'), T('', ')'));
+    add([5], T('', '        '), K_('break'));
+    add([6], T('', '    '), K_('if'), T('', ' step == '), T('nu', '0'), T('', ' '), K_('or'), T('', ' (step + 1) % '), T('nu', '10'), T('', ' == '), T('nu', '0'), T('', ' '), K_('or'), T('', ' step == steps - 1:'));
+    add([6], T('', '        print(f'), fs('"step {step + 1:3d}  w0 {w[0]:8.4f}  w1 {w[1]:8.4f}  loss {loss:.4f}"'), T('', ')'));
+    add([]);
+    add([7], K_('if'), T('', ' loss <= '), T('nu', '1e6'), T('', ':'), T('c', '  # only if it did not blow up'));
+    if (std) { add([7], T('', '    a = w[1] / s'), T('c', '  # back to price per 100 m², formula 8')); add([7], T('', '    b = w[0] - a * m')); }
+    else add([7], T('', '    b, a = w[0], w[1]'));
+    add([7], T('', '    print(f'), fs('"final: intercept {b:.4f}  slope {a:.4f}"'), T('', ')'));
+    if (std) { add([7], T('', 'Xr = np.column_stack([np.ones(n), x])')); add([7], T('', 'best = np.linalg.solve(Xr.T @ Xr, Xr.T @ y)'), T('c', '  # 9.1, to compare')); }
+    else add([7], T('', 'best = np.linalg.solve(X.T @ X, X.T @ y)'), T('c', '  # 9.1, to compare'));
+    add([7], T('', 'print(f'), fs('"normal equation: intercept {best[0]:.4f}  slope {best[1]:.4f}"'), T('', ')'));
+    return L;
+  }
+  add([], K_('import'), T('', ' numpy '), K_('as'), T('', ' np'));
+  add([], K_('from'), T('', ' sklearn.linear_model '), K_('import'), T('', ' LinearRegression, SGDRegressor'));
+  if (std) add([], K_('from'), T('', ' sklearn.preprocessing '), K_('import'), T('', ' StandardScaler'));
+  add([]);
+  add([0], ...xl); add([0], ...yl);
+  add([1], T('', `lr, epochs = ${S.lr.toFixed(2)}, ${S.ep}`), T('c', '  # eta0, and passes over the data'));
+  add([1], T('', 'X = x.reshape(-1, 1)'), T('c', '  # one column per feature'));
+  if (std) { add([1], T('', 'scaler = StandardScaler().fit(X)')); add([1], T('', 'X = scaler.transform(X)'), T('c', '  # formula 8')); }
+  add([]);
+  add([2], T('', 'sgd = SGDRegressor(penalty='), K_('None'), T('', ', learning_rate='), fs('"constant"'), T('', ', eta0=lr,'));
+  add([2], T('', '                   shuffle='), K_('False'), T('', ', tol='), K_('None'), T('', ')'));
+  add([5], K_('for'), T('', ' epoch '), K_('in'), T('', ' range(epochs):'));
+  add([3, 4], T('', '    sgd.partial_fit(X, y)'), T('c', '  # one pass, one step per house: formula 9'));
+  add([6], T('', '    loss = np.mean((y - sgd.predict(X)) ** 2)'), T('c', '  # formula 1'));
+  add([5], T('', '    '), K_('if'), T('', ' loss > '), T('nu', '1e6'), T('', ':'));
+  add([5], T('', '        print(f'), fs('"epoch {epoch + 1}: diverged, loss above a million"'), T('', ')'));
+  add([5], T('', '        '), K_('break'));
+  add([6], T('', '    '), K_('if'), T('', ' epoch == '), T('nu', '0'), T('', ' '), K_('or'), T('', ' (epoch + 1) % '), T('nu', '10'), T('', ' == '), T('nu', '0'), T('', ' '), K_('or'), T('', ' epoch == epochs - 1:'));
+  add([6], T('', '        print(f'), fs('"epoch {epoch + 1:3d}  w0 {sgd.intercept_[0]:8.4f}  w1 {sgd.coef_[0]:8.4f}  loss {loss:.4f}"'), T('', ')'));
+  add([]);
+  add([7], K_('if'), T('', ' loss <= '), T('nu', '1e6'), T('', ':'), T('c', '  # only if it did not blow up'));
+  if (std) { add([7], T('', '    a = sgd.coef_[0] / scaler.scale_[0]'), T('c', '  # formula 8')); add([7], T('', '    b = sgd.intercept_[0] - a * scaler.mean_[0]')); }
+  else add([7], T('', '    b, a = sgd.intercept_[0], sgd.coef_[0]'));
+  add([7], T('', '    print(f'), fs('"final: intercept {b:.4f}  slope {a:.4f}"'), T('', ')'));
+  add([7], T('', 'best = LinearRegression().fit(x.reshape(-1, 1), y)'), T('c', '  # 9.1, to compare'));
+  add([7], T('', 'print(f'), fs('"normal equation: intercept {best.intercept_:.4f}  slope {best.coef_[0]:.4f}"'), T('', ')'));
+  return L;
+}
+const codeLines = () => code().map(l => l[0]);
+const tagged = st => code().map((l, i) => (l[1].includes(+st) ? i : -1)).filter(i => i >= 0);
+const CX = {
+  numpy: [
+    ['lr, steps = 0.30, 30', 'The learning rate η and how many steps to take.', '3'],
+    ['m, s = x.mean(), x.std()', 'The mean and standard deviation of the sizes.', '8'],
+    ['X = np.column_stack([np.ones(n), (x - m) / s])', 'The design matrix with the standardised size, or with x as it is.', '8'],
+    ['w = np.zeros(2)', 'The starting point, w₀ = w₁ = 0.', ''],
+    ['grad = 2 / n * X.T @ (X @ w - y)', 'The full gradient over all eight houses: residuals, then Xᵀ, then the average.', '2'],
+    ['w = w - lr * grad', 'One step downhill.', '3'],
+    ['loss = np.mean((X @ w - y) ** 2)', 'The loss at the new w, to watch it fall.', '1'],
+    ['if loss > 1e6: ... break', 'Stop early if the walk has blown up: η is past the limit.', '6'],
+    ['a = w[1] / s;  b = w[0] - a * m', 'Turn the standardised weights back into price per 100 m² and an intercept.', '8'],
+    ['np.linalg.solve(X.T @ X, X.T @ y)', 'The normal equation of 9.1, the point the walk is heading for.', ''],
+  ],
+  sklearn: [
+    ['from sklearn.linear_model import SGDRegressor', 'Linear regression fitted by stochastic gradient descent.', '9'],
+    ['StandardScaler().fit(X); scaler.transform(X)', 'Learns μ and σ, then returns (x − μ)/σ.', '8'],
+    ['SGDRegressor(penalty=None, ...)', 'No penalty (ridge would be penalty="l2"), a constant step eta0, houses in their order, no early stop.', '3'],
+    ['sgd.partial_fit(X, y)', 'One pass over the data: for each house, w ← w − η(ŷᵢ − yᵢ)xᵢ, eight steps in all.', '9'],
+    ['sgd.predict(X)', 'X @ coef_ + intercept_ for every house.', '1'],
+    ['sgd.intercept_[0], sgd.coef_[0]', 'w₀ and w₁ so far. Arrays, so [0] takes the number.', ''],
+    ['scaler.scale_[0], scaler.mean_[0]', 'The σ and μ the scaler learned, to undo the scaling.', '8'],
+    ['LinearRegression().fit(...)', 'The exact least-squares answer of 9.1, to compare.', ''],
+  ],
+};
+function renderCodex() {
+  const esc = GA.esc, row = ([c, w, f]) => `<tr><td><code>${esc(c)}</code></td><td>${w}</td><td class="cf">${f ? `(${f})` : ''}</td></tr>`;
+  document.getElementById('cxNumpy').innerHTML = '<tr><th>line</th><th>what it does</th><th>formula</th></tr>' + CX.numpy.map(row).join('');
+  document.getElementById('cxSklearn').innerHTML = '<tr><th>line</th><th>what it does</th><th>formula</th></tr>' + CX.sklearn.map(row).join('');
+}
+
+function renderTable(R) {
+  const F = S.focus, q = (st, v) => (K.hide(st) ? '?' : v);
+  document.getElementById('tbl').innerHTML = `<tr><th>${R.lbl}</th><th>w₀</th><th>w₁</th><th>loss (1)</th></tr>` +
+    R.cps.map((c, i) => `<tr data-f="${i}"${F === String(i) ? ' class="focus"' : ''} style="cursor:pointer"><td>${c.t}</td><td>${q(i ? 5 : 2, d4(c.w[0]))}</td><td>${q(i ? 5 : 2, d4(c.w[1]))}</td><td>${q(i ? 5 : 2, d4(c.loss))}</td></tr>`).join('') +
+    (R.div ? `<tr><td>${R.div}</td><td colspan="3" style="color:var(--red-11)">${q(5, 'diverged')}</td></tr>` : '') +
+    `<tr><td>η limit</td><td></td><td></td><td id="tblz">${q(3, d3(R.lim))}</td></tr>`;
+}
+
+// ---------- section 1: the formula sheet, live ----------
+function renderSheet(R) {
+  const set = (id, v) => { document.getElementById(id).innerHTML = `with the lab's settings: ${v}`; }, lr = S.lr, g = R.g0, w1 = [-lr * g[0], -lr * g[1]];
+  const dist = w => Math.hypot(w[0] - R.wsF[0], w[1] - R.wsF[1]), kap = R.l1 / R.l2, Rs = bowlOf('std', R.units), Rr = bowlOf('raw', R.units);
+  set('fv1', `L at the start ${d4(R.L0)}, after the last ${R.lbl} ${R.div ? 'diverged' : d4(R.losses.at(-1))}, best ${d4(R.Lb)}`);
+  set('fv2', `∇L at w = (0, 0) is (${d3(g[0])}, ${d3(g[1])})`);
+  set('fv3', `η = ${lr.toFixed(2)}: one full step from (0, 0) lands on (${d4(w1[0])}, ${d4(w1[1])})`);
+  set('fv4', `H = [[${d3(R.h00)}, ${d3(zf(R.h01))}], [${d3(zf(R.h01))}, ${d3(R.h11)}]]`);
+  set('fv5', `distance to w* after one step ÷ at the start = ${d3(dist(w1) / dist([0, 0]))}`);
+  set('fv6', `λmax = ${d3(R.l1)}, so η must stay below ${d3(R.lim)}; yours is ${lr.toFixed(2)}`);
+  set('fv7', `κ = ${d1(kap)}, ${pctOf(rateOf(R))} left per step at your η; the best η ${d3(2 / (R.l1 + R.l2))} leaves ${pctOf((kap - 1) / (kap + 1))}`);
+  set('fv8', `μ = ${d3(R.st.m)}, σ = ${d3(R.st.s)}; κ goes from ${d1(Rr.l1 / Rr.l2)} to ${d3(Rs.l1 / Rs.l2)}`);
+  const i = 0, gi = [2 * (0 - R.ys[i]) * 1, 2 * (0 - R.ys[i]) * R.f[i]];
+  set('fv9', `house 1 at w = (0, 0): g₁ = (${d3(gi[0])}, ${d3(gi[1])}), against the full ∇L (${d3(g[0])}, ${d3(g[1])})`);
+}
+
+// ---------- section 3: the slice, ten jumps ----------
+const bal = document.getElementById('ball');
+const S3 = { e: 0.3, w: 0.5 };
+function renderBall() {
+  const R = bowlOf('raw', 1), ws = R.wsF, c = R.Af[1][1] / N, lim = 1 / c, L = v => R.lossF([ws[0], v]);
+  const L0 = 46, R0 = 390, T0 = 16, B0 = 250, W0 = -1, W1 = 5.5, top = Math.max(L(W0), L(W1)), X = v => L0 + (v - W0) / (W1 - W0) * (R0 - L0), Y = l => B0 - Math.min(l, top * 1.4) / top * (B0 - T0);
+  let h = `<line class="ax" x1="${L0}" x2="${R0}" y1="${B0}" y2="${B0}"/><line class="ax" x1="${L0}" x2="${L0}" y1="${T0}" y2="${B0}"/>`;
+  for (let v = 0; v <= 5; v++) h += `<text class="tk" x="${f1(X(v))}" y="${B0 + 15}" text-anchor="middle">${v}</text>`;
+  h += `<path d="${Array.from({ length: 131 }, (_, i) => { const v = W0 + i / 130 * (W1 - W0); return `${i ? 'L' : 'M'}${f1(X(v))} ${f1(Y(L(v)))}`; }).join('')}" fill="none" stroke="${CC}" stroke-width="2.4"/>`;
+  h += `<circle cx="${f1(X(ws[1]))}" cy="${f1(Y(L(ws[1])))}" r="5" fill="${CG}"/>`;
+  const id = 'bl' + Math.random().toString(36).slice(2, 7);
+  h += `<clipPath id="${id}"><rect x="${L0}" y="0" width="${R0 - L0}" height="${B0}"/></clipPath><g clip-path="url(#${id})">`;
+  let w = S3.w;
+  for (let i = 0; i < 10; i++) {
+    const nw = w - S3.e * 2 * c * (w - ws[1]), x1 = X(w), y1 = Y(L(w)), x2 = X(nw), y2 = Y(L(nw)), mx = (x1 + x2) / 2, my = Math.min(y1, y2) - 18 - Math.abs(x2 - x1) * 0.12;
+    if (Math.abs(x2 - x1) > 1) h += `<path d="M${f1(x1)} ${f1(y1)} Q${f1(mx)} ${f1(my)} ${f1(x2)} ${f1(y2)}" fill="none" stroke="${CA}" stroke-width="1.8" opacity="${(1 - i * 0.07).toFixed(2)}"/>`;
+    h += `<circle cx="${f1(x1)}" cy="${f1(y1)}" r="${i ? 3.5 : 5.5}" fill="${i ? CA : CW}"/>`;
+    w = nw;
+  }
+  h += `<circle cx="${f1(X(w))}" cy="${f1(Y(L(w)))}" r="3.5" fill="${CA}"/></g>`;
+  h += `<text class="tk" x="${(L0 + R0) / 2}" y="${B0 + 32}" text-anchor="middle" style="fill:#b0b4ba">slope w₁, with the intercept at its best</text><text class="tk" x="${L0 + 8}" y="${T0 + 12}" style="fill:${CW}">curvature L″ = 2Σx²/n = ${d3(2 * c)}</text><text class="tk" x="${L0 + 8}" y="${T0 + 28}" style="fill:#b0b4ba">limit on this slice: η &lt; 2/L″ = ${d3(lim)}</text>`;
+  bal.innerHTML = h;
+  const r = 1 - S3.e * 2 * c, n = v => `<span class="n">${v}</span>`;
+  document.getElementById('balSentence').innerHTML = `Each jump multiplies the distance to the bottom by 1 − η·L″ = ${n(d3(r))}: ` +
+    (Math.abs(r) >= 1 ? `bigger than 1 in size, so it <mark>blows up</mark>.` : r < 0 ? `negative, so it <mark>bounces</mark> across and settles.` : `between 0 and 1, so it <mark>creeps</mark> down one side.`);
+}
+document.getElementById('balUnder').addEventListener('click', () => { const R = bowlOf('raw', 1), lim = N / R.Af[1][1]; S3.e = Math.floor(lim * 0.95 * 100) / 100; K.render(); });
+document.getElementById('balOver').addEventListener('click', () => { const R = bowlOf('raw', 1), lim = N / R.Af[1][1]; S3.e = Math.ceil(lim * 1.04 * 100) / 100; K.render(); });
+
+// ---------- section 4: derive it, one picture per step ----------
+const dv = document.getElementById('der');
+const S2 = { k: 0, tw: 1.0 };
+const DER = [
+  ['Start from the gradient', '2', '∇L(w) = (2/n) Xᵀ(Xw − y)', '2 / n * X.T @ (X @ w - y)', 'From 9.1. It points uphill, so downhill is −∇L, the blue arrow from the <span class="cw">white</span><span class="cb">black</span> trial point. Move the trial slope: the arrow always crosses the rings at right angles, the steepest way down.'],
+  ['Take one step', '3', 'w_new = w − η ∇L(w)', 'w = w - lr * grad', 'Move η times the gradient. The arrow is now the real step and the orange point is where it lands. Raise the learning rate and the step gets longer, until it lands past the valley floor on the far side.'],
+  ['The gradient is H times the distance', '4', '∇L(w) = (2/n)XᵀX w − (2/n)Xᵀy = H w − H w* = H(w − w*)', 'H = 2 / n * X.T @ X', 'Expand formula 2. The normal equation says (2/n)Xᵀy = Hw*, so the gradient is H times the distance to the answer. The arrows show −∇L all over the bowl: all point back towards w*, but bent by H, long across the valley and short along it.'],
+  ['Follow the error', '5', 'wₜ₊₁ − w* = (wₜ − w*) − ηH(wₜ − w*) = (I − ηH)(wₜ − w*)', 'err = (np.eye(2) - lr * H) @ err', 'Subtract w* from both sides of formula 3 and use step 3. The same matrix every step, so after t steps the error is (I − ηH)ᵗ times the first one. The grey lines are the errors of 12 steps from the trial point.'],
+  ['Split along the eigenvectors', '5', 'H = QΛQᵀ  ⇒  along eigenvector i the error is multiplied by (1 − ηλᵢ)', 'lam, Q = np.linalg.eigh(H)', 'H is symmetric, so it has two perpendicular eigenvectors, the dashed axes of the rings. Along each one, I − ηH is just the number 1 − ηλᵢ: the steep axis has the big λ, the long flat axis the small one. The path drops along the steep axis first, then creeps along the flat one.'],
+  ['Find the speed limit', '6', '|1 − ηλᵢ| < 1 for every i  ⇔  0 < η < 2/λmax', '2 / np.linalg.eigvalsh(H).max()', 'Plot |1 − ηλ| against η for both eigenvalues. Below the line at 1 the error in that direction shrinks; above it, it grows. The steep direction (red) crosses 1 first, at η = 2/λmax. The <span class="cw">white</span><span class="cb">black</span> line is your η.'],
+  ['See why it is slow', '7', 'rate = maxᵢ |1 − ηλᵢ|,  κ = λmax/λmin,  best (κ − 1)/(κ + 1)', 'lam.max() / lam.min()', 'How much error is left after t steps in each direction, on a log scale. The steep one (red) drops fast; the flat one (blue) barely moves, because η had to be small for the steep one. That is the condition number κ at work.'],
+  ['Standardise the feature', '8', 'z = (x − μ)/σ  ⇒  XᵀX/n = [[1, 0], [0, 1]], H = 2I, κ = 1', '(x - x.mean()) / x.std()', 'With mean 0 and spread 1 the two columns of X are perpendicular and equally long. The rings become circles, both λ are 2, and the walk from (0, 0) goes straight to the centre. At η = 0.5 it would land there in one step.'],
+  ['Use one house at a time', '9', 'gᵢ = 2(xᵢᵀw − yᵢ) xᵢ,  (1/n) Σᵢ gᵢ = ∇L', '2 * (X[i] @ w - y[i]) * X[i]', 'Stochastic gradient descent steps along one house\'s gradient at a time. Each thin arrow at the trial point is one house\'s −gᵢ; their average is exactly −∇L, the bold arrow, but each alone points a little elsewhere and has its own length. The thin path is what scikit-learn does with them: eight small steps, one per house, each along its own arrow, so the path bends at every house.'],
+];
+function etaPlot(R, [l, r, t, b], lr) {
+  const E1 = 0.6, X = e => l + e / E1 * (r - l), Y = v => b - Math.min(v, 2.2) / 2.2 * (b - t);
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  h += `<rect x="${l}" y="${t}" width="${f1(Math.min(X(R.lim), r) - l)}" height="${b - t}" fill="${CG}" opacity=".07"/>`;
+  h += `<line x1="${l}" x2="${r}" y1="${f1(Y(1))}" y2="${f1(Y(1))}" stroke="${CW}" stroke-dasharray="4 4" opacity=".6"/><text class="tk" x="${l + 4}" y="${f1(Y(1) - 5)}">1</text>`;
+  for (const [lam, col, nm] of [[R.l1, CR, 'λmax'], [R.l2, CB, 'λmin']]) h += `<polyline points="${Array.from({ length: 121 }, (_, i) => { const e = i / 120 * E1; return `${f1(X(e))},${f1(Y(Math.abs(1 - e * lam)))}`; }).join(' ')}" fill="none" stroke="${col}" stroke-width="2.2"/><text class="tk" x="${r - 4}" y="${f1(Y(Math.abs(1 - E1 * lam)) - 6 < t + 10 ? t + 12 : Y(Math.abs(1 - E1 * lam)) - 6)}" text-anchor="end" style="fill:${col}">${nm}</text>`;
+  if (R.lim < E1) h += `<line x1="${f1(X(R.lim))}" x2="${f1(X(R.lim))}" y1="${t}" y2="${b}" stroke="${CG}" stroke-width="1.5"/><text class="tk" x="${f1(X(R.lim) + 4)}" y="${b - 8}" style="fill:${CG}">2/λmax = ${d3(R.lim)}</text>`;
+  h += `<line x1="${f1(X(lr))}" x2="${f1(X(lr))}" y1="${t}" y2="${b}" stroke="${CW}" stroke-width="2"/>`;
+  for (const e of [0, 0.2, 0.4, 0.6]) h += `<text class="tk" x="${f1(X(e))}" y="${b + 14}" text-anchor="middle">${e}</text>`;
+  return h + `<text class="tk" x="${(l + r) / 2}" y="${b + 30}" text-anchor="middle" style="fill:#b0b4ba">learning rate η → · up: |1 − ηλ|</text>`;
+}
+function decayPlot(R, [l, r, t, b], lr) {
+  const T1 = 40, X = i => l + i / T1 * (r - l), Y = g => b - (Math.min(Math.max(g, -4), 1) + 4) / 5 * (b - t);
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  for (let d = -4; d <= 0; d++) h += `<line x1="${l}" x2="${r}" y1="${f1(Y(d))}" y2="${f1(Y(d))}" stroke="#1a2130"/><text class="tk" x="${l - 5}" y="${f1(Y(d) + 4)}" text-anchor="end">${d === 0 ? '1' : '1e' + d}</text>`;
+  for (const [lam, col, nm] of [[R.l1, CR, 'steep'], [R.l2, CB, 'flat']]) { const q = Math.abs(1 - lr * lam); h += `<polyline points="${Array.from({ length: T1 + 1 }, (_, i) => `${f1(X(i))},${f1(Y(i * Math.log10(Math.max(q, 1e-12))))}`).join(' ')}" fill="none" stroke="${col}" stroke-width="2.2"/><text class="tk" x="${r - 4}" y="${f1(Math.max(t + 12, Math.min(b - 6, Y(T1 * Math.log10(Math.max(q, 1e-12))) - 6)))}" text-anchor="end" style="fill:${col}">${nm}: ×${d3(q)} per step</text>`; }
+  for (const i of [0, 10, 20, 30, 40]) h += `<text class="tk" x="${f1(X(i))}" y="${b + 14}" text-anchor="middle">${i}</text>`;
+  return h + `<text class="tk" x="${(l + r) / 2}" y="${b + 30}" text-anchor="middle" style="fill:#b0b4ba">steps t → · up: share of the error left</text>`;
+}
+function renderDer() {
+  const R = bowlOf('raw', 1), k = S2.k, ws = R.wsF, trial = [ws[0], S2.tw], g = gradOf(R, trial), lr = S.lr, box = [52, 392, 14, 246];
+  let h = '';
+  if (k === 0) h = bowl(R, box, { trial, extra: [trial], arrows: [[trial, [-g[0], -g[1]], CB]], fit: 80 }) + `<text class="tk" x="60" y="30" style="fill:${CB}">∇L = (${d3(g[0])}, ${d3(g[1])})</text>`;
+  else if (k === 1) { const nw = [trial[0] - lr * g[0], trial[1] - lr * g[1]]; h = bowl(R, box, { trial, extra: [trial, nw], arrows: [[trial, [-lr * g[0], -lr * g[1]], CB]], dot: nw }) + `<text class="tk" x="60" y="30" style="fill:${CW}">η = ${lr.toFixed(2)}: loss ${d4(R.lossF(trial))} → ${d4(R.lossF(nw))}</text>`; }
+  else if (k === 2) h = bowl(R, box, { field: true, extra: [trial] }) + `<text class="tk" x="60" y="30" style="fill:${CB}">−∇L = −H(w − w*) everywhere</text>`;
+  else if (k === 3) { const p = walk(R, trial, Math.min(lr, R.lim * 0.98), 12); h = bowl(R, box, { trial, extra: [trial], path: p, errs: p }) + `<text class="tk" x="60" y="30" style="fill:${CW}">error ${d3(Math.hypot(trial[0] - ws[0], trial[1] - ws[1]))} → ${d3(Math.hypot(p[12][0] - ws[0], p[12][1] - ws[1]))} in 12 steps</text>`; }
+  else if (k === 4) { const p = walk(R, trial, Math.min(lr, R.lim * 0.98), 25); h = bowl(R, box, { trial, extra: [trial], path: p, axes: true }) + `<text class="tk" x="60" y="30" style="fill:${CW}">λ₁ = ${d3(R.l1)} steep, λ₂ = ${d3(R.l2)} flat</text>`; }
+  else if (k === 5) h = etaPlot(R, [52, 392, 18, 238], lr);
+  else if (k === 6) h = decayPlot(R, [62, 392, 18, 238], lr) + `<text class="tk" x="70" y="34" style="fill:${CW}">κ = ${d1(R.l1 / R.l2)}</text>`;
+  else if (k === 7) { const Rs = bowlOf('std', 1), p = walk(Rs, [0, 0], lr, 12); h = bowl(Rs, box, { start: true, path: p }) + `<text class="tk" x="60" y="30" style="fill:${CW}">standardised: λ = ${d3(Rs.l1)}, ${d3(Rs.l2)}, κ = ${d3(Rs.l1 / Rs.l2)}</text>`; }
+  else {
+    const gi = R.f.map((x, i) => { const e = 2 * ((trial[0] + x * trial[1]) - R.ys[i]); return [trial, [-e, -e * x], CB, 1.3]; });
+    const sp = [trial]; let w = trial; R.f.forEach((x, i) => { const d = (w[0] + x * w[1]) - R.ys[i]; w = [w[0] - lr * d, w[1] - lr * d * x]; sp.push(w); });
+    h = bowl(R, box, { trial, extra: [trial, ...sp.filter(p => Math.hypot(p[0] - ws[0], p[1] - ws[1]) < 4)], spath: sp, arrows: [...gi, [trial, [-g[0], -g[1]], CA, 3.2]], fit: 70 }) + `<text class="tk" x="60" y="30" style="fill:${CA}">bold: the average of the 8 thin arrows</text><text class="tk" x="60" y="46" style="fill:${CB}">thin path: one epoch, a step per house</text>`;
+  }
+  dv.innerHTML = h;
+  const [name, f, eq, cd, why] = DER[k], n = v => `<span class="n">${v}</span>`;
+  document.getElementById('cSentence').innerHTML = `Step ${n(k + 1)} of 9: <mark>${name.toLowerCase()}</mark>, formula ${n(f)}.`;
+  document.getElementById('dstep').innerHTML = `<p class="feq">${eq}</p><code>${GA.esc(cd)}</code><p>${why}</p>`;
+  document.getElementById('dpills').innerHTML = DER.map((d, i) => `<button class="chip-b" data-ds="${i}" aria-pressed="${i === k}" title="${d[0]}">${i + 1}</button>`).join('');
+}
+document.getElementById('dpills').addEventListener('click', e => { const b = e.target.closest('[data-ds]'); if (b) { S2.k = +b.dataset.ds; renderDer(); } });
+GA.stepper('cPlay', { ms: 18000, steps: 8, frame: t => { S2.k = Math.round(t * 8); renderDer(); }, end: () => {}, note: () => {
+  const R = bowlOf('raw', 1), i = S2.k, tr = [R.wsF[0], S2.tw], g = gradOf(R, tr), lr = S.lr, nw = [tr[0] - lr * g[0], tr[1] - lr * g[1]], p = walk(R, tr, Math.min(lr, R.lim * 0.98), 12), Rs = bowlOf('std', 1);
+  const rows = [
+    [['∂L/∂w₀', g[0], 3], ['∂L/∂w₁', g[1], 3, 'mse']],
+    [['loss before', R.lossF(tr), 4], ['loss after', R.lossF(nw), 4, 'mse']],
+    [['H₀₀', R.h00, 3], ['H₀₁', R.h01, 3], ['H₁₁', R.h11, 3, 'mse']],
+    [['error now', Math.hypot(tr[0] - R.wsF[0], tr[1] - R.wsF[1]), 4], ['after 12 steps', Math.hypot(p[12][0] - R.wsF[0], p[12][1] - R.wsF[1]), 4, 'mse']],
+    [['λ₁', R.l1, 3], ['λ₂', R.l2, 3, 'mse']],
+    [['2/λmax', R.lim, 3, 'mse']],
+    [['κ', R.l1 / R.l2, 1], ['left per step', rateOf(R, lr), 3, 'mse']],
+    [['κ standardised', Rs.l1 / Rs.l2, 3, 'mse']],
+    [['∂L/∂w₁, all houses', g[1], 3], ['house 1 alone', 2 * ((tr[0] + R.f[0] * tr[1]) - R.ys[0]) * R.f[0], 3, 'mse']],
+  ][i];
+  return { title: DER[i][0], rows, text: 'The numbers for this step, with the lab\'s houses.' };
+} });
+
+// ---------- small pictures for the formula cards and the worked example ----------
+function renderThumbs() {
+  const R = bowlOf('raw', 1), Rs = bowlOf('std', 1), box = [6, 160, 6, 94], ws = R.wsF, tr = [ws[0], 0.6], g = gradOf(R, tr), m = { mini: true };
+  const slice = (() => { const L = v => R.lossF([ws[0], v]), top = L(4.5), X = v => 8 + v / 4.5 * 150, Y = l => 92 - l / top * 84; return `<path d="${Array.from({ length: 46 }, (_, i) => `${i ? 'L' : 'M'}${f1(X(i / 10))} ${f1(Y(L(i / 10)))}`).join('')}" fill="none" stroke="${CC}" stroke-width="2"/><circle cx="${f1(X(ws[1]))}" cy="${f1(Y(L(ws[1])))}" r="3.5" fill="${CG}"/>`; })();
+  const bars = (() => { const p = walk(R, [0, 0], 0.3, 10), d = p.map(w => Math.hypot(w[0] - ws[0], w[1] - ws[1])), mx = d[0]; return d.map((v, i) => `<rect x="${10 + i * 14}" y="${f1(90 - v / mx * 78)}" width="10" height="${f1(Math.max(1, v / mx * 78))}" rx="2" fill="${CA}"/>`).join('') + `<text class="tk" x="156" y="12" text-anchor="end" style="font-size:10px">‖wₜ − w*‖</text>`; })();
+  const two = bowl(R, [6, 80, 10, 90], m) + bowl(Rs, [86, 160, 10, 90], m);
+  const pic = [
+    slice,
+    bowl(R, box, { ...m, trial: tr, extra: [tr], arrows: [[tr, [-g[0], -g[1]], CB]], fit: 40 }),
+    bowl(R, box, { ...m, start: true, path: walk(R, [0, 0], 0.3, 14) }),
+    bowl(R, box, { ...m, field: true }),
+    bars,
+    etaPlot(R, [8, 160, 6, 80], 0.3).replace(/<text[^>]*>[^<]*<\/text>/g, ''),
+    decayPlot(R, [8, 160, 6, 80], 0.3).replace(/<text[^>]*>[^<]*<\/text>/g, ''),
+    two,
+    bowl(R, box, { ...m, trial: tr, extra: [tr], arrows: [...R.f.map((x, i) => { const e = 2 * ((tr[0] + x * tr[1]) - R.ys[i]); return [tr, [-e, -e * x], CB, 1.2]; }), [tr, [-g[0], -g[1]], CA, 2.4]], fit: 44 }),
+  ];
+  document.querySelectorAll('#fsheet .fcard').forEach((c, i) => {
+    let s = c.querySelector('svg.fthumb');
+    if (!s) { s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('class', 'plot fthumb'); s.setAttribute('viewBox', '0 0 166 100'); s.setAttribute('aria-hidden', 'true'); c.appendChild(s); }
+    s.innerHTML = pic[i] || '';
+  });
+}
+function renderWex() {
+  const P = [[1, 2], [2, 3], [3, 5]], WS = [[0.3333, 0.7667], [0.48, 1.1089], [0.5436, 1.2621]], best = [1 / 3, 1.5];
+  const L0 = 40, R0 = 340, T0 = 16, B0 = 196, X = v => L0 + (v - 0.5) / 3 * (R0 - L0), Y = v => B0 - v / 6 * (B0 - T0);
+  let h = `<rect x="${L0}" y="${T0}" width="${R0 - L0}" height="${B0 - T0}" fill="#0d1520" stroke="#26292e"/>`;
+  for (let v = 1; v <= 3; v++) h += `<text class="tk" x="${f1(X(v))}" y="${B0 + 14}" text-anchor="middle">${v}</text>`;
+  for (let v = 0; v <= 6; v += 2) h += `<text class="tk" x="${L0 - 6}" y="${f1(Y(v) + 4)}" text-anchor="end">${v}</text>`;
+  const ln = (w, col, op, extra = '') => `<line x1="${f1(X(0.5))}" y1="${f1(Y(w[0] + w[1] * 0.5))}" x2="${f1(X(3.5))}" y2="${f1(Y(w[0] + w[1] * 3.5))}" stroke="${col}" stroke-width="2.2" opacity="${op}"${extra}/>`;
+  h += ln(best, CG, 1, ' stroke-dasharray="6 4"');
+  WS.forEach((w, i) => { h += ln(w, CA, 0.35 + 0.3 * i) + `<text class="tk" x="${R0 - 4}" y="${f1(Y(w[0] + w[1] * 3.4) + 13)}" text-anchor="end" style="fill:${CA}">step ${i + 1}</text>`; });
+  h += `<text class="tk" x="${L0 + 8}" y="${T0 + 16}" style="fill:${CG}">best: ŷ = 0.333 + 1.5x</text>`;
+  P.forEach(([x, y]) => { h += `<circle cx="${f1(X(x))}" cy="${f1(Y(y))}" r="5.5" fill="${CB}"/>`; });
+  const Ls = [12.667, 2.565, 0.562, 0.164, 0.056], nm = ['start', 'step 1', 'step 2', 'step 3', 'best'], bw = 44, bt = 236, bb = 300;
+  h += `<text class="tk" x="${L0}" y="${bt - 6}" style="fill:#b0b4ba">loss after each step</text>`;
+  Ls.forEach((v, i) => { const hh = Math.max(2, v / Ls[0] * (bb - bt - 12)), x = L0 + 6 + i * (bw + 16); h += `<rect x="${x}" y="${f1(bb - hh)}" width="${bw}" height="${f1(hh)}" rx="3" fill="${i === 4 ? CG : CA}" opacity="${i === 4 ? 1 : 0.5 + 0.12 * i}"/><text class="tk" x="${x + bw / 2}" y="${f1(bb - hh - 4)}" text-anchor="middle">${v}</text><text class="tk" x="${x + bw / 2}" y="${bb + 14}" text-anchor="middle">${nm[i]}</text>`; });
+  document.getElementById('wexfig').innerHTML = h;
+}
+
+function renderTheory(R) {
+  const set = (id, v) => { document.getElementById(id).textContent = v; }, Rr = bowlOf('raw', 1), Rs = bowlOf('std', 1);
+  set('th-cost', `2 × ${N} × 2 = ${4 * N}`);
+  set('th-lim', `2/λmax = ${d3(Rr.lim)} with the size as it is, ${d3(Rs.lim)} standardised`);
+  set('th-kappa', `${d1(Rr.l1 / Rr.l2)} as it is, ${d3(Rs.l1 / Rs.l2)} standardised`);
+  const a = run({ impl: 'numpy' }), b = run({ impl: 'sklearn' }), fl = q => (q.div ? 'diverged' : d4(q.losses.at(-1)));
+  set('th-sgd', `full batch ${fl(a)}, SGD ${fl(b)}, best possible ${d4(R.Lb)}`);
+  set('th-newton', `(${d4(Rr.wsF[0])}, ${d4(Rr.wsF[1])})`);
+}
+
+// ---------- sliders + kit ----------
+const sliders = [];
+const box1 = document.getElementById('sliders'), box2 = document.getElementById('sliders2'), box3 = document.getElementById('sliders3');
+const K = GA.labKit({
+  S, id: '9.2', get file() { return S.impl === 'sklearn' ? 'with_sklearn.py' : 'gradient_descent.py'; }, nsteps: 8, compute, draw, sentence, steps: STEPS, stepMs: 1500,
+  summary: R => [[R.fin ? `slope ${d4(R.fin.a)}` : 'diverged', 'big']],
+  codeLines, codeHL: new Proxy({}, { get: (_, k) => tagged(k) }),
+  focusHL: () => tagged(6),
+  output: R => R.lines,
+  get shown() { const R = compute(), n = R.lines.length - 1 - (R.fin ? 1 : 0); return S.impl === 'sklearn' ? [0, 0, 0, 0, 1, n, n, 99] : [0, 0, 1, 1, 2, n, n, 99]; },
+  reset: () => { Object.assign(S, START, { ys: [...Y0] }); S2.k = 0; S2.tw = 1.0; S3.e = 0.3; S3.w = 0.5; },
+  atStart: () => KEYS.every(k => S[k] === START[k]) && S.ys.every((v, i) => v === Y0[i]) && S2.tw === 1.0 && S3.e === 0.3 && S3.w === 0.5,
+  ghost: () => { const R = compute(); return { path: R.path, losses: R.losses, lim: R.lim, key: keyOf() }; },
+  snap: () => ({ k: S.k, impl: S.impl, feat: S.feat, lr: S.lr, ep: S.ep, units: S.units, ys: [...S.ys] }), restore: s => { Object.assign(S, s, { ys: [...s.ys] }); },
+  score: () => { const R = compute(); return [R.lim, 2, 'largest safe learning rate', 'It is 2/λmax, set by the steepest curvature of the bowl: formula 6.']; },
+  tol: [0.005, 0.03, 0.1], focusKey: f => f,
+  compare(out) {
+    const m = out.match(/final: intercept \S+ {2}slope (\S+)/); if (!m) return [];
+    const v = m[1], bad = [];
+    for (const [k, id] of Object.entries({ formula: 'mathz', 'read-out': 'ro2' })) { const t = document.getElementById(id).textContent.replace('−', '-'); if (t !== '?' && t !== v) bad.push(`${k} shows ${t}, Python says ${v}`); }
+    return bad;
+  },
+});
+sliders.push(GA.slider({ box: box1, id: 's-y', label: 'price of the chosen house', min: 0, max: 8, step: 0.1, get: () => S.ys[S.k], set: v => { S.ys[S.k] = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: box1, id: 's-k', label: 'chosen house', min: 0, max: 7, step: 1, get: () => S.k, set: v => { S.k = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: box1, id: 's-lr', label: 'learning rate η', min: 0.01, max: 0.6, step: 0.01, get: () => S.lr, set: v => { S.lr = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: box1, id: 's-ep', label: 'steps (epochs)', min: 1, max: 60, step: 1, get: () => S.ep, set: v => { S.ep = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: box2, id: 's-tw', label: 'trial slope w₁', min: 0, max: 4, step: 0.1, get: () => S2.tw, set: v => { S2.tw = v; K.render(); } }));
+sliders.push(GA.slider({ box: box2, id: 's-lr-2', label: 'learning rate η', min: 0.01, max: 0.6, step: 0.01, get: () => S.lr, set: v => { S.lr = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: box3, id: 's-e3', label: 'learning rate η', min: 0.05, max: 1.2, step: 0.01, get: () => S3.e, set: v => { S3.e = v; K.render(); } }));
+sliders.push(GA.slider({ box: box3, id: 's-w3', label: 'starting slope', min: 0, max: 5, step: 0.1, get: () => S3.w, set: v => { S3.w = v; K.render(); } }));
+const fpick = document.getElementById('fpick'), xpick = document.getElementById('xpick');
+fpick.innerHTML = [['numpy', 'NumPy'], ['sklearn', 'scikit-learn']].map(([k, t]) => `<button class="chip-b" data-pick="${k}" aria-pressed="false">${t}</button>`).join('');
+xpick.innerHTML = [['raw', 'as it is'], ['std', 'standardised']].map(([k, t]) => `<button class="chip-b" data-pick="${k}" aria-pressed="false">${t}</button>`).join('');
+fpick.addEventListener('click', e => { const b = e.target.closest('[data-pick]'); if (!b || b.dataset.pick === S.impl) return; K.markGhost(); S.impl = b.dataset.pick; K.changed(); });
+xpick.addEventListener('click', e => { const b = e.target.closest('[data-pick]'); if (!b || b.dataset.pick === S.feat) return; K.markGhost(); S.feat = b.dataset.pick; K.changed(); });
+K.nudge(() => {
+  const R = compute(), R2 = run({ lr: +(S.lr + 0.01).toFixed(2) });
+  if (R.div || R2.div) return `<p>At this learning rate the walk ${R.div ? 'already diverges' : 'diverges once η goes up by 0.01'}, so the <b>derivative</b> of the final loss with respect to η is no use here. Bring η below ${d3(R.lim)} first.</p>`;
+  const a = R.losses.at(-1), b = R2.losses.at(-1);
+  return `<div class="nrow"><span>final loss now</span><b>${d4(a)}</b></div>
+    <div class="nrow"><span>with η + 0.01</span><b>${d4(b)}</b></div>
+    <div class="nrow hl"><span>change ÷ 0.01</span><b>${show((b - a) / 0.01, 4)}</b></div>
+    <p>The <b>derivative</b> of the final loss with respect to the learning rate. Negative means a bigger step would have got further in the same ${S.ep} ${R.lbl}s. Close to the limit ${d3(R.lim)} it turns positive, as the steep direction starts to bounce.</p>`;
+});
+K.breakIt('brkBig', () => { S.lr = 0.45; }, (A, B) =>
+  `<b>Too big.</b> η = 0.45 against a limit of ${d3(B.lim)}. ${B.div ? `The steep direction is multiplied by |1 − 0.45 × ${d3(B.l1)}| = ${d3(Math.abs(1 - 0.45 * B.l1))} each step, so the loss passes a million at ${B.lbl} ${B.div}.` : B.std ? 'With the size standardised the limit is 1, so this is still safe: compare it with "as it is".' : `Still under the limit for this run, but the steep direction bounces: ${pctOf(rateOf(B))} of the error is left per step.`}`);
+K.breakIt('brkTiny', () => { S.lr = 0.01; }, (A, B) =>
+  `<b>Too small.</b> η = 0.01 is safe, but after ${B.ep} ${B.lbl}s the loss is ${B.div ? 'diverged' : d4(B.losses.at(-1))} against the best ${d4(B.Lb)}. The flat direction keeps 1 − 0.01 × ${d3(B.l2)} = ${pctOf(1 - 0.01 * B.l2)} of its error every step.`);
+K.breakIt('brkUnits', () => { S.units = 100; }, (A, B) =>
+  `<b>Sizes in m².</b> x is now 100 times bigger, so λmax grows to ${d1(B.l1)} and the limit drops to ${show(B.lim, 6)}. ${B.std ? `But the size is standardised, and z = (x − μ)/σ is the same in any units: it still converges, slope ${B.fin ? d4(B.fin.a) : '–'} per m².` : 'Every η on the slider is far too big. Switch the size feature to "standardised" and it trains again.'}`);
+renderCodex(); renderWex();
+K.start();
+</script>
+</body>
+</html>
