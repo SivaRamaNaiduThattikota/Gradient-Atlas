@@ -313,5 +313,27 @@ window.ML = (() => {
     }
     return { init, trees, F: raw, predict: (v, upto = rounds) => { let s = init; for (let m = 0; m < Math.min(upto, trees.length); m++) s += trees[m].predict(v); return s; } };
   }
-  return { f1, sh, pf, C, npsum, svmDual, sklTree, RandomState, sklForest, sklRegTree1D, sklGBR, sklHGB, solveN, arrowS, uid, frame, box, codex, thumbs, noText, derCard, labHTML, implPick, ghostLabel, rng };
+  // scikit-learn's KMeans(init=array, n_init=1, tol=0), lloyd: data centred first, distances as ||c||² − 2x·c,
+  // centres summed point by point, n_iter_ counts the last pass where nothing changed
+  function sklKMeans(X, init, maxIter = 300) {
+    const n = X.length, d = X[0].length, mean = Array(d).fill(0);
+    for (const x of X) for (let f = 0; f < d; f++) mean[f] += x[f];
+    for (let f = 0; f < d; f++) mean[f] /= n;
+    const Xc = X.map(x => x.map((v, f) => v - mean[f]));
+    let C = init.map(c => c.map((v, f) => v - mean[f])), lab = Array(n).fill(-1), old = lab.slice(), it = 0, strict = false;
+    const assign = (C, upd) => {
+      const cn = C.map(c => { let s = 0; for (const v of c) s += v * v; return s; }), Cn = C.map(() => Array(d).fill(0)), w = Array(C.length).fill(0);
+      for (let i = 0; i < n; i++) {
+        let best = Infinity, b = 0;
+        for (let j = 0; j < C.length; j++) { let dot = 0; for (let f = 0; f < d; f++) dot += Xc[i][f] * C[j][f]; const v = -2 * dot + cn[j]; if (j === 0 || v < best) { best = v; b = j; } }
+        lab[i] = b; if (upd) { w[b] += 1; for (let f = 0; f < d; f++) Cn[b][f] += Xc[i][f]; }
+      }
+      return upd ? Cn.map((c, j) => c.map(v => v / w[j])) : C;
+    };
+    for (it = 0; it < maxIter; it++) { C = assign(C, true); if (lab.every((v, i) => v === old[i])) { strict = true; break; } old = lab.slice(); }
+    if (!strict) assign(C, false);
+    let J = 0; for (let i = 0; i < n; i++) { let s = 0; for (let f = 0; f < d; f++) s += (Xc[i][f] - C[lab[i]][f]) * (Xc[i][f] - C[lab[i]][f]); J += s; }
+    return { centers: C.map(c => c.map((v, f) => v + mean[f])), labels: lab.slice(), inertia: J, nIter: Math.min(it + 1, maxIter) };
+  }
+  return { f1, sh, pf, C, npsum, svmDual, sklTree, RandomState, sklForest, sklRegTree1D, sklGBR, sklHGB, sklKMeans, solveN, arrowS, uid, frame, box, codex, thumbs, noText, derCard, labHTML, implPick, ghostLabel, rng };
 })();

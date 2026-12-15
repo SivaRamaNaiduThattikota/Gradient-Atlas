@@ -1,0 +1,465 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>12.1 k-means · Gradient Atlas</title>
+<meta name="description" content="k-means: the inertia objective, the assignment and update steps, why each lowers the objective, convergence and local minima, straight boundaries, k-means++ and choosing k, in NumPy and scikit-learn.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+<script src="../assets/boot.js"></script>
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <a class="brand" href="../index.html">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 5 Q13 34 24 5" fill="none" stroke="#ffc53d" stroke-width="2.2" stroke-linecap="round"/><circle cx="13" cy="15.6" r="3.4" fill="#edeef0"/></svg>
+    Gradient <em>Atlas</em>
+  </a>
+  <a class="crumb" href="../index.html#map">All lessons ›</a>
+</header>
+
+<section class="hero">
+  <div class="kicker">Part 12 · Learning without labels</div>
+  <h1><em>k</em>-means</h1>
+  <p class="lede">Until now every point came with an answer y. Here there is none: only points, and the question of which ones belong together. k-means answers it with k centres and two moves repeated until nothing changes: give every point to its nearest centre, then move every centre to the mean of its points. This lesson writes down the number those two moves lower, shows why each move can only lower it, and runs it in NumPy and with scikit-learn's KMeans.</p>
+  <div class="meta">
+    <div><b>Time</b><span>40 min</span></div>
+    <div><b>Level</b><span>After 1.3 and 10.1</span></div>
+    <div class="wide"><b>You will be able to</b><span>write the k-means objective, derive the assignment and update steps from it, explain why the loop stops and why it can stop in the wrong place, draw its boundaries, and choose a start and a k</span></div>
+  </div>
+</section>
+
+<h2>1 · The <em>formulas</em></h2>
+<p class="muted">Every formula of k-means, numbered. xᵢ is point i, μⱼ (mu) the centre of cluster j, cᵢ the cluster point i is given to, and Cⱼ the set of points in cluster j. The last line of each card is its value for the lab's current settings, live.</p>
+<div class="fsheet" id="fsheet">
+  <div class="fcard"><div class="fn">1</div><div><h3>The objective: inertia</h3><p class="feq">J = Σᵢ ‖xᵢ − μ_{cᵢ}‖²</p><p class="fw">The sum of squared distances from every point to its own centre. Small J means tight clusters. k-means is a search for the labels and centres that make J small.</p><div class="fcode"><span>NumPy</span><code>np.sum((X - C[labels]) ** 2)</code><span>scikit-learn</span><code>model.inertia_</code></div><p class="fv" id="fv1"></p></div></div>
+  <div class="fcard"><div class="fn">2</div><div><h3>The assignment step</h3><p class="feq">cᵢ = argminⱼ ‖xᵢ − μⱼ‖²</p><p class="fw">With the centres fixed, give each point to its nearest centre. Nothing else can lower that point's term of J.</p><div class="fcode"><span>NumPy</span><code>d.argmin(axis=1)</code><span>scikit-learn</span><code>model.predict(X)</code></div><p class="fv" id="fv2"></p></div></div>
+  <div class="fcard"><div class="fn">3</div><div><h3>The update step</h3><p class="feq">μⱼ = (1/|Cⱼ|) Σ_{i in Cⱼ} xᵢ</p><p class="fw">With the labels fixed, move each centre to the mean of its points, the centroid. This is where the name "means" comes from.</p><div class="fcode"><span>NumPy</span><code>X[labels == j].mean(axis=0)</code><span>scikit-learn</span><code>model.cluster_centers_</code></div><p class="fv" id="fv3"></p></div></div>
+  <div class="fcard"><div class="fn">4</div><div><h3>Why the mean</h3><p class="feq">∂J/∂μⱼ = −2 Σ_{i in Cⱼ}(xᵢ − μⱼ) = 0 &nbsp;⇒ &nbsp;μⱼ = mean</p><p class="fw">J is a parabola in each centre, and its bottom is the mean: the same answer as the best constant for squared error (9.1, 11.4).</p><div class="fcode"><span>NumPy</span><code>(X[labels == j] - C[j]).sum(axis=0)  # 0 at the mean</code><span>scikit-learn</span><code>done inside fit()</code></div><p class="fv" id="fv4"></p></div></div>
+  <div class="fcard"><div class="fn">5</div><div><h3>It always stops</h3><p class="feq">J(assign) ≤ J before, &nbsp;J(update) ≤ J before; finitely many labellings</p><p class="fw">Neither step can raise J, and there are only so many ways to split n points into k groups, so the loop must stop. Where it stops depends on the start: a local minimum.</p><div class="fcode"><span>NumPy</span><code>if np.array_equal(new, labels): break</code><span>scikit-learn</span><code>model.n_iter_</code></div><p class="fv" id="fv5"></p></div></div>
+  <div class="fcard"><div class="fn">6</div><div><h3>The distance trick</h3><p class="feq">‖x − μ‖² = ‖x‖² − 2 x·μ + ‖μ‖²</p><p class="fw">‖x‖² is the same for every centre, so the nearest centre is the one with the smallest ‖μ‖² − 2x·μ: one matrix product for all points and centres at once.</p><div class="fcode"><span>NumPy</span><code>(C ** 2).sum(1) - 2 * X @ C.T</code><span>scikit-learn</span><code>what the lloyd solver computes</code></div><p class="fv" id="fv6"></p></div></div>
+  <div class="fcard"><div class="fn">7</div><div><h3>k-means++ starts</h3><p class="feq">P(next centre = xᵢ) = D(xᵢ)² / Σₗ D(xₗ)²</p><p class="fw">Pick the first centre at random, then each next one with probability proportional to the squared distance D to the nearest centre so far. Far-apart starts, fewer bad minima.</p><div class="fcode"><span>NumPy</span><code>rng.choice(n, p=D2 / D2.sum())</code><span>scikit-learn</span><code>init="k-means++" (the default)</code></div><p class="fv" id="fv7"></p></div></div>
+  <div class="fcard"><div class="fn">8</div><div><h3>Straight boundaries</h3><p class="feq">‖x − μ_a‖² = ‖x − μ_b‖² &nbsp;⇔ &nbsp;2(μ_b − μ_a)·x = ‖μ_b‖² − ‖μ_a‖²</p><p class="fw">The border between two clusters is the perpendicular bisector of their centres: a straight line. The regions together are a Voronoi diagram, so every cluster is convex.</p><div class="fcode"><span>NumPy</span><code>w, b = 2 * (Cb - Ca), (Cb @ Cb) - (Ca @ Ca)</code><span>scikit-learn</span><code>model.predict(grid)</code></div><p class="fv" id="fv8"></p></div></div>
+  <div class="fcard"><div class="fn">9</div><div><h3>Choosing k</h3><p class="feq">elbow in J(k) &nbsp;·&nbsp; silhouette s = (b − a) / max(a, b)</p><p class="fw">J always falls as k grows, so look for the k after which it falls slowly. Or score each point by a, its mean distance inside its cluster, against b, to the nearest other cluster.</p><div class="fcode"><span>NumPy</span><code>[fit(k).J for k in range(1, 6)]</code><span>scikit-learn</span><code>silhouette_score(X, labels)</code></div><p class="fv" id="fv9"></p></div></div>
+</div>
+
+<h2>2 · Where it is <em>used</em></h2>
+<div class="uses">
+  <div class="card"><h3>Used for</h3><ul class="tight">
+    <li><b>Segmentation</b>: groups of customers, products or documents, as a first look at unlabelled data.</li>
+    <li><b>Vector search</b>: IVF indexes in vector databases split the embeddings into k-means cells and search only the nearest few cells, the basis of fast retrieval in RAG.</li>
+    <li><b>Compression</b>: colour quantisation keeps k colours; product quantisation compresses embeddings.</li>
+    <li><b>Starting other models</b>: the centres of a Gaussian mixture (12.2), or cluster labels as a feature.</li>
+  </ul></div>
+  <div class="card"><h3>Not for</h3><ul class="tight">
+    <li><b>Clusters that are not round blobs</b>: rings, moons and long shapes; use DBSCAN (12.4) or a mixture.</li>
+    <li><b>Very different sizes or densities</b>: J prefers clusters of similar spread.</li>
+    <li><b>Unscaled features</b>: distances are dominated by the feature with the biggest units. Standardise first.</li>
+    <li><b>Outliers</b>: one far point pulls its centre, since means are not robust. Medians give k-medians.</li>
+  </ul></div>
+</div>
+
+<h2>3 · The theory, <em>visually</em></h2>
+<p>The elbow. Each bar is the lowest inertia J that k-means reaches on the lab's data with k clusters, the best over all ten starts. J always falls as k grows, because more centres can only sit closer to the points. The question is where it stops falling fast. The data has three blobs, so at small spread the drop after k = 3 is tiny: that bend is the elbow. Make the blobs looser and the elbow fades, which is the honest limit of this method.</p>
+<div class="card slope">
+  <p class="sentence" id="elSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="elv" viewBox="0 0 400 300" role="img" aria-label="Inertia against the number of clusters"></svg>
+  <div class="sliders two" id="sliders3"></div>
+  <div class="vplay-row"><button class="primary" id="elTight">Tight blobs</button><button class="ghost" id="elLoose">Loose blobs</button></div>
+</div>
+<div class="th-bar" style="margin-top:18px"><button class="ghost xall" data-scope="th121">Expand all</button></div>
+<div class="theory" id="th121">
+<details class="th"><summary><b>Coordinate descent on J</b><span>Two blocks, one at a time</span></summary>
+<div class="thb">
+<p>J depends on two sets of unknowns: the labels and the centres. Minimising over both at once is hard (it is NP-hard in general). Minimising over one with the other fixed is easy: the labels by nearest centre, the centres by the mean. k-means alternates the two, like the coordinate descent of the lasso (9.4) with two big blocks. In the lab J went from <span class="mono" id="th-j0"></span> after the first assignment to <span class="mono" id="th-j1"></span>.</p>
+</div></details>
+<details class="th"><summary><b>Local minima and restarts</b><span>n_init and k-means++</span></summary>
+<div class="thb">
+<p>The loop stops where neither step can improve, which need not be the best split. Two centres can share one blob while a third covers two. The cure is to start several times and keep the lowest J: scikit-learn's n_init. k-means++ starts make bad minima rarer. Over the ten starts in the lab, with k = <span class="mono" id="th-k"></span>, the final J takes these values: <span class="mono" id="th-js"></span>.</p>
+</div></details>
+<details class="th"><summary><b>What k-means assumes</b><span>Round blobs of similar size</span></summary>
+<div class="thb">
+<p>J is a sum of squared Euclidean distances, so it favours clusters that are round (the same spread in every direction), similar in size, and well separated. It is a Gaussian mixture (12.2) with equal round covariances and hard labels. Feature scale matters: multiply one feature by 10 and its differences dominate every distance. With the lab's spread <span class="mono" id="th-s"></span>, the blobs are about <span class="mono" id="th-sep"></span> spreads apart.</p>
+</div></details>
+<details class="th"><summary><b>Silhouette</b><span>A score for each point</span></summary>
+<div class="thb">
+<p>For point i, a is its mean distance to the other points in its cluster and b its mean distance to the points of the nearest other cluster. s = (b − a)/max(a, b) is near 1 when the point sits well inside its cluster and below 0 when it would fit better elsewhere. The mean s over all points is a k-selection score that, unlike J, does not always improve with k. For the lab's clusters it is <span class="mono" id="th-sil"></span>.</p>
+</div></details>
+</div>
+
+<h2>4 · Derivation, step by <em>step</em></h2>
+<p>Eight steps from the objective (formula 1) to the two moves (2, 3, 4), why the loop stops and where (5), the boundaries (8), the distance trick (6) and k-means++ (7). Each step has its own picture from the lab's data. The slider picks the iteration.</p>
+<div class="card slope dcard">
+  <p class="sentence" id="cSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="der" viewBox="0 0 400 300" role="img" aria-label="A picture of the current derivation step"></svg>
+  <div class="dpills" id="dpills" role="group" aria-label="Go to a step"></div>
+  <div class="dstep" id="dstep" aria-live="polite"></div>
+  <div class="sliders two" id="sliders2"></div>
+  <div class="vplay-row"><button class="primary vplay" id="cPlay">▶ Play: derive it</button><button class="vstep" data-for="cPlay" data-dir="-1" aria-label="Step back">‹</button><button class="vstep" data-for="cPlay" data-dir="1" aria-label="Step forward">›</button><button class="ghost reset2" aria-label="Reset to the starting values">↺ Reset</button></div>
+</div>
+
+<h2>5 · A worked example, by <em>hand</em></h2>
+<p>Four points: A(1, 1), B(2, 1), C(4, 3), D(5, 4). k = 2, starting with the centres on A and B.</p>
+<div class="wex">
+<ol class="wsteps">
+  <li><b>Assign (formula 2).</b> A is on centre 1. B is on centre 2. C: squared distance 3² + 2² = 13 to centre 1 and 2² + 2² = 8 to centre 2, so centre 2. D: 25 against 18, centre 2.</li>
+  <li><b>Update (formula 3).</b> Centre 1 = A = (1, 1). Centre 2 = mean of B, C, D = (11/3, 8/3) = <b>(3.67, 2.67)</b>.</li>
+  <li><b>J (formula 1).</b> 0 + (2.78 + 2.78) + (0.11 + 0.11) + (1.78 + 1.78) = <b>9.33</b>.</li>
+  <li><b>Assign again.</b> B is now 1 from centre 1 and 5.56 from centre 2: it moves to cluster 1. C and D stay.</li>
+  <li><b>Update.</b> Centre 1 = mean of A, B = <b>(1.5, 1)</b>, centre 2 = mean of C, D = <b>(4.5, 3.5)</b>. J = 0.25 + 0.25 + 0.5 + 0.5 = <b>1.5</b>.</li>
+  <li><b>Assign a third time.</b> Nothing changes, so the loop stops after <b>3</b> iterations: two that moved something and one that checked. A bad start cost one extra round.</li>
+</ol>
+<div class="card wex-fig"><svg class="plot" id="wexfig" viewBox="0 0 360 300" role="img" aria-label="The four points and the two centres moving over the iterations"></svg></div>
+</div>
+<p class="muted">The same in code: <code>KMeans(n_clusters=2, init=[[1, 1], [2, 1]], n_init=1).fit([[1, 1], [2, 1], [4, 3], [5, 4]])</code> gives <code>inertia_ 1.5</code>, <code>n_iter_ 3</code> and centres <code>[[1.5, 1], [4.5, 3.5]]</code>.</p>
+
+<h2>6 · The <em>lab</em></h2>
+<p class="muted">24 points made from three blobs; the spread slider makes them tighter or looser. Left: the points coloured by cluster, the regions each centre owns, and the path every centre took. Right: J after every half-step, and the cluster sizes. Change the spread, k and the starting points (ten fixed sets of data points). The toggle switches between the loop in NumPy and scikit-learn's KMeans.</p>
+<div id="labmount"></div>
+
+<h2>7 · The code, <em>line by line</em></h2>
+<p class="muted">Both versions of the lab's code, each line with what it does and the formula it computes.</p>
+<div class="codex">
+  <div class="card"><h3>NumPy, by hand</h3><table class="cx" id="cxNumpy"></table></div>
+  <div class="card"><h3>scikit-learn</h3><table class="cx" id="cxSklearn"></table></div>
+</div>
+
+<h2>8 · Interview <em>questions</em></h2>
+<details><summary>Explain k-means and prove that it converges.</summary><div class="ans">k-means minimises the inertia J = Σᵢ‖xᵢ − μ_{cᵢ}‖² over the labels cᵢ and centres μⱼ. It alternates two steps: assign each point to its nearest centre, which minimises J over the labels with the centres fixed, and move each centre to the mean of its points, which minimises J over the centres with the labels fixed, since the derivative −2Σ(xᵢ − μⱼ) vanishes at the mean. Each step can only lower J or keep it, and J is bounded below by 0. There are finitely many labellings and no labelling can repeat with a lower J, so the loop reaches a labelling where neither step changes anything in a finite number of steps. That point is a local minimum, not necessarily the global one, which is why it is run from several starts.</div></details>
+<details><summary>How do you choose k and the starting centres?</summary><div class="ans">For the start, k-means++ picks the first centre at random and each next one with probability proportional to the squared distance to the nearest centre already chosen. That spreads the starts out and gives an expected J within O(log k) of the best. It is combined with several restarts (n_init), keeping the lowest J. For k, J always decreases with k, so one looks for an elbow, uses the mean silhouette score, the gap statistic, or an information criterion from a Gaussian mixture. Most often the deciding factor is the use: how many segments the business can act on, or how many cells an index needs.</div></details>
+<details><summary>When does k-means fail, and what would you use instead?</summary><div class="ans">It assumes convex, round clusters of similar size and density, because it minimises squared Euclidean distance to a centre. It fails on rings, moons and elongated clusters, on clusters with very different spreads or sizes, with outliers (which pull the means), with unscaled features and with non-numeric data. Alternatives: standardise first; Gaussian mixtures for ellipses and soft labels; DBSCAN or HDBSCAN for arbitrary shapes and noise; spectral clustering for connected shapes; k-medoids or k-medians for robustness; k-modes for categorical data; mini-batch k-means for very large data.</div></details>
+
+<h2>9 · <em>Recap</em></h2>
+<ul class="tight">
+  <li>k-means lowers the inertia J (1) by alternating nearest-centre assignment (2) and moving each centre to its mean (3), the bottom of J's parabola (4).</li>
+  <li>J never rises, so the loop stops, at a local minimum that depends on the start (5); k-means++ and restarts help (7).</li>
+  <li>Distances use ‖μ‖² − 2x·μ (6), borders are straight bisectors (8), and k is chosen by an elbow or silhouette (9). Next: Gaussian mixtures, soft clusters with shapes.</li>
+</ul>
+
+<nav class="lnav" id="lnav" aria-label="Lesson navigation"></nav>
+</div>
+
+<script src="../roadmap.js"></script>
+<script src="../assets/lab.js"></script>
+<script src="../assets/ml.js"></script>
+<script>
+const { tok: T, show } = GA, { f1, sh, pf, C: Co, npsum, sklKMeans } = ML;
+const d2 = sh(2), d3 = sh(3), d4 = sh(4);
+const MU = [[2.5, 2.5], [7.0, 3.0], [4.5, 7.0]];
+const Z = [[-1.9, -1.9], [-0.95, 0.65], [0.41, 0.11], [-0.21, -0.58], [1.9, 0.32], [0.17, 1.18], [-0.86, 1.22], [-0.11, 0.24], [-1.77, 0.56], [0.91, -0.36], [0.07, 0.86], [0.44, -0.78], [0.13, -0.19], [-0.17, 1.53], [0.08, -0.06], [0.53, 0.85], [0.53, 1.54], [1.05, -1.9], [1.46, -1.29], [-1.26, 0.09], [-0.37, -0.13], [-1.24, -0.17], [-0.06, -0.3], [0.95, 1.26]];
+const N = Z.length;
+// ten fixed starting sets: the first k indices of each are the starting centres
+const STARTS = [[1, 2, 3, 4, 5], [2, 3, 4, 5, 6], [3, 4, 5, 6, 7], [4, 5, 6, 7, 8], [5, 10, 15, 20, 1], [6, 11, 16, 21, 2], [7, 8, 9, 10, 11], [8, 9, 10, 11, 12], [9, 14, 19, 0, 5], [10, 15, 20, 1, 6]];
+const CL = [Co.A, Co.B, Co.G, Co.C, Co.R];
+const START = { spread: 0.8, k: 3, start: 0, impl: 'numpy' };
+const S = { ...START };
+const KEYS = Object.keys(START);
+const data = sp => Z.map((z, i) => [MU[Math.floor(i / 8)][0] + sp * z[0], MU[Math.floor(i / 8)][1] + sp * z[1]]);
+const sq = (p, c) => (p[0] - c[0]) ** 2 + (p[1] - c[1]) ** 2;
+const Jof = (X, C, lab) => npsum(X.flatMap((p, i) => [(p[0] - C[lab[i]][0]) ** 2, (p[1] - C[lab[i]][1]) ** 2]));
+// the NumPy loop, exactly, keeping every iteration for the pictures
+function npKM(X, idx) {
+  const k = idx.length, steps = []; let C = idx.map(i => [...X[i]]), lab = Array(N).fill(-1), it = 0;
+  for (it = 1; it <= 100; it++) {
+    const nw = X.map(p => { let b = 0, bd = sq(p, C[0]); for (let j = 1; j < k; j++) { const v = sq(p, C[j]); if (v < bd) { bd = v; b = j; } } return b; });
+    const same = nw.every((v, i) => v === lab[i]), before = C;
+    if (same) { steps.push({ C: before, lab: nw, Ca: before, Ja: Jof(X, before, nw), Ju: Jof(X, before, nw), last: true }); break; }
+    lab = nw;
+    C = Array.from({ length: k }, (_, j) => { const m = X.filter((_, i) => lab[i] === j); let s0 = 0, s1 = 0; for (const p of m) { s0 += p[0]; s1 += p[1]; } return [s0 / m.length, s1 / m.length]; });
+    steps.push({ C: before, lab, Ca: C, Ja: Jof(X, before, lab), Ju: Jof(X, C, lab) });
+  }
+  return { C, lab, it: Math.min(it, 100), J: Jof(X, C, lab), steps };
+}
+function fit(o = {}) {
+  const st = { ...S, ...o }, X = data(st.spread), idx = STARTS[st.start].slice(0, st.k), np_ = npKM(X, idx);
+  let res = np_;
+  if (st.impl === 'sklearn') { const M = sklKMeans(X, idx.map(i => X[i])); res = { C: M.centers, lab: M.labels, it: M.nIter, J: M.inertia, steps: np_.steps }; }
+  const sizes = Array.from({ length: st.k }, (_, j) => res.lab.filter(v => v === j).length);
+  return { st, X, idx, ...res, sizes };
+}
+const compute = () => fit();
+const LAST = 7, kNow = () => (K.live() ? S.step : LAST);
+function bestJ(sp, k) { return Math.min(...STARTS.map(s => npKM(data(sp), s.slice(0, k)).J)); }
+
+// ---------- pictures ----------
+const XR = [-1.5, 10.5], YR = [-1.5, 10.5];
+function plane(R, [l, r, t, b], o = {}) {
+  const X = v => l + (v - XR[0]) / (XR[1] - XR[0]) * (r - l), Y = v => b - (v - YR[0]) / (YR[1] - YR[0]) * (b - t);
+  const C = 'C' in o ? o.C : R.C, lab = 'lab' in o ? o.lab : R.lab;
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  if (o.regions && C) { const nx = o.mini ? 24 : 48, ny = o.mini ? 16 : 40, cw = (r - l) / nx, ch = (b - t) / ny; for (let a = 0; a < nx; a++) for (let c = 0; c < ny; c++) { const px = XR[0] + (a + 0.5) / nx * (XR[1] - XR[0]), py = YR[1] - (c + 0.5) / ny * (YR[1] - YR[0]); let bj = 0; C.forEach((m, j) => { if (sq([px, py], m) < sq([px, py], C[bj])) bj = j; }); h += `<rect x="${f1(l + a * cw)}" y="${f1(t + c * ch)}" width="${f1(cw + 0.4)}" height="${f1(ch + 0.4)}" fill="${CL[bj]}" opacity=".1"/>`; } }
+  if (o.lines && C && lab) R.X.forEach((p, i) => { if (lab[i] >= 0) h += `<line x1="${f1(X(p[0]))}" y1="${f1(Y(p[1]))}" x2="${f1(X(C[lab[i]][0]))}" y2="${f1(Y(C[lab[i]][1]))}" stroke="${CL[lab[i]]}" opacity=".45"/>`; });
+  if (o.paths) R.C.forEach((_, j) => { const pts = [...R.steps.map(s => s.C[j]), R.steps.at(-1).Ca[j]]; h += `<polyline points="${pts.map(p => `${f1(X(p[0]))},${f1(Y(p[1]))}`).join(' ')}" fill="none" stroke="${CL[j]}" stroke-width="1.6" stroke-dasharray="3 3"/>`; });
+  R.X.forEach((p, i) => { const c = o.color === false || !lab || lab[i] < 0 ? Co.W : CL[lab[i]], dim = o.focus != null && lab && lab[i] !== o.focus; h += `<circle cx="${f1(X(p[0]))}" cy="${f1(Y(p[1]))}" r="${o.mini ? 2.4 : o.size ? o.size(i) : 4.5}" fill="${c}" stroke="#0d1520" stroke-width="1" opacity="${dim ? 0.25 : 1}"/>`; });
+  if (C && o.centres !== false) C.forEach((m, j) => { const s = o.mini ? 4 : 8; h += `<path d="M${f1(X(m[0]) - s)} ${f1(Y(m[1]))}L${f1(X(m[0]))} ${f1(Y(m[1]) - s)}L${f1(X(m[0]) + s)} ${f1(Y(m[1]))}L${f1(X(m[0]))} ${f1(Y(m[1]) + s)}Z" fill="${CL[j]}" stroke="#0d1520" stroke-width="2"/>`; });
+  if (!o.mini) { for (let v = 0; v <= 10; v += 2) h += `<text class="tk" x="${f1(X(v))}" y="${b + 13}" text-anchor="middle">${v}</text>`; for (let v = 0; v <= 10; v += 5) h += `<text class="tk" x="${l - 4}" y="${f1(Y(v) + 4)}" text-anchor="end">${v}</text>`; }
+  return h;
+}
+function jPlot(R, [l, r, t, b], o = {}) {
+  const vals = R.steps.flatMap(s => (s.last ? [s.Ja] : [s.Ja, s.Ju])), top = Math.max(...vals) * 1.08, M = Math.max(vals.length - 1, 1), X = i => l + i / M * (r - l), Y = v => b - v / top * (b - t);
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/><polyline points="${vals.map((v, i) => `${f1(X(i))},${f1(Y(v))}`).join(' ')}" fill="none" stroke="${Co.A}" stroke-width="2.2"/>`;
+  vals.forEach((v, i) => { h += `<circle cx="${f1(X(i))}" cy="${f1(Y(v))}" r="${o.mini ? 2 : 3.5}" fill="${i % 2 ? Co.B : Co.A}"/>`; });
+  if (!o.mini) h += `<text class="tk" x="${r - 4}" y="${t + 12}" text-anchor="end" style="fill:${Co.A}">J after assign</text><text class="tk" x="${r - 4}" y="${t + 26}" text-anchor="end" style="fill:${Co.B}">J after update</text>`;
+  return h;
+}
+function startBars(R, [l, r, t, b], o = {}) {
+  const Js = STARTS.map(s => npKM(R.X, s.slice(0, R.st.k)).J), top = Math.max(...Js) * 1.1, bw = (r - l) / Js.length, mn = Math.min(...Js);
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  Js.forEach((v, j) => { const hh = v / top * (b - t - (o.mini ? 4 : 22)); h += `<rect x="${f1(l + j * bw + bw * 0.15)}" y="${f1(b - (o.mini ? 2 : 18) - hh)}" width="${f1(bw * 0.7)}" height="${f1(hh)}" fill="${v > mn + 1e-9 ? Co.R : Co.G}" opacity="${j === R.st.start ? 1 : 0.6}"/>`; if (!o.mini) h += `<text class="tk" x="${f1(l + j * bw + bw / 2)}" y="${b - 5}" text-anchor="middle">${j}</text>`; });
+  return h + (o.mini ? '' : `<text class="tk" x="${l + 6}" y="${t + 14}" style="fill:#b0b4ba">final J for each start, k = ${R.st.k}</text>`);
+}
+function bisect(R, [l, r, t, b]) {
+  let h = plane(R, [l, r, t, b], { regions: true });
+  const X = v => l + (v - XR[0]) / (XR[1] - XR[0]) * (r - l), Y = v => b - (v - YR[0]) / (YR[1] - YR[0]) * (b - t), C = R.C;
+  if (C.length > 1) { const a = C[0], c = C[1], mx = (a[0] + c[0]) / 2, my = (a[1] + c[1]) / 2, dx = c[0] - a[0], dy = c[1] - a[1]; h += `<line x1="${f1(X(a[0]))}" y1="${f1(Y(a[1]))}" x2="${f1(X(c[0]))}" y2="${f1(Y(c[1]))}" stroke="${Co.W}" stroke-dasharray="3 3"/><line x1="${f1(X(mx - dy * 3))}" y1="${f1(Y(my + dx * 3))}" x2="${f1(X(mx + dy * 3))}" y2="${f1(Y(my - dx * 3))}" stroke="${Co.W}" stroke-width="2"/><circle cx="${f1(X(mx))}" cy="${f1(Y(my))}" r="4" fill="${Co.W}"/>`; }
+  return `<clipPath id="bclip"><rect x="${l}" y="${t}" width="${r - l}" height="${b - t}"/></clipPath><g clip-path="url(#bclip)">${h}</g>`;
+}
+function trickBars(R, [l, r, t, b]) {
+  const p = R.X[0], C = R.C, xx = p[0] ** 2 + p[1] ** 2, rows = C.map(c => [c[0] ** 2 + c[1] ** 2, -2 * (p[0] * c[0] + p[1] * c[1])]), top = Math.max(xx, ...rows.flat().map(Math.abs)) * 1.1, bh = (b - t - 20) / C.length, mid = l + (r - l) * 0.5, W = (r - l) * 0.45;
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/><line x1="${mid}" x2="${mid}" y1="${t}" y2="${b}" stroke="#5a6169"/>`;
+  rows.forEach(([cn, dt], j) => { const y = t + 10 + j * bh, sum = cn + dt; h += `<rect x="${mid}" y="${f1(y)}" width="${f1(cn / top * W)}" height="${f1(bh * 0.3)}" fill="${CL[j]}" opacity=".5"/><rect x="${f1(mid + Math.min(0, dt) / top * W)}" y="${f1(y + bh * 0.32)}" width="${f1(Math.abs(dt) / top * W)}" height="${f1(bh * 0.3)}" fill="${CL[j]}" opacity=".9"/><text class="tk" x="${l + 4}" y="${f1(y + bh * 0.8)}" style="fill:${CL[j]}">centre ${j + 1}: ${d2(cn)} ${dt < 0 ? '−' : '+'} ${d2(Math.abs(dt))} = ${d2(sum)}</text>`; });
+  return h;
+}
+document.getElementById('labmount').outerHTML = ML.labHTML({
+  vizLabel: 'The points coloured by cluster with the regions and paths of the centres, and the objective after every half-step', mathLabel: 'The objective with the current numbers',
+  readouts: [['clusters k', 'ro3'], ['iterations', 'ro2'], ['inertia J', 'ro1']],
+  tools: ['<b>Predict, then reveal:</b> press "Hide the result and guess", estimate how many iterations the loop needs from this start, then press Reveal.', '<b>Tap to follow:</b> tap a cluster in the math or a row of the table to light up its points.', '<b>Nudge:</b> add 0.1 to the spread and see how fast J grows.', '<b>Break it:</b> "Bad start", "k = 5" and "Overlap" find a wrong minimum, split real blobs, or blur them together.', '<b>Ghost trail:</b> while you slide, the old centres stay faintly, and "was …" shows the old J.'],
+  pred: { hint: 'Look at where the starting centres sit (step 2), then guess how many assign-and-update rounds it takes until nothing changes.', btn: 'Hide the result and guess', label: 'iterations' },
+  nudge: { hint: 'Add 0.1 to the spread and measure the change in J.', btn: 'Add 0.1 to the spread' },
+  breakHint: 'Push the clustering to an extreme.', breaks: [['brkBad', 'Bad start'], ['brkMany', 'k = 5'], ['brkOver', 'Overlap']],
+  file: 'kmeans.py', tblTitle: 'Every cluster', tblNote: 'Each final centre, its number of points and its part of J. The last row is the total, the inertia.',
+});
+const viz = document.getElementById('viz');
+function draw(R) {
+  const H = S.predicting, s = kNow(), sk = S.impl === 'sklearn', g = S.ghost && !H && !K.live() && S.ghost.J !== R.J ? S.ghost : null, Fo = S.focus === null ? null : +S.focus;
+  const s1 = R.steps[0], s2 = R.steps[1] || s1;
+  const view = s === 0 ? { C: null, lab: null } : s === 1 ? { C: s1.C, lab: null } : s === 2 ? { C: s1.C, lab: s1.lab, lines: true } : s === 3 ? { C: s1.Ca, lab: s1.lab, paths: false } : s === 4 ? { C: s2.Ca, lab: s2.lab } : {};
+  if (H) Object.assign(view, { C: s1.C, lab: null });
+  let h = `<text class="lab-t" x="64" y="20">${s === 0 ? 'the data' : s === 1 || H ? 'the starting centres' : s === 2 ? 'iteration 1: assign' : s === 3 ? 'iteration 1: update' : s === 4 ? 'iteration 2' : `after ${R.it} iterations`}</text>`;
+  h += plane(R, [84, 404, 30, 340], { ...view, regions: s >= 6 && !H, paths: s >= 5 && !H, focus: Fo });
+  if (g) g.C.forEach(c => { const X = v => 84 + (v - XR[0]) / 12 * 320, Y = v => 340 - (v - YR[0]) / 12 * 310; h += `<circle cx="${f1(X(c[0]))}" cy="${f1(Y(c[1]))}" r="9" fill="none" stroke="${Co.W}" stroke-dasharray="3 3" opacity=".6"/>`; });
+  const RX = 474, tx = (y, t, c = '#b0b4ba') => `<text class="tk" x="${RX}" y="${y}" style="fill:${c}">${t}</text>`;
+  h += `<text class="lab-t" x="${RX}" y="20">J by half-step</text>`;
+  if (s >= 5 && !H) h += jPlot(R, [RX + 4, 806, 32, 140]);
+  if (s >= 0) h += tx(166, `spread ${R.st.spread.toFixed(1)}, k = ${R.st.k}, start ${R.st.start}`, Co.W) + tx(182, `starting centres on points ${R.idx.join(', ')}`);
+  if (s >= 2 && !H) h += tx(202, `after the first assign: J = ${d3(s1.Ja)}`);
+  if (s >= 3 && !H) h += tx(222, `after the first update: J = ${d3(s1.Ju)}`, Co.B);
+  if (s >= 5 && !H) h += tx(244, `${R.it} iterations, J = ${d4(R.J)}`, Co.A);
+  if (s >= 7 && !H) R.C.forEach((c, j) => { h += tx(266 + j * 16, `centre ${j + 1}: (${d2(c[0])}, ${d2(c[1])}), ${R.sizes[j]} points`, CL[j]); });
+  if (s >= 7 && !H && sk) h += tx(350, 'KMeans: the same loop', Co.A);
+  if (H) h += tx(240, 'how many iterations until nothing changes?', Co.A);
+  viz.innerHTML = h;
+  document.getElementById('ro1').textContent = K.hide(5) ? '?' : d4(R.J);
+  document.getElementById('ro2').textContent = K.hide(5) ? '?' : R.it;
+  document.getElementById('ro3').textContent = R.st.k;
+  ML.ghostLabel('ro1G', g ? 'was ' + d4(g.J) : '');
+  syncPick();
+  document.getElementById('codetab').textContent = sk ? 'with_sklearn.py' : 'kmeans.py';
+  renderMath(R); renderTable(R); renderSheet(R); renderThumbs(R); renderElbow(); D.render(); renderTheory(R);
+  for (const sl of sliders) sl.sync();
+}
+const partJ = (R, j) => npsum(R.X.flatMap((p, i) => (R.lab[i] === j ? [sq(p, R.C[j])] : [])));
+function renderMath(R) {
+  const q = (st, v) => (K.hide(st) ? '?' : v), tap = j => `<span class="tm tap" data-f="${j}" role="button" tabindex="0" style="color:${CL[j]}">${j + 1}</span>`;
+  document.getElementById('math').innerHTML = `<div class="cap"><span>The math · step ${kNow() + 1} of 8</span><span>J = Σ ‖xᵢ − μ_cᵢ‖² (1)</span></div>` +
+    `<div class="row">clusters: ${R.C.map((_, j) => tap(j)).join(' ')}</div>` +
+    `<div class="row">J = ${q(7, R.C.map((_, j) => d2(partJ(R, j))).join(' + '))}</div>` +
+    `<div class="row">${q(5, R.it)} iterations · sizes ${q(7, R.sizes.join(', '))}</div>` +
+    `<div class="row res">J = <span class="tm hl" id="mathz">${q(5, d4(R.J))}</span></div>`;
+}
+function sentence(R) {
+  const n = v => `<span class="n">${v}</span>`, Fo = S.focus;
+  if (S.predicting) return `Your turn: from these starting centres, how many <mark>iterations</mark> until nothing changes?`;
+  if (Fo !== null && R.C[+Fo]) { const j = +Fo; return `Cluster ${n(j + 1)}: ${n(R.sizes[j])} points around (${n(d2(R.C[j][0]))}, ${n(d2(R.C[j][1]))}), adding ${n(d3(partJ(R, j)))} to J.`; }
+  if (K.live()) { const s1 = R.steps[0], m = [`24 points and no labels.`, `Start: ${n(R.st.k)} centres placed on data points [${R.idx.join(', ')}].`, `<mark>Assign</mark>: every point to its nearest centre (formula 2). J = ${n(d3(s1.Ja))}.`, `<mark>Update</mark>: every centre to the mean of its points (formula 3). J = ${n(d3(s1.Ju))}.`, `Assign and update <mark>again</mark>.`, `After ${n(R.it)} iterations nothing changes. J = ${n(d3(R.J))}.`, `Each centre <mark>owns</mark> the region closer to it than to any other (formula 8).`]; if (S.step <= 6) return m[S.step]; }
+  return `From start ${n(R.st.start)}, ${n(R.st.k)} clusters settle after ${n(R.it)} iterations with inertia ${n(d3(R.J))}${R.J > bestJ(R.st.spread, R.st.k) + 1e-6 ? `, a <mark>local minimum</mark>: another start reaches ${n(d3(bestJ(R.st.spread, R.st.k)))}` : ''}.`;
+}
+const STEPS = [
+  ['The data', '24 points.', R => [['24 points', '']]],
+  ['Start', 'k centres on data points.', R => [[`k = ${R.st.k}`, '']]],
+  ['Assign', 'Formula 2.', R => [[`J ${d3(R.steps[0].Ja)}`, 'blue']]],
+  ['Update', 'Formula 3.', R => [[`J ${d3(R.steps[0].Ju)}`, 'pos']]],
+  ['Repeat', 'Iteration 2.', R => [[`J ${d3((R.steps[1] || R.steps[0]).Ju)}`, '']]],
+  ['Converged', 'Nothing changes.', R => [[`${R.it} iterations`, ''], [`J ${d4(R.J)}`, 'big']]],
+  ['Regions', 'Formula 8.', R => [['Voronoi', '']]],
+  ['Clusters', 'Centres and sizes.', R => [[`sizes ${R.sizes.join(', ')}`, 'mse']]],
+];
+
+// ---------- code ----------
+const K_ = w => T('k', w), fs = s => T('s', s);
+function code() {
+  const sk = S.impl === 'sklearn', L = [], add = (tags, ...tk) => L.push([tk, tags]);
+  add([], K_('import'), T('', ' numpy '), K_('as'), T('', ' np'));
+  if (sk) add([], K_('from'), T('', ' sklearn.cluster '), K_('import'), T('', ' KMeans'));
+  add([]);
+  add([0], T('', 'M = np.repeat([[2.5, 2.5], [7.0, 3.0], [4.5, 7.0]], 8, axis=0)'), T('c', '  # three blob centres'));
+  add([0], T('', `Z = np.array([${Z.map(z => `[${z.join(', ')}]`).join(', ')}])`));
+  add([0], T('', `spread, k, start = ${S.spread.toFixed(1)}, ${S.k}, ${JSON.stringify(STARTS[S.start].slice(0, S.k)).replace(/,/g, ', ')}`));
+  add([0], T('', 'X = M + spread * Z'));
+  add([]);
+  if (sk) {
+    add([1, 2, 3, 4, 5], T('', 'model = KMeans(n_clusters=k, init=X[start], n_init=1, tol=0).fit(X)'));
+    add([5], T('', 'print(f'), fs('"{model.n_iter_} iterations, inertia {model.inertia_:.4f}"'), T('', ')'));
+    add([7], T('', 'print('), fs('"centres:"'), T('', ', '), fs('" "'), T('', '.join(f'), fs('"({a:.2f}, {b:.2f})"'), T('', ' '), K_('for'), T('', ' a, b '), K_('in'), T('', ' model.cluster_centers_))'));
+    add([7], T('', 'print('), fs('"sizes:"'), T('', ', np.bincount(model.labels_, minlength=k).tolist())'));
+    return L;
+  }
+  add([1], T('', 'C = X[start].copy()'), T('c', '  # the starting centres'));
+  add([1], T('', 'labels = np.full(len(X), -1)'));
+  add([5], K_('for'), T('', ' it '), K_('in'), T('', ' range(1, 101):'));
+  add([2], T('', '    d = ((X[:, '), K_('None'), T('', ', :] - C['), K_('None'), T('', ', :, :]) ** 2).sum(axis=2)'), T('c', '  # every point to every centre'));
+  add([2], T('', '    new = d.argmin(axis=1)'), T('c', '  # formula 2'));
+  add([5], T('', '    '), K_('if'), T('', ' np.array_equal(new, labels):'), T('c', '  # formula 5: nothing moved'));
+  add([5], T('', '        '), K_('break'));
+  add([2], T('', '    labels = new'));
+  add([3, 4], T('', '    C = np.array([X[labels == j].mean(axis=0) '), K_('for'), T('', ' j '), K_('in'), T('', ' range(k)])'), T('c', '  # formula 3'));
+  add([5], T('', 'print(f'), fs('"{it} iterations, inertia {np.sum((X - C[labels]) ** 2):.4f}"'), T('', ')'), T('c', '  # formula 1'));
+  add([7], T('', 'print('), fs('"centres:"'), T('', ', '), fs('" "'), T('', '.join(f'), fs('"({a:.2f}, {b:.2f})"'), T('', ' '), K_('for'), T('', ' a, b '), K_('in'), T('', ' C))'));
+  add([7], T('', 'print('), fs('"sizes:"'), T('', ', np.bincount(labels, minlength=k).tolist())'));
+  return L;
+}
+const tagged = st => code().map((l, i) => (l[1].includes(+st) ? i : -1)).filter(i => i >= 0);
+const output = R => [`${R.it} iterations, inertia ${pf(R.J, 4)}`, 'centres: ' + R.C.map(c => `(${pf(c[0], 2)}, ${pf(c[1], 2)})`).join(' '), `sizes: [${R.sizes.join(', ')}]`];
+const CX = {
+  numpy: [
+    ['X = M + spread * Z', 'The data: each blob centre plus a fixed noise pattern, scaled by the spread.', ''],
+    ['C = X[start].copy()', 'Start the centres on k chosen data points.', '5'],
+    ['d = ((X[:, None, :] - C[None, :, :]) ** 2).sum(axis=2)', 'Broadcasting: an n × k table of squared distances, every point to every centre.', '1, 6'],
+    ['new = d.argmin(axis=1)', 'Each point\'s nearest centre: the assignment step.', '2'],
+    ['if np.array_equal(new, labels): break', 'Stop when no point changed cluster: J cannot fall any more.', '5'],
+    ['X[labels == j].mean(axis=0)', 'Each centre moves to the mean of its points: the update step.', '3, 4'],
+    ['np.sum((X - C[labels]) ** 2)', 'The inertia: every point\'s squared distance to its own centre, added up.', '1'],
+  ],
+  sklearn: [
+    ['KMeans(n_clusters=k, init=X[start], n_init=1)', 'The same loop (the "lloyd" algorithm) from the same starting centres, run once.', '2, 3'],
+    ['tol=0', 'Stop only when no label changes. The default stops when the centres move less than a small tolerance.', '5'],
+    ['model.inertia_, model.n_iter_', 'J at the end, and the number of passes, counting the last one that changed nothing.', '1, 5'],
+    ['model.cluster_centers_, model.labels_', 'The final centres and each point\'s cluster.', '3'],
+    ['init="k-means++", n_init="auto"', 'The defaults, not used here: spread-out random starts, kept best of several.', '7'],
+  ],
+};
+function renderTable(R) {
+  const Fo = S.focus, q = (st, v) => (K.hide(st) ? '?' : v);
+  document.getElementById('tbl').innerHTML = `<tr><th>cluster</th><th>centre</th><th>points</th><th>part of J</th></tr>` +
+    R.C.map((c, j) => `<tr data-f="${j}"${Fo === String(j) ? ' class="focus"' : ''} style="cursor:pointer"><td style="color:${CL[j]}">${j + 1}</td><td>${q(7, `(${d2(c[0])}, ${d2(c[1])})`)}</td><td>${q(7, R.sizes[j])}</td><td>${q(7, d3(partJ(R, j)))}</td></tr>`).join('') +
+    `<tr><td>J</td><td></td><td></td><td id="tblz">${q(5, d4(R.J))}</td></tr>`;
+}
+function silhouette(R) {
+  if (R.st.k < 2) return NaN;
+  const d = (a, b) => Math.sqrt(sq(a, b));
+  return R.X.reduce((acc, p, i) => { const own = R.X.filter((_, m) => m !== i && R.lab[m] === R.lab[i]); if (!own.length) return acc; const a = own.reduce((s, q) => s + d(p, q), 0) / own.length; let b = Infinity; for (let j = 0; j < R.st.k; j++) { if (j === R.lab[i]) continue; const o = R.X.filter((_, m) => R.lab[m] === j); if (o.length) b = Math.min(b, o.reduce((s, q) => s + d(p, q), 0) / o.length); } return acc + (b - a) / Math.max(a, b); }, 0) / N;
+}
+function renderSheet(R) {
+  const set = (id, v) => { document.getElementById(id).innerHTML = `with the lab's settings: ${v}`; }, p = R.X[0], ds = R.C.map(c => sq(p, c)), j0 = R.lab[0];
+  set('fv1', `J = ${d4(R.J)} over ${N} points, ${d3(R.J / N)} per point`);
+  set('fv2', `point 1's squared distances: ${ds.map(d2).join(', ')}, so cluster ${j0 + 1}`);
+  set('fv3', `centre 1 = mean of ${R.sizes[0]} points = (${d2(R.C[0][0])}, ${d2(R.C[0][1])})`);
+  const m = R.X.filter((_, i) => R.lab[i] === 0), gx = m.reduce((s, q) => s + q[0] - R.C[0][0], 0);
+  set('fv4', `cluster 1's x-offsets from its centre add up to ${d3(Math.abs(gx) < 5e-4 ? 0 : gx)}`);
+  set('fv5', `J by half-step: ${R.steps.flatMap(s => (s.last ? [s.Ja] : [s.Ja, s.Ju])).slice(0, 6).map(d2).join(' → ')}${R.steps.length > 3 ? ' …' : ''}`);
+  const cn = R.C[j0][0] ** 2 + R.C[j0][1] ** 2, dt = p[0] * R.C[j0][0] + p[1] * R.C[j0][1];
+  set('fv6', `point 1 to its centre: ${d2(p[0] ** 2 + p[1] ** 2)} − ${d2(2 * dt)} + ${d2(cn)} = ${d2(ds[j0])}`);
+  const D2v = R.X.map(q => sq(q, R.X[R.idx[0]])), tot = D2v.reduce((a, b) => a + b, 0), far = D2v.indexOf(Math.max(...D2v));
+  set('fv7', `after a first centre on point ${R.idx[0]}, point ${far} has the best chance: ${Math.round(100 * D2v[far] / tot)}%`);
+  set('fv8', R.C.length > 1 ? `the border of clusters 1 and 2 passes through (${d2((R.C[0][0] + R.C[1][0]) / 2)}, ${d2((R.C[0][1] + R.C[1][1]) / 2)})` : 'one cluster, no borders');
+  set('fv9', `best J for k = 1 to 5: ${[1, 2, 3, 4, 5].map(k => d2(bestJ(R.st.spread, k))).join(', ')}`);
+}
+
+// ---------- section 3 ----------
+const elv = document.getElementById('elv'), S3 = { spread: 0.6 };
+function renderElbow() {
+  const Js = [1, 2, 3, 4, 5].map(k => bestJ(S3.spread, k)), l = 44, r = 390, t = 16, b = 236, top = Js[0] * 1.08, bw = (r - l) / 5, Y = v => b - v / top * (b - t);
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  Js.forEach((v, j) => { h += `<rect x="${f1(l + j * bw + bw * 0.2)}" y="${f1(Y(v))}" width="${f1(bw * 0.6)}" height="${f1(b - Y(v))}" fill="${j === 2 ? Co.A : Co.B}" opacity=".85"/><text class="tk" x="${f1(l + j * bw + bw / 2)}" y="${f1(Y(v) - 5)}" text-anchor="middle">${d2(v)}</text><text class="tk" x="${f1(l + j * bw + bw / 2)}" y="${b + 14}" text-anchor="middle">k = ${j + 1}</text>`; });
+  h += `<polyline points="${Js.map((v, j) => `${f1(l + j * bw + bw / 2)},${f1(Y(v))}`).join(' ')}" fill="none" stroke="${Co.W}" stroke-width="1.6" opacity=".6"/>`;
+  h += `<text class="tk" x="${(l + r) / 2}" y="${b + 30}" text-anchor="middle" style="fill:#b0b4ba">best inertia J over ten starts</text>`;
+  elv.innerHTML = h;
+  const n = v => `<span class="n">${v}</span>`, d23 = Js[1] - Js[2], d34 = Js[2] - Js[3];
+  document.getElementById('elSentence').innerHTML = `At spread ${n(S3.spread.toFixed(1))}, going from 2 to 3 clusters cuts J by ${n(d2(d23))}, from 3 to 4 by only ${n(d2(d34))}.`;
+}
+document.getElementById('elTight').addEventListener('click', () => { S3.spread = 0.4; K.render(); });
+document.getElementById('elLoose').addEventListener('click', () => { S3.spread = 1.5; K.render(); });
+
+// ---------- section 4 ----------
+const D2 = { t: 1 };
+const DER = [
+  ['Write what a good clustering means', '1', 'J(c, μ) = Σᵢ ‖xᵢ − μ_{cᵢ}‖²', 'np.sum((X - C[labels]) ** 2)', 'The final clusters, with a line from every point to its centre. J adds up the squares of those lines; tight clusters have short lines.'],
+  ['Fix the centres, choose the labels', '2', 'min over cᵢ of ‖xᵢ − μ_{cᵢ}‖²  ⇒  cᵢ = argminⱼ ‖xᵢ − μⱼ‖²', 'new = d.argmin(axis=1)', 'Iteration t\'s centres (slider) and the regions they own. Each point\'s term of J depends only on its own label, so the best label is simply the nearest centre.'],
+  ['Fix the labels, choose the centres', '3, 4', '∂J/∂μⱼ = −2 Σ_{i in Cⱼ} (xᵢ − μⱼ) = 0  ⇒  μⱼ = mean of Cⱼ', 'X[labels == j].mean(axis=0)', 'Iteration t\'s update: every centre (dashed path) moves from where it was to the mean of the points it just got. J is a parabola in each centre, lowest at the mean.'],
+  ['Neither step can raise J', '5', 'J(c⁽ᵗ⁺¹⁾, μ⁽ᵗ⁾) ≤ J(c⁽ᵗ⁾, μ⁽ᵗ⁾),  J(c⁽ᵗ⁺¹⁾, μ⁽ᵗ⁺¹⁾) ≤ J(c⁽ᵗ⁺¹⁾, μ⁽ᵗ⁾)', 'if np.array_equal(new, labels): break', 'J after every half-step: orange after an assignment, blue after an update. Each step is a minimum over one block, so the curve only goes down, and it stops when the labels repeat.'],
+  ['It stops, but maybe in the wrong place', '5', 'finitely many labellings, J strictly falls  ⇒  stops; local, not global', 'for start in starts: ...', 'The final J from each of the ten starts for the lab\'s k. Green bars reach the lowest J found; red ones are stuck in a worse local minimum. The bright bar is the lab\'s start.'],
+  ['Borders are straight lines', '8', '‖x − μ_a‖² = ‖x − μ_b‖²  ⇔  2(μ_b − μ_a)·x = ‖μ_b‖² − ‖μ_a‖²', 'w, b = 2 * (Cb - Ca), (Cb @ Cb) - (Ca @ Ca)', 'The x² terms cancel, so the border of two clusters is linear: the perpendicular bisector (white) of the segment joining their centres (dashed). All borders together cut the plane into convex cells.'],
+  ['Compute distances with one product', '6', '‖x − μ‖² = ‖x‖² − 2 x·μ + ‖μ‖²', '(C ** 2).sum(1) - 2 * X @ C.T', 'For point 1, each centre\'s ‖μ‖² (light bar) and −2x·μ (dark bar). ‖x‖² is the same for all centres, so the smallest sum is the nearest centre. For many points this is one matrix product.'],
+  ['Start far apart', '7', 'P(xᵢ) = D(xᵢ)² / Σₗ D(xₗ)²', 'rng.choice(n, p=D2 / D2.sum())', 'k-means++ after the first centre (on the lab\'s first start point): each point drawn with size proportional to its chance of being the next centre. Far points are likely, so the starts spread over the blobs.'],
+];
+const D = ML.derCard({ der: DER, words: 'lab', draw: k => {
+  const R = fit(), bx = [52, 392, 14, 250], st = R.steps[Math.min(D2.t, R.steps.length) - 1];
+  if (k === 0) return plane(R, bx, { lines: true });
+  if (k === 1) return plane(R, bx, { C: st.C, lab: st.lab, regions: true });
+  if (k === 2) { let h = plane(R, bx, { C: st.Ca, lab: st.lab }); const X = v => 52 + (v - XR[0]) / 12 * 340, Y = v => 250 - (v - YR[0]) / 12 * 236; st.C.forEach((c, j) => { h += `<line x1="${f1(X(c[0]))}" y1="${f1(Y(c[1]))}" x2="${f1(X(st.Ca[j][0]))}" y2="${f1(Y(st.Ca[j][1]))}" stroke="${CL[j]}" stroke-width="2" stroke-dasharray="4 3"/><circle cx="${f1(X(c[0]))}" cy="${f1(Y(c[1]))}" r="6" fill="none" stroke="${CL[j]}" stroke-width="2"/>`; }); return h; }
+  if (k === 3) return jPlot(R, [52, 392, 20, 236]);
+  if (k === 4) return startBars(R, [52, 392, 20, 236]);
+  if (k === 5) return bisect(R, bx);
+  if (k === 6) return trickBars(R, [52, 392, 20, 236]);
+  const c0 = R.X[R.idx[0]], D2v = R.X.map(q => sq(q, c0)), mx = Math.max(...D2v);
+  return plane(R, bx, { C: [c0], lab: null, size: i => 2 + 9 * Math.sqrt(D2v[i] / mx) });
+}, rows: k => { const R = fit(), st = R.steps[Math.min(D2.t, R.steps.length) - 1]; return [[['J', R.J, 4, 'mse']], [['J after assign', st.Ja, 3, 'mse']], [['J after update', st.Ju, 3, 'mse']], [['iterations', R.it, 0, 'mse']], [['best J', bestJ(R.st.spread, R.st.k), 3], ['this start', R.J, 3, 'mse']], [['clusters', R.st.k, 0, 'mse']], [['point 1, ‖x‖²', R.X[0][0] ** 2 + R.X[0][1] ** 2, 2, 'mse']], [['first centre at point', R.idx[0], 0, 'mse']]][k]; } });
+
+function renderThumbs(R) {
+  const bx = [8, 160, 6, 94], m = { mini: true }, s1 = R.steps[0];
+  ML.thumbs([plane(R, bx, { ...m, lines: true }), plane(R, bx, { ...m, C: s1.C, lab: s1.lab }), plane(R, bx, { ...m, C: s1.Ca, lab: s1.lab }), plane(R, bx, m), jPlot(R, bx, m), ML.noText(trickBars(R, bx)), plane(R, bx, { ...m, C: [R.X[R.idx[0]]], lab: null }), plane(R, bx, { ...m, regions: true }), ML.noText(startBars(R, bx, m))]);
+}
+function renderWex() {
+  const l = 40, r = 340, t = 16, b = 236, X = v => l + (v - 0.5) / 5 * (r - l), Y = v => b - (v - 0.5) / 4 * (b - t), P = [[1, 1], [2, 1], [4, 3], [5, 4]], path = [[[1, 1], [1, 1], [1.5, 1]], [[2, 1], [11 / 3, 8 / 3], [4.5, 3.5]]];
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  path.forEach((pp, j) => { h += `<polyline points="${pp.map(p => `${f1(X(p[0]))},${f1(Y(p[1]))}`).join(' ')}" fill="none" stroke="${CL[j]}" stroke-width="2" stroke-dasharray="4 3"/>`; pp.forEach((p, s) => { h += `<circle cx="${f1(X(p[0]))}" cy="${f1(Y(p[1]))}" r="${s === 2 ? 7 : 4}" fill="${s === 2 ? CL[j] : 'none'}" stroke="${CL[j]}" stroke-width="2"/>`; }); });
+  P.forEach((p, i) => { h += `<circle cx="${f1(X(p[0]))}" cy="${f1(Y(p[1]))}" r="5" fill="${i < 2 ? CL[0] : CL[1]}" stroke="#0d1520" stroke-width="1.5"/><text class="tk" x="${f1(X(p[0]) + 8)}" y="${f1(Y(p[1]) - 8)}" style="fill:${Co.W}">${'ABCD'[i]}</text>`; });
+  for (let v = 1; v <= 5; v++) h += `<text class="tk" x="${f1(X(v))}" y="${b + 14}" text-anchor="middle">${v}</text>`;
+  h += `<text class="tk" x="${l}" y="${b + 38}" style="fill:${Co.W}">J: 9.33 → 1.5, then no change</text>`;
+  document.getElementById('wexfig').innerHTML = h;
+}
+function renderTheory(R) {
+  const set = (id, v) => { document.getElementById(id).textContent = v; };
+  set('th-j0', d3(R.steps[0].Ja)); set('th-j1', d3(R.J)); set('th-k', R.st.k);
+  set('th-js', [...new Set(STARTS.map(s => d2(npKM(R.X, s.slice(0, R.st.k)).J)))].join(', '));
+  set('th-s', R.st.spread.toFixed(1)); set('th-sep', d2(Math.sqrt(sq(MU[0], MU[2])) / R.st.spread));
+  const sv = silhouette(R); set('th-sil', Number.isNaN(sv) ? 'not defined for k = 1' : d3(sv));
+}
+
+// ---------- kit ----------
+const sliders = [], b1 = document.getElementById('sliders'), b2 = document.getElementById('sliders2'), b3 = document.getElementById('sliders3');
+const K = GA.labKit({
+  S, id: '12.1', get file() { return S.impl === 'sklearn' ? 'with_sklearn.py' : 'kmeans.py'; }, nsteps: 8, compute, draw, sentence, steps: STEPS, stepMs: 1500,
+  summary: R => [[`J ${d4(R.J)}`, 'big']], codeLines: () => code().map(l => l[0]), codeHL: new Proxy({}, { get: (_, k) => tagged(k) }), focusHL: () => tagged(3),
+  output, get shown() { return [0, 0, 0, 0, 0, 1, 1, 99]; },
+  reset: () => { Object.assign(S, START); D.st.k = 0; D2.t = 1; S3.spread = 0.6; },
+  atStart: () => KEYS.every(k => S[k] === START[k]) && D2.t === 1 && S3.spread === 0.6,
+  ghost: () => { const R = compute(); return { J: R.J, C: R.C }; },
+  snap: () => Object.fromEntries(KEYS.map(k => [k, S[k]])), restore: s => Object.assign(S, s),
+  score: () => { const R = compute(); return [R.it, 0, 'iterations', 'Assign and update until an assignment changes nothing; that last check counts as an iteration too.']; },
+  tol: [0, 1, 2], focusKey: f => f,
+  compare(out) { const m = out.match(/inertia (\S+)/), v = m ? m[1] : '?', bad = []; for (const [k, id] of Object.entries({ formula: 'mathz', table: 'tblz', 'read-out': 'ro1' })) { const t = document.getElementById(id).textContent.replace('−', '-'); if (t !== '?' && t !== v) bad.push(`${k} shows ${t}, Python says ${v}`); } return bad; },
+});
+sliders.push(GA.slider({ box: b1, id: 's-sp', label: 'spread', min: 0.2, max: 1.5, step: 0.1, get: () => S.spread, set: v => { S.spread = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-k', label: 'clusters k', min: 1, max: 5, step: 1, get: () => S.k, set: v => { S.k = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-st', label: 'starting points', min: 0, max: 9, step: 1, full: true, get: () => S.start, set: v => { S.start = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b2, id: 's-t2', label: 'iteration t (steps 2 and 3)', min: 1, max: 6, step: 1, get: () => D2.t, set: v => { D2.t = v; K.render(); } }));
+sliders.push(GA.slider({ box: b3, id: 's-sp3', label: 'spread', min: 0.2, max: 1.5, step: 0.1, get: () => S3.spread, set: v => { S3.spread = v; K.render(); } }));
+const syncPick = ML.implPick(S, K);
+K.nudge(() => {
+  const R = compute(), R2 = fit({ spread: Math.min(1.5, +(S.spread + 0.1).toFixed(1)) });
+  return `<div class="nrow"><span>J at spread ${R.st.spread.toFixed(1)}</span><b>${d4(R.J)}</b></div><div class="nrow"><span>at ${R2.st.spread.toFixed(1)}</span><b>${d4(R2.J)}</b></div><div class="nrow hl"><span>change</span><b>${show(R2.J - R.J, 4)}</b></div>
+    <p>A discrete <b>derivative</b> of J with respect to the spread. If the clusters stay the same, every distance to a centre grows in proportion to the spread, so J grows like spread² and dJ/ds ≈ 2J/s = ${d3(2 * R.J / R.st.spread)} per unit, about ${d3(0.2 * R.J / R.st.spread)} for this step.</p>`;
+});
+K.breakIt('brkBad', () => { S.start = 1; S.k = 3; S.spread = 0.8; }, (A, B) => `<b>Bad start.</b> Starting on points 2, 3 and 4, all in the lower-left blob, the loop settles with J = ${d3(B.J)}: two centres share one blob and one covers the other two. Start 0 reaches ${d3(bestJ(0.8, 3))}. This is a local minimum, and why restarts exist.`);
+K.breakIt('brkMany', () => { S.k = 5; }, (A, B) => `<b>k = 5.</b> Five centres for three blobs: J falls to ${d3(B.J)} (from ${d3(A.J)}), but real blobs are now cut in two. A lower J does not mean better clusters.`);
+K.breakIt('brkOver', () => { S.spread = 1.5; }, (A, B) => `<b>Overlap.</b> At spread 1.5 the blobs run into each other: J = ${d3(B.J)}, sizes ${B.sizes.join(', ')}. k-means still draws straight borders, but they no longer follow how the data was made.`);
+ML.codex(CX); renderWex();
+K.start();
+</script>
+</body>
+</html>

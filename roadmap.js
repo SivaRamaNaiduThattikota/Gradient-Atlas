@@ -133,7 +133,7 @@ window.ROADMAP = [
     ['11.5', 'XGBoost-style boosting', 'Second-order steps and a regularised tree score.', 'lessons/11-5-xgboost-style.html', 'Gradients and Hessians per leaf, and the gain formula choosing each split.'],
   ]},
   { part: 12, title: 'Finding', accent: 'clusters', blurb: 'Grouping data with no labels at all.', lessons: [
-    ['12.1', 'k-means', 'Assign, average, repeat.', null, 'Centres hopping to the mean of their points until nothing moves.'],
+    ['12.1', 'k-means', 'Assign, average, repeat.', 'lessons/12-1-k-means.html', 'Centres hopping to the mean of their points until nothing moves.'],
     ['12.2', 'Gaussian mixtures and EM', 'Soft clusters and the expectation-maximisation loop.', null, 'Ellipses stretching to fit their points as the log-likelihood rises each round.'],
     ['12.3', 'Hierarchical clustering', 'Merge the closest pair, again and again.', null, 'A dendrogram growing as the nearest clusters merge.'],
     ['12.4', 'DBSCAN', 'Clusters as dense regions, noise left out.', null, 'Core points spreading through their neighbourhoods while outliers stay alone.'],
