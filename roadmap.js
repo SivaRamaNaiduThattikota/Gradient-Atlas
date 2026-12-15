@@ -113,7 +113,7 @@ window.ROADMAP = [
     ['9.1', 'Linear regression: the normal equation', 'The best line in one formula, derived and solved.', 'lessons/9-1-normal-equation.html',
       'Drag a point and watch the fitted line, its residuals and the matrices of the normal equation change together.'],
     ['9.2', 'Linear regression by gradient descent', 'The same answer by walking downhill.', 'lessons/9-2-gradient-descent-regression.html', 'Gradient descent stepping across the loss bowl to the point the normal equation jumps to.'],
-    ['9.3', 'Ridge regression', 'A penalty that keeps weights small.', null, 'The fitted weights shrinking towards 0 as the penalty grows, with the bias-variance trade-off beside them.'],
+    ['9.3', 'Ridge regression', 'A penalty that keeps weights small.', 'lessons/9-3-ridge-regression.html', 'The fitted weights shrinking towards 0 as the penalty grows, with the bias-variance trade-off beside them.'],
     ['9.4', 'Lasso', 'A penalty that sets weights to exactly 0.', null, 'Coordinate descent and the soft threshold, with weights dropping out one by one.'],
     ['9.5', 'Logistic regression', 'Probabilities from a line, fitted by maximum likelihood.', null, 'The sigmoid surface and its decision boundary tilting as the log-likelihood climbs.'],
     ['9.6', 'The perceptron', 'The first learning rule, mistake by mistake.', null, 'The boundary jumping each time a point is misclassified, until none are.'],

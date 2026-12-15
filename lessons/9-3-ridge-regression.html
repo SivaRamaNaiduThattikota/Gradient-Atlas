@@ -1,0 +1,698 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>9.3 Ridge regression · Gradient Atlas</title>
+<meta name="description" content="Ridge regression: the penalised loss, its closed form, why it always has an answer, how it shrinks each direction, and the bias-variance trade, in NumPy and scikit-learn.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+<script src="../assets/boot.js"></script>
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <a class="brand" href="../index.html">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 5 Q13 34 24 5" fill="none" stroke="#ffc53d" stroke-width="2.2" stroke-linecap="round"/><circle cx="13" cy="15.6" r="3.4" fill="#edeef0"/></svg>
+    Gradient <em>Atlas</em>
+  </a>
+  <a class="crumb" href="../index.html#map">All lessons ›</a>
+</header>
+
+<section class="hero">
+  <div class="kicker">Part 9 · Classical ML: linear models</div>
+  <h1>Ridge <em>regression</em></h1>
+  <p class="lede">Give the houses a second feature, the number of rooms, which moves almost in step with size. Least squares now has a hard time deciding which feature deserves the credit, and its weights jump around when one price changes. Ridge adds a penalty on the size of the weights. This lesson derives its closed form, shows why it always has an answer, how it shrinks each direction, and what it trades: a little bias for a lot less variance.</p>
+  <div class="meta">
+    <div><b>Time</b><span>45 min</span></div>
+    <div><b>Level</b><span>After 9.1 and 9.2</span></div>
+    <div class="wide"><b>You will be able to</b><span>write and derive the ridge solution, explain the shrinkage factor d/(d + α) and the effective degrees of freedom, picture the constraint form, and fit ridge in NumPy and in scikit-learn with standardised features</span></div>
+  </div>
+</section>
+
+<h2>1 · The <em>formulas</em></h2>
+<p class="muted">Every formula of ridge regression, numbered. Z is the feature table after standardising (formula 2), w the weights, b the intercept and α (alpha) the strength of the penalty. The last line of each card is its value for the lab's current settings, live.</p>
+<div class="fsheet" id="fsheet">
+  <div class="fcard"><div class="fn">1</div><div><h3>The ridge loss</h3><p class="feq">L(w, b) = ‖y − b − Zw‖² + α ‖w‖²</p><p class="fw">The usual sum of squared errors plus α times the sum of the squared weights. α = 0 is plain least squares; a bigger α pulls the weights towards 0. The intercept b is not penalised.</p><div class="fcode"><span>NumPy</span><code>np.sum((y - b - Z @ w) ** 2) + alpha * np.sum(w ** 2)</code><span>scikit-learn</span><code>Ridge(alpha=alpha)</code></div><p class="fv" id="fv1"></p></div></div>
+  <div class="fcard"><div class="fn">2</div><div><h3>Standardise the features</h3><p class="feq">zᵢⱼ = (xᵢⱼ − μⱼ) / σⱼ</p><p class="fw">μⱼ and σⱼ are the mean and standard deviation of feature j. The penalty treats every weight the same, so the features must be on the same scale first.</p><div class="fcode"><span>NumPy</span><code>Z = (X - X.mean(axis=0)) / X.std(axis=0)</code><span>scikit-learn</span><code>make_pipeline(StandardScaler(), Ridge(alpha))</code></div><p class="fv" id="fv2"></p></div></div>
+  <div class="fcard"><div class="fn">3</div><div><h3>The intercept</h3><p class="feq">b = ȳ &nbsp;(because every column of Z has mean 0)</p><p class="fw">With centred features the best intercept is the average price, whatever w is. So the intercept drops out and only w is left to solve for.</p><div class="fcode"><span>NumPy</span><code>b = y.mean()</code><span>scikit-learn</span><code>model[-1].intercept_</code></div><p class="fv" id="fv3"></p></div></div>
+  <div class="fcard"><div class="fn">4</div><div><h3>The gradient</h3><p class="feq">∇L(w) = −2 Zᵀ(y − ȳ − Zw) + 2α w</p><p class="fw">The gradient of least squares (9.1) plus the gradient of the penalty, 2αw, which always points away from 0.</p><div class="fcode"><span>NumPy</span><code>-2 * Z.T @ (y - b - Z @ w) + 2 * alpha * w</code><span>scikit-learn</span><code>not exposed: fit() solves ∇L = 0 directly</code></div><p class="fv" id="fv4"></p></div></div>
+  <div class="fcard"><div class="fn">5</div><div><h3>The closed form</h3><p class="feq">w = (ZᵀZ + αI)⁻¹ Zᵀ(y − ȳ)</p><p class="fw">The normal equation with α added to the diagonal. I is the identity matrix, 2 × 2 here for two features.</p><div class="fcode"><span>NumPy</span><code>np.linalg.solve(Z.T @ Z + alpha * np.eye(2), Z.T @ (y - b))</code><span>scikit-learn</span><code>Ridge(alpha=alpha).fit(Z, y).coef_</code></div><p class="fv" id="fv5"></p></div></div>
+  <div class="fcard"><div class="fn">6</div><div><h3>It always has an answer</h3><p class="feq">eigenvalues of ZᵀZ + αI are dⱼ + α &gt; 0 &nbsp;·&nbsp; κ = (d₁ + α)/(d₂ + α)</p><p class="fw">dⱼ are the eigenvalues of ZᵀZ, all ≥ 0. Adding α lifts the smallest away from 0, so the matrix can always be inverted and κ (kappa, the condition number) drops.</p><div class="fcode"><span>NumPy</span><code>np.linalg.cond(Z.T @ Z + alpha * np.eye(2))</code><span>scikit-learn</span><code>Ridge(solver="cholesky") relies on it</code></div><p class="fv" id="fv6"></p></div></div>
+  <div class="fcard"><div class="fn">7</div><div><h3>Shrinkage, direction by direction</h3><p class="feq">along eigenvector vⱼ: ridge = least squares × dⱼ / (dⱼ + α)</p><p class="fw">Directions in which the data varies a lot (big dⱼ) are barely touched. Directions with little data behind them (small dⱼ) are shrunk the most.</p><div class="fcode"><span>NumPy</span><code>d, V = np.linalg.eigh(Z.T @ Z); d / (d + alpha)</code><span>scikit-learn</span><code>Ridge(solver="svd") computes it this way</code></div><p class="fv" id="fv7"></p></div></div>
+  <div class="fcard"><div class="fn">8</div><div><h3>Effective degrees of freedom</h3><p class="feq">df(α) = Σⱼ dⱼ / (dⱼ + α)</p><p class="fw">How many weights the model really uses: 2 at α = 0, sliding to 0 as α grows. It measures how flexible the fit is.</p><div class="fcode"><span>NumPy</span><code>np.sum(d / (d + alpha))</code><span>scikit-learn</span><code>RidgeCV(alphas=...) picks α with the same eigenvalues</code></div><p class="fv" id="fv8"></p></div></div>
+  <div class="fcard"><div class="fn">9</div><div><h3>The same thing as a budget</h3><p class="feq">min ‖y − ȳ − Zw‖² &nbsp;subject to&nbsp; ‖w‖² ≤ t</p><p class="fw">For every α there is a budget t, here t = ‖w_ridge‖², that gives the same answer: the best fit inside a circle of radius √t around 0.</p><div class="fcode"><span>NumPy</span><code>t = np.sum(w ** 2)</code><span>scikit-learn</span><code>no budget parameter: you set α instead</code></div><p class="fv" id="fv9"></p></div></div>
+</div>
+
+<h2>2 · Where it is <em>used</em></h2>
+<div class="uses">
+  <div class="card"><h3>Used for</h3><ul class="tight">
+    <li><b>Correlated features</b>: size and rooms, height and weight, many sensors measuring the same thing. Ridge shares the credit instead of picking wild opposite weights.</li>
+    <li><b>More features than examples</b>, such as genes, words or pixels: least squares has no single answer, ridge always has one.</li>
+    <li><b>A safer default</b> than plain linear regression on almost any real regression problem, with α chosen by cross-validation (RidgeCV).</li>
+    <li><b>Inside other methods</b>: kernel ridge regression, the L2 weight decay of neural networks (3.5), and the λ term of XGBoost's leaf weights (11.5) are the same penalty.</li>
+  </ul></div>
+  <div class="card"><h3>Not for</h3><ul class="tight">
+    <li><b>Picking features</b>: ridge shrinks weights but never makes them exactly 0. For that use lasso (9.4).</li>
+    <li><b>Unscaled features</b>: the penalty would hit features measured in small units harder. Standardise first.</li>
+    <li><b>Unbiased estimates</b>: if you need the weights themselves to be right on average, for example for inference, ridge's are biased towards 0.</li>
+    <li><b>Curved relationships</b>, which still need curved features or another model.</li>
+  </ul></div>
+</div>
+
+<h2>3 · The theory, <em>visually</em></h2>
+<p>Why accept a penalty that makes the fit worse? Because of the next dataset. Below, the same eight houses get forty sets of made-up prices: a true rule plus random noise. Each set is fitted twice, by least squares (blue dots) and by ridge (orange dots). Least squares is right on average but scattered all along the valley, because size and rooms are nearly copies. Ridge is a little off, pulled towards 0, but packed tightly. Its weights miss the truth by less overall.</p>
+<div class="card slope">
+  <p class="sentence" id="bvSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="bv" viewBox="0 0 400 300" role="img" aria-label="Forty fitted weight pairs from least squares and from ridge, around the true weights"></svg>
+  <div class="sliders two" id="sliders3"></div>
+  <div class="vplay-row"><button class="primary" id="bvNew">New noise</button><button class="ghost" id="bvBest">Best α for this noise</button></div>
+</div>
+<div class="th-bar" style="margin-top:18px"><button class="ghost xall" data-scope="th93">Expand all</button></div>
+<div class="theory" id="th93">
+<details class="th"><summary><b>Bias and variance, in numbers</b><span>The trade in the picture</span></summary>
+<div class="thb">
+<p>The average squared miss of the weights splits into two parts: bias², how far the average fit is from the truth, and variance, how much the fits scatter around their average. Least squares has no bias but a large variance along the narrow valley. Ridge adds some bias and removes much of the variance. In the picture: <span class="mono" id="th-bv"></span>.</p>
+</div></details>
+<details class="th"><summary><b>Why the weights jump without ridge</b><span>A small eigenvalue</span></summary>
+<div class="thb">
+<p>Size and rooms have a correlation of <span class="mono" id="th-corr"></span>, so ZᵀZ has one big eigenvalue (the direction "both up") and one tiny one (the direction "size up, rooms down"). The data says almost nothing about the second direction, and least squares divides by that tiny eigenvalue, so any noise there is blown up. Ridge divides by dⱼ + α instead (formula 7).</p>
+</div></details>
+<details class="th"><summary><b>Why standardise first</b><span>The penalty sees units</span></summary>
+<div class="thb">
+<p>α‖w‖² charges every weight the same. If size were measured in m² instead of 100 m², its weight would be 100 times smaller and would hardly be penalised, while a feature in small units would be crushed. Standardising every feature to mean 0 and spread 1 (formula 2) makes the penalty fair. It also centres the features, which is why the intercept separates out (formula 3).</p>
+</div></details>
+<details class="th"><summary><b>Ridge as a prior</b><span>The Bayesian reading</span></summary>
+<div class="thb">
+<p>Suppose the noise is normal with variance σ² and, before seeing data, you believe each weight is normal around 0 with variance σ²/α. The most probable weights after seeing the data (the MAP estimate, 5.3) minimise exactly the ridge loss of formula 1. A bigger α is a stronger belief that weights are small.</p>
+</div></details>
+<details class="th"><summary><b>Choosing α</b><span>Cross-validation</span></summary>
+<div class="thb">
+<p>The training error always rises with α, so it cannot choose α. Instead hold data out: fit on part, score on the rest, and pick the α with the best held-out score. RidgeCV does leave-one-out for many α at once, using the eigenvalues of formula 7 so it never refits. With the lab's houses the effective degrees of freedom go from <span class="mono" id="th-df"></span> across the slider's range.</p>
+</div></details>
+<details class="th"><summary><b>Ridge and gradient descent</b><span>Weight decay</span></summary>
+<div class="thb">
+<p>With gradient descent (9.2) the penalty adds 2αw to the gradient, so each step is w ← w(1 − 2ηα) − η∇RSS: the weights decay a little every step, which is why neural-network libraries call it weight decay. It also lifts the smallest eigenvalue of the Hessian by 2α, so the bowl is less stretched and the walk converges faster: κ goes from <span class="mono" id="th-kappa"></span>.</p>
+</div></details>
+</div>
+
+<h2>4 · Derivation, step by <em>step</em></h2>
+<p>Eight steps from the loss (formula 1) to the closed form (5), why it always exists (6), how it shrinks (7, 8) and the budget picture (9). Each step has its own picture from the lab's houses, with the step's equation, code and reasoning beside it. Press › or tap a step number.</p>
+<div class="card slope dcard">
+  <p class="sentence" id="cSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="der" viewBox="0 0 400 300" role="img" aria-label="A picture of the current derivation step, drawn from the lab's data"></svg>
+  <div class="dpills" id="dpills" role="group" aria-label="Go to a step"></div>
+  <div class="dstep" id="dstep" aria-live="polite"></div>
+  <div class="sliders two" id="sliders2"></div>
+  <div class="vplay-row"><button class="primary vplay" id="cPlay">▶ Play: derive it</button><button class="vstep" data-for="cPlay" data-dir="-1" aria-label="Step back">‹</button><button class="vstep" data-for="cPlay" data-dir="1" aria-label="Step forward">›</button><button class="ghost reset2" aria-label="Reset to the starting values">↺ Reset</button></div>
+</div>
+
+<h2>5 · A worked example, by <em>hand</em></h2>
+<p>The three points of 9.1, (1, 2), (2, 3), (3, 5), with α = 1. First with one feature, then with the feature written down twice, the most extreme case of correlated features.</p>
+<div class="wex">
+<ol class="wsteps">
+  <li><b>Centre (formula 3).</b> x̄ = 2 and ȳ = 10/3, so the centred x is (−1, 0, 1) and the centred y is (−4/3, −1/3, 5/3). Σxy = 4/3 + 0 + 5/3 = 3 and Σx² = 2.</li>
+  <li><b>Least squares.</b> w = Σxy / Σx² = 3/2 = <b>1.5</b>, as in 9.1.</li>
+  <li><b>Ridge (formula 5).</b> With one feature, (ZᵀZ + α)⁻¹Zᵀy is just Σxy / (Σx² + α) = 3 / (2 + 1) = <b>1.0</b>. The intercept is ȳ − w·x̄ = 10/3 − 2 = 1.333.</li>
+  <li><b>Check the loss (formula 1).</b> At w = 1.0 the residuals are (−1/3, −1/3, 2/3): squared error 2/3, penalty 1 × 1² = 1, total 1.667. At w = 1.5 the squared error is only 1/6 but the penalty is 2.25, total 2.417. Ridge's w is lower on the ridge loss, as it must be.</li>
+  <li><b>Shrinkage (formula 7).</b> One feature has one eigenvalue, d = Σx² = 2, so ridge = least squares × 2/(2 + 1): 1.5 × 2/3 = 1.0. df = 2/3 (formula 8).</li>
+  <li><b>The feature twice.</b> Now Z has two identical columns, ZᵀZ = [[2, 2], [2, 2]], which cannot be inverted: least squares has endless answers (w₁ + w₂ = 1.5). Ridge: [[3, 2], [2, 3]] w = (3, 3), so w₁ = w₂ = <b>0.6</b>. It splits the credit evenly, and the prediction uses 0.6 + 0.6 = 1.2.</li>
+</ol>
+<div class="card wex-fig"><svg class="plot" id="wexfig" viewBox="0 0 360 300" role="img" aria-label="The squared error, the penalty and their sum as functions of w, with the least-squares and ridge minima"></svg></div>
+</div>
+<p class="muted">The same in code: <code>np.linalg.solve([[3, 2], [2, 3]], [3, 3])</code> gives <code>[0.6, 0.6]</code>, and <code>Ridge(alpha=1).fit([[1], [2], [3]], [2, 3, 5]).coef_</code> gives <code>[1.0]</code>.</p>
+
+<h2>6 · The <em>lab</em></h2>
+<p class="muted">Eight houses with two features, size and rooms, standardised. Left: the plane of the two weights. The ellipses are the squared error, centred on the least-squares answer (blue); the dashed circle is the penalty through ridge's answer (orange), where the two touch; the thin orange curve is ridge's answer for every α. Right: the two weights against α. Change α and one price; the toggle on the code switches between NumPy and scikit-learn, and the terminal follows.</p>
+
+<div class="lab lab2">
+  <div class="left card">
+    <p class="sentence" id="sentence" aria-live="polite"></p>
+    <div class="stage"><svg class="plot plane viz big" id="viz" style="--voff:470px;--vasp:2.05" viewBox="0 0 820 400" role="img" aria-label="The plane of the two weights with the error ellipses, the penalty circle and the ridge path, and the weights against alpha"></svg></div>
+    <div class="lossro mini">
+      <div class="mae"><span>weight on size</span><b id="ro1"></b></div>
+      <div class="mae"><span>weight on rooms</span><b id="ro2"></b></div>
+      <div class="mse"><span>train mse</span><b id="ro3"></b><i id="ro3G"></i></div>
+    </div>
+    <div class="ctrl" style="margin-top:12px">
+      <button class="primary" id="play">Play</button>
+      <button id="prev" aria-label="Previous step">‹</button>
+      <button id="next" aria-label="Next step">›</button>
+      <button id="reset" class="ghost" aria-label="Reset to the starting values">↺ Reset</button>
+      <div class="dots" id="dots"></div>
+    </div>
+    <div class="sliders two" id="sliders" style="margin-top:12px"></div>
+  </div>
+
+  <div class="right"><div class="rin">
+    <div class="math" id="math" aria-label="The ridge solution with the current numbers"></div>
+    <div class="stepcard" id="stepCard" aria-live="polite"><div class="sc-h" id="stepHead"></div><div class="sc-b" id="stepBody"></div></div>
+    <details class="allsteps" id="allSteps"><summary>All 8 steps</summary><ol class="steps" id="steps" aria-label="Every step and what it gives"></ol></details>
+    <div class="tools">
+      <div class="tabs" role="tablist">
+        <button role="tab" class="tab-b" data-tab="t-pred" aria-selected="true">Predict</button>
+        <button role="tab" class="tab-b" data-tab="t-nudge" aria-selected="false">Nudge</button>
+        <button role="tab" class="tab-b" data-tab="t-break" aria-selected="false">Break it</button>
+        <button class="i-btn" data-note="n-tools" aria-label="What these tools are for">i</button>
+      </div>
+      <div class="i-note" id="n-tools" hidden>
+        <span class="t">How to use the lab</span>
+        <ul>
+          <li><b>Predict, then reveal:</b> press "Hide the fit and guess", estimate the weight on size at this α, then press Reveal.</li>
+          <li><b>Tap to follow:</b> tap a house in the math or a row of the table to see its features, price and prediction.</li>
+          <li><b>Nudge:</b> raise the chosen house's price by 0.1 and see how much the weight on size moves. Compare a small α with a big one: that is the variance ridge removes.</li>
+          <li><b>Break it:</b> "No penalty", "Huge penalty" and "Copy a feature" go to the two ends of α, or make rooms an exact copy of size.</li>
+          <li><b>Ghost trail:</b> while you slide, the old answer stays faintly, and "was …" shows the old error.</li>
+        </ul>
+      </div>
+      <div class="tab-p" id="t-pred" role="tabpanel">
+        <p class="muted">Set α, then hide the fit and estimate the weight on size.</p>
+        <div class="tool-row" id="predIdle"><button class="ghost" id="predStart">Hide the fit and guess</button></div>
+        <div class="tool-row" id="predAsk" hidden>
+          <label for="guess" class="muted">weight on size</label>
+          <input class="numin wide" id="guess" type="number" step="0.01" placeholder="0.00">
+          <button class="primary" id="predReveal">Reveal</button>
+        </div>
+        <p class="live" id="predOut" aria-live="polite"></p>
+      </div>
+      <div class="tab-p" id="t-nudge" role="tabpanel" hidden>
+        <p class="muted">Add 0.1 to the chosen house's price and measure the change in the weight on size.</p>
+        <div class="tool-row"><button class="primary" id="nudgeGo">Nudge price +0.1</button><button class="ghost" id="nudgeUndo" hidden>↺ Undo nudge</button></div>
+        <div class="nudge-out" id="nudgeOut" aria-live="polite"></div>
+      </div>
+      <div class="tab-p" id="t-break" role="tabpanel" hidden>
+        <p class="muted">Push the penalty or the data to an extreme.</p>
+        <div class="tool-row">
+          <button class="ghost brk" id="brkZero">No penalty</button>
+          <button class="ghost brk" id="brkHuge">Huge penalty</button>
+          <button class="ghost brk" id="brkCopy">Copy a feature</button>
+          <button class="ghost" id="brkUndo" hidden>Undo</button>
+        </div>
+        <p class="live" id="brkOut" aria-live="polite"></p>
+      </div>
+    </div>
+    <div class="editor" id="editor">
+      <div class="bar"><span class="tab" id="codetab">ridge.py</span><span class="impl" id="fpick" role="group" aria-label="Write it with"></span><span class="sp"></span><button id="edit">Edit</button><button class="i-btn" data-note="n-code" aria-label="About this code">i</button></div>
+      <div class="i-note" id="n-code" hidden>
+        <span class="t">Reading this code</span>
+        <p>Every line is explained in section 7, next to the formula it computes.</p>
+      </div>
+      <pre id="code"></pre>
+      <textarea id="area" hidden spellcheck="false" autocapitalize="off" aria-label="Edit the Python code"></textarea>
+    </div>
+    <div class="term">
+      <div class="bar"><span>Terminal</span><span class="sp"></span><button id="runpy">Run in real Python</button><button class="i-btn" data-note="n-py" aria-label="How the real Python works">i</button></div>
+      <div class="i-note" id="n-py" hidden>
+        <span class="t">How "Run in real Python" works</span>
+        <ul>
+          <li><b>Pyodide is Python compiled to WebAssembly</b>, running inside the page with NumPy, and with scikit-learn when the code imports it (about 10 MB more the first time).</li>
+          <li><b>It runs the exact code in the editor</b> and compares the output with the terminal line by line.</li>
+        </ul>
+        <p><b>Checked before publishing too:</b> the build runs both versions for the starting values and 30 random settings.</p>
+      </div>
+      <pre id="term"></pre>
+      <div class="check" id="check">Numbers above are computed live. Press "Run in real Python" to check them yourself.</div>
+    </div>
+    <div class="card">
+      <h3 style="display:flex;justify-content:space-between;align-items:center">Every house, against the fit <button class="i-btn" data-note="n-tbl" aria-label="About the table">i</button></h3>
+      <div class="i-note" id="n-tbl" hidden>
+        <span class="t">Why a table?</span>
+        <p>Each house's two standardised features, its price, the prediction b + z·w and the residual. The last row is the weight on size.</p>
+      </div>
+      <div class="tblwrap"><table id="tbl"></table></div>
+    </div>
+  </div></div>
+</div>
+
+<h2>7 · The code, <em>line by line</em></h2>
+<p class="muted">Both versions of the lab's code, each line with what it does and the formula it computes.</p>
+<div class="codex">
+  <div class="card"><h3>NumPy, by hand</h3><table class="cx" id="cxNumpy"></table></div>
+  <div class="card"><h3>scikit-learn</h3><table class="cx" id="cxSklearn"></table></div>
+</div>
+
+<h2>8 · Interview <em>questions</em></h2>
+<details><summary>Derive the ridge regression solution. Why does it always exist?</summary><div class="ans">With centred, standardised features Z and centred targets, the loss is ‖y − Zw‖² + α‖w‖². Its gradient is −2Zᵀ(y − Zw) + 2αw; setting it to zero gives (ZᵀZ + αI)w = Zᵀy, so w = (ZᵀZ + αI)⁻¹Zᵀy. ZᵀZ is positive semi-definite with eigenvalues dⱼ ≥ 0, so ZᵀZ + αI has eigenvalues dⱼ + α, all strictly positive for α &gt; 0. The matrix is therefore positive definite and invertible even when features are collinear or there are more features than examples, and the loss is strictly convex with a unique minimum.</div></details>
+<details><summary>How does ridge shrink the coefficients, and what are its effective degrees of freedom?</summary><div class="ans">Write ZᵀZ = VDVᵀ (or use the SVD Z = UΣVᵀ, so dⱼ = σⱼ²). In the eigenbasis the least-squares coefficient in direction j is multiplied by dⱼ/(dⱼ + α). High-variance directions (large dⱼ) are almost untouched, low-variance directions are shrunk strongly, which is why ridge is like a soft version of keeping only the top principal components. The hat matrix is Z(ZᵀZ + αI)⁻¹Zᵀ, and its trace, Σ dⱼ/(dⱼ + α), is the effective number of parameters: d at α = 0 and 0 as α → ∞.</div></details>
+<details><summary>Ridge or lasso: when would you pick each?</summary><div class="ans">Both add a penalty to least squares. Ridge's L2 penalty is smooth: it shrinks all weights proportionally, never to exactly zero, and handles groups of correlated features by sharing the weight among them; it has a closed form. Lasso's L1 penalty has a corner at 0, so it sets some weights exactly to zero and selects features, but among correlated features it tends to pick one arbitrarily, and it has no closed form. Pick ridge when you expect many small effects or strong correlation, lasso when you expect a few features to matter and want a sparse, readable model; elastic net mixes the two. Either way, standardise the features and choose the penalty by cross-validation.</div></details>
+
+<h2>9 · <em>Recap</em></h2>
+<ul class="tight">
+  <li>Ridge minimises ‖y − b − Zw‖² + α‖w‖² on standardised features (1, 2). The intercept is ȳ (3) and w = (ZᵀZ + αI)⁻¹Zᵀ(y − ȳ) (5).</li>
+  <li>Adding α to every eigenvalue makes the matrix always invertible and better conditioned (6). Each eigen-direction is shrunk by dⱼ/(dⱼ + α) (7), and df(α) = Σ dⱼ/(dⱼ + α) counts the parameters really used (8).</li>
+  <li>It is the best fit inside a circle (9): a little bias for much less variance. Next: lasso, whose diamond-shaped budget sets weights exactly to 0.</li>
+</ul>
+
+<nav class="lnav" id="lnav" aria-label="Lesson navigation"></nav>
+</div>
+
+<script src="../roadmap.js"></script>
+<script src="../assets/lab.js"></script>
+<script>
+const { py, show, tok: T } = GA;
+const SZ = [0.62, 0.81, 1.03, 1.12, 1.29, 1.51, 1.78, 2.04], RM0 = [2, 3, 3, 3, 4, 4, 5, 6], Y0 = [1.9, 2.4, 2.6, 3.1, 3.4, 3.9, 4.6, 5.0], N = 8;
+const START = { k: 2, impl: 'numpy', la: 0.5, copy: false };
+const S = { ...START, ys: [...Y0] };
+const KEYS = ['k', 'impl', 'la', 'copy'];
+const CA = '#ffc53d', CB = '#70b8ff', CC = '#d19dff', CW = '#edeef0', CR = '#e5484d', CG = '#71d083';
+const sh = dg => v => (Number.isFinite(v) ? show(v, dg) : 'nan'), d1 = sh(1), d2 = sh(2), d3 = sh(3), d4 = sh(4);
+const pf = (v, dg) => (Number.isNaN(v) ? 'nan' : py(v, dg));
+const f1 = v => v.toFixed(1);
+function npsum(a) {
+  const n = a.length;
+  if (n < 8) { let r = 0; for (const v of a) r += v; return r; }
+  const r = a.slice(0, 8); let i = 8; for (; i < n - (n % 8); i += 8) for (let j = 0; j < 8; j++) r[j] += a[i + j];
+  let res = ((r[0] + r[1]) + (r[2] + r[3])) + ((r[4] + r[5]) + (r[6] + r[7])); for (; i < n; i++) res += a[i]; return res;
+}
+function solve2(A, b) {
+  let [[a, c], [d, e]] = A, [p, q] = b;
+  if (Math.abs(d) > Math.abs(a)) { [a, c, d, e] = [d, e, a, c]; [p, q] = [q, p]; }
+  const l = d * (1 / a), u = e - l * c, w1 = (q - l * p) / u;
+  return [(p - c * w1) / a, w1];
+}
+const alphaOf = la => +(10 ** la).toPrecision(4);
+const roomsOf = copy => (copy ? SZ.map(v => +(3 * v).toFixed(2)) : RM0);
+function eig2(M) {   // eigenvalues and the first eigenvector of a symmetric 2 x 2 matrix
+  const [[a, b], [, c]] = M, tr = a + c, dt = a * c - b * b, l1 = tr / 2 + Math.sqrt(Math.max(0, tr * tr / 4 - dt)), l2 = Math.max(0, dt / l1), th = Math.atan2(l1 - a, b);
+  return { l1, l2, v1: [Math.cos(th), Math.sin(th)], v2: [-Math.sin(th), Math.cos(th)] };
+}
+function fit(o = {}) {
+  const ys = o.ys || S.ys, la = o.la ?? S.la, copy = o.copy ?? S.copy, alpha = alphaOf(la), rooms = roomsOf(copy), cols = [SZ, rooms];
+  const Z = cols.map(c => { const m = npsum(c) / N, d = c.map(v => v - m), s = Math.sqrt(npsum(d.map(v => v * v)) / N); return { m, s, z: c.map(v => (v - m) / s) }; });
+  const z1 = Z[0].z, z2 = Z[1].z, b = npsum(ys) / N, yc = ys.map(v => v - b);
+  let a00 = 0, a01 = 0, a11 = 0, c0 = 0, c1 = 0;
+  for (let i = 0; i < N; i++) { a00 += z1[i] * z1[i]; a01 += z1[i] * z2[i]; a11 += z2[i] * z2[i]; c0 += z1[i] * yc[i]; c1 += z2[i] * yc[i]; }
+  const G = [[a00, a01], [a01, a11]], A = [[a00 + alpha, a01], [a01, a11 + alpha]], c = [c0, c1], w = solve2(A, c), E = eig2(G);
+  const ridgeAt = al => solve2([[a00 + al, a01], [a01, a11 + al]], c);
+  // least squares; with an exact copy, the smallest-weight answer
+  const ols = E.l2 > 1e-9 * E.l1 ? solve2(G, c) : (() => { const t = (E.v1[0] * c0 + E.v1[1] * c1) / E.l1; return [t * E.v1[0], t * E.v1[1]]; })();
+  const yh = ys.map((_, i) => b + (z1[i] * w[0] + z2[i] * w[1])), e = ys.map((v, i) => v - yh[i]);
+  const mse = npsum(e.map(v => v * v)) / N, nrm = Math.hypot(w[0], w[1]), df = E.l1 / (E.l1 + alpha) + E.l2 / (E.l2 + alpha);
+  const rss = q => npsum(ys.map((v, i) => { const r = v - b - (z1[i] * q[0] + z2[i] * q[1]); return r * r; }));
+  return { ys, la, alpha, rooms, Z, z1, z2, b, yc, G, A, c, w, E, ols, ridgeAt, yh, e, mse, nrm, df, rss, copy, corr: a01 / Math.sqrt(a00 * a11) };
+}
+const compute = () => fit();
+const LAST = 7;
+const kNow = () => (K.live() ? S.step : LAST);
+
+// ---------- drawing helpers ----------
+function arrowS(x1, y1, x2, y2, col, wd = 2.5) {
+  const L = Math.hypot(x2 - x1, y2 - y1); if (L < 3) return '';
+  const ux = (x2 - x1) / L, uy = (y2 - y1) / L, hd = Math.min(9, L * 0.5);
+  return `<line x1="${f1(x1)}" y1="${f1(y1)}" x2="${f1(x2 - ux * hd * 0.8)}" y2="${f1(y2 - uy * hd * 0.8)}" stroke="${col}" stroke-width="${wd}"/><polygon points="${f1(x2)},${f1(y2)} ${f1(x2 - ux * hd - uy * hd * 0.55)},${f1(y2 - uy * hd + ux * hd * 0.55)} ${f1(x2 - ux * hd + uy * hd * 0.55)},${f1(y2 - uy * hd - ux * hd * 0.55)}" fill="${col}"/>`;
+}
+// ellipse { q : (q − c)ᵀ M (q − c) = d } as an svg path
+function ell(c, M, d, X, Y) {
+  const E = eig2(M), r1 = Math.sqrt(d / Math.max(E.l1, 1e-12)), r2 = Math.min(Math.sqrt(d / Math.max(E.l2, 1e-12)), 60);
+  return Array.from({ length: 73 }, (_, i) => { const a = i / 72 * 2 * Math.PI, p = [c[0] + r1 * Math.cos(a) * E.v1[0] + r2 * Math.sin(a) * E.v2[0], c[1] + r1 * Math.cos(a) * E.v1[1] + r2 * Math.sin(a) * E.v2[1]]; return `${i ? 'L' : 'M'}${f1(X(p[0]))} ${f1(Y(p[1]))}`; }).join('') + 'Z';
+}
+// the plane of the two weights: error ellipses around least squares, the penalty circle, ridge's path
+function plane(R, [l, r, t, b], o = {}) {
+  const lo = o.lo ?? -0.35, hi = o.hi ?? 1.25, u = Math.max((hi - lo) / (r - l), (hi - lo) / (b - t)), cx = (lo + hi) / 2;
+  const A0 = cx - u * (r - l) / 2, B0 = cx - u * (b - t) / 2, cl = v => Math.max(-3000, Math.min(3000, v));
+  const X = a => cl(l + (a - A0) / u), Y = c => cl(b - (c - B0) / u), w = o.w || R.w, ols = R.ols;
+  const id = 'p' + Math.random().toString(36).slice(2, 8);
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/><clipPath id="${id}"><rect x="${l}" y="${t}" width="${r - l}" height="${b - t}"/></clipPath><g clip-path="url(#${id})">`;
+  h += `<line x1="${f1(X(0))}" x2="${f1(X(0))}" y1="${t}" y2="${b}" stroke="#26292e"/><line x1="${l}" x2="${r}" y1="${f1(Y(0))}" y2="${f1(Y(0))}" stroke="#26292e"/>`;
+  const dr = Math.max(R.rss(w) - R.rss(ols), 0.004);
+  if (o.ellipses !== false) [4, 2.25, 1, 0.25].forEach((q, j) => { h += `<path d="${ell(ols, R.G, q * dr, X, Y)}" fill="${CC}" fill-opacity="${(0.05 + 0.05 * j).toFixed(2)}" stroke="${CC}" stroke-opacity="${j === 2 ? 0.95 : 0.45}" stroke-width="${j === 2 ? 1.8 : 1}"/>`; });
+  if (o.total) { const M = [[R.G[0][0] + R.alpha, R.G[0][1]], [R.G[0][1], R.G[1][1] + R.alpha]]; [3, 1.5, 0.6, 0.15].forEach((q, j) => { h += `<path d="${ell(R.w, M, q * dr, X, Y)}" fill="${CA}" fill-opacity="${(0.04 + 0.04 * j).toFixed(2)}" stroke="${CA}" stroke-opacity=".55"/>`; }); }
+  if (o.circles) [0.25, 0.5, 0.75, 1, 1.25].forEach(rr => { h += `<circle cx="${f1(X(0))}" cy="${f1(Y(0))}" r="${f1(rr / u)}" fill="none" stroke="${CB}" stroke-opacity=".35" stroke-dasharray="3 4"/>`; });
+  if (o.circle !== false) h += `<circle cx="${f1(X(0))}" cy="${f1(Y(0))}" r="${f1(Math.hypot(w[0], w[1]) / u)}" fill="${CB}" fill-opacity=".05" stroke="${CB}" stroke-width="1.8" stroke-dasharray="6 4"/>`;
+  if (o.path !== false) h += `<polyline points="${Array.from({ length: 141 }, (_, i) => { const q = R.ridgeAt(10 ** (-3 + i * 0.05)); return `${f1(X(q[0]))},${f1(Y(q[1]))}`; }).join(' ')}" fill="none" stroke="${CA}" stroke-width="1.4" opacity=".7"/>`;
+  if (o.ghost) h += `<circle cx="${f1(X(o.ghost[0]))}" cy="${f1(Y(o.ghost[1]))}" r="6" fill="none" stroke="${CW}" stroke-dasharray="3 3" opacity=".5"/>`;
+  if (o.arrows) for (const [from, v, col] of o.arrows) h += arrowS(X(from[0]), Y(from[1]), X(from[0] + v[0]), Y(from[1] + v[1]), col);
+  if (o.dots) for (const [q, col, rr, op] of o.dots) h += `<circle cx="${f1(X(q[0]))}" cy="${f1(Y(q[1]))}" r="${rr}" fill="${col}" opacity="${op ?? 1}"/>`;
+  h += `<circle cx="${f1(X(ols[0]))}" cy="${f1(Y(ols[1]))}" r="${o.mini ? 3.5 : 5.5}" fill="${CB}" stroke="#0d1520" stroke-width="1.5"/>`;
+  if (o.ridge !== false) h += `<circle cx="${f1(X(w[0]))}" cy="${f1(Y(w[1]))}" r="${o.mini ? 3.5 : 6}" fill="${CA}" stroke="#0d1520" stroke-width="1.5"/>`;
+  if (o.trial) h += `<circle cx="${f1(X(o.trial[0]))}" cy="${f1(Y(o.trial[1]))}" r="5" fill="${CW}" stroke="#0d1520" stroke-width="1.5"/>`;
+  h += `<path d="M${f1(X(0) - 5)} ${f1(Y(0))}h10M${f1(X(0))} ${f1(Y(0) - 5)}v10" stroke="${CW}" stroke-width="1.5"/></g>`;
+  if (!o.mini) for (const v of [0, 0.5, 1]) h += `<text class="tk" x="${f1(X(v))}" y="${b + 13}" text-anchor="middle">${v}</text><text class="tk" x="${l - 4}" y="${f1(Y(v) + 4)}" text-anchor="end">${v}</text>`;
+  if (!o.mini) h += `<text class="tk" x="${(l + r) / 2}" y="${b + 27}" text-anchor="middle" style="fill:#b0b4ba">weight on size →</text><text class="tk" x="${l - 34}" y="${(t + b) / 2}" text-anchor="middle" style="fill:#b0b4ba" transform="rotate(-90 ${l - 34} ${(t + b) / 2})">weight on rooms →</text>`;
+  return h;
+}
+// the weights against log10 alpha
+function pathPlot(R, [l, r, t, b], o = {}) {
+  const L0 = -2, L1 = 3, lo = -0.25, hi = 1.15, X = v => l + (v - L0) / (L1 - L0) * (r - l), Y = v => b - (Math.min(Math.max(v, lo), hi) - lo) / (hi - lo) * (b - t);
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/><line x1="${l}" x2="${r}" y1="${f1(Y(0))}" y2="${f1(Y(0))}" stroke="#5a6169"/>`;
+  for (let v = L0; v <= L1; v++) h += `<text class="tk" x="${f1(X(v))}" y="${b + 14}" text-anchor="${v === L0 ? 'start' : v === L1 ? 'end' : 'middle'}">${10 ** v >= 1 ? 10 ** v : (10 ** v).toFixed(-v)}</text>`;
+  for (const v of [0, 0.5, 1]) h += `<text class="tk" x="${l - 5}" y="${f1(Y(v) + 4)}" text-anchor="end">${v}</text>`;
+  const pts = Array.from({ length: 101 }, (_, i) => L0 + i * 0.05);
+  [[0, CB, 'size'], [1, CC, 'rooms']].forEach(([j, col, nm]) => { h += `<polyline points="${pts.map(v => `${f1(X(v))},${f1(Y(R.ridgeAt(10 ** v)[j]))}`).join(' ')}" fill="none" stroke="${col}" stroke-width="2.2"/><text class="tk" x="${l + 6}" y="${f1(Y(R.ridgeAt(0.01)[j]) + (j ? 14 : -6))}" style="fill:${col}">${nm}</text>`; });
+  if (o.mark !== false) { h += `<line x1="${f1(X(R.la))}" x2="${f1(X(R.la))}" y1="${t}" y2="${b}" stroke="${CW}" stroke-width="1.5" opacity=".7"/>`; if (o.dots !== false) h += [[0, CB], [1, CC]].map(([j, col]) => `<circle cx="${f1(X(R.la))}" cy="${f1(Y(R.w[j]))}" r="5" fill="${col}" stroke="#0d1520" stroke-width="1.5"/>`).join(''); }
+  return h + (o.mini ? '' : `<text class="tk" x="${(l + r) / 2}" y="${b + 30}" text-anchor="middle" style="fill:#b0b4ba">α, log scale →</text>`);
+}
+
+// ---------- the lab picture ----------
+const svg = document.getElementById('viz');
+function draw(R) {
+  const H = S.predicting, s = kNow(), sk = S.impl === 'sklearn';
+  const g = S.ghost && !H && !K.live() && S.ghost.mse !== R.mse ? S.ghost : null;
+  let h = `<text class="lab-t" x="64" y="20">the plane of the two weights</text>`;
+  h += plane(R, [64, 424, 30, 340], { ridge: !H && s >= 4, circle: !H && s >= 4, path: !H && s >= 5, ellipses: s >= 2, ghost: g && g.w ? g.w : null });
+  const RX = 474, tx = (y, txt, col = '#b0b4ba') => `<text class="tk" x="${RX}" y="${y}" style="fill:${col}">${txt}</text>`;
+  h += `<text class="lab-t" x="${RX}" y="20">the weights against α</text>`;
+  h += pathPlot(R, [RX + 34, 806, 32, 176], { mark: s >= 3, dots: !H && s >= 4 });
+  if (s >= 1) h += tx(222, `features standardised, correlation ${d3(R.corr)}`, CW);
+  if (s >= 2) h += tx(244, `ZᵀZ = [[${d2(R.G[0][0])}, ${d2(R.G[0][1])}], [${d2(R.G[1][0])}, ${d2(R.G[1][1])}]]`) + tx(264, `eigenvalues d = ${d3(R.E.l1)}, ${d3(R.E.l2)}`);
+  if (s >= 3) h += tx(286, `α = ${R.alpha}: d + α = ${d3(R.E.l1 + R.alpha)}, ${d3(R.E.l2 + R.alpha)}`, CA);
+  if (s >= 4) h += tx(310, H ? 'w = ?' : `ridge w = (${d4(R.w[0])}, ${d4(R.w[1])})`, CA) + tx(330, `least squares w = (${d3(R.ols[0])}, ${d3(R.ols[1])})`, CB);
+  if (s >= 5) h += tx(352, `intercept b = ȳ = ${d4(R.b)}`);
+  if (s >= 7 && !H) h += tx(374, `df = ${d3(R.df)} · ‖w‖ = ${d4(R.nrm)}`, CW);
+  if (H) h += tx(374, 'what weight does ridge give size?', CA);
+  svg.innerHTML = h;
+  document.getElementById('ro1').textContent = K.hide(4) ? '?' : d4(R.w[0]);
+  document.getElementById('ro2').textContent = K.hide(4) ? '?' : d4(R.w[1]);
+  document.getElementById('ro3').textContent = K.hide(6) ? '?' : d4(R.mse);
+  const gEl = document.getElementById('ro3G'), gt = g ? 'was ' + d4(g.mse) : '';
+  gEl.textContent = gt; gEl.classList.remove('ghost-t'); void gEl.offsetWidth; if (gt) gEl.classList.add('ghost-t');
+  for (const b of document.querySelectorAll('#fpick [data-pick]')) b.setAttribute('aria-pressed', String(b.dataset.pick === S.impl));
+  document.getElementById('codetab').textContent = sk ? 'with_sklearn.py' : 'ridge.py';
+  renderMath(R); renderTable(R); renderSheet(R); renderThumbs(R); renderBV(); renderDer(); renderTheory(R);
+  for (const sl of sliders) sl.sync();
+}
+function renderMath(R) {
+  const q = (st, v) => (K.hide(st) ? '?' : v), tap = i => `<span class="tm tap" data-f="${i}" role="button" tabindex="0">${i + 1}</span>`;
+  document.getElementById('math').innerHTML = `<div class="cap"><span>The math · step ${kNow() + 1} of 8</span><span>(ZᵀZ + αI) w = Zᵀ(y − ȳ) (5)</span></div>` +
+    `<div class="row">houses: ${R.ys.map((_, i) => tap(i)).join(' ')} · chosen ${S.k + 1}</div>` +
+    `<div class="row">ZᵀZ + αI = [[${d3(R.A[0][0])}, ${d3(R.A[0][1])}], [${d3(R.A[1][0])}, ${d3(R.A[1][1])}]] · Zᵀ(y − ȳ) = [${d3(R.c[0])}, ${d3(R.c[1])}]</div>` +
+    `<div class="row">α = ${R.alpha} · weight on rooms = ${q(4, d4(R.w[1]))} · df (8) = ${q(7, d3(R.df))}</div>` +
+    `<div class="row res">weight on size = <span class="tm hl" id="mathz">${q(4, d4(R.w[0]))}</span></div>`;
+}
+function sentence(R) {
+  const n = v => `<span class="n">${v}</span>`, F = S.focus;
+  if (S.predicting) return `Your turn: with α = ${n(R.alpha)}, what <mark>weight on size</mark> does ridge give?`;
+  if (F !== null) { const i = +F; return `House ${n(i + 1)}: size ${n(d2(SZ[i]))}, ${n(R.rooms[i])} rooms, price ${n(d2(R.ys[i]))}; ridge predicts ${n(d2(R.yh[i]))}.`; }
+  if (K.live()) {
+    const st = S.step;
+    const m = [`Eight houses, two features: <mark>size</mark> and <mark>rooms</mark>.`, `<mark>Standardise</mark> both (formula 2): correlation ${n(d3(R.corr))}, nearly copies.`,
+      `<mark>ZᵀZ</mark>: eigenvalues ${n(d2(R.E.l1))} and ${n(d3(R.E.l2))}. The ellipses are the error, long along the direction the data cannot pin down.`,
+      `<mark>Add α = ${R.alpha}</mark> to the diagonal (formula 5): the small eigenvalue becomes ${n(d3(R.E.l2 + R.alpha))}.`,
+      `<mark>Solve</mark>: w = (${n(d3(R.w[0]))}, ${n(d3(R.w[1]))}), where an ellipse just touches the penalty circle.`,
+      `The <mark>intercept</mark> is the average price, ${n(d3(R.b))} (formula 3). The thin curve is ridge's answer for every α.`,
+      `<mark>Predictions</mark> b + Zw: training error ${n(d4(R.mse))}.`];
+    if (st <= 6) return m[st];
+  }
+  return `With α = ${n(R.alpha)} ridge gives size ${n(d3(R.w[0]))} and rooms ${n(d3(R.w[1]))}${R.copy ? ', exactly the same: it <mark>splits the credit</mark> between the copies' : `, where least squares gives ${n(d3(R.ols[0]))} and ${n(d3(R.ols[1]))}`}. It uses ${n(d2(R.df))} of 2 <mark>degrees of freedom</mark>.`;
+}
+const STEPS = [
+  ['The data', 'Size, rooms and price for 8 houses.', R => [[`corr ${d3(R.corr)}`, '']]],
+  ['Standardise', 'z = (x − μ)/σ for each feature, formula 2.', R => [[`μ ${d2(R.Z[0].m)}, ${d2(R.Z[1].m)}`, '']]],
+  ['ZᵀZ', 'The feature matrix times itself.', R => [[`d ${d2(R.E.l1)}, ${d3(R.E.l2)}`, 'blue']]],
+  ['Add αI', 'α on the diagonal, formula 5.', R => [[`α ${R.alpha}`, 'pos']]],
+  ['Solve', () => (S.impl === 'sklearn' ? 'Ridge(alpha).fit solves it.' : 'np.linalg.solve, formula 5.'), R => [[`size ${d4(R.w[0])}`, 'big']]],
+  ['Intercept', 'b = ȳ, formula 3.', R => [[`b ${d4(R.b)}`, '']]],
+  ['Error', 'Predictions and the training error.', R => [[`mse ${d4(R.mse)}`, 'mse']]],
+  ['Shrinkage', 'Degrees of freedom, formula 8.', R => [[`df ${d3(R.df)}`, 'big']]],
+];
+
+// ---------- code + terminal ----------
+const K_ = w => T('k', w), fs = s => T('s', s);
+const arr = (a, dg = 2) => `np.array([${a.map(v => v.toFixed(dg)).join(', ')}])`;
+function code() {
+  const sk = S.impl === 'sklearn', L = [], add = (tags, ...tk) => L.push([tk, tags]), al = alphaOf(S.la);
+  const data = () => { add([0], T('', `size = ${arr(SZ)}`), T('c', '  # 100 m²')); add([0], T('', `rooms = ${arr(roomsOf(S.copy), S.copy ? 2 : 0).replace(/\.(?=[,\]])/g, '.0')}`), T('c', S.copy ? '  # 3 x size: an exact copy' : '')); add([0], T('', `y = ${arr(S.ys)}`), T('c', '  # price, 100k')); add([3], T('', `alpha = ${al}`), T('c', '  # penalty strength, formula 1')); add([]); add([0], T('', 'X = np.column_stack([size, rooms])')); };
+  if (!sk) {
+    add([], K_('import'), T('', ' numpy '), K_('as'), T('', ' np')); add([]); data();
+    add([1], T('', 'Z = (X - X.mean(axis=0)) / X.std(axis=0)'), T('c', '  # formula 2'));
+    add([5], T('', 'b = y.mean()'), T('c', '  # formula 3'));
+    add([2, 3], T('', 'A = Z.T @ Z + alpha * np.eye(2)'), T('c', '  # formula 5, left side'));
+    add([3], T('', 'print(f'), fs('"ZtZ + alpha*I = [[{A[0, 0]:.4f}, {A[0, 1]:.4f}], [{A[1, 0]:.4f}, {A[1, 1]:.4f}]]"'), T('', ')'));
+    add([4], T('', 'w = np.linalg.solve(A, Z.T @ (y - b))'), T('c', '  # formula 5'));
+    add([4, 5], T('', 'print(f'), fs('"weights: size {w[0]:.4f}  rooms {w[1]:.4f}  intercept {b:.4f}"'), T('', ')'));
+    add([6], T('', 'y_hat = b + Z @ w'));
+    add([6], T('', 'print(f'), fs('"train mse {np.mean((y - y_hat) ** 2):.4f}  |w| {np.linalg.norm(w):.4f}"'), T('', ')'));
+    add([7], T('', 'd = np.linalg.eigvalsh(Z.T @ Z)'), T('c', '  # eigenvalues of ZtZ'));
+    add([7], T('', 'print(f'), fs('"df {np.sum(d / (d + alpha)):.4f}"'), T('', ')'), T('c', '  # formula 8'));
+    return L;
+  }
+  add([], K_('import'), T('', ' numpy '), K_('as'), T('', ' np'));
+  add([], K_('from'), T('', ' sklearn.linear_model '), K_('import'), T('', ' Ridge'));
+  add([], K_('from'), T('', ' sklearn.pipeline '), K_('import'), T('', ' make_pipeline'));
+  add([], K_('from'), T('', ' sklearn.preprocessing '), K_('import'), T('', ' StandardScaler'));
+  add([]); data();
+  add([1, 2, 3, 4], T('', 'model = make_pipeline(StandardScaler(), Ridge(alpha=alpha)).fit(X, y)'), T('c', '  # formulas 2 and 5'));
+  add([4], T('', 'w = model[-1].coef_'), T('c', '  # the Ridge step of the pipeline'));
+  add([4, 5], T('', 'print(f'), fs('"weights: size {w[0]:.4f}  rooms {w[1]:.4f}  intercept {model[-1].intercept_:.4f}"'), T('', ')'));
+  add([6], T('', 'y_hat = model.predict(X)'));
+  add([6, 7], T('', 'print(f'), fs('"train mse {np.mean((y - y_hat) ** 2):.4f}  |w| {np.linalg.norm(w):.4f}"'), T('', ')'));
+  return L;
+}
+const codeLines = () => code().map(l => l[0]);
+const tagged = st => code().map((l, i) => (l[1].includes(+st) ? i : -1)).filter(i => i >= 0);
+function output(R) {
+  const res = [`weights: size ${pf(R.w[0], 4)}  rooms ${pf(R.w[1], 4)}  intercept ${pf(R.b, 4)}`, `train mse ${pf(R.mse, 4)}  |w| ${pf(R.nrm, 4)}`];
+  if (S.impl === 'sklearn') return res;
+  return [`ZtZ + alpha*I = [[${pf(R.A[0][0], 4)}, ${pf(R.A[0][1], 4)}], [${pf(R.A[1][0], 4)}, ${pf(R.A[1][1], 4)}]]`, ...res, `df ${pf(R.df, 4)}`];
+}
+const CX = {
+  numpy: [
+    ['alpha = 3.162', 'The penalty strength. The slider moves log₁₀ α, so each step multiplies α by about 1.26.', '1'],
+    ['X = np.column_stack([size, rooms])', 'The feature table, 8 × 2.', ''],
+    ['Z = (X - X.mean(axis=0)) / X.std(axis=0)', 'Standardise each column: axis=0 takes the mean and spread down each column.', '2'],
+    ['b = y.mean()', 'The intercept, the average price.', '3'],
+    ['A = Z.T @ Z + alpha * np.eye(2)', 'ZᵀZ with α added to the diagonal. np.eye(2) is the 2 × 2 identity.', '5'],
+    ['w = np.linalg.solve(A, Z.T @ (y - b))', 'Solves the ridge system for the two weights.', '5'],
+    ['y_hat = b + Z @ w', 'Every prediction.', ''],
+    ['np.linalg.norm(w)', '‖w‖, the radius of the penalty circle in the lab picture.', '9'],
+    ['d = np.linalg.eigvalsh(Z.T @ Z)', 'The eigenvalues dⱼ of the symmetric matrix ZᵀZ.', '6, 7'],
+    ['np.sum(d / (d + alpha))', 'The effective degrees of freedom.', '8'],
+  ],
+  sklearn: [
+    ['from sklearn.linear_model import Ridge', 'Least squares with the L2 penalty.', '1'],
+    ['make_pipeline(StandardScaler(), Ridge(alpha=alpha))', 'Two steps run in order: standardise, then fit ridge. predict() runs both too.', '2, 5'],
+    ['.fit(X, y)', 'Learns μ and σ, standardises, centres y, and solves (ZᵀZ + αI)w = Zᵀ(y − ȳ) with a Cholesky solver.', '5'],
+    ['model[-1].coef_', 'The last step of the pipeline is the Ridge model; coef_ holds w, on the standardised scale.', ''],
+    ['model[-1].intercept_', 'The intercept, ȳ here.', '3'],
+    ['model.predict(X)', 'Standardises X with the learned μ, σ, then b + Zw.', ''],
+  ],
+};
+function renderCodex() {
+  const esc = GA.esc, row = ([c, w, f]) => `<tr><td><code>${esc(c)}</code></td><td>${w}</td><td class="cf">${f ? `(${f})` : ''}</td></tr>`;
+  document.getElementById('cxNumpy').innerHTML = '<tr><th>line</th><th>what it does</th><th>formula</th></tr>' + CX.numpy.map(row).join('');
+  document.getElementById('cxSklearn').innerHTML = '<tr><th>line</th><th>what it does</th><th>formula</th></tr>' + CX.sklearn.map(row).join('');
+}
+function renderTable(R) {
+  const F = S.focus, q = (st, v) => (K.hide(st) ? '?' : v);
+  document.getElementById('tbl').innerHTML = `<tr><th>house</th><th>z size</th><th>z rooms</th><th>price</th><th>ŷ</th><th>e</th></tr>` +
+    R.ys.map((y, i) => `<tr data-f="${i}"${F === String(i) ? ' class="focus"' : ''} style="cursor:pointer"><td>${i + 1}${i === S.k ? ' ●' : ''}</td><td>${q(1, d2(R.z1[i]))}</td><td>${q(1, d2(R.z2[i]))}</td><td>${d2(y)}</td><td>${q(6, d2(R.yh[i]))}</td><td>${q(6, d3(R.e[i]))}</td></tr>`).join('') +
+    `<tr><td>size w</td><td></td><td></td><td></td><td></td><td id="tblz">${q(4, d4(R.w[0]))}</td></tr>`;
+}
+
+// ---------- section 1: the formula sheet, live ----------
+function renderSheet(R) {
+  const set = (id, v) => { document.getElementById(id).innerHTML = `with the lab's settings: ${v}`; }, rss = R.rss(R.w), pen = R.alpha * (R.w[0] * R.w[0] + R.w[1] * R.w[1]);
+  const g = [-2 * (R.c[0] - (R.G[0][0] * R.w[0] + R.G[0][1] * R.w[1])) + 2 * R.alpha * R.w[0], -2 * (R.c[1] - (R.G[1][0] * R.w[0] + R.G[1][1] * R.w[1])) + 2 * R.alpha * R.w[1]];
+  set('fv1', `α = ${R.alpha}: squared error ${d4(rss)} + penalty ${d4(pen)} = ${d4(rss + pen)}`);
+  set('fv2', `size μ = ${d3(R.Z[0].m)}, σ = ${d3(R.Z[0].s)}; rooms μ = ${d3(R.Z[1].m)}, σ = ${d3(R.Z[1].s)}`);
+  set('fv3', `b = ${d4(R.b)}`);
+  set('fv4', `∇L at ridge's w = (${d3(Math.abs(g[0]) < 5e-9 ? 0 : g[0])}, ${d3(Math.abs(g[1]) < 5e-9 ? 0 : g[1])})`);
+  set('fv5', `w = (${d4(R.w[0])}, ${d4(R.w[1])}); least squares (${d4(R.ols[0])}, ${d4(R.ols[1])})`);
+  set('fv6', `d = ${d3(R.E.l1)}, ${d3(R.E.l2)}; κ = ${R.E.l2 > 1e-9 ? d1(R.E.l1 / R.E.l2) : '∞'} without α, ${d1((R.E.l1 + R.alpha) / (R.E.l2 + R.alpha))} with`);
+  set('fv7', `"both up" kept ×${d3(R.E.l1 / (R.E.l1 + R.alpha))}, "one up, one down" kept ×${d3(R.E.l2 / (R.E.l2 + R.alpha))}`);
+  set('fv8', `df = ${d3(R.df)} of 2`);
+  set('fv9', `t = ‖w‖² = ${d4(R.nrm * R.nrm)}, radius ${d4(R.nrm)}`);
+}
+
+// ---------- section 3: forty noisy datasets ----------
+const bvv = document.getElementById('bv');
+const S3 = { la: 0.5, sg: 0.3, seed: 1 };
+function rng(seed) { let a = seed >>> 0; return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+function bvSim() {
+  const R = fit({ ys: Y0, copy: false }), al = alphaOf(S3.la), wt = [0.6, 0.45], r = rng(S3.seed), nrm = () => Math.sqrt(-2 * Math.log(r() + 1e-12)) * Math.cos(2 * Math.PI * r());
+  const G = R.G, M = [[G[0][0] + al, G[0][1]], [G[0][1], G[1][1] + al]], ols = [], rid = [];
+  for (let k = 0; k < 40; k++) {
+    const yc = R.z1.map((z, i) => z * wt[0] + R.z2[i] * wt[1] + S3.sg * nrm()), m = yc.reduce((a, b) => a + b, 0) / N, y = yc.map(v => v - m);
+    const c = [R.z1.reduce((a, z, i) => a + z * y[i], 0), R.z2.reduce((a, z, i) => a + z * y[i], 0)];
+    ols.push(solve2(G, c)); rid.push(solve2(M, c));
+  }
+  const stat = P => { const mu = [P.reduce((a, p) => a + p[0], 0) / P.length, P.reduce((a, p) => a + p[1], 0) / P.length]; const v = P.reduce((a, p) => a + (p[0] - mu[0]) ** 2 + (p[1] - mu[1]) ** 2, 0) / P.length; return { mu, b2: (mu[0] - wt[0]) ** 2 + (mu[1] - wt[1]) ** 2, v }; };
+  return { R, al, wt, ols, rid, so: stat(ols), sr: stat(rid) };
+}
+function renderBV() {
+  const B = bvSim(), l = 40, r = 390, t = 12, b = 262, lo = -1.2, hi = 2.2, u = Math.max((hi - lo) / (r - l), (hi - lo) / (b - t)), cx = (lo + hi) / 2;
+  const A0 = cx - u * (r - l) / 2, B0 = cx - u * (b - t) / 2, X = a => l + (a - A0) / u, Y = c => b - (c - B0) / u;
+  const id = 'bv' + Math.random().toString(36).slice(2, 7);
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/><clipPath id="${id}"><rect x="${l}" y="${t}" width="${r - l}" height="${b - t}"/></clipPath><g clip-path="url(#${id})">`;
+  h += `<line x1="${f1(X(0))}" x2="${f1(X(0))}" y1="${t}" y2="${b}" stroke="#26292e"/><line x1="${l}" x2="${r}" y1="${f1(Y(0))}" y2="${f1(Y(0))}" stroke="#26292e"/>`;
+  for (const p of B.ols) h += `<circle cx="${f1(X(p[0]))}" cy="${f1(Y(p[1]))}" r="3.2" fill="${CB}" opacity=".7"/>`;
+  for (const p of B.rid) h += `<circle cx="${f1(X(p[0]))}" cy="${f1(Y(p[1]))}" r="3.2" fill="${CA}" opacity=".85"/>`;
+  h += `<circle cx="${f1(X(B.sr.mu[0]))}" cy="${f1(Y(B.sr.mu[1]))}" r="6" fill="none" stroke="${CA}" stroke-width="2"/>`;
+  h += `<path d="M${f1(X(B.wt[0]) - 7)} ${f1(Y(B.wt[1]) - 7)}l14 14M${f1(X(B.wt[0]) + 7)} ${f1(Y(B.wt[1]) - 7)}l-14 14" stroke="${CW}" stroke-width="2.5"/></g>`;
+  h += `<text class="tk" x="${l + 6}" y="${t + 14}" style="fill:${CW}">× the true weights (0.6, 0.45)</text><text class="tk" x="${(l + r) / 2}" y="${b + 16}" text-anchor="middle" style="fill:#b0b4ba">weight on size →</text><text class="tk" x="${l - 8}" y="${(t + b) / 2}" text-anchor="middle" style="fill:#b0b4ba" transform="rotate(-90 ${l - 8} ${(t + b) / 2})">weight on rooms →</text>`;
+  bvv.innerHTML = h;
+  const n = v => `<span class="n">${v}</span>`, eo = B.so.b2 + B.so.v, er = B.sr.b2 + B.sr.v;
+  document.getElementById('bvSentence').innerHTML = `Average squared miss: least squares ${n(d3(eo))}, ridge with α = ${n(B.al)}: ${n(d3(er))}: ridge is <mark>${er < eo ? 'closer' : 'further'}</mark> overall.`;
+  return B;
+}
+document.getElementById('bvNew').addEventListener('click', () => { S3.seed += 1; K.render(); });
+document.getElementById('bvBest').addEventListener('click', () => {
+  let best = [Infinity, 0]; const keep = S3.la;
+  for (let v = -2; v <= 3.0001; v += 0.1) { S3.la = +v.toFixed(1); const B = bvSim(), e = B.sr.b2 + B.sr.v; if (e < best[0]) best = [e, S3.la]; }
+  S3.la = best[1]; void keep; K.render();
+});
+
+// ---------- section 4: derive it, one picture per step ----------
+const dv = document.getElementById('der');
+const S2 = { k: 0, tw: 0.2 };
+const DER = [
+  ['Write the loss', '1', 'L(w, b) = ‖y − b − Zw‖² + α‖w‖²', 'np.sum((y - b - Z @ w) ** 2) + alpha * np.sum(w ** 2)', 'Two bowls added together. The purple ellipses are the squared error, lowest at least squares (blue); the dashed blue circles are the penalty, lowest at 0. Ridge looks for the lowest point of their sum, somewhere between the two.'],
+  ['Centre, so b drops out', '3', '∂L/∂b = −2Σᵢ(yᵢ − b − zᵢ·w) = 0  ⇒  b = ȳ − z̄·w = ȳ', 'b = y.mean()', 'Every column of Z has mean 0 after standardising (formula 2), so z̄·w = 0 and the best b is ȳ for any w. The picture shows the two standardised features of the houses: they lie almost on one line, correlation ${corr}, which is the whole problem.'],
+  ['Take the gradient in w', '4', '∇L = −2Zᵀ(y − ȳ − Zw) + 2αw', '-2 * Z.T @ (y - b - Z @ w) + 2 * alpha * w', 'The least-squares part from 9.1 plus the penalty\'s 2αw. The orange rings are the total loss; the arrow is −∇L from the trial point, pointing downhill on the sum.'],
+  ['Set it to zero', '5', 'ZᵀZw + αw = Zᵀ(y − ȳ)  ⇒  w = (ZᵀZ + αI)⁻¹Zᵀ(y − ȳ)', 'np.linalg.solve(Z.T @ Z + alpha * np.eye(2), Z.T @ (y - b))', 'Collect the w terms: αw = αIw, so α lands on the diagonal. The orange point is the bottom of the total loss: ridge\'s answer for this α.'],
+  ['It can always be solved', '6', 'ZᵀZ = VDVᵀ  ⇒  ZᵀZ + αI = V(D + αI)Vᵀ, eigenvalues dⱼ + α > 0', 'np.linalg.eigvalsh(Z.T @ Z + alpha * np.eye(2))', 'Adding αI adds α to every eigenvalue and keeps the eigenvectors. The bars, on a log scale, show the tiny second eigenvalue lifted away from 0: the matrix can be inverted and κ drops.'],
+  ['Shrink each direction', '7', 'w_ridge = V diag(dⱼ / (dⱼ + α)) Vᵀ w_ls', 'V @ np.diag(d / (d + alpha)) @ V.T @ w_ls', 'Write least squares as (ZᵀZ)⁻¹Zᵀy and compare: in each eigen-direction ridge multiplies by dⱼ/(dⱼ + α). The curves show both factors against α: "both up" (big d) survives until α is large, "one up, one down" (small d) is shrunk almost at once.'],
+  ['Count the degrees of freedom', '8', 'ŷ = Hy with H = Z(ZᵀZ + αI)⁻¹Zᵀ,  df = trace(H) = Σⱼ dⱼ/(dⱼ + α)', 'np.sum(d / (d + alpha))', 'The trace of the hat matrix H counts how many parameters the fit really uses. It is the sum of the two shrinkage factors: 2 with no penalty, 0 with an enormous one.'],
+  ['See it as a budget', '9', 'min ‖y − ȳ − Zw‖²  subject to  ‖w‖² ≤ t,  t = ‖w_ridge‖²', 't = np.sum(w ** 2)', 'The Lagrange form of step 1: the best fit inside a circle. Ridge\'s answer is where the smallest error ellipse just touches the circle. A round budget has no corners, so the touching point is almost never on an axis: weights shrink but never become exactly 0.'],
+];
+function bars(R, [l, r, t, b]) {
+  const vals = [[R.E.l1, 'd₁', CB, 0.5], [R.E.l2, 'd₂', CB, 0.5], [R.E.l1 + R.alpha, 'd₁ + α', CA, 1], [R.E.l2 + R.alpha, 'd₂ + α', CA, 1]], lo = -3, hi = 2, Y = v => b - (Math.min(Math.max(Math.log10(Math.max(v, 1e-6)), lo), hi) - lo) / (hi - lo) * (b - t), bw = (r - l) / 4 - 16;
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  for (let d = lo; d <= hi; d++) h += `<line x1="${l}" x2="${r}" y1="${f1(Y(10 ** d))}" y2="${f1(Y(10 ** d))}" stroke="#1a2130"/><text class="tk" x="${l - 5}" y="${f1(Y(10 ** d) + 4)}" text-anchor="end">${d >= 0 ? 10 ** d : (10 ** d).toFixed(-d)}</text>`;
+  vals.forEach(([v, nm, col, op], i) => { const x = l + 8 + i * (bw + 16); h += `<rect x="${f1(x)}" y="${f1(Y(v))}" width="${f1(bw)}" height="${f1(b - Y(v))}" rx="3" fill="${col}" opacity="${op}"/><text class="tk" x="${f1(x + bw / 2)}" y="${b + 14}" text-anchor="middle">${nm}</text><text class="tk" x="${f1(x + bw / 2)}" y="${f1(Y(v) - 5)}" text-anchor="middle" style="fill:${CW}">${d3(v)}</text>`; });
+  return h;
+}
+function shrinkPlot(R, [l, r, t, b], df) {
+  const L0 = -2, L1 = 3, X = v => l + (v - L0) / (L1 - L0) * (r - l), top = df ? 2 : 1, Y = v => b - v / top * (b - t), pts = Array.from({ length: 101 }, (_, i) => L0 + i * 0.05);
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  for (let v = L0; v <= L1; v++) h += `<text class="tk" x="${f1(X(v))}" y="${b + 14}" text-anchor="${v === L0 ? 'start' : v === L1 ? 'end' : 'middle'}">${10 ** v >= 1 ? 10 ** v : (10 ** v).toFixed(-v)}</text>`;
+  for (let v = 0; v <= top; v += df ? 1 : 0.5) h += `<text class="tk" x="${l - 5}" y="${f1(Y(v) + 4)}" text-anchor="end">${v}</text>`;
+  const curves = df ? [[a => R.E.l1 / (R.E.l1 + a) + R.E.l2 / (R.E.l2 + a), CA, 'df']] : [[a => R.E.l1 / (R.E.l1 + a), CB, '"both up"'], [a => R.E.l2 / (R.E.l2 + a), CC, '"one up, one down"']];
+  curves.forEach(([fn, col, nm], j) => { h += `<polyline points="${pts.map(v => `${f1(X(v))},${f1(Y(fn(10 ** v)))}`).join(' ')}" fill="none" stroke="${col}" stroke-width="2.2"/><text class="tk" x="${r - 6}" y="${t + 16 + j * 16}" text-anchor="end" style="fill:${col}">${nm}</text><circle cx="${f1(X(R.la))}" cy="${f1(Y(fn(R.alpha)))}" r="5" fill="${col}" stroke="#0d1520" stroke-width="1.5"/>`; });
+  return h + `<line x1="${f1(X(R.la))}" x2="${f1(X(R.la))}" y1="${t}" y2="${b}" stroke="${CW}" opacity=".6"/><text class="tk" x="${(l + r) / 2}" y="${b + 30}" text-anchor="middle" style="fill:#b0b4ba">α, log scale →</text>`;
+}
+function renderDer() {
+  const R = fit(), k = S2.k, box = [52, 392, 14, 250], trial = [S2.tw, 0.9];
+  let h = '';
+  if (k === 0) h = plane(R, box, { ridge: false, circle: false, path: false, circles: true });
+  else if (k === 1) {
+    const l = 52, r = 392, t = 14, b = 250, X = v => l + (v + 2.2) / 4.4 * (r - l), Y = v => b - (v + 2.2) / 4.4 * (b - t);
+    h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/><line x1="${f1(X(0))}" x2="${f1(X(0))}" y1="${t}" y2="${b}" stroke="#26292e"/><line x1="${l}" x2="${r}" y1="${f1(Y(0))}" y2="${f1(Y(0))}" stroke="#26292e"/>`;
+    R.z1.forEach((z, i) => { h += `<circle cx="${f1(X(z))}" cy="${f1(Y(R.z2[i]))}" r="5" fill="${CB}"/>`; });
+    h += `<circle cx="${f1(X(0))}" cy="${f1(Y(0))}" r="5" fill="${CW}"/><text class="tk" x="${f1(X(0) + 8)}" y="${f1(Y(0) + 16)}" style="fill:${CW}">mean (0, 0)</text><text class="tk" x="60" y="30" style="fill:${CW}">correlation ${d3(R.corr)}</text><text class="tk" x="222" y="${b + 16}" text-anchor="middle" style="fill:#b0b4ba">standardised size →</text><text class="tk" x="44" y="132" text-anchor="middle" style="fill:#b0b4ba" transform="rotate(-90 44 132)">standardised rooms →</text>`;
+  } else if (k === 2) { const gr = [-2 * (R.c[0] - (R.G[0][0] * trial[0] + R.G[0][1] * trial[1])) + 2 * R.alpha * trial[0], -2 * (R.c[1] - (R.G[1][0] * trial[0] + R.G[1][1] * trial[1])) + 2 * R.alpha * trial[1]], s = 0.35 / (Math.hypot(gr[0], gr[1]) || 1); h = plane(R, box, { total: true, ellipses: false, circle: false, path: false, ridge: false, trial, arrows: [[trial, [-gr[0] * s, -gr[1] * s], CB]] }); }
+  else if (k === 3) h = plane(R, box, { total: true, ellipses: false, circle: false, path: false }) + `<text class="tk" x="60" y="30" style="fill:${CA}">w = (${d3(R.w[0])}, ${d3(R.w[1])})</text>`;
+  else if (k === 4) h = bars(R, [62, 392, 16, 246]) + `<text class="tk" x="70" y="32" style="fill:${CW}">κ ${R.E.l2 > 1e-9 ? d1(R.E.l1 / R.E.l2) : '∞'} → ${d1((R.E.l1 + R.alpha) / (R.E.l2 + R.alpha))}</text>`;
+  else if (k === 5) h = shrinkPlot(R, [52, 392, 16, 236], false);
+  else if (k === 6) h = shrinkPlot(R, [52, 392, 16, 236], true) + `<text class="tk" x="60" y="32" style="fill:${CA}">df = ${d3(R.df)}</text>`;
+  else h = plane(R, box, { path: true }) + `<text class="tk" x="60" y="30" style="fill:${CB}">budget radius ‖w‖ = ${d3(R.nrm)}</text>`;
+  dv.innerHTML = h;
+  const [name, f, eq, cd, why] = DER[k], n = v => `<span class="n">${v}</span>`;
+  document.getElementById('cSentence').innerHTML = `Step ${n(k + 1)} of 8: <mark>${name.toLowerCase()}</mark>, formula ${n(f)}.`;
+  document.getElementById('dstep').innerHTML = `<p class="feq">${eq}</p><code>${GA.esc(cd)}</code><p>${why.replace('${corr}', d3(R.corr))}</p>`;
+  document.getElementById('dpills').innerHTML = DER.map((d, i) => `<button class="chip-b" data-ds="${i}" aria-pressed="${i === k}" title="${d[0]}">${i + 1}</button>`).join('');
+}
+document.getElementById('dpills').addEventListener('click', e => { const b = e.target.closest('[data-ds]'); if (b) { S2.k = +b.dataset.ds; renderDer(); } });
+GA.stepper('cPlay', { ms: 16000, steps: 7, frame: t => { S2.k = Math.round(t * 7); renderDer(); }, end: () => {}, note: () => {
+  const R = fit(), i = S2.k, rss = R.rss(R.w), pen = R.alpha * R.nrm * R.nrm;
+  const rows = [
+    [['squared error', rss, 4], ['penalty', pen, 4], ['sum', rss + pen, 4, 'mse']],
+    [['b = ȳ', R.b, 4], ['correlation', R.corr, 3, 'mse']],
+    [['trial size weight', S2.tw, 2], ['α', R.alpha, 3, 'mse']],
+    [['w size', R.w[0], 4], ['w rooms', R.w[1], 4, 'mse']],
+    [['d₂', R.E.l2, 4], ['d₂ + α', R.E.l2 + R.alpha, 4, 'mse']],
+    [['kept, big d', R.E.l1 / (R.E.l1 + R.alpha), 3], ['kept, small d', R.E.l2 / (R.E.l2 + R.alpha), 3, 'mse']],
+    [['df', R.df, 3, 'mse']],
+    [['‖w‖', R.nrm, 4, 'mse']],
+  ][i];
+  return { title: DER[i][0], rows, text: 'The numbers for this step, with the lab\'s houses.' };
+} });
+
+// ---------- small pictures ----------
+function renderThumbs(R) {
+  const box = [6, 160, 6, 94], m = { mini: true };
+  const zs = (() => { const X = v => 83 + v * 32, Y = v => 50 - v * 19; return R.z1.map((z, i) => `<circle cx="${f1(X(z))}" cy="${f1(Y(R.z2[i]))}" r="3.5" fill="${CB}"/>`).join('') + `<line x1="10" x2="156" y1="50" y2="50" stroke="#26292e"/><line x1="83" x2="83" y1="4" y2="96" stroke="#26292e"/>`; })();
+  const mean = (() => { const X = v => 8 + (v - 0.5) / 1.7 * 150, Y = v => 94 - v / 6 * 88; return SZ.map((x, i) => `<circle cx="${f1(X(x))}" cy="${f1(Y(R.ys[i]))}" r="3.5" fill="${CB}"/>`).join('') + `<line x1="8" x2="158" y1="${f1(Y(R.b))}" y2="${f1(Y(R.b))}" stroke="${CA}" stroke-width="2"/><text class="tk" x="10" y="${f1(Y(R.b) - 4)}" style="font-size:10px;fill:${CA}">ȳ</text>`; })();
+  const pic = [
+    plane(R, box, { ...m, ridge: false, circle: false, path: false, circles: true }), zs, mean,
+    (() => { const tr = [0.2, 0.9], gr = [-2 * (R.c[0] - (R.G[0][0] * tr[0] + R.G[0][1] * tr[1])) + 2 * R.alpha * tr[0], -2 * (R.c[1] - (R.G[1][0] * tr[0] + R.G[1][1] * tr[1])) + 2 * R.alpha * tr[1]], s = 0.35 / (Math.hypot(gr[0], gr[1]) || 1); return plane(R, box, { ...m, total: true, ellipses: false, circle: false, path: false, ridge: false, trial: tr, arrows: [[tr, [-gr[0] * s, -gr[1] * s], CB]] }); })(),
+    plane(R, box, { ...m, total: true, ellipses: false, circle: false, path: false }),
+    bars(R, [24, 160, 6, 84]).replace(/<text[^>]*>[^<]*<\/text>/g, ''),
+    shrinkPlot(R, [8, 160, 6, 90], false).replace(/<text[^>]*>[^<]*<\/text>/g, ''),
+    shrinkPlot(R, [8, 160, 6, 90], true).replace(/<text[^>]*>[^<]*<\/text>/g, ''),
+    plane(R, box, { ...m }),
+  ];
+  document.querySelectorAll('#fsheet .fcard').forEach((c, i) => {
+    let s = c.querySelector('svg.fthumb');
+    if (!s) { s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('class', 'plot fthumb'); s.setAttribute('viewBox', '0 0 166 100'); s.setAttribute('aria-hidden', 'true'); c.appendChild(s); }
+    s.innerHTML = pic[i] || '';
+  });
+}
+function renderWex() {
+  const L0 = 44, R0 = 344, T0 = 16, B0 = 236, W0 = -0.2, W1 = 2.2, top = 6, X = w => L0 + (w - W0) / (W1 - W0) * (R0 - L0), Y = v => B0 - Math.min(v, top) / top * (B0 - T0);
+  const rss = w => (-4 / 3 + w) ** 2 + (1 / 3) ** 2 + (5 / 3 - w) ** 2, pen = w => w * w, ws = Array.from({ length: 121 }, (_, i) => W0 + i / 120 * (W1 - W0));
+  let h = `<rect x="${L0}" y="${T0}" width="${R0 - L0}" height="${B0 - T0}" fill="#0d1520" stroke="#26292e"/>`;
+  for (let v = 0; v <= 2; v += 0.5) h += `<text class="tk" x="${f1(X(v))}" y="${B0 + 15}" text-anchor="middle">${v}</text>`;
+  for (let v = 0; v <= 6; v += 2) h += `<text class="tk" x="${L0 - 6}" y="${f1(Y(v) + 4)}" text-anchor="end">${v}</text>`;
+  const id = 'wx' + Math.random().toString(36).slice(2, 7);
+  h += `<clipPath id="${id}"><rect x="${L0}" y="${T0}" width="${R0 - L0}" height="${B0 - T0}"/></clipPath><g clip-path="url(#${id})">`;
+  [[rss, CC, 'squared error'], [pen, CB, 'penalty αw²'], [w => rss(w) + pen(w), CA, 'their sum']].forEach(([fn, col]) => { h += `<polyline points="${ws.map(w => `${f1(X(w))},${f1(Y(fn(w)))}`).join(' ')}" fill="none" stroke="${col}" stroke-width="2.4"/>`; });
+  h += `<circle cx="${f1(X(1.5))}" cy="${f1(Y(rss(1.5)))}" r="5" fill="${CC}"/><circle cx="${f1(X(1))}" cy="${f1(Y(rss(1) + 1))}" r="6" fill="${CA}" stroke="#0d1520" stroke-width="1.5"/></g>`;
+  h += `<text class="tk" x="${f1(X(1.5))}" y="${f1(Y(rss(1.5)) - 12)}" text-anchor="middle" style="fill:${CC}">least squares, 1.5</text><text class="tk" x="${f1(X(1))}" y="${f1(Y(rss(1) + 1) - 14)}" text-anchor="middle" style="fill:${CA}">ridge, 1.0</text>`;
+  h += `<text class="tk" x="${L0 + 8}" y="${T0 + 16}" style="fill:${CC}">squared error</text><text class="tk" x="${L0 + 8}" y="${T0 + 32}" style="fill:${CB}">penalty α·w², α = 1</text><text class="tk" x="${L0 + 8}" y="${T0 + 48}" style="fill:${CA}">their sum, the ridge loss</text>`;
+  h += `<text class="tk" x="${(L0 + R0) / 2}" y="${B0 + 32}" text-anchor="middle" style="fill:#b0b4ba">weight w →</text>`;
+  h += `<text class="tk" x="${L0}" y="${B0 + 58}" style="fill:${CW}">two copies of x, α = 1: w₁ = w₂ = 0.6</text>`;
+  document.getElementById('wexfig').innerHTML = h;
+}
+function renderTheory(R) {
+  const set = (id, v) => { document.getElementById(id).textContent = v; }, B = bvSim(), R0 = fit({ copy: false });
+  set('th-bv', `least squares bias² ${d3(B.so.b2)} + variance ${d3(B.so.v)}; ridge bias² ${d3(B.sr.b2)} + variance ${d3(B.sr.v)}`);
+  set('th-corr', d3(R0.corr));
+  const dfA = fit({ la: -2 }).df, dfB = fit({ la: 3 }).df;
+  set('th-df', `${d3(dfA)} at α = 0.01 to ${d3(dfB)} at α = 1000`);
+  set('th-kappa', `${R.E.l2 > 1e-9 ? d1(R.E.l1 / R.E.l2) : '∞'} to ${d1((R.E.l1 + R.alpha) / (R.E.l2 + R.alpha))} at α = ${R.alpha}`);
+}
+
+// ---------- sliders + kit ----------
+const sliders = [];
+const box1 = document.getElementById('sliders'), box2 = document.getElementById('sliders2'), box3 = document.getElementById('sliders3');
+const K = GA.labKit({
+  S, id: '9.3', get file() { return S.impl === 'sklearn' ? 'with_sklearn.py' : 'ridge.py'; }, nsteps: 8, compute, draw, sentence, steps: STEPS, stepMs: 1500,
+  summary: R => [[`size ${d4(R.w[0])}`, 'big']],
+  codeLines, codeHL: new Proxy({}, { get: (_, k) => tagged(k) }),
+  focusHL: () => tagged(6),
+  output, get shown() { return S.impl === 'sklearn' ? [0, 0, 0, 0, 1, 1, 2, 99] : [0, 0, 0, 1, 2, 2, 3, 99]; },
+  reset: () => { Object.assign(S, START, { ys: [...Y0] }); S2.k = 0; S2.tw = 0.2; S3.la = 0.5; S3.sg = 0.3; S3.seed = 1; },
+  atStart: () => KEYS.every(k => S[k] === START[k]) && S.ys.every((v, i) => v === Y0[i]) && S2.tw === 0.2 && S3.la === 0.5 && S3.sg === 0.3 && S3.seed === 1,
+  ghost: () => { const R = compute(); return { mse: R.mse, w: R.w }; },
+  snap: () => ({ k: S.k, impl: S.impl, la: S.la, copy: S.copy, ys: [...S.ys] }), restore: s => { Object.assign(S, s, { ys: [...s.ys] }); },
+  score: () => { const R = compute(); return [R.w[0], 2, 'weight on size', 'It sits where the error ellipse touches the penalty circle, formula 5.']; },
+  tol: [0.005, 0.03, 0.1], focusKey: f => f,
+  compare(out) {
+    const m = out.match(/size (\S+)/), v = m ? m[1] : '?', bad = [];
+    for (const [k, id] of Object.entries({ formula: 'mathz', table: 'tblz', 'read-out': 'ro1' })) { const t = document.getElementById(id).textContent.replace('−', '-'); if (t !== '?' && t !== v) bad.push(`${k} shows ${t}, Python says ${v}`); }
+    return bad;
+  },
+});
+sliders.push(GA.slider({ box: box1, id: 's-y', label: 'price of the chosen house', min: 0, max: 8, step: 0.1, get: () => S.ys[S.k], set: v => { S.ys[S.k] = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: box1, id: 's-k', label: 'chosen house', min: 0, max: 7, step: 1, get: () => S.k, set: v => { S.k = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: box1, id: 's-la', label: 'log₁₀ α', min: -2, max: 3, step: 0.1, full: true, get: () => S.la, set: v => { S.la = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: box2, id: 's-tw', label: 'trial weight on size', min: -0.3, max: 1.2, step: 0.1, get: () => S2.tw, set: v => { S2.tw = v; K.render(); } }));
+sliders.push(GA.slider({ box: box2, id: 's-la-2', label: 'log₁₀ α', min: -2, max: 3, step: 0.1, get: () => S.la, set: v => { S.la = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: box3, id: 's-la3', label: 'log₁₀ α', min: -2, max: 3, step: 0.1, get: () => S3.la, set: v => { S3.la = v; K.render(); } }));
+sliders.push(GA.slider({ box: box3, id: 's-sg', label: 'noise in the prices', min: 0.05, max: 0.6, step: 0.05, get: () => S3.sg, set: v => { S3.sg = v; K.render(); } }));
+const fpick = document.getElementById('fpick');
+fpick.innerHTML = [['numpy', 'NumPy'], ['sklearn', 'scikit-learn']].map(([k, t]) => `<button class="chip-b" data-pick="${k}" aria-pressed="false">${t}</button>`).join('');
+fpick.addEventListener('click', e => { const b = e.target.closest('[data-pick]'); if (!b || b.dataset.pick === S.impl) return; S.impl = b.dataset.pick; K.changed(); });
+K.nudge(() => {
+  const R = compute(), ys2 = [...S.ys]; ys2[S.k] += 0.1;
+  const R2 = fit({ ys: ys2 }), L2 = fit({ ys: ys2, la: -2 }), L1 = fit({ la: -2 });
+  return `<div class="nrow"><span>weight on size now</span><b>${d4(R.w[0])}</b></div>
+    <div class="nrow"><span>with house ${S.k + 1}'s price + 0.1</span><b>${d4(R2.w[0])}</b></div>
+    <div class="nrow hl"><span>change ÷ 0.1</span><b>${show((R2.w[0] - R.w[0]) / 0.1, 4)}</b></div>
+    <p>The <b>derivative</b> of the weight on size with respect to one price. With almost no penalty (α = 0.01) the same nudge moves it by ${show((L2.w[0] - L1.w[0]) / 0.1, 4)} per unit: small changes in the data swing the weights, and that swing is the variance ridge takes away.</p>`;
+});
+K.breakIt('brkZero', () => { S.la = -2; }, (A, B) =>
+  `<b>No penalty.</b> α = 0.01 is almost least squares: size ${d4(B.w[0])}, rooms ${d4(B.w[1])}. Rooms gets almost nothing although it predicts price nearly as well: the data cannot tell the two apart, so least squares picks an arbitrary split.`);
+K.breakIt('brkHuge', () => { S.la = 3; }, (A, B) =>
+  `<b>Huge penalty.</b> α = 1000 squeezes both weights to about ${d3(B.w[0])}, the training error rises to ${d4(B.mse)} and the model predicts nearly the average price ${d3(B.b)} for every house. df = ${d3(B.df)}: almost no parameters left.`);
+K.breakIt('brkCopy', () => { S.copy = true; }, (A, B) =>
+  `<b>Copy a feature.</b> Rooms is now exactly 3 × size, so the second eigenvalue of ZᵀZ is ${d3(B.E.l2)} and least squares has no single answer. Ridge still solves it and gives the copies the same weight, ${d4(B.w[0])} and ${d4(B.w[1])}.`);
+renderCodex(); renderWex();
+K.start();
+</script>
+</body>
+</html>
