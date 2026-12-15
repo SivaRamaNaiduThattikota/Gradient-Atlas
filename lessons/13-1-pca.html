@@ -1,0 +1,427 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>13.1 PCA · Gradient Atlas</title>
+<meta name="description" content="Principal component analysis: centring, the covariance matrix, variance along a direction, the eigenvalue problem from a Lagrange multiplier, projection, reconstruction and explained variance, in NumPy and scikit-learn.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+<script src="../assets/boot.js"></script>
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <a class="brand" href="../index.html">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 5 Q13 34 24 5" fill="none" stroke="#ffc53d" stroke-width="2.2" stroke-linecap="round"/><circle cx="13" cy="15.6" r="3.4" fill="#edeef0"/></svg>
+    Gradient <em>Atlas</em>
+  </a>
+  <a class="crumb" href="../index.html#map">All lessons ›</a>
+</header>
+
+<section class="hero">
+  <div class="kicker">Part 13 · Reducing dimensions</div>
+  <h1><em>PCA</em></h1>
+  <p class="lede">Data with many features usually varies along far fewer directions than it has columns: height and arm span move together, and so do a hundred pixel values in a smooth image. Principal component analysis finds those directions. It turns the cloud of points until its widest spread lies along the first axis, the next widest along the second, and so on. Keep the first few axes and you keep most of the information in far fewer numbers. This lesson derives the directions as eigenvectors and runs it in NumPy and with scikit-learn's PCA.</p>
+  <div class="meta">
+    <div><b>Time</b><span>45 min</span></div>
+    <div><b>Level</b><span>After 1.4 and 1.6</span></div>
+    <div class="wide"><b>You will be able to</b><span>centre data, build its covariance matrix, show that the direction of greatest variance is its top eigenvector, project onto k components and reconstruct, and read explained variance to choose k</span></div>
+  </div>
+</section>
+
+<h2>1 · The <em>formulas</em></h2>
+<p class="muted">Every formula of PCA, numbered. X is the n × d data, x̄ its column means, Xc the centred data, C the covariance matrix, u a unit direction, λ (lambda) an eigenvalue and V the matrix whose columns are the principal directions. The last line of each card is its value for the lab's current settings, live.</p>
+<div class="fsheet" id="fsheet">
+  <div class="fcard"><div class="fn">1</div><div><h3>Centre the data</h3><p class="feq">Xc = X − x̄</p><p class="fw">Subtract each column's mean, so the cloud sits around the origin. PCA finds directions through the centre, not through zero.</p><div class="fcode"><span>NumPy</span><code>Xc = X - X.mean(axis=0)</code><span>scikit-learn</span><code>model.mean_</code></div><p class="fv" id="fv1"></p></div></div>
+  <div class="fcard"><div class="fn">2</div><div><h3>The covariance matrix</h3><p class="feq">C = Xcᵀ Xc / (n − 1)</p><p class="fw">A d × d table: variances on the diagonal, covariances (1.4) off it. Its shape is the shape of the cloud.</p><div class="fcode"><span>NumPy</span><code>C = Xc.T @ Xc / (len(X) - 1)</code><span>scikit-learn</span><code>model.get_covariance()</code></div><p class="fv" id="fv2"></p></div></div>
+  <div class="fcard"><div class="fn">3</div><div><h3>Variance along a direction</h3><p class="feq">Var(Xc u) = uᵀ C u, &nbsp;‖u‖ = 1</p><p class="fw">Project every point onto the line through the centre in direction u; the spread of those shadows is a quadratic form in u.</p><div class="fcode"><span>NumPy</span><code>u @ C @ u</code><span>scikit-learn</span><code>np.var(X @ u, ddof=1)</code></div><p class="fv" id="fv3"></p></div></div>
+  <div class="fcard"><div class="fn">4</div><div><h3>The eigenvalue problem</h3><p class="feq">max uᵀCu s.t. uᵀu = 1 &nbsp;⇒ &nbsp;C u = λ u</p><p class="fw">A Lagrange multiplier turns "widest direction" into an eigenvector equation. The widest direction is the eigenvector with the largest λ.</p><div class="fcode"><span>NumPy</span><code>vals, vecs = np.linalg.eigh(C)</code><span>scikit-learn</span><code>model.components_</code></div><p class="fv" id="fv4"></p></div></div>
+  <div class="fcard"><div class="fn">5</div><div><h3>Eigenvalues are variances</h3><p class="feq">uⱼᵀ C uⱼ = λⱼ, &nbsp;λ₁ ≥ λ₂ ≥ … ≥ 0</p><p class="fw">The variance along each principal direction is its eigenvalue. Sorting them sorts the directions from most to least spread.</p><div class="fcode"><span>NumPy</span><code>order = np.argsort(vals)[::-1]</code><span>scikit-learn</span><code>model.explained_variance_</code></div><p class="fv" id="fv5"></p></div></div>
+  <div class="fcard"><div class="fn">6</div><div><h3>Orthogonal directions</h3><p class="feq">uᵢᵀ uⱼ = 0 for i ≠ j, &nbsp;VᵀV = I</p><p class="fw">C is symmetric, so its eigenvectors are perpendicular. Each next component is the widest direction left once the earlier ones are removed.</p><div class="fcode"><span>NumPy</span><code>vecs.T @ vecs  # the identity</code><span>scikit-learn</span><code>model.components_ @ model.components_.T</code></div><p class="fv" id="fv6"></p></div></div>
+  <div class="fcard"><div class="fn">7</div><div><h3>Project and reconstruct</h3><p class="feq">Z = Xc V_k, &nbsp;X̂ = Z V_kᵀ + x̄</p><p class="fw">The k scores Z are the new features. Multiplying back gives the closest points that lie in the k-dimensional subspace.</p><div class="fcode"><span>NumPy</span><code>Xr = (Xc @ V[:, :k]) @ V[:, :k].T + X.mean(axis=0)</code><span>scikit-learn</span><code>model.inverse_transform(model.transform(X))</code></div><p class="fv" id="fv7"></p></div></div>
+  <div class="fcard"><div class="fn">8</div><div><h3>Explained variance and error</h3><p class="feq">ratioⱼ = λⱼ / Σ λ; &nbsp;Σᵢ ‖xᵢ − x̂ᵢ‖² = (n − 1) Σ_{j&gt;k} λⱼ</p><p class="fw">Each component's share of the total variance. What the dropped components carried is exactly the squared reconstruction error. Choose k to keep, say, 95%.</p><div class="fcode"><span>NumPy</span><code>vals / vals.sum()</code><span>scikit-learn</span><code>model.explained_variance_ratio_</code></div><p class="fv" id="fv8"></p></div></div>
+  <div class="fcard"><div class="fn">9</div><div><h3>Through the SVD</h3><p class="feq">Xc = U Σ Vᵀ &nbsp;⇒ &nbsp;C = V (Σ² / (n − 1)) Vᵀ, &nbsp;λⱼ = σⱼ² / (n − 1)</p><p class="fw">Libraries never build C; they take the SVD (13.2) of the centred data, which is more accurate. The right singular vectors are the principal directions.</p><div class="fcode"><span>NumPy</span><code>np.linalg.svd(Xc, full_matrices=False)</code><span>scikit-learn</span><code>svd_solver="full"</code></div><p class="fv" id="fv9"></p></div></div>
+</div>
+
+<h2>2 · Where it is <em>used</em></h2>
+<div class="uses">
+  <div class="card"><h3>Used for</h3><ul class="tight">
+    <li><b>Compression and speed</b>: 300 correlated features to 20 components before a model, with little lost.</li>
+    <li><b>Visualising</b> high-dimensional data in 2-D or 3-D, such as embeddings or gene expression.</li>
+    <li><b>Removing noise</b>: small components often hold mostly noise; dropping them smooths the data.</li>
+    <li><b>Decorrelating</b>: the scores are uncorrelated, which helps linear models and whitening.</li>
+  </ul></div>
+  <div class="card"><h3>Not for</h3><ul class="tight">
+    <li><b>Curved structure</b>: PCA only rotates and drops axes; a spiral or a ring needs non-linear methods (13.3).</li>
+    <li><b>Unscaled features</b>: a feature in grams dwarfs one in kilograms. Standardise first unless the units are shared.</li>
+    <li><b>Keeping what predicts y</b>: the widest directions need not be the useful ones; supervised methods such as LDA (10.3) aim at y.</li>
+    <li><b>Interpretable features</b>: each component mixes all the original columns.</li>
+  </ul></div>
+</div>
+
+<h2>3 · The theory, <em>visually</em></h2>
+<p>Turn a line through the centre of the lab's cloud. Each point casts a shadow on it (the small marks), and the curve on the right is the variance of those shadows for every angle from 0° to 180°. It is a smooth wave with one peak and one trough, 90° apart. The peak is the first principal direction and its height is λ₁; the trough is the second, with height λ₂. No search is needed to find them: they are the eigenvectors of C.</p>
+<div class="card slope">
+  <p class="sentence" id="phSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="phv" viewBox="0 0 400 300" role="img" aria-label="The data with a rotating line and the variance of the projections against the angle"></svg>
+  <div class="sliders two" id="sliders3"></div>
+  <div class="vplay-row"><button class="primary" id="phMax">Jump to PC1</button><button class="ghost" id="phMin">Jump to PC2</button></div>
+</div>
+<div class="th-bar" style="margin-top:18px"><button class="ghost xall" data-scope="th131">Expand all</button></div>
+<div class="theory" id="th131">
+<details class="th"><summary><b>Rotation, nothing more</b><span>What PCA does to the data</span></summary>
+<div class="thb">
+<p>With all d components kept, Z = Xc V is just the centred data in a rotated coordinate system: distances between points are unchanged and nothing is lost. The trick is only in the order of the new axes, widest first. Dropping the last axes is where the compression comes from. In the lab, the scores along the two components have correlation <span class="mono" id="th-corr"></span>: rotated to its principal axes, the cloud has no correlation left.</p>
+</div></details>
+<details class="th"><summary><b>Two views of the same answer</b><span>Most variance, least error</span></summary>
+<div class="thb">
+<p>The first component maximises the spread of the projections. It also minimises the sum of squared perpendicular distances from the points to the line, because for every point the squared distance to the centre splits into the part along the line plus the part across it (Pythagoras), and the total is fixed. More spread along means less error across. This is not least squares regression, which measures vertical distances. For the lab, total variance <span class="mono" id="th-tot"></span> = λ₁ + λ₂.</p>
+</div></details>
+<details class="th"><summary><b>Standardise or not</b><span>Covariance or correlation</span></summary>
+<div class="thb">
+<p>PCA on raw data uses the covariance matrix; PCA after standardising each feature uses the correlation matrix. If features have different units, the covariance version is dominated by whichever has the biggest numbers. In scikit-learn this is a StandardScaler before PCA in a pipeline. The lab's two features already share a scale; their standard deviations are <span class="mono" id="th-sd"></span>.</p>
+</div></details>
+<details class="th"><summary><b>Choosing k</b><span>Scree plots and 95%</span></summary>
+<div class="thb">
+<p>Plot the eigenvalues in order (a scree plot) and keep the components before the curve flattens, or keep the smallest k whose ratios add up to a target such as 95%. scikit-learn accepts n_components=0.95 for exactly that. For prediction, treat k as a hyperparameter and pick it by cross-validation. In the lab, PC1 alone keeps <span class="mono" id="th-keep"></span> of the variance.</p>
+</div></details>
+</div>
+
+<h2>4 · Derivation, step by <em>step</em></h2>
+<p>Eight steps from centring (formula 1) and covariance (2) to the variance along a direction (3), the eigenvalue problem it leads to (4), what the eigenvalues mean (5), the second direction (6), projection and reconstruction (7) and what is lost (8). Each step has its own picture from the lab's data. The slider turns a trial direction.</p>
+<div class="card slope dcard">
+  <p class="sentence" id="cSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="der" viewBox="0 0 400 300" role="img" aria-label="A picture of the current derivation step"></svg>
+  <div class="dpills" id="dpills" role="group" aria-label="Go to a step"></div>
+  <div class="dstep" id="dstep" aria-live="polite"></div>
+  <div class="sliders two" id="sliders2"></div>
+  <div class="vplay-row"><button class="primary vplay" id="cPlay">▶ Play: derive it</button><button class="vstep" data-for="cPlay" data-dir="-1" aria-label="Step back">‹</button><button class="vstep" data-for="cPlay" data-dir="1" aria-label="Step forward">›</button><button class="ghost reset2" aria-label="Reset to the starting values">↺ Reset</button></div>
+</div>
+
+<h2>5 · A worked example, by <em>hand</em></h2>
+<p>Four points: (1, 2), (3, 3), (4, 5), (6, 6).</p>
+<div class="wex">
+<ol class="wsteps">
+  <li><b>Centre (formula 1).</b> The mean is (3.5, 4). Centred: (−2.5, −2), (−0.5, −1), (0.5, 1), (2.5, 2).</li>
+  <li><b>Covariance (formula 2).</b> Var x = (6.25 + 0.25 + 0.25 + 6.25)/3 = 4.333, Var y = (4 + 1 + 1 + 4)/3 = 3.333, Cov = (5 + 0.5 + 0.5 + 5)/3 = 3.667.</li>
+  <li><b>Eigenvalues (formula 4).</b> det(C − λI) = 0: λ² − 7.667λ + (4.333 × 3.333 − 3.667²) = λ² − 7.667λ + 1 = 0, so λ = (7.667 ± √(58.78 − 4))/2 = <b>7.534</b> and <b>0.133</b>.</li>
+  <li><b>PC1 (formula 4).</b> (C − 7.534 I)u = 0 gives u ∝ (3.667, 3.201), normalised <b>(0.7534, 0.6576)</b>: a line about 41° up from the x-axis.</li>
+  <li><b>Share and scores (formulas 7, 8).</b> 7.534/7.667 = <b>98.3%</b> of the variance. Scores on PC1: −2.5 × 0.7534 − 2 × 0.6576 = <b>−3.199</b>, then −1.034, 1.034, 3.199.</li>
+  <li><b>What is lost.</b> Keeping only PC1, the squared error is (n − 1)λ₂ = 3 × 0.133 = 0.398 in total, or <b>0.0498</b> per number (8 numbers). Four 2-D points became four numbers, with 1.7% of the variance dropped.</li>
+</ol>
+<div class="card wex-fig"><svg class="plot" id="wexfig" viewBox="0 0 360 300" role="img" aria-label="The four points, their principal axes and their projections onto PC1"></svg></div>
+</div>
+<p class="muted">The same in code: <code>PCA().fit([[1, 2], [3, 3], [4, 5], [6, 6]])</code> gives <code>components_ [[0.7534, 0.6576], [-0.6576, 0.7534]]</code> and <code>explained_variance_ratio_ [0.9827, 0.0173]</code>.</p>
+
+<h2>6 · The <em>lab</em></h2>
+<p class="muted">30 points made from a fixed noise pattern, stretched to a long axis of spread 2 and a short axis you choose, then turned by an angle. Left: the cloud, its two principal directions as arrows two standard deviations long, and, with k = 1, every point's projection onto PC1 (rings). Right: the two eigenvalues as bars with their shares. Change the short spread, the angle and k. The toggle switches between the eigenvectors in NumPy and scikit-learn's PCA.</p>
+<div id="labmount"></div>
+
+<h2>7 · The code, <em>line by line</em></h2>
+<p class="muted">Both versions of the lab's code, each line with what it does and the formula it computes.</p>
+<div class="codex">
+  <div class="card"><h3>NumPy, by hand</h3><table class="cx" id="cxNumpy"></table></div>
+  <div class="card"><h3>scikit-learn</h3><table class="cx" id="cxSklearn"></table></div>
+</div>
+
+<h2>8 · Interview <em>questions</em></h2>
+<details><summary>Explain PCA and derive the principal components.</summary><div class="ans">PCA finds orthogonal directions of maximal variance. After centring the data, the variance of the projections onto a unit vector u is uᵀCu, where C is the covariance matrix. Maximising this subject to uᵀu = 1 with a Lagrange multiplier gives the condition Cu = λu, so u must be an eigenvector of C, and the variance it achieves is its eigenvalue λ. The first component is the eigenvector with the largest eigenvalue; each later one is the next eigenvector, orthogonal to the earlier ones because C is symmetric. Projecting onto the first k eigenvectors gives k uncorrelated features that keep the largest possible share of variance; in practice the components come from the SVD of the centred data.</div></details>
+<details><summary>How do you choose the number of components?</summary><div class="ans">Look at the explained variance ratio λⱼ/Σλ: keep enough components to reach a target such as 90 to 99% of the variance, or cut at the elbow of the scree plot where the eigenvalues level off. If PCA feeds a model, treat k as a hyperparameter and choose it by cross-validated performance, since the variance kept and the predictive value need not match. Other options are the reconstruction error on held-out data, or probabilistic PCA with a likelihood criterion. With standardised features, Kaiser's rule keeps components with eigenvalue above 1.</div></details>
+<details><summary>What are the limitations of PCA?</summary><div class="ans">It is linear, so it cannot unfold curved manifolds; kernel PCA, t-SNE, UMAP or autoencoders handle those. It depends on feature scale, so features usually need standardising. It finds directions of variance, not directions useful for a target, so a low-variance direction that predicts y can be discarded. It is sensitive to outliers, which inflate variance; robust PCA addresses that. Components mix all original features and are hard to interpret; sparse PCA helps. The sign of each component is arbitrary. And it needs centring, so very sparse data is usually handled with truncated SVD instead.</div></details>
+
+<h2>9 · <em>Recap</em></h2>
+<ul class="tight">
+  <li>Centre the data (1) and build its covariance matrix (2); the variance along a unit direction is uᵀCu (3).</li>
+  <li>Maximising it gives Cu = λu (4): eigenvalues are the variances (5), eigenvectors are perpendicular (6).</li>
+  <li>Project onto k components and reconstruct (7); the error is the dropped eigenvalues (8); libraries use the SVD (9). Next: the SVD itself.</li>
+</ul>
+
+<nav class="lnav" id="lnav" aria-label="Lesson navigation"></nav>
+</div>
+
+<script src="../roadmap.js"></script>
+<script src="../assets/lab.js"></script>
+<script src="../assets/ml.js"></script>
+<script>
+const { tok: T, show } = GA, { f1, sh, pf, C: Co, npsum } = ML;
+const d2 = sh(2), d3 = sh(3), d4 = sh(4);
+const Z = [[-0.17, 1.0], [-0.71, -0.67], [1.88, 0.69], [-0.4, 0.55], [-0.19, -0.17], [0.3, -1.53], [-1.48, -0.3], [2.1, 1.05], [-0.6, -2.45], [1.95, -0.65], [0.12, -0.44], [0.2, -0.82], [1.24, -1.31], [-0.48, 0.44], [0.91, 1.57], [1.56, 0.18], [-1.37, -0.38], [-0.29, -0.04], [-0.07, -0.21], [-0.09, 1.06], [-0.09, 1.33], [0.36, -0.01], [0.28, 0.16], [-1.11, 0.24], [-0.74, -0.47], [0.05, 0.87], [-0.53, -0.71], [-1.42, 0.49], [-0.06, -0.1], [-1.03, 0.67]];
+const N = Z.length, MEAN = [5.0, 4.0];
+const START = { short: 0.5, angle: 30, k: 1, impl: 'numpy' };
+const S = { ...START };
+const KEYS = Object.keys(START);
+function data(short, angle) { const t = angle * Math.PI / 180, c = Math.cos(t), s = Math.sin(t); return Z.map(z => { const a = z[0] * 2.0, b = z[1] * short; return [MEAN[0] + (a * c + b * -s), MEAN[1] + (a * s + b * c)]; }); }
+// the largest entry of each direction is made positive, the rule scikit-learn's svd_flip uses
+const flip = v => (Math.abs(v[0]) >= Math.abs(v[1]) ? (v[0] < 0 ? [-v[0], -v[1]] : v) : (v[1] < 0 ? [-v[0], -v[1]] : v));
+function pca(X, k) {
+  const m = [npsum(X.map(p => p[0])) / N, npsum(X.map(p => p[1])) / N], Xc = X.map(p => [p[0] - m[0], p[1] - m[1]]);
+  let a = 0, b = 0, c = 0; for (const p of Xc) { a += p[0] * p[0]; b += p[0] * p[1]; c += p[1] * p[1]; }
+  a /= N - 1; b /= N - 1; c /= N - 1;
+  const tr = (a + c) / 2, df = Math.sqrt(((a - c) / 2) ** 2 + b * b), l1 = tr + df, l2 = tr - df;
+  let v = Math.abs(l1 - c) + Math.abs(b) > Math.abs(b) + Math.abs(l1 - a) ? [l1 - c, b] : [b, l1 - a]; const nv = Math.hypot(v[0], v[1]); v = flip([v[0] / nv, v[1] / nv]);
+  const V = [v, flip([-v[1], v[0]])], Zs = Xc.map(p => V.map(u => p[0] * u[0] + p[1] * u[1]));
+  const Xr = Zs.map(z => { let x = m[0], y = m[1]; for (let j = 0; j < k; j++) { x += z[j] * V[j][0]; y += z[j] * V[j][1]; } return [x, y]; });
+  const mse = npsum(X.flatMap((p, i) => [(p[0] - Xr[i][0]) ** 2, (p[1] - Xr[i][1]) ** 2])) / (2 * N);
+  return { m, Xc, C: [a, b, c], vals: [l1, l2], V, Zs, Xr, mse, ratio: [l1 / (l1 + l2), l2 / (l1 + l2)] };
+}
+function fit(o = {}) { const st = { ...S, ...o }, X = data(st.short, st.angle); return { st, X, ...pca(X, st.k) }; }
+const compute = () => fit();
+const LAST = 7, kNow = () => (K.live() ? S.step : LAST);
+const varAlong = (R, phi) => { const u = [Math.cos(phi), Math.sin(phi)]; return R.C[0] * u[0] * u[0] + 2 * R.C[1] * u[0] * u[1] + R.C[2] * u[1] * u[1]; };
+
+// ---------- pictures ----------
+const XR = [0, 10], YR = [-0.5, 8.5];
+function plane(R, [l, r, t, b], o = {}) {
+  const sc = Math.min((r - l) / (XR[1] - XR[0]), (b - t) / (YR[1] - YR[0])), X0 = v => l + (v - XR[0]) * sc, Y0 = v => b - (v - YR[0]) * sc, cen = o.centred ? [0, 0] : R.m, P = o.centred ? R.Xc.map(p => [p[0] + 5, p[1] + 4]) : R.X, cc = o.centred ? [5, 4] : R.m;
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  if (o.axes0) h += `<line x1="${f1(X0(cc[0]))}" x2="${f1(X0(cc[0]))}" y1="${t}" y2="${b}" stroke="#26292e"/><line x1="${l}" x2="${r}" y1="${f1(Y0(cc[1]))}" y2="${f1(Y0(cc[1]))}" stroke="#26292e"/>`;
+  if (o.ellipse) { const pts = Array.from({ length: 61 }, (_, i) => { const u = i / 60 * 2 * Math.PI, e1 = 2 * Math.sqrt(R.vals[0]) * Math.cos(u), e2 = 2 * Math.sqrt(Math.max(R.vals[1], 0)) * Math.sin(u); return `${f1(X0(cc[0] + e1 * R.V[0][0] + e2 * R.V[1][0]))},${f1(Y0(cc[1] + e1 * R.V[0][1] + e2 * R.V[1][1]))}`; }); h += `<polyline points="${pts.join(' ')}" fill="${Co.B}" fill-opacity=".08" stroke="${Co.B}" stroke-dasharray="4 3"/>`; }
+  if (o.dir != null) { const u = [Math.cos(o.dir), Math.sin(o.dir)], L = 6; h += `<line x1="${f1(X0(cc[0] - L * u[0]))}" y1="${f1(Y0(cc[1] - L * u[1]))}" x2="${f1(X0(cc[0] + L * u[0]))}" y2="${f1(Y0(cc[1] + L * u[1]))}" stroke="${Co.C}" stroke-width="2"/>`; if (o.shadows) P.forEach(p => { const d = (p[0] - cc[0]) * u[0] + (p[1] - cc[1]) * u[1], q = [cc[0] + d * u[0], cc[1] + d * u[1]]; h += `<line x1="${f1(X0(p[0]))}" y1="${f1(Y0(p[1]))}" x2="${f1(X0(q[0]))}" y2="${f1(Y0(q[1]))}" stroke="${Co.C}" opacity=".3"/><circle cx="${f1(X0(q[0]))}" cy="${f1(Y0(q[1]))}" r="${o.mini ? 1.2 : 2.2}" fill="${Co.C}"/>`; }); }
+  if (o.proj) R.X.forEach((p, i) => { const q = R.Xr[i]; h += `<line x1="${f1(X0(p[0]))}" y1="${f1(Y0(p[1]))}" x2="${f1(X0(q[0]))}" y2="${f1(Y0(q[1]))}" stroke="${Co.R}" opacity=".7"/><circle cx="${f1(X0(q[0]))}" cy="${f1(Y0(q[1]))}" r="${o.mini ? 1.6 : 3}" fill="none" stroke="${Co.A}" stroke-width="1.6"/>`; });
+  P.forEach((p, i) => { h += `<circle cx="${f1(X0(p[0]))}" cy="${f1(Y0(p[1]))}" r="${o.mini ? 2.2 : 4}" fill="${Co.W}" stroke="#0d1520" stroke-width="1" opacity="${o.focus != null ? 0.5 : 1}"/>`; });
+  if (o.pcs) R.V.slice(0, o.pcs).forEach((u, j) => { const L = 2 * Math.sqrt(Math.max(R.vals[j], 0)), col = j ? Co.G : Co.A, w = o.focus === j ? 4.5 : o.mini ? 1.8 : 3; h += `<line x1="${f1(X0(cc[0]))}" y1="${f1(Y0(cc[1]))}" x2="${f1(X0(cc[0] + L * u[0]))}" y2="${f1(Y0(cc[1] + L * u[1]))}" stroke="${col}" stroke-width="${w}"/><circle cx="${f1(X0(cc[0] + L * u[0]))}" cy="${f1(Y0(cc[1] + L * u[1]))}" r="${o.mini ? 2 : 4}" fill="${col}"/>`; if (!o.mini) h += `<text class="tk" x="${f1(X0(cc[0] + L * u[0]) + 6)}" y="${f1(Y0(cc[1] + L * u[1]) - 6)}" style="fill:${col}">PC${j + 1}</text>`; });
+  if (o.mean) h += `<circle cx="${f1(X0(cc[0]))}" cy="${f1(Y0(cc[1]))}" r="${o.mini ? 3 : 6}" fill="${Co.R}" stroke="#0d1520" stroke-width="1.5"/>`;
+  h = `<clipPath id="pc${l}_${t}"><rect x="${l}" y="${t}" width="${r - l}" height="${b - t}"/></clipPath><g clip-path="url(#pc${l}_${t})">${h}</g>`;
+  if (!o.mini) { for (let v = 0; v <= 10; v += 2) h += `<text class="tk" x="${f1(X0(v))}" y="${f1(Y0(YR[0]) + 13)}" text-anchor="middle">${v}</text>`; for (const v of [0, 4, 8]) h += `<text class="tk" x="${l - 4}" y="${f1(Y0(v) + 4)}" text-anchor="end">${v}</text>`; }
+  return h;
+}
+function eigBars(R, [l, r, t, b], o = {}) {
+  const top = R.vals[0] * 1.15, bw = (r - l) / 2;
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  R.vals.forEach((v, j) => { const hh = Math.max(v, 0) / top * (b - t - (o.mini ? 4 : 30)), col = j ? Co.G : Co.A, kept = j < R.st.k; h += `<rect x="${f1(l + j * bw + bw * 0.25)}" y="${f1(b - (o.mini ? 2 : 16) - hh)}" width="${f1(bw * 0.5)}" height="${f1(hh)}" fill="${col}" opacity="${kept ? 0.9 : 0.3}"/>`; if (!o.mini) h += `<text class="tk" x="${f1(l + j * bw + bw / 2)}" y="${f1(b - 20 - hh)}" text-anchor="middle" style="fill:${col}">λ${j + 1} = ${d3(v)} (${Math.round(100 * R.ratio[j])}%)</text><text class="tk" x="${f1(l + j * bw + bw / 2)}" y="${b - 4}" text-anchor="middle">${kept ? 'kept' : 'dropped'}</text>`; });
+  return h;
+}
+function varCurve(R, [l, r, t, b], phi, o = {}) {
+  const ps = Array.from({ length: 181 }, (_, i) => i * Math.PI / 180), top = R.vals[0] * 1.1, X0 = p => l + p / Math.PI * (r - l), Y0 = v => b - v / top * (b - t);
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/><polyline points="${ps.map(p => `${f1(X0(p))},${f1(Y0(varAlong(R, p)))}`).join(' ')}" fill="none" stroke="${Co.C}" stroke-width="2.2"/>`;
+  const a1 = ((Math.atan2(R.V[0][1], R.V[0][0]) % Math.PI) + Math.PI) % Math.PI, a2 = ((Math.atan2(R.V[1][1], R.V[1][0]) % Math.PI) + Math.PI) % Math.PI;
+  [[a1, Co.A], [a2, Co.G]].forEach(([a, col]) => { h += `<circle cx="${f1(X0(a))}" cy="${f1(Y0(varAlong(R, a)))}" r="${o.mini ? 2 : 4.5}" fill="${col}"/>`; });
+  if (phi != null) h += `<line x1="${f1(X0(phi))}" x2="${f1(X0(phi))}" y1="${t}" y2="${b}" stroke="${Co.C}" stroke-dasharray="4 3"/><circle cx="${f1(X0(phi))}" cy="${f1(Y0(varAlong(R, phi)))}" r="${o.mini ? 2 : 5}" fill="${Co.C}" stroke="#0d1520" stroke-width="1.5"/>`;
+  if (!o.mini) { for (const v of [0, 45, 90, 135, 180]) h += `<text class="tk" x="${f1(X0(v * Math.PI / 180))}" y="${b + 13}" text-anchor="middle">${v}°</text>`; h += `<text class="tk" x="${l + 4}" y="${t + 12}" style="fill:${Co.C}">uᵀCu</text>`; }
+  return h;
+}
+document.getElementById('labmount').outerHTML = ML.labHTML({
+  vizLabel: 'The point cloud with its principal directions and projections, and the eigenvalues as bars', mathLabel: 'The eigenvalue equation with the current numbers',
+  readouts: [['λ₁', 'ro2'], ['recon. mse', 'ro3'], ['PC1 share', 'ro1']],
+  tools: ['<b>Predict, then reveal:</b> press "Hide the result and guess", estimate what share of the variance PC1 holds, then press Reveal.', '<b>Tap to follow:</b> tap a component in the math or a row of the table to light up its arrow.', '<b>Nudge:</b> add 0.1 to the short spread and see how PC1\'s share changes.', '<b>Break it:</b> "Round cloud", "Thin line" and "k = 2" make the directions meaningless, make one component hold everything, or keep everything.', '<b>Ghost trail:</b> while you slide, "was …" shows the old share.'],
+  pred: { hint: 'Compare the long and short widths of the cloud, then hide the result and guess PC1\'s share of the variance.', btn: 'Hide the result and guess', label: 'share' },
+  nudge: { hint: 'Add 0.1 to the short spread and measure the change in PC1\'s share.', btn: 'Add 0.1 to the spread' },
+  breakHint: 'Push the shape of the cloud to an extreme.', breaks: [['brkRound', 'Round cloud'], ['brkThin', 'Thin line'], ['brkAll', 'k = 2']],
+  file: 'pca.py', tblTitle: 'Every component', tblNote: 'Each component\'s direction, eigenvalue and share. The last row is PC1\'s share of the variance.',
+});
+const viz = document.getElementById('viz');
+function draw(R) {
+  const H = S.predicting, s = kNow(), sk = S.impl === 'sklearn', g = S.ghost && !H && !K.live() && S.ghost.r !== R.ratio[0] ? S.ghost : null, Fo = S.focus === null ? null : +S.focus;
+  const o = s === 0 || H ? {} : s === 1 ? { mean: true } : s === 2 ? { mean: true, ellipse: true } : s === 3 ? { pcs: 1, ellipse: true } : s <= 5 ? { pcs: 2, ellipse: true } : s === 6 ? { pcs: 2, proj: R.st.k < 2 } : { pcs: 2, proj: R.st.k < 2, ellipse: true };
+  let h = `<text class="lab-t" x="64" y="20">${s === 0 || H ? 'the data' : s === 1 ? 'the mean' : s === 2 ? 'the covariance ellipse' : s === 3 ? 'the widest direction' : s <= 5 ? 'both principal directions' : `keeping k = ${R.st.k}`}</text>`;
+  h += plane(R, [64, 424, 30, 340], { ...o, focus: Fo });
+  const RX = 474, tx = (y, t, c = '#b0b4ba') => `<text class="tk" x="${RX}" y="${y}" style="fill:${c}">${t}</text>`;
+  h += `<text class="lab-t" x="${RX}" y="20">the eigenvalues</text>`;
+  if (s >= 5 && !H) h += eigBars(R, [RX + 4, 806, 32, 150]);
+  h += tx(176, `short spread ${R.st.short.toFixed(1)}, angle ${R.st.angle}°, k = ${R.st.k}`, Co.W);
+  if (s >= 1 && !H) h += tx(196, `mean (${d2(R.m[0])}, ${d2(R.m[1])})`);
+  if (s >= 2 && !H) h += tx(216, `C = [${d3(R.C[0])}, ${d3(R.C[1])}; ${d3(R.C[1])}, ${d3(R.C[2])}]`, Co.B);
+  if (s >= 3 && !H) h += tx(236, `PC1 (${d4(R.V[0][0])}, ${d4(R.V[0][1])}), ${d2(Math.atan2(R.V[0][1], R.V[0][0]) * 180 / Math.PI)}°`, Co.A);
+  if (s >= 5 && !H) h += tx(256, `PC1 holds ${d4(R.ratio[0])} of the variance`, Co.A);
+  if (s >= 7 && !H) h += tx(276, `k = ${R.st.k}: reconstruction mse ${d4(R.mse)}`, Co.R);
+  if (s >= 7 && !H && sk) h += tx(296, 'PCA: the same directions', Co.A);
+  if (H) h += tx(256, 'what share does PC1 hold?', Co.A);
+  viz.innerHTML = h;
+  document.getElementById('ro1').textContent = K.hide(5) ? '?' : d4(R.ratio[0]);
+  document.getElementById('ro2').textContent = K.hide(5) ? '?' : d3(R.vals[0]);
+  document.getElementById('ro3').textContent = K.hide(7) ? '?' : d4(R.mse);
+  ML.ghostLabel('ro1G', g ? 'was ' + d4(g.r) : '');
+  syncPick();
+  document.getElementById('codetab').textContent = sk ? 'with_sklearn.py' : 'pca.py';
+  renderMath(R); renderTable(R); renderSheet(R); renderThumbs(R); renderPhi(); D.render(); renderTheory(R);
+  for (const sl of sliders) sl.sync();
+}
+function renderMath(R) {
+  const q = (st, v) => (K.hide(st) ? '?' : v), tap = j => `<span class="tm tap" data-f="${j}" role="button" tabindex="0" style="color:${j ? Co.G : Co.A}">PC${j + 1}</span>`, u = R.V[0], Cu = [R.C[0] * u[0] + R.C[1] * u[1], R.C[1] * u[0] + R.C[2] * u[1]];
+  document.getElementById('math').innerHTML = `<div class="cap"><span>The math · step ${kNow() + 1} of 8</span><span>C u = λ u (4)</span></div>` +
+    `<div class="row">components: ${tap(0)} ${tap(1)}</div>` +
+    `<div class="row">C u₁ = (${q(3, d3(Cu[0]))}, ${q(3, d3(Cu[1]))}) = ${q(5, d3(R.vals[0]))} × u₁</div>` +
+    `<div class="row">λ = ${q(5, R.vals.map(d3).join(', '))}</div>` +
+    `<div class="row res">PC1 share = <span class="tm hl" id="mathz">${q(5, d4(R.ratio[0]))}</span></div>`;
+}
+function sentence(R) {
+  const n = v => `<span class="n">${v}</span>`, Fo = S.focus;
+  if (S.predicting) return `Your turn: what <mark>share</mark> of the variance does the first principal component hold?`;
+  if (Fo !== null && R.V[+Fo]) { const j = +Fo; return `PC${n(j + 1)} points along (${n(d3(R.V[j][0]))}, ${n(d3(R.V[j][1]))}); the variance along it is λ = ${n(d3(R.vals[j]))}, ${n(Math.round(100 * R.ratio[j]) + '%')} of the total.`; }
+  if (K.live()) { const m = [`30 points in 2-D.`, `Subtract the <mark>mean</mark> (formula 1).`, `The <mark>covariance</mark> matrix (formula 2) gives the cloud's shape: the dashed ellipse.`, `Its top <mark>eigenvector</mark> is the widest direction (formula 4).`, `The second is <mark>perpendicular</mark> (formula 6).`, `The eigenvalues are the <mark>variances</mark> along them (formula 5): PC1 holds ${n(Math.round(100 * R.ratio[0]) + '%')}.`, `<mark>Project</mark> onto the first ${n(R.st.k)} (formula 7).`]; if (S.step <= 6) return m[S.step]; }
+  return `PC1 points ${n(d2(Math.atan2(R.V[0][1], R.V[0][0]) * 180 / Math.PI) + '°')} up from the x-axis and holds ${n(d3(R.ratio[0]))} of the variance; keeping k = ${n(R.st.k)} leaves a reconstruction mse of ${n(d4(R.mse))}.`;
+}
+const STEPS = [
+  ['The data', '30 points.', R => [['2 features', '']]],
+  ['Centre', 'Formula 1.', R => [[`mean (${d2(R.m[0])}, ${d2(R.m[1])})`, '']]],
+  ['Covariance', 'Formula 2.', R => [[`cov ${d3(R.C[1])}`, 'blue']]],
+  ['PC1', 'Formula 4.', R => [[`(${d3(R.V[0][0])}, ${d3(R.V[0][1])})`, 'pos']]],
+  ['PC2', 'Formula 6.', R => [[`(${d3(R.V[1][0])}, ${d3(R.V[1][1])})`, '']]],
+  ['Eigenvalues', 'Formulas 5, 8.', R => [[`share ${d4(R.ratio[0])}`, 'big']]],
+  ['Project', 'Formula 7.', R => [[`k = ${R.st.k}`, '']]],
+  ['Reconstruct', 'Formula 8.', R => [[`mse ${d4(R.mse)}`, 'mse']]],
+];
+
+// ---------- code ----------
+const K_ = w => T('k', w), fs = s => T('s', s);
+function code() {
+  const sk = S.impl === 'sklearn', L = [], add = (tags, ...tk) => L.push([tk, tags]);
+  add([], K_('import'), T('', ' numpy '), K_('as'), T('', ' np'));
+  if (sk) add([], K_('from'), T('', ' sklearn.decomposition '), K_('import'), T('', ' PCA'));
+  add([]);
+  add([0], T('', `Z = np.array([${Z.map(z => `[${z.join(', ')}]`).join(', ')}])`));
+  add([0], T('', `short, angle, k = ${S.short.toFixed(1)}, ${S.angle}, ${S.k}`));
+  add([0], T('', 't = angle * np.pi / 180'));
+  add([0], T('', 'R = np.array([[np.cos(t), -np.sin(t)], [np.sin(t), np.cos(t)]])'), T('c', '  # a rotation'));
+  add([0], T('', 'X = np.array([5.0, 4.0]) + (Z * [2.0, short]) @ R.T'));
+  add([]);
+  if (sk) {
+    add([1, 2, 3, 4, 5], T('', 'model = PCA(n_components=2).fit(X)'));
+    add([5], T('', 'print('), fs('"explained variance ratio:"'), T('', ', '), fs('" "'), T('', '.join(f'), fs('"{v:.4f}"'), T('', ' '), K_('for'), T('', ' v '), K_('in'), T('', ' model.explained_variance_ratio_))'));
+    add([3], T('', 'print(f'), fs('"PC1: ({model.components_[0, 0]:.4f}, {model.components_[0, 1]:.4f})"'), T('', ')'));
+    add([6, 7], T('', 'pk = PCA(n_components=k).fit(X)'));
+    add([7], T('', 'print(f'), fs('"k = {k}: reconstruction mse {np.mean((X - pk.inverse_transform(pk.transform(X))) ** 2):.4f}"'), T('', ')'));
+    return L;
+  }
+  add([1], T('', 'Xc = X - X.mean(axis=0)'), T('c', '  # formula 1'));
+  add([2], T('', 'C = Xc.T @ Xc / (len(X) - 1)'), T('c', '  # formula 2'));
+  add([3, 4], T('', 'vals, V = np.linalg.eigh(C)'), T('c', '  # formula 4'));
+  add([5], T('', 'order = np.argsort(vals)[::-1]'), T('c', '  # formula 5: largest first'));
+  add([5], T('', 'vals, V = vals[order], V[:, order]'));
+  add([3, 4], T('', 'V = V * np.sign(V[np.abs(V).argmax(axis=0), [0, 1]])'), T('c', '  # biggest entry positive'));
+  add([5], T('', 'print('), fs('"explained variance ratio:"'), T('', ', '), fs('" "'), T('', '.join(f'), fs('"{v:.4f}"'), T('', ' '), K_('for'), T('', ' v '), K_('in'), T('', ' vals / vals.sum()))'), T('c', '  # formula 8'));
+  add([3], T('', 'print(f'), fs('"PC1: ({V[0, 0]:.4f}, {V[1, 0]:.4f})"'), T('', ')'));
+  add([6, 7], T('', 'Xr = (Xc @ V[:, :k]) @ V[:, :k].T + X.mean(axis=0)'), T('c', '  # formula 7'));
+  add([7], T('', 'print(f'), fs('"k = {k}: reconstruction mse {np.mean((X - Xr) ** 2):.4f}"'), T('', ')'));
+  return L;
+}
+const tagged = st => code().map((l, i) => (l[1].includes(+st) ? i : -1)).filter(i => i >= 0);
+const output = R => ['explained variance ratio: ' + R.ratio.map(v => pf(v, 4)).join(' '), `PC1: (${pf(R.V[0][0], 4)}, ${pf(R.V[0][1], 4)})`, `k = ${R.st.k}: reconstruction mse ${pf(R.mse, 4)}`];
+const CX = {
+  numpy: [
+    ['X = np.array([5.0, 4.0]) + (Z * [2.0, short]) @ R.T', 'The data: a fixed noise pattern stretched along x and y, turned by the angle, and moved to (5, 4).', ''],
+    ['Xc = X - X.mean(axis=0)', 'Centre each column.', '1'],
+    ['C = Xc.T @ Xc / (len(X) - 1)', 'The 2 × 2 covariance matrix.', '2'],
+    ['vals, V = np.linalg.eigh(C)', 'Eigenvalues and eigenvectors of a symmetric matrix, smallest first; the columns of V are the directions.', '4, 6'],
+    ['np.argsort(vals)[::-1]', 'Reorder so the largest eigenvalue comes first.', '5'],
+    ['V * np.sign(V[np.abs(V).argmax(axis=0), [0, 1]])', 'An eigenvector times −1 is still an eigenvector; this fixes the sign so the biggest entry is positive, as scikit-learn does.', ''],
+    ['(Xc @ V[:, :k]) @ V[:, :k].T + X.mean(axis=0)', 'Project onto k directions and map back: the reconstruction.', '7'],
+  ],
+  sklearn: [
+    ['PCA(n_components=2).fit(X)', 'Centres X and takes the SVD of the centred data; no covariance matrix is formed.', '1, 9'],
+    ['model.explained_variance_ratio_', 'Each component\'s eigenvalue over their sum.', '8'],
+    ['model.components_', 'The directions as rows, widest first, signs fixed by svd_flip.', '4, 6'],
+    ['pk.transform(X)', 'The scores: (X − mean_) @ components_.T.', '7'],
+    ['pk.inverse_transform(...)', 'Scores @ components_ + mean_: back in the original space.', '7'],
+  ],
+};
+function renderTable(R) {
+  const Fo = S.focus, q = (st, v) => (K.hide(st) ? '?' : v);
+  document.getElementById('tbl').innerHTML = `<tr><th>comp.</th><th>direction</th><th>λ</th><th>share</th></tr>` +
+    R.V.map((u, j) => `<tr data-f="${j}"${Fo === String(j) ? ' class="focus"' : ''} style="cursor:pointer"><td style="color:${j ? Co.G : Co.A}">PC${j + 1}</td><td>${q(3, `(${d3(u[0])}, ${d3(u[1])})`)}</td><td>${q(5, d3(R.vals[j]))}</td><td>${q(5, d3(R.ratio[j]))}</td></tr>`).join('') +
+    `<tr><td>PC1 share</td><td></td><td></td><td id="tblz">${q(5, d4(R.ratio[0]))}</td></tr>`;
+}
+function renderSheet(R) {
+  const set = (id, v) => { document.getElementById(id).innerHTML = `with the lab's settings: ${v}`; }, u = R.V[0];
+  set('fv1', `mean (${d3(R.m[0])}, ${d3(R.m[1])}); point 1 becomes (${d3(R.Xc[0][0])}, ${d3(R.Xc[0][1])})`);
+  set('fv2', `C = [${d3(R.C[0])}, ${d3(R.C[1])}; ${d3(R.C[1])}, ${d3(R.C[2])}]`);
+  set('fv3', `along the x-axis: ${d3(R.C[0])}; along PC1: ${d3(varAlong(R, Math.atan2(u[1], u[0])))}`);
+  set('fv4', `u₁ = (${d4(u[0])}, ${d4(u[1])}), λ₁ = ${d3(R.vals[0])}`);
+  set('fv5', `λ = ${R.vals.map(d3).join(' ≥ ')}`);
+  set('fv6', `u₁ · u₂ = ${d3(Math.abs(u[0] * R.V[1][0] + u[1] * R.V[1][1]) < 5e-4 ? 0 : u[0] * R.V[1][0] + u[1] * R.V[1][1])}`);
+  set('fv7', `point 1's scores (${d3(R.Zs[0][0])}, ${d3(R.Zs[0][1])})`);
+  set('fv8', `shares ${R.ratio.map(d3).join(', ')}; k = 1 error (n − 1)λ₂ = ${d3((N - 1) * R.vals[1])}`);
+  set('fv9', `singular values √((n − 1)λ) = ${R.vals.map(v => d3(Math.sqrt((N - 1) * Math.max(v, 0)))).join(', ')}`);
+}
+
+// ---------- section 3 ----------
+const phv = document.getElementById('phv'), S3 = { phi: 90 };
+function renderPhi() {
+  const R = fit(), ph = S3.phi * Math.PI / 180;
+  phv.innerHTML = plane(R, [10, 196, 40, 210], { dir: ph, shadows: true, mini: true, mean: true }) + varCurve(R, [214, 392, 20, 230], ph, {});
+  const n = v => `<span class="n">${v}</span>`;
+  document.getElementById('phSentence').innerHTML = `At ${n(S3.phi + '°')} the shadows have variance ${n(d3(varAlong(R, ph)))}, between λ₂ = ${n(d3(R.vals[1]))} and λ₁ = ${n(d3(R.vals[0]))}.`;
+}
+document.getElementById('phMax').addEventListener('click', () => { const R = fit(); S3.phi = Math.round(((Math.atan2(R.V[0][1], R.V[0][0]) * 180 / Math.PI) + 180) % 180); K.render(); });
+document.getElementById('phMin').addEventListener('click', () => { const R = fit(); S3.phi = Math.round(((Math.atan2(R.V[1][1], R.V[1][0]) * 180 / Math.PI) + 180) % 180); K.render(); });
+
+// ---------- section 4 ----------
+const D2 = { phi: 90 };
+const DER = [
+  ['Move the cloud to the origin', '1', 'xᵢ ← xᵢ − x̄,  x̄ = (1/n) Σ xᵢ', 'Xc = X - X.mean(axis=0)', 'The centred cloud drawn around (5, 4) for comparison: same shape, centre now at the origin of the new axes. Directions are measured from here.'],
+  ['Summarise the shape', '2', 'C = (1/(n − 1)) Σ xᵢ xᵢᵀ  (centred)', 'C = Xc.T @ Xc / (len(X) - 1)', 'The covariance ellipse, two standard deviations out. The diagonal of C gives the widths along x and y, the off-diagonal the tilt.'],
+  ['Measure spread along u', '3', 'Var(uᵀx) = (1/(n − 1)) Σ (uᵀxᵢ)² = uᵀ C u', 'u @ C @ u', 'A trial direction u at the slider\'s angle, and every point\'s shadow on it. The spread of the shadows is uᵀCu, a quadratic form in u.'],
+  ['Maximise with ‖u‖ = 1', '4', '∇[uᵀCu − λ(uᵀu − 1)] = 2Cu − 2λu = 0  ⇒  Cu = λu', 'vals, V = np.linalg.eigh(C)', 'uᵀCu for every angle, with the slider\'s angle marked. Without the constraint, a longer u would always win; with it, the best u satisfies the eigenvector equation: the orange peak.'],
+  ['Read λ as variance', '5', 'Cu = λu  ⇒  uᵀCu = λ uᵀu = λ', 'order = np.argsort(vals)[::-1]', 'The two eigenvalues as bars. The peak of the curve has height λ₁ and the trough λ₂: each eigenvalue is the variance along its eigenvector.'],
+  ['The next direction', '6', 'max uᵀCu s.t. ‖u‖ = 1, u ⊥ u₁  ⇒  the next eigenvector', 'V[:, 1]', 'Both principal directions, perpendicular, as arrows two standard deviations long. In 2-D the second is fixed once the first is chosen; in d dimensions the same argument repeats.'],
+  ['Project and come back', '7', 'zᵢ = V_kᵀ xᵢ,  x̂ᵢ = V_k zᵢ + x̄', 'Xr = (Xc @ V[:, :k]) @ V[:, :k].T + X.mean(axis=0)', 'With k = 1 every point drops perpendicularly onto PC1 (rings). The red lines are what is thrown away; their direction is PC2.'],
+  ['Count what is lost', '8', 'Σᵢ ‖xᵢ − x̂ᵢ‖² = Σᵢ Σ_{j>k} (uⱼᵀxᵢ)² = (n − 1) Σ_{j>k} λⱼ', 'np.mean((X - Xr) ** 2)', 'The kept and dropped eigenvalues. The squared lengths of the red lines add up to (n − 1) times the dropped λ: the error is exactly the variance not kept.'],
+];
+const D = ML.derCard({ der: DER, words: 'lab', draw: k => {
+  const R = fit({ k: 1 }), bx = [52, 392, 14, 250], ph = D2.phi * Math.PI / 180;
+  if (k === 0) return plane(R, bx, { centred: true, mean: true, axes0: true });
+  if (k === 1) return plane(R, bx, { ellipse: true, mean: true });
+  if (k === 2) return plane(R, bx, { dir: ph, shadows: true, mean: true });
+  if (k === 3) return varCurve(R, [62, 392, 20, 236], ph);
+  if (k === 4) return eigBars({ ...R, st: { ...R.st, k: 2 } }, [62, 392, 20, 236]);
+  if (k === 5) return plane(R, bx, { pcs: 2, ellipse: true });
+  if (k === 6) return plane(R, bx, { pcs: 1, proj: true });
+  return eigBars(R, [62, 392, 20, 236]);
+}, rows: k => { const R = fit({ k: 1 }), ph = D2.phi * Math.PI / 180; return [[['mean x', R.m[0], 3, 'mse']], [['cov', R.C[1], 3, 'mse']], [['uᵀCu', varAlong(R, ph), 3, 'mse']], [['λ₁', R.vals[0], 3, 'mse']], [['λ₂', R.vals[1], 3, 'mse']], [['u₁ · u₂', 0, 0, 'mse']], [['k = 1 mse', R.mse, 4, 'mse']], [['(n − 1)λ₂', (N - 1) * R.vals[1], 3, 'mse']]][k]; } });
+
+function renderThumbs(R) {
+  const bx = [8, 160, 6, 94], m = { mini: true };
+  ML.thumbs([plane(R, bx, { ...m, mean: true }), plane(R, bx, { ...m, ellipse: true }), plane(R, bx, { ...m, dir: 1.2, shadows: true }), plane(R, bx, { ...m, pcs: 1 }), ML.noText(eigBars(R, bx, m)), plane(R, bx, { ...m, pcs: 2 }), plane(R, bx, { ...m, pcs: 1, proj: true }), ML.noText(eigBars(R, bx, m)), varCurve(R, bx, null, m)]);
+}
+function renderWex() {
+  const l = 30, r = 340, t = 16, b = 256, sc = Math.min((r - l) / 7, (b - t) / 7), X0 = v => l + v * sc, Y0 = v => b - v * sc, P = [[1, 2], [3, 3], [4, 5], [6, 6]], m = [3.5, 4], u = [0.7534, 0.6576], w = [-0.6576, 0.7534];
+  let h = `<rect x="${l}" y="${t}" width="${f1(7 * sc)}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  h += `<line x1="${f1(X0(m[0] - 4 * u[0]))}" y1="${f1(Y0(m[1] - 4 * u[1]))}" x2="${f1(X0(m[0] + 4 * u[0]))}" y2="${f1(Y0(m[1] + 4 * u[1]))}" stroke="${Co.A}" stroke-width="2"/><line x1="${f1(X0(m[0] - 1.2 * w[0]))}" y1="${f1(Y0(m[1] - 1.2 * w[1]))}" x2="${f1(X0(m[0] + 1.2 * w[0]))}" y2="${f1(Y0(m[1] + 1.2 * w[1]))}" stroke="${Co.G}" stroke-width="2"/>`;
+  [-3.1986, -1.0343, 1.0343, 3.1986].forEach((z, i) => { const q = [m[0] + z * u[0], m[1] + z * u[1]], p = P[i]; h += `<line x1="${f1(X0(p[0]))}" y1="${f1(Y0(p[1]))}" x2="${f1(X0(q[0]))}" y2="${f1(Y0(q[1]))}" stroke="${Co.R}"/><circle cx="${f1(X0(q[0]))}" cy="${f1(Y0(q[1]))}" r="4" fill="none" stroke="${Co.A}" stroke-width="1.6"/><circle cx="${f1(X0(p[0]))}" cy="${f1(Y0(p[1]))}" r="5" fill="${Co.W}" stroke="#0d1520"/>`; });
+  h += `<circle cx="${f1(X0(m[0]))}" cy="${f1(Y0(m[1]))}" r="5" fill="${Co.R}"/><text class="tk" x="${l + 6}" y="${t + 16}" style="fill:${Co.A}">PC1 (0.7534, 0.6576): 98.3%</text><text class="tk" x="${l + 6}" y="${t + 32}" style="fill:${Co.G}">PC2: 1.7%</text>`;
+  for (let v = 0; v <= 6; v += 2) h += `<text class="tk" x="${f1(X0(v))}" y="${b + 14}" text-anchor="middle">${v}</text>`;
+  document.getElementById('wexfig').innerHTML = h;
+}
+function renderTheory(R) {
+  const set = (id, v) => { document.getElementById(id).textContent = v; }, z1 = R.Zs.map(z => z[0]), z2 = R.Zs.map(z => z[1]), cv = z1.reduce((a, v, i) => a + v * z2[i], 0);
+  set('th-corr', d3(Math.abs(cv) < 1e-9 ? 0 : cv / Math.sqrt(z1.reduce((a, v) => a + v * v, 0) * z2.reduce((a, v) => a + v * v, 0))));
+  set('th-tot', `${d3(R.C[0] + R.C[2])} = ${d3(R.vals[0])} + ${d3(R.vals[1])}`); set('th-sd', `${d3(Math.sqrt(R.C[0]))} and ${d3(Math.sqrt(R.C[2]))}`); set('th-keep', `${d2(100 * R.ratio[0])}%`);
+}
+
+// ---------- kit ----------
+const sliders = [], b1 = document.getElementById('sliders'), b2 = document.getElementById('sliders2'), b3 = document.getElementById('sliders3');
+const K = GA.labKit({
+  S, id: '13.1', get file() { return S.impl === 'sklearn' ? 'with_sklearn.py' : 'pca.py'; }, nsteps: 8, compute, draw, sentence, steps: STEPS, stepMs: 1500,
+  summary: R => [[`share ${d4(R.ratio[0])}`, 'big']], codeLines: () => code().map(l => l[0]), codeHL: new Proxy({}, { get: (_, k) => tagged(k) }), focusHL: () => tagged(3),
+  output, get shown() { return [0, 0, 0, 0, 0, 1, 2, 99]; },
+  reset: () => { Object.assign(S, START); D.st.k = 0; D2.phi = 90; S3.phi = 90; },
+  atStart: () => KEYS.every(k => S[k] === START[k]) && D2.phi === 90 && S3.phi === 90,
+  ghost: () => { const R = compute(); return { r: R.ratio[0] }; },
+  snap: () => Object.fromEntries(KEYS.map(k => [k, S[k]])), restore: s => Object.assign(S, s),
+  score: () => { const R = compute(); return [R.ratio[0], 2, 'PC1 share', 'λ₁ / (λ₁ + λ₂): roughly the squared long width over the sum of both squared widths.']; },
+  tol: [0.02, 0.06, 0.12], focusKey: f => f,
+  compare(out) { const m = out.match(/explained variance ratio: (\S+)/), v = m ? m[1] : '?', bad = []; for (const [k, id] of Object.entries({ formula: 'mathz', table: 'tblz', 'read-out': 'ro1' })) { const t = document.getElementById(id).textContent.replace('−', '-'); if (t !== '?' && t !== v) bad.push(`${k} shows ${t}, Python says ${v}`); } return bad; },
+});
+sliders.push(GA.slider({ box: b1, id: 's-sh', label: 'short spread', min: 0.1, max: 2, step: 0.1, get: () => S.short, set: v => { S.short = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-an', label: 'angle (degrees)', min: 0, max: 175, step: 5, get: () => S.angle, set: v => { S.angle = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-k', label: 'components kept k', min: 1, max: 2, step: 1, full: true, get: () => S.k, set: v => { S.k = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b2, id: 's-p2', label: 'trial angle (steps 3 and 4)', min: 0, max: 180, step: 5, get: () => D2.phi, set: v => { D2.phi = v; K.render(); } }));
+sliders.push(GA.slider({ box: b3, id: 's-p3', label: 'line angle (degrees)', min: 0, max: 180, step: 1, get: () => S3.phi, set: v => { S3.phi = v; K.render(); } }));
+const syncPick = ML.implPick(S, K);
+K.nudge(() => {
+  const R = compute(), R2 = fit({ short: Math.min(2, +(S.short + 0.1).toFixed(1)) });
+  return `<div class="nrow"><span>PC1 share at ${R.st.short.toFixed(1)}</span><b>${d4(R.ratio[0])}</b></div><div class="nrow"><span>at ${R2.st.short.toFixed(1)}</span><b>${d4(R2.ratio[0])}</b></div><div class="nrow hl"><span>change</span><b>${show(R2.ratio[0] - R.ratio[0], 4)}</b></div>
+    <p>A discrete <b>derivative</b> of PC1's share with respect to the short spread. A fatter cloud gives the second direction more variance, so PC1's share falls; λ₂ grows roughly with the square of the short spread.</p>`;
+});
+K.breakIt('brkRound', () => { S.short = 2.0; }, (A, B) => `<b>Round cloud.</b> With both spreads at 2 the shares are ${d3(B.ratio[0])} and ${d3(B.ratio[1])}: nearly equal, and PC1 points at ${d2(Math.atan2(B.V[0][1], B.V[0][0]) * 180 / Math.PI)}°, set by the noise, not by the angle. When eigenvalues are close, the directions are unstable and mean little.`);
+K.breakIt('brkThin', () => { S.short = 0.1; S.k = 1; }, (A, B) => `<b>Thin line.</b> With a short spread of 0.1, PC1 holds ${d4(B.ratio[0])} of the variance and keeping one number per point loses almost nothing: reconstruction mse ${d4(B.mse)}.`);
+K.breakIt('brkAll', () => { S.k = 2; }, (A, B) => `<b>k = 2.</b> Keeping both components is a pure rotation: the reconstruction mse is ${d4(B.mse)}. Nothing is compressed, and nothing is lost.`);
+ML.codex(CX); renderWex();
+K.start();
+</script>
+</body>
+</html>
