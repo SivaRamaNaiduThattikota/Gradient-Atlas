@@ -1,0 +1,482 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>10.4 SVM: hinge loss and the margin · Gradient Atlas</title>
+<meta name="description" content="Support vector machines: the margin, the widest street, hard and soft margins, the hinge loss, the dual problem, support vectors and SMO, in NumPy and scikit-learn.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+<script src="../assets/boot.js"></script>
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <a class="brand" href="../index.html">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 5 Q13 34 24 5" fill="none" stroke="#ffc53d" stroke-width="2.2" stroke-linecap="round"/><circle cx="13" cy="15.6" r="3.4" fill="#edeef0"/></svg>
+    Gradient <em>Atlas</em>
+  </a>
+  <a class="crumb" href="../index.html#map">All lessons ›</a>
+</header>
+
+<section class="hero">
+  <div class="kicker">Part 10 · Distance, probability and margins</div>
+  <h1>SVM: hinge loss and the <em>margin</em></h1>
+  <p class="lede">The perceptron (9.6) stopped at the first line that separated the points, often one that grazed a point. The support vector machine asks for the line with the widest empty street on either side. That one demand turns into a clean optimisation problem, a loss with a hinge in it, and a dual form in which only a handful of points, the support vectors, matter at all. This lesson derives the margin, the soft margin and C, the dual, and runs the SMO algorithm that scikit-learn's SVC uses.</p>
+  <div class="meta">
+    <div><b>Time</b><span>50 min</span></div>
+    <div><b>Level</b><span>After 9.6 and 9.5</span></div>
+    <div class="wide"><b>You will be able to</b><span>derive the street width 2/‖w‖, write the hard- and soft-margin problems and the hinge loss, form the dual, read w from the support vectors, state the KKT conditions, and run SMO by hand and in NumPy</span></div>
+  </div>
+</section>
+
+<h2>1 · The <em>formulas</em></h2>
+<p class="muted">Every formula of the linear SVM, numbered. Each point xᵢ has two features and a label yᵢ of +1 or −1; f(x) = wᵀx + b is the score, C the price of a point inside the street, αᵢ the dual weight of point i. The last line of each card is its value for the lab's current settings, live.</p>
+<div class="fsheet" id="fsheet">
+  <div class="fcard"><div class="fn">1</div><div><h3>The classifier</h3><p class="feq">f(x) = wᵀx + b, &nbsp;ŷ = sign f(x)</p><p class="fw">A straight line, as for the perceptron and logistic regression. What differs is how w and b are chosen.</p><div class="fcode"><span>NumPy</span><code>np.sign(X @ w + b)</code><span>scikit-learn</span><code>model.predict(X)</code></div><p class="fv" id="fv1"></p></div></div>
+  <div class="fcard"><div class="fn">2</div><div><h3>The margin of a point</h3><p class="feq">γᵢ = yᵢ f(xᵢ) / ‖w‖</p><p class="fw">The signed distance of point i from the line: positive on its correct side. yᵢf(xᵢ) without the division is the functional margin of 9.6.</p><div class="fcode"><span>NumPy</span><code>y * (X @ w + b) / np.linalg.norm(w)</code><span>scikit-learn</span><code>y * model.decision_function(X) / np.linalg.norm(model.coef_)</code></div><p class="fv" id="fv2"></p></div></div>
+  <div class="fcard"><div class="fn">3</div><div><h3>The street</h3><p class="feq">edges f(x) = ±1, &nbsp;width = 2 / ‖w‖</p><p class="fw">w and b can be scaled freely without moving the line, so fix the scale by putting the street's edges at f = +1 and f = −1. The width is then 2/‖w‖: a wide street means a short w.</p><div class="fcode"><span>NumPy</span><code>2 / np.linalg.norm(w)</code><span>scikit-learn</span><code>2 / np.linalg.norm(model.coef_[0])</code></div><p class="fv" id="fv3"></p></div></div>
+  <div class="fcard"><div class="fn">4</div><div><h3>Hard margin</h3><p class="feq">min ½‖w‖² &nbsp;subject to &nbsp;yᵢ(wᵀxᵢ + b) ≥ 1 for every i</p><p class="fw">The widest street with every point on or outside its own edge. Only possible if a line separates the classes perfectly.</p><div class="fcode"><span>NumPy</span><code>a quadratic programme: solved via the dual (7)</code><span>scikit-learn</span><code>SVC(kernel="linear", C=1e10)</code></div><p class="fv" id="fv4"></p></div></div>
+  <div class="fcard"><div class="fn">5</div><div><h3>Soft margin</h3><p class="feq">min ½‖w‖² + C Σᵢ ξᵢ &nbsp;s.t. &nbsp;yᵢ f(xᵢ) ≥ 1 − ξᵢ, ξᵢ ≥ 0</p><p class="fw">ξᵢ (xi), the slack, lets point i into the street (0 &lt; ξ ≤ 1) or across the line (ξ &gt; 1), at a price C per unit. Big C: few violations, narrow street. Small C: wide street.</p><div class="fcode"><span>NumPy</span><code>xi = np.maximum(0, 1 - y * (X @ w + b))</code><span>scikit-learn</span><code>SVC(kernel="linear", C=C)</code></div><p class="fv" id="fv5"></p></div></div>
+  <div class="fcard"><div class="fn">6</div><div><h3>The hinge loss</h3><p class="feq">min ½‖w‖² + C Σᵢ max(0, 1 − yᵢ f(xᵢ))</p><p class="fw">Formula 5 with the slack eliminated: the best ξᵢ is exactly max(0, 1 − yᵢf). Zero outside the street, rising in a straight line inside it: a hinge.</p><div class="fcode"><span>NumPy</span><code>0.5 * w @ w + C * np.sum(np.maximum(0, 1 - y * (X @ w + b)))</code><span>scikit-learn</span><code>SGDClassifier(loss="hinge")  # the same loss, by SGD</code></div><p class="fv" id="fv6"></p></div></div>
+  <div class="fcard"><div class="fn">7</div><div><h3>The dual</h3><p class="feq">max Σᵢ αᵢ − ½ Σᵢ Σⱼ αᵢαⱼyᵢyⱼ xᵢᵀxⱼ &nbsp;s.t. &nbsp;0 ≤ αᵢ ≤ C, Σᵢ αᵢyᵢ = 0</p><p class="fw">One weight αᵢ (alpha) per point instead of one per feature. The data appears only through dot products xᵢᵀxⱼ, which is what makes kernels possible (10.5).</p><div class="fcode"><span>NumPy</span><code>K = X @ X.T; Q = (y[:, None] * y[None, :]) * K</code><span>scikit-learn</span><code>model.dual_coef_  # αᵢyᵢ of the support vectors</code></div><p class="fv" id="fv7"></p></div></div>
+  <div class="fcard"><div class="fn">8</div><div><h3>The support vectors</h3><p class="feq">w = Σᵢ αᵢyᵢxᵢ, &nbsp;b = yₛ − wᵀxₛ for any 0 &lt; αₛ &lt; C</p><p class="fw">Only points with αᵢ &gt; 0 build w: the support vectors, on the street's edges or inside it. Move any other point (without crossing the edge) and nothing changes.</p><div class="fcode"><span>NumPy</span><code>w = (a * y) @ X</code><span>scikit-learn</span><code>model.support_vectors_, model.coef_</code></div><p class="fv" id="fv8"></p></div></div>
+  <div class="fcard"><div class="fn">9</div><div><h3>The KKT conditions</h3><p class="feq">αᵢ = 0 ⇒ yᵢf ≥ 1 &nbsp;·&nbsp; 0 &lt; αᵢ &lt; C ⇒ yᵢf = 1 &nbsp;·&nbsp; αᵢ = C ⇒ yᵢf ≤ 1</p><p class="fw">At the optimum: outside the street, no weight; exactly on an edge, a free weight; inside the street or across, the full weight C.</p><div class="fcode"><span>NumPy</span><code>y * (X @ w + b)  # compare with a</code><span>scikit-learn</span><code>SVC(tol=...)  # stops when these hold to tol</code></div><p class="fv" id="fv9"></p></div></div>
+</div>
+
+<h2>2 · Where it is <em>used</em></h2>
+<div class="uses">
+  <div class="card"><h3>Used for</h3><ul class="tight">
+    <li><b>Text and other high-dimensional sparse data</b>: linear SVMs were the standard for document classification for a decade, and are still strong.</li>
+    <li><b>Small and medium datasets</b> where a robust, maximum-margin boundary beats a model that needs more data.</li>
+    <li><b>Curved boundaries</b> through kernels (10.5): images, bioinformatics, handwriting, before deep learning.</li>
+    <li><b>Outlier detection</b> with the one-class SVM, and regression with SVR (an ε-insensitive tube instead of a street).</li>
+  </ul></div>
+  <div class="card"><h3>Not for</h3><ul class="tight">
+    <li><b>Probabilities</b>: the score f(x) is a distance, not a probability (SVC(probability=True) adds an extra fit, Platt scaling).</li>
+    <li><b>Very large datasets with kernels</b>: training grows between n² and n³. Linear SVMs (LinearSVC, SGD) scale fine.</li>
+    <li><b>Unscaled features</b>: the margin is a distance, so feature units change the answer.</li>
+    <li><b>Many classes at once</b>: SVMs are built for two; multi-class uses one-against-one or one-against-rest.</li>
+  </ul></div>
+</div>
+
+<h2>3 · The theory, <em>visually</em></h2>
+<p>Four losses for one point, as functions of its functional margin m = y·f(x). The 0–1 loss is what we really care about, a mistake or not, but it has no slope to follow. The perceptron's loss (9.6) is zero as soon as the point is on the right side. Logistic regression's (9.5) never quite reaches zero. The hinge is zero only once the point is at least 1 inside its own side: it keeps pushing until there is a margin, then stops caring. Move the point's margin and compare what each loss charges.</p>
+<div class="card slope">
+  <p class="sentence" id="hgSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="hg" viewBox="0 0 400 300" role="img" aria-label="The 0-1, perceptron, logistic and hinge losses against the margin"></svg>
+  <div class="sliders two" id="sliders3"></div>
+  <div class="vplay-row"><button class="primary" id="hgEdge">On the street's edge</button><button class="ghost" id="hgWrong">On the wrong side</button></div>
+</div>
+<div class="th-bar" style="margin-top:18px"><button class="ghost xall" data-scope="th104">Expand all</button></div>
+<div class="theory" id="th104">
+<details class="th"><summary><b>Why the widest street</b><span>Robustness</span></summary>
+<div class="thb">
+<p>Any line that separates the training points makes no training mistakes, so training error cannot choose between them. The widest street is the one that tolerates the most wobble: every point can move by up to half the width before it is misclassified. Statistical learning theory backs this: the larger the margin relative to the spread of the data, the smaller the bound on the test error, independent of the number of features.</p>
+</div></details>
+<details class="th"><summary><b>What C trades</b><span>Width against violations</span></summary>
+<div class="thb">
+<p>½‖w‖² rewards a wide street; C·Σξ charges for points inside it. Small C lets many points in for a wide, stable street (more support vectors, more bias); large C squeezes the street to avoid them (fewer support vectors, more variance). In the lab, from C = 0.01 to C = 10: <span class="mono" id="th-c"></span>.</p>
+</div></details>
+<details class="th"><summary><b>From primal to dual</b><span>Lagrange multipliers</span></summary>
+<div class="thb">
+<p>Attach αᵢ ≥ 0 to each constraint yᵢf(xᵢ) ≥ 1 − ξᵢ and μᵢ ≥ 0 to ξᵢ ≥ 0. Setting the derivatives of the Lagrangian to zero gives w = Σαᵢyᵢxᵢ (from ∂/∂w), Σαᵢyᵢ = 0 (from ∂/∂b) and αᵢ = C − μᵢ ≤ C (from ∂/∂ξᵢ). Putting w back in leaves formula 7. The primal has one unknown per feature, the dual one per point, and the dual touches the data only through xᵢᵀxⱼ.</p>
+</div></details>
+<details class="th"><summary><b>How SMO solves it</b><span>Two at a time</span></summary>
+<div class="thb">
+<p>Because of Σαᵢyᵢ = 0 you cannot change one α alone. Sequential Minimal Optimisation changes two: it picks the pair that violates the optimality conditions most, solves the two-variable problem exactly (a parabola, clipped to the box), updates the gradient, and repeats. libsvm, inside scikit-learn's SVC, does this with a smarter choice of pair and a cache of kernel values. For the lab's points, the NumPy version needs <span class="mono" id="th-smo"></span>.</p>
+</div></details>
+<details class="th"><summary><b>Hinge, logistic and the perceptron</b><span>Three margins losses</span></summary>
+<div class="thb">
+<p>All three are convex upper bounds (or near-bounds) of the 0–1 loss in the margin m. The perceptron's max(0, −m) stops at m = 0, logistic log(1 + e⁻ᵐ) never stops, the hinge max(0, 1 − m) stops at m = 1. The hinge's flat part is why the SVM is sparse: points with m &gt; 1 have zero loss and zero gradient, and so zero α.</p>
+</div></details>
+</div>
+
+<h2>4 · Derivation, step by <em>step</em></h2>
+<p>Eight steps from the distance of a point (formula 2) to the street (3), the hard and soft margins (4, 5), the hinge (6), the dual (7), the support vectors (8) and the KKT conditions (9). Each step has its own picture from the lab's points.</p>
+<div class="card slope dcard">
+  <p class="sentence" id="cSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="der" viewBox="0 0 400 300" role="img" aria-label="A picture of the current derivation step"></svg>
+  <div class="dpills" id="dpills" role="group" aria-label="Go to a step"></div>
+  <div class="dstep" id="dstep" aria-live="polite"></div>
+  <div class="sliders two" id="sliders2"></div>
+  <div class="vplay-row"><button class="primary vplay" id="cPlay">▶ Play: derive it</button><button class="vstep" data-for="cPlay" data-dir="-1" aria-label="Step back">‹</button><button class="vstep" data-for="cPlay" data-dir="1" aria-label="Step forward">›</button><button class="ghost reset2" aria-label="Reset to the starting values">↺ Reset</button></div>
+</div>
+
+<h2>5 · A worked example, by <em>hand</em></h2>
+<p>Two points: x₁ = (1, 1) with y = −1 and x₂ = (3, 3) with y = +1. The widest street between them, exactly.</p>
+<div class="wex">
+<ol class="wsteps">
+  <li><b>Guess the direction.</b> By symmetry the best line is at right angles to the segment between the points, so w = (a, a) for some a &gt; 0.</li>
+  <li><b>Both points on the edges (formula 4).</b> f(x₂) = 6a + b = +1 and f(x₁) = 2a + b = −1. Subtract: 4a = 2, so <b>a = 0.5</b> and w = (0.5, 0.5); then b = −1 − 1 = <b>−2</b>.</li>
+  <li><b>The street (formula 3).</b> ‖w‖ = √0.5 = 0.707, so the width is 2/0.707 = <b>2.828</b>: exactly the distance between the two points, √8. The line x₁ + x₂ = 4 goes through the middle, (2, 2).</li>
+  <li><b>The dual (formula 8).</b> w = α₁y₁x₁ + α₂y₂x₂ = α(x₂ − x₁) with α₁ = α₂ = α, because Σαy = 0. α(2, 2) = (0.5, 0.5), so <b>α = 0.25</b> for both.</li>
+  <li><b>Check (formula 7).</b> The dual objective is Σα − ½‖w‖² = 0.5 − 0.25 = 0.25, equal to the primal ½‖w‖² = 0.25. When the two agree, both are optimal.</li>
+  <li><b>Add a far point.</b> x₃ = (5, 5) with y = +1 has f = 3 &gt; 1: outside the street, so α₃ = 0 and nothing changes. Only the two support vectors decide the answer.</li>
+</ol>
+<div class="card wex-fig"><svg class="plot" id="wexfig" viewBox="0 0 360 300" role="img" aria-label="The two points, the street between them of width 2.83, and a third far point that does not matter"></svg></div>
+</div>
+<p class="muted">The same in code: <code>SVC(kernel="linear", C=1e6).fit([[1, 1], [3, 3]], [-1, 1])</code> gives <code>coef_ [[0.5, 0.5]]</code>, <code>intercept_ [-2.]</code> and <code>dual_coef_ [[-0.25, 0.25]]</code>.</p>
+
+<h2>6 · The <em>lab</em></h2>
+<p class="muted">Fourteen points, blue circles −1 and orange squares +1, two of them on the other kind's side. Left: the line f = 0, the street between f = −1 and f = +1, support vectors ringed (red when α = C). Right: every point's α against the box [0, C]. Move one point, change C and the number of SMO steps. The toggle switches between SMO written out in NumPy and scikit-learn's SVC.</p>
+<div id="labmount"></div>
+
+<h2>7 · The code, <em>line by line</em></h2>
+<p class="muted">Both versions of the lab's code, each line with what it does and the formula it computes.</p>
+<div class="codex">
+  <div class="card"><h3>NumPy, by hand (SMO)</h3><table class="cx" id="cxNumpy"></table></div>
+  <div class="card"><h3>scikit-learn</h3><table class="cx" id="cxSklearn"></table></div>
+</div>
+
+<h2>8 · Interview <em>questions</em></h2>
+<details><summary>Derive the width of the SVM margin and the hard-margin problem.</summary><div class="ans">The distance of a point x from the hyperplane wᵀx + b = 0 is |wᵀx + b|/‖w‖. Since (w, b) and (cw, cb) define the same hyperplane, fix the scale so the closest points satisfy yᵢ(wᵀxᵢ + b) = 1. The two parallel hyperplanes wᵀx + b = ±1 are then at distance 1/‖w‖ each side, a margin of 2/‖w‖. Maximising it is minimising ‖w‖, or ½‖w‖² for a smooth convex objective, subject to yᵢ(wᵀxᵢ + b) ≥ 1 for all i: a convex quadratic programme with a unique solution when the data is separable.</div></details>
+<details><summary>What are support vectors, and what does C control?</summary><div class="ans">From the dual, w = Σαᵢyᵢxᵢ with 0 ≤ αᵢ ≤ C. By the KKT conditions, αᵢ = 0 for points strictly outside the margin, 0 &lt; αᵢ &lt; C for points exactly on the margin and αᵢ = C for points inside it or misclassified. Only points with αᵢ &gt; 0, the support vectors, determine the boundary; the others could be removed without changing it. C is the penalty per unit of slack in the soft-margin objective ½‖w‖² + CΣξᵢ: large C punishes violations heavily, giving a narrow margin, fewer support vectors and lower bias but higher variance; small C allows more violations for a wider, smoother margin. It is tuned by cross-validation, together with feature scaling.</div></details>
+<details><summary>Why is the dual formulation useful?</summary><div class="ans">The dual has one variable per training point and the box and equality constraints 0 ≤ αᵢ ≤ C, Σαᵢyᵢ = 0, which SMO-type algorithms solve efficiently two variables at a time. More importantly, the data enters only through dot products xᵢᵀxⱼ, both in training and in the decision function f(x) = Σαᵢyᵢxᵢᵀx + b. Replacing them with a kernel K(xᵢ, xⱼ) gives a non-linear classifier in a high- or infinite-dimensional feature space without ever computing that space: the kernel trick. The solution is also sparse in α, so predictions only need the support vectors.</div></details>
+
+<h2>9 · <em>Recap</em></h2>
+<ul class="tight">
+  <li>f(x) = wᵀx + b (1); a point's margin is yf/‖w‖ (2), and with the edges at f = ±1 the street is 2/‖w‖ wide (3).</li>
+  <li>Hard margin: min ½‖w‖² with every yf ≥ 1 (4). Soft margin adds slack at price C (5), which is the hinge loss (6).</li>
+  <li>The dual (7) has one α per point; w = Σαyx uses only the support vectors (8), and the KKT conditions (9) say which points those are. Next: the kernel trick.</li>
+</ul>
+
+<nav class="lnav" id="lnav" aria-label="Lesson navigation"></nav>
+</div>
+
+<script src="../roadmap.js"></script>
+<script src="../assets/lab.js"></script>
+<script src="../assets/ml.js"></script>
+<script>
+const { tok: T, show } = GA, { f1, sh, pf, C: Co, frame, box, arrowS, npsum, svmDual } = ML;
+const d2 = sh(2), d3 = sh(3), d4 = sh(4);
+const P0 = [[1.2, 2.6, -1], [2.4, 1.3, -1], [2.9, 3.6, -1], [1.5, 4.4, -1], [3.8, 2.1, -1], [4.6, 3.3, -1], [6.1, 6.4, 1], [7.3, 5.2, 1], [5.6, 7.8, 1], [8.2, 7.1, 1], [6.8, 8.6, 1], [4.9, 6.1, 1], [5.8, 4.4, -1], [3.6, 5.5, 1]];
+const START = { k: 12, px: 5.8, py: 4.4, lc: 0, steps: 400, impl: 'numpy' };
+const S = { ...START };
+const KEYS = Object.keys(START);
+const Cof = lc => +(10 ** lc).toPrecision(3);
+const KC = y => (y > 0 ? Co.A : Co.B);
+// SMO exactly as the NumPy code does it
+function smoNp(X, y, C, steps) {
+  const n = y.length, K = X.map(a => X.map(c => (0 + a[0] * c[0]) + a[1] * c[1])), Q = K.map((r, i) => r.map((v, j) => (y[i] * y[j]) * v));
+  const a = Array(n).fill(0), G = Array(n).fill(-1), gaps = []; let done = 0, gap = Infinity;
+  for (let it = 0; it < steps; it++) {
+    const v = G.map((g, k) => -y[k] * g);
+    let i = -1, j = -1;
+    for (let k = 0; k < n; k++) { const up = y[k] > 0 ? a[k] < C : a[k] > 0, lo = y[k] > 0 ? a[k] > 0 : a[k] < C; if (up && (i < 0 || v[k] > v[i])) i = k; if (lo && (j < 0 || v[k] < v[j])) j = k; }
+    gap = v[i] - v[j]; gaps.push(gap);
+    if (gap < 1e-8) break;
+    let t = gap / (K[i][i] + K[j][j] - 2 * K[i][j]);
+    t = Math.min(t, y[i] > 0 ? C - a[i] : a[i], y[j] > 0 ? a[j] : C - a[j]);
+    a[i] += y[i] * t; a[j] -= y[j] * t;
+    const di = y[i] * t, dj = y[j] * t;
+    for (let k = 0; k < n; k++) G[k] = G[k] + (Q[k][i] * di - Q[k][j] * dj);
+    done++;
+  }
+  const w = [0, 1].map(c => { let s = 0; for (let k = 0; k < n; k++) s += (a[k] * y[k]) * X[k][c]; return s; });
+  const free = a.map(v => v > 0 && v < C);
+  let b;
+  if (free.some(Boolean)) b = npsum(X.map((x, k) => y[k] - ((0 + x[0] * w[0]) + x[1] * w[1])).filter((_, k) => free[k])) / free.filter(Boolean).length;
+  else { const yG = G.map((g, k) => y[k] * g), ub = Math.min(...yG.filter((_, k) => (y[k] > 0 && a[k] === 0) || (y[k] < 0 && a[k] === C))), lb = Math.max(...yG.filter((_, k) => (y[k] > 0 && a[k] === C) || (y[k] < 0 && a[k] === 0))); b = -(ub + lb) / 2; }
+  return { a, w, b, done, gap, gaps, conv: gap < 1e-8, nsv: a.filter(v => v > 0).length };
+}
+function fit(o = {}) {
+  const st = { ...S, ...o }, P = P0.map(p => [...p]); P[st.k] = [st.px, st.py, P0[st.k][2]];
+  const X = P.map(p => [p[0], p[1]]), y = P.map(p => p[2]), C = Cof(st.lc);
+  let R;
+  if (st.impl === 'sklearn') { const D = svmDual((i, j) => X[i][0] * X[j][0] + X[i][1] * X[j][1], y, C), w = [0, 1].map(c => D.a.reduce((s, v, k) => s + v * y[k] * X[k][c], 0)); R = { a: D.a, w, b: D.b, nsv: D.nsv, conv: true, done: null, gaps: [] }; }
+  else R = smoNp(X, y, C, st.steps);
+  const nw = Math.sqrt(R.w[0] * R.w[0] + R.w[1] * R.w[1]), m = X.map((x, k) => y[k] * (x[0] * R.w[0] + x[1] * R.w[1] + R.b));
+  const obj = 0.5 * (R.w[0] * R.w[0] + R.w[1] * R.w[1]) + C * m.reduce((s, v) => s + Math.max(0, 1 - v), 0);
+  const mm = X.map((x, k) => y[k] * (((0 + x[0] * R.w[0]) + x[1] * R.w[1]) + R.b));
+  return { st, P, X, y, C, ...R, nw, width: 2 / nw, m, obj, acc: m.filter(v => v > 0).length / y.length, onst: mm.filter(v => v <= 1.001).length };
+}
+const compute = () => fit();
+const LAST = 7, kNow = () => (K.live() ? S.step : LAST);
+
+// ---------- pictures ----------
+function plane(R, bx, o = {}) {
+  const F = frame(bx, [0, 10, 0, 10]), { X, Y } = F, [h0, h1] = box(bx), w = o.w || R.w, b = o.b ?? R.b, nw = Math.hypot(...w);
+  let h = h0;
+  if (nw > 1e-9 && o.street !== false) {
+    const ux = w[0] / nw, uy = w[1] / nw, L = 30, at = c => { const d = (c - b) / nw; return [ux * d, uy * d]; };
+    const [p0, pp, pm] = [at(0), at(1), at(-1)];
+    h += `<polygon points="${[[pm[0] - uy * L, pm[1] + ux * L], [pm[0] + uy * L, pm[1] - ux * L], [pp[0] + uy * L, pp[1] - ux * L], [pp[0] - uy * L, pp[1] + ux * L]].map(q => `${f1(X(q[0]))},${f1(Y(q[1]))}`).join(' ')}" fill="${Co.C}" opacity=".1"/>`;
+    for (const [p, dash, wd] of [[pp, '6 4', 1.6], [pm, '6 4', 1.6], [p0, '', o.mini ? 2 : 3]]) h += `<line x1="${f1(X(p[0] - uy * L))}" y1="${f1(Y(p[1] + ux * L))}" x2="${f1(X(p[0] + uy * L))}" y2="${f1(Y(p[1] - ux * L))}" stroke="${dash ? Co.C : Co.W}" stroke-width="${wd}" ${dash ? `stroke-dasharray="${dash}"` : ''}/>`;
+    if (o.ghost) { const [gw, gb] = o.ghost, gn = Math.hypot(...gw); if (gn > 1e-9) { const gx = gw[0] / gn, gy = gw[1] / gn, d0 = -gb / gn; h += `<line x1="${f1(X(gx * d0 - gy * L))}" y1="${f1(Y(gy * d0 + gx * L))}" x2="${f1(X(gx * d0 + gy * L))}" y2="${f1(Y(gy * d0 - gx * L))}" stroke="${Co.W}" stroke-dasharray="4 4" opacity=".4"/>`; } }
+    if (o.width && !o.mini) { const mid = [(pp[0] + pm[0]) / 2 + uy * 0, (pp[1] + pm[1]) / 2]; void mid; }
+  }
+  if (o.slack) R.X.forEach((x, k) => { if (R.m[k] < 1) { const d = (1 - R.m[k]) / nw, s = R.y[k], tip = [x[0] + s * w[0] / nw * d, x[1] + s * w[1] / nw * d]; h += `<line x1="${f1(X(x[0]))}" y1="${f1(Y(x[1]))}" x2="${f1(X(tip[0]))}" y2="${f1(Y(tip[1]))}" stroke="${Co.R}" stroke-width="2"/>`; } });
+  R.X.forEach((x, k) => { const xx = X(x[0]), yy = Y(x[1]), rr = o.mini ? 3 : 6, a = o.alpha === false ? 0 : R.a[k], lit = o.focus === k, me = k === S.k && !o.mini; if (a > 0 && !o.mini && o.rings !== false) h += `<circle cx="${f1(xx)}" cy="${f1(yy)}" r="12" fill="none" stroke="${a >= R.C * (1 - 1e-9) ? Co.R : Co.W}" stroke-width="2"/>`; const st = `stroke="${lit ? Co.A : me ? Co.W : '#0d1520'}" stroke-width="${lit || me ? 2.5 : 1.5}"`; h += R.y[k] > 0 ? `<rect x="${f1(xx - rr)}" y="${f1(yy - rr)}" width="${2 * rr}" height="${2 * rr}" rx="2" fill="${Co.A}" ${st}/>` : `<circle cx="${f1(xx)}" cy="${f1(yy)}" r="${rr}" fill="${Co.B}" ${st}/>`; });
+  if (o.wvec && nw > 1e-9) { const m = [5, 5], u = [w[0] / nw, w[1] / nw]; h += arrowS(X(m[0]), Y(m[1]), X(m[0] + u[0] * 2), Y(m[1] + u[1] * 2), Co.C, 2.6) + `<text class="tk" x="${f1(X(m[0] + u[0] * 2) + 6)}" y="${f1(Y(m[1] + u[1] * 2))}" style="fill:${Co.C}">w</text>`; }
+  h += h1;
+  if (!o.mini) for (const v of [0, 2, 4, 6, 8, 10]) h += `<text class="tk" x="${f1(X(v))}" y="${bx[3] + 13}" text-anchor="middle">${v}</text><text class="tk" x="${bx[0] - 4}" y="${f1(Y(v) + 4)}" text-anchor="end">${v}</text>`;
+  return h;
+}
+function alphaBars(R, [l, r, t, b], o = {}) {
+  const bw = (r - l) / R.a.length - 3, Y = v => b - Math.min(v / R.C, 1.05) * (b - t - 10);
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/><line x1="${l}" x2="${r}" y1="${f1(Y(R.C))}" y2="${f1(Y(R.C))}" stroke="${Co.R}" stroke-dasharray="5 4"/>`;
+  if (!o.mini) h += `<text class="tk" x="${r - 4}" y="${f1(Y(R.C) - 4)}" text-anchor="end" style="fill:${Co.R}">C = ${R.C}</text>`;
+  R.a.forEach((v, k) => { const x = l + 2 + k * (bw + 3); h += `<rect x="${f1(x)}" y="${f1(Y(v))}" width="${f1(bw)}" height="${f1(Math.max(v > 0 ? 2 : 0.5, b - Y(v)))}" rx="2" fill="${KC(R.y[k])}" opacity="${v > 0 ? 1 : 0.3}"/>`; if (!o.mini) h += `<text class="tk" x="${f1(x + bw / 2)}" y="${b + 12}" text-anchor="middle" style="font-size:9px">${k + 1}</text>`; });
+  return h;
+}
+document.getElementById('labmount').outerHTML = ML.labHTML({
+  vizLabel: 'The points, the line and the street with the support vectors ringed, and every point\'s alpha', mathLabel: 'The SVM solution with the current numbers',
+  readouts: [['street width', 'ro1'], ['support vectors', 'ro2'], ['objective', 'ro3']],
+  tools: ['<b>Predict, then reveal:</b> press "Hide the street and guess", estimate its width 2/‖w‖, then press Reveal.', '<b>Tap to follow:</b> tap a point in the math or a row of the table to see its α and its margin.', '<b>Nudge:</b> move the chosen point 0.1 to the right: the street moves only if the point is a support vector.', '<b>Break it:</b> "Hard", "Soft" and "Move it away" squeeze the street with a big C, widen it with a small one, or take the chosen point out of play.', '<b>Ghost trail:</b> while you slide, the old line stays faintly, and "was …" shows the old objective.'],
+  pred: { hint: 'Look at the gap between the kinds, then hide the street and estimate its width.', btn: 'Hide the street and guess', label: 'width' },
+  nudge: { hint: 'Move the chosen point 0.1 to the right and measure the change in the street width.', btn: 'Nudge x₁ +0.1' },
+  breakHint: 'Push C or the data to an extreme.', breaks: [['brkHard', 'Hard (C = 10)'], ['brkSoft', 'Soft (C = 0.01)'], ['brkAway', 'Move it away']],
+  file: 'svm_smo.py', tblTitle: 'Every point, against the street', tblNote: 'Each point, its label, its α (formula 7) and its margin y·f(x) (formula 2 without the division). KKT (formula 9): α = 0 outside, 0 < α < C on an edge, α = C inside. The last row is the street width.',
+});
+const viz = document.getElementById('viz');
+function draw(R) {
+  const H = S.predicting, s = kNow(), sk = S.impl === 'sklearn', g = S.ghost && !H && !K.live() && S.ghost.obj !== R.obj ? S.ghost : null;
+  let h = `<text class="lab-t" x="64" y="20">${s >= 4 && !H ? 'the widest street' : 'the points'}</text>`;
+  h += plane(R, [64, 424, 30, 340], { street: s >= 4 && !H, rings: s >= 5 && !H, alpha: s >= 5, wvec: s >= 6 && !H, focus: S.focus === null ? null : +S.focus, ghost: g ? [g.w, g.b] : null });
+  const RX = 474, tx = (y, t, c = '#b0b4ba') => `<text class="tk" x="${RX}" y="${y}" style="fill:${c}">${t}</text>`;
+  h += `<text class="lab-t" x="${RX}" y="20">every point's α in the box [0, C]</text>`;
+  if (s >= 3 && !H) h += alphaBars(R, [RX + 4, 806, 32, 170]);
+  if (s >= 1) h += tx(222, `C = ${R.C}: price of a point inside the street`, Co.W);
+  if (s >= 2) h += tx(244, sk ? 'SVC: libsvm\'s SMO, run to tol = 1e-8' : `SMO: ${R.done} pair updates${R.conv ? ', converged' : `, stopped (gap ${d4(R.gap)})`}`, Co.C);
+  if (s >= 4 && !H) h += tx(266, `w = (${d3(R.w[0])}, ${d3(R.w[1])}), b = ${d3(R.b)}`, Co.C);
+  if (s >= 5 && !H) h += tx(288, `${R.nsv} support vectors, ${R.a.filter(v => v >= R.C * (1 - 1e-9)).length} at α = C`, Co.W);
+  if (s >= 7 && !H) h += tx(310, `width 2/‖w‖ = ${d3(R.width)} · objective ${d3(R.obj)}`, Co.A) + tx(332, `training accuracy ${d3(R.acc)}`);
+  if (H) h += tx(310, 'how wide is the street?', Co.A);
+  viz.innerHTML = h;
+  document.getElementById('ro1').textContent = K.hide(7) ? '?' : d4(R.width);
+  document.getElementById('ro2').textContent = K.hide(5) ? '?' : R.nsv;
+  document.getElementById('ro3').textContent = K.hide(7) ? '?' : d3(R.obj);
+  ML.ghostLabel('ro3G', g ? 'was ' + d3(g.obj) : '');
+  syncPick();
+  document.getElementById('codetab').textContent = sk ? 'with_sklearn.py' : 'svm_smo.py';
+  renderMath(R); renderTable(R); renderSheet(R); renderThumbs(R); renderHG(); D.render(); renderTheory(R);
+  for (const sl of sliders) sl.sync();
+}
+function renderMath(R) {
+  const q = (st, v) => (K.hide(st) ? '?' : v), tap = i => `<span class="tm tap" data-f="${i}" role="button" tabindex="0">${i + 1}</span>`;
+  document.getElementById('math').innerHTML = `<div class="cap"><span>The math · step ${kNow() + 1} of 8</span><span>w = Σ αᵢyᵢxᵢ (8)</span></div>` +
+    `<div class="row">support vectors: ${R.a.map((v, i) => (v > 0 ? i : -1)).filter(i => i >= 0).map(tap).join(' ') || '–'}</div>` +
+    `<div class="row">C = ${R.C} · w = (${q(4, d3(R.w[0]))}, ${q(4, d3(R.w[1]))}) · b = ${q(4, d3(R.b))}</div>` +
+    `<div class="row">‖w‖ = ${q(7, d4(R.nw))} · objective (6) = ${q(7, d3(R.obj))}</div>` +
+    `<div class="row res">width 2/‖w‖ = <span class="tm hl" id="mathz">${q(7, d4(R.width))}</span></div>`;
+}
+function sentence(R) {
+  const n = v => `<span class="n">${v}</span>`, Fo = S.focus;
+  if (S.predicting) return `Your turn: how <mark>wide is the street</mark>, from edge to edge?`;
+  if (Fo !== null) { const k = +Fo, a = R.a[k], m = R.m[k]; return `Point ${n(k + 1)}: α = ${n(d3(a))}, margin y·f = ${n(d3(m))}: ${a === 0 ? 'outside the street, <mark>no say</mark>' : a >= R.C * (1 - 1e-9) ? 'inside the street or across, <mark>full weight C</mark>' : 'exactly on an edge, a <mark>free support vector</mark>'}.`; }
+  if (K.live()) { const m = [`Fourteen points; the white-outlined one can be moved.`, `C = ${n(R.C)}: what a point inside the street costs (formula 5).`, `${S.impl === 'sklearn' ? 'SVC runs libsvm' : 'SMO'} adjusts the α two at a time (formula 7).`, `The <mark>α</mark> of every point: most are 0.`, `w = Σαyx gives the <mark>line and the street</mark> (formulas 3, 8).`, `The <mark>support vectors</mark>, the points with α > 0, ringed; red if α = C.`, `w at right angles to the street, ‖w‖ = ${n(d3(R.nw))}.`]; if (S.step <= 6) return m[S.step]; }
+  return `The street is ${n(d3(R.width))} wide and rests on ${n(R.nsv)} support vectors; every other point could move without changing it.`;
+}
+const STEPS = [
+  ['The data', '14 points, ±1.', R => [['14 points', '']]],
+  ['C', 'The price of slack, formula 5.', R => [[`C ${R.C}`, '']]],
+  ['Solve', () => (S.impl === 'sklearn' ? 'SVC().fit: libsvm SMO.' : 'SMO in NumPy.'), R => [[R.done === null ? 'converged' : `${R.done} updates`, 'blue']]],
+  ['α', 'One per point, formula 7.', R => [[`${R.nsv} non-zero`, '']]],
+  ['w and b', 'Formula 8.', R => [[`w₁ ${d3(R.w[0])}`, 'pos']]],
+  ['Support vectors', 'α > 0, formula 9.', R => [[`${R.nsv} SVs`, '']]],
+  ['‖w‖', 'Its length.', R => [[`‖w‖ ${d3(R.nw)}`, '']]],
+  ['Width', '2/‖w‖, formula 3.', R => [[`width ${d4(R.width)}`, 'big']]],
+];
+
+// ---------- code ----------
+const K_ = w => T('k', w), fs = s => T('s', s);
+function code() {
+  const sk = S.impl === 'sklearn', L = [], add = (tags, ...tk) => L.push([tk, tags]), R = fit({ impl: 'numpy' }), C = Cof(S.lc);
+  add([], K_('import'), T('', ' numpy '), K_('as'), T('', ' np'));
+  if (sk) add([], K_('from'), T('', ' sklearn.svm '), K_('import'), T('', ' SVC'));
+  add([]);
+  add([0], T('', `X = np.array([${R.X.map(x => `[${x[0].toFixed(1)}, ${x[1].toFixed(1)}]`).join(', ')}])`));
+  add([0], T('', `y = np.array([${R.y.join(', ')}])`), T('c', '  # -1 or +1'));
+  add([1], T('', `C = ${C}`), T('c', '  # formula 5'));
+  if (sk) {
+    add([2, 3], T('', 'model = SVC(kernel='), fs('"linear"'), T('', ', C=C, tol=1e-8).fit(X, y)'), T('c', '  # formula 7, by libsvm'));
+    add([4], T('', 'w, b = model.coef_[0], model.intercept_[0]'), T('c', '  # formula 8'));
+    add([5, 7], T('', 'print(f'), fs('"on or inside the street {np.sum(y * (X @ w + b) <= 1.001)}  w ({w[0]:.4f}, {w[1]:.4f})  b {b:.4f}  width {2 / np.linalg.norm(w):.4f}"'), T('', ')'));
+    return L;
+  }
+  add([2], T('', `n, steps = len(y), ${S.steps}`));
+  add([2], T('', 'K = X @ X.T'), T('c', '  # every dot product xi . xj'));
+  add([2], T('', 'Q = (y[:, '), K_('None'), T('', '] * y['), K_('None'), T('', ', :]) * K'), T('c', '  # formula 7'));
+  add([3], T('', 'a, G = np.zeros(n), -np.ones(n)'), T('c', '  # alphas, and the gradient Q a - 1'));
+  add([2], T('', 'done, gap = '), T('nu', '0'), T('', ', np.inf'));
+  add([2], K_('for'), T('', ' _ '), K_('in'), T('', ' range(steps):'));
+  add([2], T('', '    v = -y * G'));
+  add([2], T('', '    up = np.where(y > '), T('nu', '0'), T('', ', a < C, a > '), T('nu', '0'), T('', ')'), T('c', '  # y*a can still go up'));
+  add([2], T('', '    low = np.where(y > '), T('nu', '0'), T('', ', a > '), T('nu', '0'), T('', ', a < C)'), T('c', '  # y*a can still go down'));
+  add([2], T('', '    i = np.flatnonzero(up)[np.argmax(v[up])]'), T('c', '  # the most violating pair'));
+  add([2], T('', '    j = np.flatnonzero(low)[np.argmin(v[low])]'));
+  add([2], T('', '    gap = v[i] - v[j]'));
+  add([2], T('', '    '), K_('if'), T('', ' gap < '), T('nu', '1e-8'), T('', ':'), T('c', '  # formula 9 holds: optimal'));
+  add([2], T('', '        '), K_('break'));
+  add([2, 3], T('', '    t = gap / (K[i, i] + K[j, j] - 2 * K[i, j])'), T('c', '  # best step for the pair'));
+  add([2, 3], T('', '    t = '), K_('min'), T('', '(t, C - a[i] '), K_('if'), T('', ' y[i] > 0 '), K_('else'), T('', ' a[i], a[j] '), K_('if'), T('', ' y[j] > 0 '), K_('else'), T('', ' C - a[j])'), T('c', '  # stay in the box'));
+  add([2, 3], T('', '    a[i] += y[i] * t'));
+  add([2, 3], T('', '    a[j] -= y[j] * t'));
+  add([2], T('', '    G += Q[:, i] * (y[i] * t) - Q[:, j] * (y[j] * t)'));
+  add([2], T('', '    done += '), T('nu', '1'));
+  add([]);
+  add([4], T('', 'w = (a * y) @ X'), T('c', '  # formula 8'));
+  add([4], T('', 'free = (a > '), T('nu', '0'), T('', ') & (a < C)'), T('c', '  # on an edge: y f(x) = 1'));
+  add([4], K_('if'), T('', ' free.any():'));
+  add([4], T('', '    b = np.mean(y[free] - X[free] @ w)'));
+  add([4], K_('else'), T('', ':'), T('c', '  # no point on an edge: the middle of the range, as libsvm'));
+  add([4], T('', '    yG = y * G'));
+  add([4], T('', '    upper = ((y > 0) & (a == 0)) | ((y < 0) & (a == C))'));
+  add([4], T('', '    lower = ((y > 0) & (a == C)) | ((y < 0) & (a == 0))'));
+  add([4], T('', '    b = -(np.min(yG[upper]) + np.max(yG[lower])) / 2'));
+  add([2], T('', 'print(f'), fs('"pair updates {done}  converged {gap < 1e-8}"'), T('', ')'));
+  add([5, 7], T('', 'print(f'), fs('"on or inside the street {np.sum(y * (X @ w + b) <= 1.001)}  w ({w[0]:.4f}, {w[1]:.4f})  b {b:.4f}  width {2 / np.linalg.norm(w):.4f}"'), T('', ')'));
+  return L;
+}
+const tagged = st => code().map((l, i) => (l[1].includes(+st) ? i : -1)).filter(i => i >= 0);
+function output(R) {
+  const fin = `on or inside the street ${R.onst}  w (${pf(R.w[0], 4)}, ${pf(R.w[1], 4)})  b ${pf(R.b, 4)}  width ${pf(R.width, 4)}`;
+  return S.impl === 'sklearn' ? [fin] : [`pair updates ${R.done}  converged ${R.conv ? 'True' : 'False'}`, fin];
+}
+const CX = {
+  numpy: [
+    ['K = X @ X.T', 'Every dot product xᵢᵀxⱼ: a 14 × 14 matrix, the only way the data enters the dual.', '7'],
+    ['Q = (y[:, None] * y[None, :]) * K', 'yᵢyⱼxᵢᵀxⱼ: the matrix of the dual\'s quadratic term.', '7'],
+    ['a, G = np.zeros(n), -np.ones(n)', 'Start with every α at 0. G = Qα − 1 is the gradient of ½αᵀQα − Σα.', '7'],
+    ['up, low = np.where(...)', 'Which α can still move so that yα goes up (up) or down (low) without leaving [0, C].', '9'],
+    ['i, j = argmax, argmin of v = -y * G', 'The pair that breaks the optimality conditions most. gap = v[i] − v[j] is 0 at the optimum.', '9'],
+    ['t = gap / (K[i, i] + K[j, j] - 2 * K[i, j])', 'Along the line that keeps Σαy fixed, the objective is a parabola; this is its lowest point.', '7'],
+    ['t = min(t, ...)', 'Clip so both α stay in the box [0, C].', '5'],
+    ['G += Q[:, i] * (...) - Q[:, j] * (...)', 'Update the gradient for the two changed α only.', ''],
+    ['w = (a * y) @ X', 'The weights from the support vectors.', '8'],
+    ['b = np.mean(y[free] - X[free] @ w)', 'For a point exactly on an edge, y f(x) = 1, so b = y − wᵀx; average them.', '8, 9'],
+  ],
+  sklearn: [
+    ['from sklearn.svm import SVC', 'Support vector classification, built on libsvm.', ''],
+    ['SVC(kernel="linear", C=C, tol=1e-8)', 'The soft-margin SVM with dot products; tol is how close to the KKT conditions it stops.', '5, 9'],
+    ['.fit(X, y)', 'Solves the dual with an SMO method and a kernel cache stored in 32-bit floats.', '7'],
+    ['model.coef_, model.intercept_', 'w and b (only for the linear kernel).', '8'],
+    ['model.n_support_', 'How many support vectors of each class. The printout counts the points with y·f ≤ 1 instead: the same points, but a number that does not depend on the solver when several α give the same street.', '8'],
+  ],
+};
+function renderTable(R) {
+  const Fo = S.focus, q = (st, v) => (K.hide(st) ? '?' : v);
+  document.getElementById('tbl').innerHTML = `<tr><th>#</th><th>x₁</th><th>x₂</th><th>y</th><th>α</th><th>y·f(x)</th></tr>` +
+    R.X.map((x, k) => `<tr data-f="${k}"${Fo === String(k) ? ' class="focus"' : ''} style="cursor:pointer"><td>${k + 1}${k === S.k ? ' ●' : ''}</td><td>${d2(x[0])}</td><td>${d2(x[1])}</td><td>${R.y[k] > 0 ? '+1' : '−1'}</td><td>${q(3, d3(R.a[k]))}</td><td>${q(4, d3(R.m[k]))}</td></tr>`).join('') +
+    `<tr><td>width</td><td></td><td></td><td></td><td></td><td id="tblz">${q(7, d4(R.width))}</td></tr>`;
+}
+function renderSheet(R) {
+  const set = (id, v) => { document.getElementById(id).innerHTML = `with the lab's settings: ${v}`; }, k = S.k, sv = R.a.map((v, i) => (v > 0 ? i : -1)).filter(i => i >= 0), free = R.a.map((v, i) => (v > 0 && v < R.C * (1 - 1e-9) ? i : -1)).filter(i => i >= 0);
+  set('fv1', `point ${k + 1}: f = ${d3(R.y[k] * R.m[k])}, so ŷ = ${R.m[k] * R.y[k] > 0 ? '+1' : '−1'}`);
+  set('fv2', `point ${k + 1} is ${d3(R.m[k] / R.nw)} from the line, on its ${R.m[k] > 0 ? 'correct' : 'wrong'} side`);
+  set('fv3', `‖w‖ = ${d3(R.nw)}, width ${d4(R.width)}`);
+  set('fv4', R.m.every(v => v >= 1 - 1e-6) ? 'every point is outside the street: a hard margin' : `${R.m.filter(v => v < 1 - 1e-6).length} points are inside the street: no hard margin here`);
+  set('fv5', `slacks: ${R.m.map((v, i) => [i, Math.max(0, 1 - v)]).filter(p => p[1] > 1e-6).map(([i, v]) => `#${i + 1} ${d2(v)}`).join(', ') || 'none'}`);
+  set('fv6', `½‖w‖² ${d3(0.5 * R.nw * R.nw)} + C·Σhinge ${d3(R.obj - 0.5 * R.nw * R.nw)} = ${d3(R.obj)}`);
+  set('fv7', `Σα = ${d3(R.a.reduce((s, v) => s + v, 0))}, Σαy = ${d3(Math.abs(R.a.reduce((s, v, i) => s + v * R.y[i], 0)) < 5e-7 ? 0 : R.a.reduce((s, v, i) => s + v * R.y[i], 0))}`);
+  set('fv8', `support vectors ${sv.map(i => i + 1).join(', ')}; on an edge: ${free.map(i => i + 1).join(', ') || 'none'}`);
+  set('fv9', `point ${k + 1}: α = ${d3(R.a[k])}, y·f = ${d3(R.m[k])}`);
+}
+
+// ---------- section 3: the losses ----------
+const hgv = document.getElementById('hg'), S3 = { m: 0.5 };
+const LOSSES = [['0–1', m => (m <= 0 ? 1 : 0), Co.W], ['perceptron', m => Math.max(0, -m), Co.G], ['logistic', m => Math.log2(1 + Math.exp(-m)), Co.B], ['hinge', m => Math.max(0, 1 - m), Co.A]];
+function renderHG() {
+  const l = 44, r = 390, t = 16, b = 236, M0 = -2, M1 = 3, X = m => l + (m - M0) / (M1 - M0) * (r - l), Y = v => b - Math.min(v, 3.2) / 3.2 * (b - t);
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/><line x1="${f1(X(0))}" x2="${f1(X(0))}" y1="${t}" y2="${b}" stroke="#5a6169"/><line x1="${f1(X(1))}" x2="${f1(X(1))}" y1="${t}" y2="${b}" stroke="${Co.C}" stroke-dasharray="4 4"/>`;
+  const ms = Array.from({ length: 251 }, (_, i) => M0 + i / 50);
+  LOSSES.forEach(([nm, fn, col], j) => { h += `<polyline points="${ms.map(m => `${f1(X(m))},${f1(Y(fn(m)))}`).join(' ')}" fill="none" stroke="${col}" stroke-width="${nm === 'hinge' ? 3.2 : 2}" ${nm === '0–1' ? 'stroke-dasharray="3 3"' : ''}/><text class="tk" x="${r - 6}" y="${t + 14 + j * 15}" text-anchor="end" style="fill:${col}">${nm}</text>`; });
+  h += `<line x1="${f1(X(S3.m))}" x2="${f1(X(S3.m))}" y1="${t}" y2="${b}" stroke="${Co.W}" stroke-width="1.5"/>` + LOSSES.map(([, fn, col]) => `<circle cx="${f1(X(S3.m))}" cy="${f1(Y(fn(S3.m)))}" r="4.5" fill="${col}" stroke="#0d1520" stroke-width="1.2"/>`).join('');
+  for (const v of [-2, -1, 0, 1, 2, 3]) h += `<text class="tk" x="${f1(X(v))}" y="${b + 14}" text-anchor="middle">${v}</text>`;
+  h += `<text class="tk" x="${(l + r) / 2}" y="${b + 30}" text-anchor="middle" style="fill:#b0b4ba">margin m = y·f(x) →</text><text class="tk" x="${f1(X(1) + 4)}" y="${b - 8}" style="fill:${Co.C}">street edge</text>`;
+  hgv.innerHTML = h;
+  const n = v => `<span class="n">${v}</span>`, H = Math.max(0, 1 - S3.m);
+  document.getElementById('hgSentence').innerHTML = `At m = ${n(d2(S3.m))}: hinge ${n(d2(H))}, logistic ${n(d2(Math.log2(1 + Math.exp(-S3.m))))}, perceptron ${n(d2(Math.max(0, -S3.m)))}. ${S3.m >= 1 ? 'Past the edge the hinge is <mark>done</mark>.' : S3.m > 0 ? 'Right side but <mark>inside the street</mark>: only the hinge still pushes.' : 'On the <mark>wrong side</mark>: every loss pushes.'}`;
+}
+document.getElementById('hgEdge').addEventListener('click', () => { S3.m = 1; K.render(); });
+document.getElementById('hgWrong').addEventListener('click', () => { S3.m = -1; K.render(); });
+
+// ---------- section 4 ----------
+const DER = [
+  ['Measure a point\'s distance', '2', 'distance of x from wᵀx + b = 0 is |wᵀx + b| / ‖w‖', 'np.abs(X @ w + b) / np.linalg.norm(w)', 'Drop a perpendicular from the chosen point to the line: its length is |f(x)|/‖w‖, because w is the line\'s normal and f grows by ‖w‖ per unit of distance along it. Multiply by y for the signed margin.'],
+  ['Fix the scale', '3', 'min over i of yᵢ(wᵀxᵢ + b) = 1  ⇒  edges f = ±1, width 2/‖w‖', '2 / np.linalg.norm(w)', '(w, b) and (2w, 2b) are the same line, so choose the scale that puts the closest points at f = ±1. The street between the two dashed lines is then 2/‖w‖ wide: widening it means shrinking ‖w‖.'],
+  ['Ask for the widest street', '4', 'max 2/‖w‖  ⇔  min ½‖w‖²,  yᵢ(wᵀxᵢ + b) ≥ 1', 'SVC(kernel="linear", C=1e10)', 'Remove the two points that sit on the wrong side and a hard margin exists: the widest street with every point outside it. Squaring ‖w‖ gives a smooth bowl to minimise with straight-line constraints, a quadratic programme.'],
+  ['Allow slack', '5', 'yᵢf(xᵢ) ≥ 1 − ξᵢ,  ξᵢ ≥ 0,  minimise ½‖w‖² + CΣξᵢ', 'np.maximum(0, 1 - y * (X @ w + b))', 'With all fourteen points no line works, so each point may fall short of its edge by ξᵢ, paid for at C each. The red bars are the slacks: from the point to its own edge of the street.'],
+  ['Eliminate the slack: the hinge', '6', 'best ξᵢ = max(0, 1 − yᵢf(xᵢ))  ⇒  ½‖w‖² + CΣ max(0, 1 − yᵢf)', '0.5 * w @ w + C * np.sum(np.maximum(0, 1 - y * (X @ w + b)))', 'For a given line the cheapest slack is the shortfall, or 0. Put it in and the constraints vanish: a regularised loss like ridge (9.3), with the hinge as the loss. The curve is the hinge of each point\'s margin, summed.'],
+  ['Go to the dual', '7', '∂L/∂w = 0 ⇒ w = Σαᵢyᵢxᵢ;  ∂L/∂b = 0 ⇒ Σαᵢyᵢ = 0;  0 ≤ αᵢ ≤ C', 'K = X @ X.T; Q = (y[:, None] * y[None, :]) * K', 'Lagrange multipliers αᵢ, one per constraint. Substituting the stationarity conditions leaves the dual of formula 7, in which the data appears only as dot products. The bars are the optimal α: most are exactly 0.'],
+  ['Build w from support vectors', '8', 'w = Σᵢ αᵢyᵢxᵢ, only αᵢ > 0 count', 'w = (a * y) @ X', 'Each support vector contributes αᵢyᵢxᵢ, drawn as an arrow from the centre; their sum is w, the bold arrow. Points with α = 0 add nothing, however many there are.'],
+  ['Read the KKT conditions', '9', 'αᵢ = 0 ⇒ yᵢf ≥ 1;  0 < αᵢ < C ⇒ yᵢf = 1;  αᵢ = C ⇒ yᵢf ≤ 1', 'y * (X @ w + b)', 'Every point placed by its margin y·f (across) and its α (up). They fall on three pieces: α = 0 to the right of 1, free α exactly at 1, α = C at or left of 1. That L-shape is what SMO drives the α towards.'],
+];
+const D = ML.derCard({ der: DER, words: 'lab', draw: k => {
+  const R = fit({ impl: 'sklearn' }), bx = [52, 392, 14, 250];
+  if (k === 0) { const F = frame(bx, [0, 10, 0, 10]), x = R.X[S.k], nw = R.nw, f = x[0] * R.w[0] + x[1] * R.w[1] + R.b, foot = [x[0] - f * R.w[0] / (nw * nw), x[1] - f * R.w[1] / (nw * nw)]; return plane(R, bx, { rings: false }) + `<line x1="${f1(F.X(x[0]))}" y1="${f1(F.Y(x[1]))}" x2="${f1(F.X(foot[0]))}" y2="${f1(F.Y(foot[1]))}" stroke="${Co.A}" stroke-width="2.5"/><text class="tk" x="60" y="30" style="fill:${Co.A}">point ${S.k + 1}: distance ${d3(Math.abs(f) / nw)}</text>`; }
+  if (k === 1) return plane(R, bx, { rings: false, wvec: true }) + `<text class="tk" x="60" y="30" style="fill:${Co.C}">width 2/‖w‖ = ${d3(R.width)}</text>`;
+  if (k === 2) { const keep = R.X.map((_, i) => i).filter(i => i !== 12 && i !== 13), X = keep.map(i => R.X[i]), y = keep.map(i => R.y[i]), Dd = svmDual((i, j) => X[i][0] * X[j][0] + X[i][1] * X[j][1], y, 1e6), w = [0, 1].map(c => Dd.a.reduce((s, v, i) => s + v * y[i] * X[i][c], 0)); const R2 = { ...R, X, y, a: Dd.a, w, b: Dd.b, C: 1e6, m: X.map((x, i) => y[i] * (x[0] * w[0] + x[1] * w[1] + Dd.b)) }; return plane(R2, bx, {}) + `<text class="tk" x="60" y="30" style="fill:${Co.W}">12 points: hard margin, width ${d3(2 / Math.hypot(...w))}</text>`; }
+  if (k === 3) return plane(R, bx, { slack: true, rings: false }) + `<text class="tk" x="60" y="30" style="fill:${Co.R}">red: slack ξ of each point</text>`;
+  if (k === 4) { const l = 62, r = 392, t = 20, b = 230, ms = R.m, mx = Math.max(2, ...ms.map(v => Math.max(0, 1 - v))), X = i => l + 8 + i * ((r - l - 16) / ms.length), Y = v => b - v / mx * (b - t); let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`; ms.forEach((m, i) => { const v = Math.max(0, 1 - m), bw = (r - l - 16) / ms.length - 4; h += `<rect x="${f1(X(i))}" y="${f1(Y(v))}" width="${f1(bw)}" height="${f1(Math.max(0.5, b - Y(v)))}" rx="2" fill="${KC(R.y[i])}"/><text class="tk" x="${f1(X(i) + bw / 2)}" y="${b + 12}" text-anchor="middle" style="font-size:9px">${i + 1}</text>`; }); return h + `<text class="tk" x="${l + 6}" y="${t + 14}" style="fill:${Co.A}">hinge of each point: Σ = ${d3(ms.reduce((s, m) => s + Math.max(0, 1 - m), 0))}</text>`; }
+  if (k === 5) return alphaBars(R, [56, 392, 20, 236]);
+  if (k === 6) { const F = frame(bx, [0, 10, 0, 10]), c = [2, 2], s = 3 / R.nw; let h = plane(R, bx, { street: true }), acc = [0, 0]; R.a.forEach((a, i) => { if (a > 0) { const v = [a * R.y[i] * R.X[i][0] * s, a * R.y[i] * R.X[i][1] * s]; h += arrowS(F.X(c[0] + acc[0]), F.Y(c[1] + acc[1]), F.X(c[0] + acc[0] + v[0]), F.Y(c[1] + acc[1] + v[1]), KC(R.y[i]), 1.6); acc = [acc[0] + v[0], acc[1] + v[1]]; } }); return h + arrowS(F.X(c[0]), F.Y(c[1]), F.X(c[0] + acc[0]), F.Y(c[1] + acc[1]), Co.C, 3) + `<text class="tk" x="60" y="30" style="fill:${Co.C}">w = sum of αyx, tip to tail (scaled)</text>`; }
+  const l = 62, r = 392, t = 20, b = 230, mxm = Math.max(3, ...R.m), mnm = Math.min(-1, ...R.m), X = m => l + (m - mnm) / (mxm - mnm) * (r - l), Y = a => b - a / R.C * (b - t - 10);
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/><line x1="${f1(X(1))}" x2="${f1(X(1))}" y1="${t}" y2="${b}" stroke="${Co.C}" stroke-dasharray="4 4"/><line x1="${l}" x2="${r}" y1="${f1(Y(R.C))}" y2="${f1(Y(R.C))}" stroke="${Co.R}" stroke-dasharray="4 4"/>`;
+  R.m.forEach((m, i) => { h += R.y[i] > 0 ? `<rect x="${f1(X(m) - 5)}" y="${f1(Y(R.a[i]) - 5)}" width="10" height="10" rx="2" fill="${Co.A}"/>` : `<circle cx="${f1(X(m))}" cy="${f1(Y(R.a[i]))}" r="5" fill="${Co.B}"/>`; });
+  return h + `<text class="tk" x="${f1(X(1) + 4)}" y="${t + 14}" style="fill:${Co.C}">y·f = 1</text><text class="tk" x="${r - 4}" y="${f1(Y(R.C) - 5)}" text-anchor="end" style="fill:${Co.R}">α = C</text><text class="tk" x="222" y="${b + 16}" text-anchor="middle" style="fill:#b0b4ba">margin y·f(x) → · up: α</text>`;
+}, rows: k => {
+  const R = fit({ impl: 'sklearn' });
+  return [[['distance', R.m[S.k] / R.nw, 3, 'mse']], [['‖w‖', R.nw, 3], ['width', R.width, 3, 'mse']], [['width, 12 points', 0, 0, 'mse']], [['Σξ', R.m.reduce((s, m) => s + Math.max(0, 1 - m), 0), 3, 'mse']], [['objective', R.obj, 3, 'mse']], [['support vectors', R.nsv, 0, 'mse']], [['w₁', R.w[0], 3], ['w₂', R.w[1], 3, 'mse']], [['at α = C', R.a.filter(v => v >= R.C * (1 - 1e-9)).length, 0, 'mse']]][k];
+} });
+
+function renderThumbs(R) {
+  const bx = [8, 160, 6, 94], m = { mini: true }, l = (fn, col) => `<polyline points="${Array.from({ length: 101 }, (_, i) => { const mm = -2 + i / 20; return `${f1(8 + i * 1.52)},${f1(92 - Math.min(fn(mm), 3) / 3 * 84)}`; }).join(' ')}" fill="none" stroke="${col}" stroke-width="2.2"/>`;
+  ML.thumbs([plane(R, bx, { ...m, street: false }), plane(R, bx, m), plane(R, bx, { ...m, wvec: true }), plane(R, bx, m), plane(R, bx, { ...m, slack: true }), l(LOSSES[3][1], Co.A), ML.noText(alphaBars(R, bx, { mini: true })), plane(R, bx, m), ML.noText(alphaBars(R, bx, { mini: true }))]);
+}
+function renderWex() {
+  const bx = [40, 340, 16, 256], F = frame(bx, [-0.5, 5.5, -0.5, 5.5]), { X, Y } = F, [h0, h1] = box(bx);
+  let h = h0;
+  const line = (c, col, dash, wd) => `<line x1="${f1(X(-1))}" y1="${f1(Y(c + 1))}" x2="${f1(X(c + 1))}" y2="${f1(Y(-1))}" stroke="${col}" stroke-width="${wd}" ${dash ? 'stroke-dasharray="6 4"' : ''}/>`;
+  h += `<polygon points="${f1(X(-1))},${f1(Y(3))} ${f1(X(3))},${f1(Y(-1))} ${f1(X(7))},${f1(Y(-1))} ${f1(X(-1))},${f1(Y(7))}" fill="${Co.C}" opacity=".1"/>`;
+  h += line(2, Co.C, true, 1.6) + line(6, Co.C, true, 1.6) + line(4, Co.W, false, 3);
+  h += `<circle cx="${f1(X(1))}" cy="${f1(Y(1))}" r="7" fill="${Co.B}" stroke="${Co.W}" stroke-width="2.5"/><rect x="${f1(X(3) - 7)}" y="${f1(Y(3) - 7)}" width="14" height="14" rx="2" fill="${Co.A}" stroke="${Co.W}" stroke-width="2.5"/><rect x="${f1(X(5) - 7)}" y="${f1(Y(5) - 7)}" width="14" height="14" rx="2" fill="${Co.A}" opacity=".6"/>`;
+  h += `<text class="tk" x="${f1(X(1) + 10)}" y="${f1(Y(1) + 16)}" style="fill:${Co.W}">(1, 1), α = 0.25</text><text class="tk" x="${f1(X(3) + 10)}" y="${f1(Y(3) + 16)}" style="fill:${Co.W}">(3, 3), α = 0.25</text><text class="tk" x="${f1(X(5) - 10)}" y="${f1(Y(5) + 4)}" text-anchor="end" style="fill:#b0b4ba">(5, 5), α = 0</text>` + h1;
+  h += `<text class="tk" x="${bx[0]}" y="${bx[3] + 18}" style="fill:${Co.W}">x₁ + x₂ = 4, street width 2.828</text>`;
+  document.getElementById('wexfig').innerHTML = h;
+}
+function renderTheory(R) {
+  const set = (id, v) => { document.getElementById(id).textContent = v; }, a = fit({ lc: -2, impl: 'sklearn' }), b = fit({ lc: 1, impl: 'sklearn' });
+  set('th-c', `width ${d2(a.width)} with ${a.nsv} support vectors, down to ${d2(b.width)} with ${b.nsv}`);
+  const n = fit({ impl: 'numpy', steps: 100000 });
+  set('th-smo', `${n.done} pair updates at C = ${R.C}`);
+}
+
+// ---------- kit ----------
+const sliders = [], b1 = document.getElementById('sliders'), b2 = document.getElementById('sliders2'), b3 = document.getElementById('sliders3');
+const K = GA.labKit({
+  S, id: '10.4', get file() { return S.impl === 'sklearn' ? 'with_sklearn.py' : 'svm_smo.py'; }, nsteps: 8, compute, draw, sentence, steps: STEPS, stepMs: 1500,
+  summary: R => [[`width ${d4(R.width)}`, 'big']], codeLines: () => code().map(l => l[0]), codeHL: new Proxy({}, { get: (_, k) => tagged(k) }), focusHL: () => tagged(4),
+  output, get shown() { return S.impl === 'sklearn' ? [0, 0, 0, 0, 0, 0, 0, 99] : [0, 0, 1, 1, 1, 1, 1, 99]; },
+  reset: () => { Object.assign(S, START); D.st.k = 0; S3.m = 0.5; },
+  atStart: () => KEYS.every(k => S[k] === START[k]) && S3.m === 0.5,
+  ghost: () => { const R = compute(); return { w: R.w, b: R.b, obj: R.obj }; },
+  snap: () => Object.fromEntries(KEYS.map(k => [k, S[k]])), restore: s => Object.assign(S, s),
+  score: () => { const R = compute(); return [R.width, 2, 'street width', '2/‖w‖, set by the support vectors on its edges: formula 3.']; },
+  tol: [0.02, 0.1, 0.3], focusKey: f => f,
+  compare(out) { const m = out.match(/width (\S+)/), v = m ? m[1] : '?', bad = []; for (const [k, id] of Object.entries({ formula: 'mathz', table: 'tblz', 'read-out': 'ro1' })) { const t = document.getElementById(id).textContent; if (t !== '?' && t !== v) bad.push(`${k} shows ${t}, Python says ${v}`); } return bad; },
+});
+sliders.push(GA.slider({ box: b1, id: 's-px', label: 'chosen point x₁', min: 0, max: 10, step: 0.1, get: () => S.px, set: v => { S.px = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-py', label: 'chosen point x₂', min: 0, max: 10, step: 0.1, get: () => S.py, set: v => { S.py = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-lc', label: 'log₁₀ C', min: -2, max: 1, step: 0.1, get: () => S.lc, set: v => { S.lc = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-st', label: 'SMO steps (NumPy)', min: 1, max: 400, step: 1, get: () => S.steps, set: v => { S.steps = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b2, id: 's-lc2', label: 'log₁₀ C', min: -2, max: 1, step: 0.1, get: () => S.lc, set: v => { S.lc = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b3, id: 's-m', label: 'margin m = y·f(x)', min: -2, max: 3, step: 0.1, get: () => S3.m, set: v => { S3.m = v; K.render(); } }));
+const syncPick = ML.implPick(S, K);
+K.nudge(() => {
+  const R = compute(), R2 = fit({ px: +(S.px + 0.1).toFixed(2) });
+  return `<div class="nrow"><span>width now</span><b>${d4(R.width)}</b></div><div class="nrow"><span>with point ${S.k + 1} moved 0.1 right</span><b>${d4(R2.width)}</b></div><div class="nrow hl"><span>change ÷ 0.1</span><b>${show((R2.width - R.width) / 0.1, 4)}</b></div>
+    <p>The <b>derivative</b> of the street width with respect to one point's position. ${R.a[S.k] > 0 ? 'The point is a support vector, so the street moves with it.' : 'The point has α = 0, so the derivative is 0: it does not touch the street, and could move anywhere outside it without changing the answer.'}</p>`;
+});
+K.breakIt('brkHard', () => { S.lc = 1; S.steps = 400; }, (A, B) => `<b>Hard, C = 10.</b> Violations now cost ten times more, so the street narrows from ${d3(A.width)} to ${d3(B.width)} and leans on ${B.nsv} support vectors. ${B.conv ? '' : 'SMO also needs more pair updates than the 400 allowed: the NumPy run stops before the optimum.'}`);
+K.breakIt('brkSoft', () => { S.lc = -2; }, (A, B) => `<b>Soft, C = 0.01.</b> Violations are almost free, so the street widens to ${d3(B.width)} and ${B.nsv} points end up inside it as support vectors, most at α = C. Wide and stable, but it barely separates anything.`);
+K.breakIt('brkAway', () => { S.px = 1.0; S.py = 1.0; }, (A, B) => `<b>Move it away.</b> Point ${S.k + 1} (a −1) now sits at (1, 1), deep in its own side. ${A.a[S.k] > 0 ? `It was a support vector, so the street changes: width ${d3(A.width)} → ${d3(B.width)}.` : 'It was not a support vector, so nothing changes.'} The street depends only on the points near it.`);
+ML.codex(CX); renderWex();
+K.start();
+</script>
+</body>
+</html>

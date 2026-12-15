@@ -122,7 +122,7 @@ window.ROADMAP = [
     ['10.1', 'k-nearest neighbours', 'Predict from the closest examples.', 'lessons/10-1-knn.html', 'Circles growing around a query point until they hold k neighbours, and the vote they give.'],
     ['10.2', 'Naive Bayes', 'Bayes\' rule with an independence shortcut.', 'lessons/10-2-naive-bayes.html', 'Per-feature likelihoods multiplying into a posterior, class by class.'],
     ['10.3', 'Linear discriminant analysis', 'Gaussians with a shared covariance give a straight boundary.', 'lessons/10-3-lda.html', 'Two Gaussian ellipses and the line where their densities are equal.'],
-    ['10.4', 'SVM: hinge loss and the margin', 'The widest street between two classes.', null, 'The margin street, its support vectors, and the hinge loss of every point.'],
+    ['10.4', 'SVM: hinge loss and the margin', 'The widest street between two classes.', 'lessons/10-4-svm-margin.html', 'The margin street, its support vectors, and the hinge loss of every point.'],
     ['10.5', 'SVM: the dual and kernels', 'Curved boundaries from dot products.', null, 'A kernel bending the boundary, with only the support vectors carrying weight.'],
   ]},
   { part: 11, title: 'Trees and', accent: 'ensembles', blurb: 'Splits, forests and boosting, from the impurity formula up.', lessons: [

@@ -115,5 +115,32 @@ window.ML = (() => {
   function ghostLabel(id, txt) { const g = document.getElementById(id); g.textContent = txt; g.classList.remove('ghost-t'); void g.offsetWidth; if (txt) g.classList.add('ghost-t'); }
   // a seeded random generator, for made-up data that is the same on every visit
   function rng(seed) { let a = seed >>> 0; return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
-  return { f1, sh, pf, C, npsum, solveN, arrowS, uid, frame, box, codex, thumbs, noText, derCard, labHTML, implPick, ghostLabel, rng };
+  // the SVM dual, as libsvm solves it: min ½αᵀQα − Σα, 0 ≤ α ≤ C, Σ yα = 0, Q = yyᵀ∘K.
+  // Pairs of the most violating α are optimised exactly until the gap is ~0; the intercept
+  // follows libsvm's rule (average over free α, else the middle of the feasible range).
+  function svmDual(Kf, y, C) {
+    const n = y.length, a = Array(n).fill(0), G = Array(n).fill(-1), Q = (i, j) => y[i] * y[j] * Kc[i][j], Kc = [];
+    for (let i = 0; i < n; i++) { Kc.push([]); for (let j = 0; j < n; j++) Kc[i].push(Math.fround(Kf(i, j))); }   // libsvm caches Q in float32
+    const up = t => (y[t] > 0 ? a[t] < C : a[t] > 0), low = t => (y[t] > 0 ? a[t] > 0 : a[t] < C);
+    for (let it = 0; it < 200000; it++) {
+      let i = -1, j = -1, m = -Infinity, M = Infinity;
+      for (let t = 0; t < n; t++) { const v = -y[t] * G[t]; if (up(t) && v > m) { m = v; i = t; } if (low(t) && v < M) { M = v; j = t; } }
+      if (i < 0 || j < 0 || m - M < 1e-13) break;
+      const eta = Math.max(Kc[i][i] + Kc[j][j] - 2 * Kc[i][j], 1e-12);
+      let t = (m - M) / eta;
+      const lo = [], hi = [];   // α_i + y_i t in [0, C], α_j − y_j t in [0, C]
+      if (y[i] > 0) hi.push(C - a[i]); else hi.push(a[i]);
+      if (y[j] > 0) hi.push(a[j]); else hi.push(C - a[j]);
+      t = Math.min(t, ...hi); void lo;
+      const di = y[i] * t, dj = -y[j] * t;
+      a[i] += di; a[j] += dj;
+      for (const [k, v] of [[i, a[i]], [j, a[j]]]) { if (v < 1e-14 * C) a[k] = 0; else if (v > C * (1 - 1e-14)) a[k] = C; }
+      for (let k = 0; k < n; k++) G[k] += Q(k, i) * di + Q(k, j) * dj;
+    }
+    let ub = Infinity, lb = -Infinity, sum = 0, nf = 0;
+    for (let i = 0; i < n; i++) { const yG = y[i] * G[i]; if (a[i] >= C) { if (y[i] < 0) ub = Math.min(ub, yG); else lb = Math.max(lb, yG); } else if (a[i] <= 0) { if (y[i] > 0) ub = Math.min(ub, yG); else lb = Math.max(lb, yG); } else { nf++; sum += yG; } }
+    const rho = nf ? sum / nf : (ub + lb) / 2;
+    return { a, b: -rho, nsv: a.filter(v => v > 1e-9 * C).length, free: nf, f: x => { let s = -rho; for (let i = 0; i < n; i++) if (a[i]) s += a[i] * y[i] * x(i); return s; } };
+  }
+  return { f1, sh, pf, C, npsum, svmDual, solveN, arrowS, uid, frame, box, codex, thumbs, noText, derCard, labHTML, implPick, ghostLabel, rng };
 })();
