@@ -248,5 +248,40 @@ window.ML = (() => {
     const proba = x => { const p = [0, 0]; for (const { tree } of trees) { const q = tree.proba(x); p[0] += q[0]; p[1] += q[1]; } return p.map(v => v / trees.length); };
     return { trees, proba, predict: x => { const p = proba(x); return p[1] > p[0] ? 1 : 0; } };
   }
-  return { f1, sh, pf, C, npsum, svmDual, sklTree, RandomState, sklForest, solveN, arrowS, uid, frame, box, codex, thumbs, noText, derCard, labHTML, implPick, ghostLabel, rng };
+  // scikit-learn's regression tree on one feature (criterion friedman_mse, float32 x, depth first),
+  // and GradientBoostingRegressor with squared error on top of it
+  function sklRegTree1D(x0, y, maxDepth) {
+    const x = x0.map(Math.fround), n = x.length, EPS = 2.220446049250313e-16, FT = 1e-7, samples = [...Array(n).keys()], nodes = [];
+    const sums = (a, b) => { let s = 0, q = 0; for (let i = a; i < b; i++) { const v = y[samples[i]]; s += v; q += v * v; } return [s, q]; };
+    const imp = (s, q, w) => q / w - (s / w) * (s / w);
+    function split(start, end) {
+      const idx = samples.slice(start, end).sort((a, b) => x[a] - x[b]); for (let i = start; i < end; i++) samples[i] = idx[i - start];
+      const Xf = idx.map(i => x[i]), m = end - start; if (Xf[m - 1] <= Xf[0] + FT) return null;
+      let sumT = 0; for (const i of idx) sumT += y[i];
+      let best = null, bestP = -Infinity, sl = 0, p = 0, pPrev, done = 0;
+      while (p < m) { pPrev = p; p++; while (p < m && Xf[p] <= Xf[p - 1] + FT) p++; if (p >= m) break; for (let i = done; i < p; i++) sl += y[idx[i]]; done = p; const wl = p, wr = m - p, sr = sumT - sl, diff = wr * sl - wl * sr, proxy = diff * diff / (wl * wr); if (proxy > bestP) { bestP = proxy; let th = Xf[pPrev] / 2 + Xf[p] / 2; if (th === Xf[p]) th = Xf[pPrev]; best = { pos: start + p, th }; } }
+      if (!best) return null;
+      let pe = end, q = start; while (q < pe) { if (x[samples[q]] <= best.th) q++; else { pe--; [samples[q], samples[pe]] = [samples[pe], samples[q]]; } }
+      const [a, b] = sums(start, best.pos), [c, d] = sums(best.pos, end); best.iL = imp(a, b, best.pos - start); best.iR = imp(c, d, end - best.pos);
+      return best;
+    }
+    const stack = [{ start: 0, end: n, depth: 0, parent: -1, left: false, imp: NaN }]; let first = true;
+    while (stack.length) {
+      const nd = stack.pop(), nn = nd.end - nd.start;
+      if (first) { const [s0, q0] = sums(0, n); nd.imp = imp(s0, q0, n); first = false; }
+      let leaf = nd.depth >= maxDepth || nn < 2 || nd.imp <= EPS, sp = null;
+      if (!leaf) { sp = split(nd.start, nd.end); leaf = !sp; }
+      const id = nodes.length, [s1] = sums(nd.start, nd.end);
+      nodes.push({ leaf, th: leaf ? NaN : sp.th, v: s1 / nn, l: -1, r: -1, n: nn });
+      if (nd.parent >= 0) { if (nd.left) nodes[nd.parent].l = id; else nodes[nd.parent].r = id; }
+      if (!leaf) { stack.push({ start: sp.pos, end: nd.end, depth: nd.depth + 1, parent: id, left: false, imp: sp.iR }); stack.push({ start: nd.start, end: sp.pos, depth: nd.depth + 1, parent: id, left: true, imp: sp.iL }); }
+    }
+    return { nodes, predict: v => { const f = Math.fround(v); let t = nodes[0]; while (!t.leaf) t = f <= t.th ? nodes[t.l] : nodes[t.r]; return t.v; } };
+  }
+  function sklGBR(x, y, { rounds, lr, depth }) {
+    const n = y.length, init = npsum(y) / n, F = Array(n).fill(init), trees = [];
+    for (let m = 0; m < rounds; m++) { const r = y.map((v, i) => v - F[i]), t = sklRegTree1D(x, r, depth); trees.push(t); for (let i = 0; i < n; i++) F[i] += lr * t.predict(x[i]); }
+    return { init, trees, F, predict: (v, upto = rounds) => { let s = init; for (let m = 0; m < Math.min(upto, trees.length); m++) s += lr * trees[m].predict(v); return s; } };
+  }
+  return { f1, sh, pf, C, npsum, svmDual, sklTree, RandomState, sklForest, sklRegTree1D, sklGBR, solveN, arrowS, uid, frame, box, codex, thumbs, noText, derCard, labHTML, implPick, ghostLabel, rng };
 })();
