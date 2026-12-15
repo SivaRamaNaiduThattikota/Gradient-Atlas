@@ -119,7 +119,7 @@ window.ROADMAP = [
     ['9.6', 'The perceptron', 'The first learning rule, mistake by mistake.', 'lessons/9-6-perceptron.html', 'The boundary jumping each time a point is misclassified, until none are.'],
   ]},
   { part: 10, title: 'Distance, probability and', accent: 'margins', blurb: 'Neighbours, Bayes\' rule and the widest street between classes.', lessons: [
-    ['10.1', 'k-nearest neighbours', 'Predict from the closest examples.', null, 'Circles growing around a query point until they hold k neighbours, and the vote they give.'],
+    ['10.1', 'k-nearest neighbours', 'Predict from the closest examples.', 'lessons/10-1-knn.html', 'Circles growing around a query point until they hold k neighbours, and the vote they give.'],
     ['10.2', 'Naive Bayes', 'Bayes\' rule with an independence shortcut.', null, 'Per-feature likelihoods multiplying into a posterior, class by class.'],
     ['10.3', 'Linear discriminant analysis', 'Gaussians with a shared covariance give a straight boundary.', null, 'Two Gaussian ellipses and the line where their densities are equal.'],
     ['10.4', 'SVM: hinge loss and the margin', 'The widest street between two classes.', null, 'The margin street, its support vectors, and the hinge loss of every point.'],

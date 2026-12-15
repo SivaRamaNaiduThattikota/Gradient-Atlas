@@ -1,0 +1,440 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>10.1 k-nearest neighbours · Gradient Atlas</title>
+<meta name="description" content="k-nearest neighbours: distances, the neighbourhood, the vote, weighted votes, scaling, the choice of k and the curse of dimensionality, in NumPy and scikit-learn.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+<script src="../assets/boot.js"></script>
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <a class="brand" href="../index.html">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 5 Q13 34 24 5" fill="none" stroke="#ffc53d" stroke-width="2.2" stroke-linecap="round"/><circle cx="13" cy="15.6" r="3.4" fill="#edeef0"/></svg>
+    Gradient <em>Atlas</em>
+  </a>
+  <a class="crumb" href="../index.html#map">All lessons ›</a>
+</header>
+
+<section class="hero">
+  <div class="kicker">Part 10 · Distance, probability and margins</div>
+  <h1>k-nearest <em>neighbours</em></h1>
+  <p class="lede">The simplest classifier there is: to label a new flower, find the k flowers in the data that are most like it and let them vote. Nothing is learned in advance; the data is the model. Everything rests on two choices, how to measure "like" and how many neighbours to ask, and this lesson shows exactly what each one does to the answer, why scaling the features changes the neighbours, and why the method breaks down in many dimensions.</p>
+  <div class="meta">
+    <div><b>Time</b><span>35 min</span></div>
+    <div><b>Level</b><span>After Part 9</span></div>
+    <div class="wide"><b>You will be able to</b><span>compute Euclidean and Manhattan distances, find the k nearest neighbours and their vote by hand and in NumPy, explain how k trades bias for variance, why features must be scaled, and the curse of dimensionality</span></div>
+  </div>
+</section>
+
+<h2>1 · The <em>formulas</em></h2>
+<p class="muted">Every formula of k-nearest neighbours, numbered. Each flower xᵢ has two measurements and a kind yᵢ, A (0) or B (1); q is the new flower to label. The last line of each card is its value for the lab's current settings, live.</p>
+<div class="fsheet" id="fsheet">
+  <div class="fcard"><div class="fn">1</div><div><h3>Euclidean distance</h3><p class="feq">d(xᵢ, q) = √( Σⱼ (xᵢⱼ − qⱼ)² )</p><p class="fw">The straight-line distance, Pythagoras in any number of features j. Points at the same distance from q form a circle.</p><div class="fcode"><span>NumPy</span><code>np.sqrt(np.sum((X - q) ** 2, axis=1))</code><span>scikit-learn</span><code>KNeighborsClassifier(metric="euclidean")</code></div><p class="fv" id="fv1"></p></div></div>
+  <div class="fcard"><div class="fn">2</div><div><h3>Manhattan distance</h3><p class="feq">d₁(xᵢ, q) = Σⱼ |xᵢⱼ − qⱼ|</p><p class="fw">The distance along the grid, like walking city blocks. Points at the same distance form a diamond. Both are cases of the Minkowski distance (Σ|·|ᵖ)^(1/p), with p = 2 and p = 1.</p><div class="fcode"><span>NumPy</span><code>np.sum(np.abs(X - q), axis=1)</code><span>scikit-learn</span><code>KNeighborsClassifier(metric="manhattan")</code></div><p class="fv" id="fv2"></p></div></div>
+  <div class="fcard"><div class="fn">3</div><div><h3>The neighbourhood</h3><p class="feq">N_k(q) = the k points with the smallest d(xᵢ, q)</p><p class="fw">Sort the distances and keep the first k. Its radius is the distance to the k-th neighbour: a circle (or diamond) that just holds k points.</p><div class="fcode"><span>NumPy</span><code>np.argsort(d, kind="stable")[:k]</code><span>scikit-learn</span><code>model.kneighbors([q])</code></div><p class="fv" id="fv3"></p></div></div>
+  <div class="fcard"><div class="fn">4</div><div><h3>The vote</h3><p class="feq">p(c | q) = (1/k) Σᵢ∈N_k [yᵢ = c], &nbsp;ŷ = argmaxᶜ p(c | q)</p><p class="fw">[yᵢ = c] is 1 when neighbour i is of kind c and 0 otherwise. The share of neighbours of each kind is the probability, and the biggest share wins.</p><div class="fcode"><span>NumPy</span><code>np.bincount(y[nn], minlength=2) / k</code><span>scikit-learn</span><code>model.predict_proba([q])</code></div><p class="fv" id="fv4"></p></div></div>
+  <div class="fcard"><div class="fn">5</div><div><h3>Weighted vote</h3><p class="feq">p(c | q) ∝ Σᵢ∈N_k [yᵢ = c] / d(xᵢ, q)</p><p class="fw">Closer neighbours count more. The weights are normalised to add up to 1. It also settles most ties.</p><div class="fcode"><span>NumPy</span><code>np.bincount(y[nn], weights=1 / d[nn])</code><span>scikit-learn</span><code>KNeighborsClassifier(weights="distance")</code></div><p class="fv" id="fv5"></p></div></div>
+  <div class="fcard"><div class="fn">6</div><div><h3>Regression version</h3><p class="feq">ŷ(q) = (1/k) Σᵢ∈N_k yᵢ</p><p class="fw">For a number instead of a kind, average the neighbours' values. The prediction is a step function: flat between the points where the neighbourhood changes.</p><div class="fcode"><span>NumPy</span><code>y[nn].mean()</code><span>scikit-learn</span><code>KNeighborsRegressor(n_neighbors=k)</code></div><p class="fv" id="fv6"></p></div></div>
+  <div class="fcard"><div class="fn">7</div><div><h3>Scale first</h3><p class="feq">zⱼ = (xⱼ − μⱼ) / σⱼ</p><p class="fw">A distance adds up the features' differences, so a feature measured in big units drowns the others. Standardising puts every feature on the same footing.</p><div class="fcode"><span>NumPy</span><code>(X - X.mean(axis=0)) / X.std(axis=0)</code><span>scikit-learn</span><code>make_pipeline(StandardScaler(), KNeighborsClassifier())</code></div><p class="fv" id="fv7"></p></div></div>
+  <div class="fcard"><div class="fn">8</div><div><h3>Choosing k</h3><p class="feq">k = 1: no training error, high variance &nbsp;·&nbsp; k = n: everyone gets the majority kind</p><p class="fw">Small k follows every point, noise included; big k smooths the boundary until it disappears. As n grows, the 1-NN error is at most twice the best possible error (Cover and Hart).</p><div class="fcode"><span>NumPy</span><code>leave-one-out: predict each point from the others</code><span>scikit-learn</span><code>GridSearchCV(KNeighborsClassifier(), {"n_neighbors": ...})</code></div><p class="fv" id="fv8"></p></div></div>
+  <div class="fcard"><div class="fn">9</div><div><h3>The curse of dimensionality</h3><p class="feq">edge needed to hold a share r of a cube: e = r^(1/d)</p><p class="fw">In d dimensions, a small cube around q holding 10% of uniformly spread data needs edge 0.1^(1/d): 0.1 for d = 1, but 0.79 for d = 10. "Nearest" stops meaning "near".</p><div class="fcode"><span>NumPy</span><code>r ** (1 / d)</code><span>scikit-learn</span><code>reduce d first, e.g. PCA (13.1)</code></div><p class="fv" id="fv9"></p></div></div>
+</div>
+
+<h2>2 · Where it is <em>used</em></h2>
+<div class="uses">
+  <div class="card"><h3>Used for</h3><ul class="tight">
+    <li><b>Recommendations and search</b>: "customers like you", similar products, similar images. Vector databases for RAG are fast nearest-neighbour search on embeddings.</li>
+    <li><b>A quick baseline</b> that needs no training and works with any number of classes.</li>
+    <li><b>Filling in missing values</b> from similar rows (KNNImputer) and finding outliers (points far from all neighbours, 14.x).</li>
+    <li><b>Small, low-dimensional data</b> with odd-shaped class regions that a line cannot follow.</li>
+  </ul></div>
+  <div class="card"><h3>Not for</h3><ul class="tight">
+    <li><b>Many features</b>: distances concentrate and every point is about as far as every other (formula 9).</li>
+    <li><b>Large datasets at prediction time</b>: every prediction compares with every stored point, unless you build an index (trees, or approximate methods).</li>
+    <li><b>Unscaled or irrelevant features</b>: each one adds noise to every distance.</li>
+    <li><b>Explaining</b> the decision with a few numbers: there are no weights to read, only neighbours to show.</li>
+  </ul></div>
+</div>
+
+<h2>3 · The theory, <em>visually</em></h2>
+<p>Why kNN fails in high dimensions, seen directly. Two hundred random points fill a cube in d dimensions, and one more random point asks for its nearest neighbour. The bars are the distances from it to all 200. In 2 dimensions some points are very near and some very far. Raise d and the bars bunch together: the nearest is barely nearer than the farthest, so "the nearest neighbours" is close to a random sample.</p>
+<div class="card slope">
+  <p class="sentence" id="cdSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="cd" viewBox="0 0 400 300" role="img" aria-label="Histogram of distances from one random point to 200 others in d dimensions"></svg>
+  <div class="sliders two" id="sliders3"></div>
+  <div class="vplay-row"><button class="primary" id="cdNew">New random points</button><button class="ghost" id="cdHigh">Jump to d = 100</button></div>
+</div>
+<div class="th-bar" style="margin-top:18px"><button class="ghost xall" data-scope="th101">Expand all</button></div>
+<div class="theory" id="th101">
+<details class="th"><summary><b>Lazy learning</b><span>The data is the model</span></summary>
+<div class="thb">
+<p>Every model so far learned a few numbers (weights) and then threw the data away. kNN keeps all the data and does its work at prediction time. Training is instant, prediction costs about n·d operations per query, and the model grows with the data. For the lab: <span class="mono" id="th-cost"></span>.</p>
+</div></details>
+<details class="th"><summary><b>The boundary k = 1 draws</b><span>Voronoi cells</span></summary>
+<div class="thb">
+<p>With k = 1 every point owns the region of the plane closer to it than to any other point, its Voronoi cell. The boundary is made of pieces of the perpendicular bisectors between neighbouring points of different kinds. It passes every training point correctly, which is why the training error of 1-NN is always 0, and why that number means nothing.</p>
+</div></details>
+<details class="th"><summary><b>k as a smoothing knob</b><span>Bias and variance again</span></summary>
+<div class="thb">
+<p>Small k: low bias, the boundary bends round single points, but it changes a lot if one point changes. Large k: a smooth, stable boundary that may miss real structure. Pick k by held-out error, not training error. For the lab's flowers, the leave-one-out error for k = 1 to 9 is <span class="mono" id="th-loo"></span>.</p>
+</div></details>
+<details class="th"><summary><b>Finding neighbours fast</b><span>Trees and approximate search</span></summary>
+<div class="thb">
+<p>Comparing with every point is fine for thousands of rows, not millions. A k-d tree splits space into boxes so most points are never touched (scikit-learn chooses one when it pays), and approximate methods such as HNSW graphs, used by vector databases, trade a little accuracy for huge speed. Both return the same kind of answer: the k closest stored points.</p>
+</div></details>
+</div>
+
+<h2>4 · Derivation, step by <em>step</em></h2>
+<p>kNN has little to derive and much to see. Eight steps from the distance (formulas 1, 2) to the neighbourhood (3), the vote (4), the boundary, scaling (7) and the choice of k (8). Each step has its own picture from the lab's flowers, with the step's equation, code and reasoning beside it.</p>
+<div class="card slope dcard">
+  <p class="sentence" id="cSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="der" viewBox="0 0 400 300" role="img" aria-label="A picture of the current derivation step"></svg>
+  <div class="dpills" id="dpills" role="group" aria-label="Go to a step"></div>
+  <div class="dstep" id="dstep" aria-live="polite"></div>
+  <div class="sliders two" id="sliders2"></div>
+  <div class="vplay-row"><button class="primary vplay" id="cPlay">▶ Play: derive it</button><button class="vstep" data-for="cPlay" data-dir="-1" aria-label="Step back">‹</button><button class="vstep" data-for="cPlay" data-dir="1" aria-label="Step forward">›</button><button class="ghost reset2" aria-label="Reset to the starting values">↺ Reset</button></div>
+</div>
+
+<h2>5 · A worked example, by <em>hand</em></h2>
+<p>Five flowers: A (1, 1) and B (3, 0) of kind 0; C (2, 3), D (5, 2) and E (4, 4) of kind 1. The new flower is q = (2, 2).</p>
+<div class="wex">
+<ol class="wsteps">
+  <li><b>Distances (formula 1).</b> A: √(1² + 1²) = 1.414. B: √(1² + 2²) = 2.236. C: √(0² + 1²) = 1.000. D: √(3² + 0²) = 3.000. E: √(2² + 2²) = 2.828.</li>
+  <li><b>Sort (formula 3).</b> C 1.000, A 1.414, B 2.236, E 2.828, D 3.000.</li>
+  <li><b>k = 1.</b> Only C votes: kind <b>1</b>.</li>
+  <li><b>k = 3 (formula 4).</b> C, A, B: one vote for kind 1, two for kind 0. p(1) = 1/3, prediction kind <b>0</b>. The answer flipped.</li>
+  <li><b>k = 5.</b> Everyone votes: two for 0, three for 1. Prediction kind <b>1</b>, p(1) = 3/5. With k = n the answer is always the majority kind.</li>
+  <li><b>Manhattan (formula 2).</b> A 2, B 3, C 1, D 3, E 4. For k = 3, B and D tie for third place at 3: the answer depends on how ties are broken, one reason to prefer odd k and weighted votes.</li>
+</ol>
+<div class="card wex-fig"><svg class="plot" id="wexfig" viewBox="0 0 360 300" role="img" aria-label="The five flowers, the new one, and the circles that hold 1, 3 and 5 neighbours"></svg></div>
+</div>
+<p class="muted">The same in code: <code>KNeighborsClassifier(n_neighbors=3).fit([[1, 1], [3, 0], [2, 3], [5, 2], [4, 4]], [0, 0, 1, 1, 1]).predict([[2, 2]])</code> gives <code>[0]</code>, and with <code>n_neighbors=5</code> it gives <code>[1]</code>.</p>
+
+<h2>6 · The <em>lab</em></h2>
+<p class="muted">Fifteen flowers of two kinds, A (blue circles) and B (orange squares). Move the new flower (the white cross) and change k. Left: the neighbourhood that just holds k flowers, lines to each of them, and the kind the vote would give everywhere in the plane. Right: every distance, sorted, with the k nearest marked. Switch the distance between Euclidean and Manhattan, and the code between NumPy and scikit-learn.</p>
+<div id="labmount"></div>
+
+<h2>7 · The code, <em>line by line</em></h2>
+<p class="muted">Both versions of the lab's code, each line with what it does and the formula it computes.</p>
+<div class="codex">
+  <div class="card"><h3>NumPy, by hand</h3><table class="cx" id="cxNumpy"></table></div>
+  <div class="card"><h3>scikit-learn</h3><table class="cx" id="cxSklearn"></table></div>
+</div>
+
+<h2>8 · Interview <em>questions</em></h2>
+<details><summary>How does k affect a kNN classifier, and how would you choose it?</summary><div class="ans">k controls the bias-variance trade-off. k = 1 has zero training error and a jagged boundary that follows noise, so it has high variance; as k grows the vote averages over a larger region, the boundary smooths and variance falls, but bias rises, until at k = n every query gets the majority class. Training error is useless for choosing k because it is always 0 at k = 1. Use cross-validation (or leave-one-out, which is cheap for kNN) over a range of k, often odd values for two classes to avoid ties, and consider distance weighting, which reduces the sensitivity to k.</div></details>
+<details><summary>Why must features be scaled for kNN?</summary><div class="ans">The distance sums the squared (or absolute) differences of all features, so each feature's influence is proportional to its numeric range. A feature measured in thousands dominates one measured in fractions, regardless of how informative each is. Standardising (or min-max scaling) gives every feature comparable influence; the scaler must be fitted on the training data only and applied to queries, which a Pipeline handles. Irrelevant features should be removed, because each one adds noise to every distance.</div></details>
+<details><summary>What is the curse of dimensionality and how does it hurt kNN?</summary><div class="ans">In high dimensions, volume grows so fast that data becomes sparse: to capture a fixed fraction r of uniformly spread points, a neighbourhood cube needs edge r^(1/d), which approaches the whole range as d grows. Distances also concentrate: the ratio of the farthest to the nearest distance from a query tends to 1, so the nearest neighbours are hardly nearer than anyone else and the vote approaches a random sample. Remedies are reducing dimension (PCA, feature selection, learned embeddings), using more data, and choosing a metric suited to the data, such as cosine similarity for embeddings.</div></details>
+
+<h2>9 · <em>Recap</em></h2>
+<ul class="tight">
+  <li>Measure distance, Euclidean (1) or Manhattan (2); take the k nearest (3); let them vote, plainly (4) or weighted by 1/d (5). For numbers, average them (6).</li>
+  <li>Scale the features first (7), and choose k by held-out error: small k is jagged, large k is blunt (8).</li>
+  <li>In many dimensions every point is about equally far (9). Next: Naive Bayes, which models each kind instead of remembering every point.</li>
+</ul>
+
+<nav class="lnav" id="lnav" aria-label="Lesson navigation"></nav>
+</div>
+
+<script src="../roadmap.js"></script>
+<script src="../assets/lab.js"></script>
+<script src="../assets/ml.js"></script>
+<script>
+const { tok: T, show } = GA, { f1, sh, pf, C: Co, arrowS, frame, box, rng } = ML;
+const d2 = sh(2), d3 = sh(3), d4 = sh(4);
+const P0 = [[1.23, 2.41, 0], [2.08, 1.37, 0], [2.91, 3.12, 0], [1.67, 4.05, 0], [3.54, 2.26, 0], [4.12, 4.38, 0], [5.33, 2.87, 0],
+  [6.18, 5.42, 1], [7.36, 6.71, 1], [5.47, 6.93, 1], [8.12, 4.86, 1], [6.85, 8.04, 1], [4.71, 5.62, 1], [3.48, 6.35, 1], [3.05, 2.94, 1]];
+const START = { qx: 4.5, qy: 4.0, k: 3, impl: 'numpy', metric: 'euclidean', sc: 1 };
+const S = { ...START };
+const KEYS = Object.keys(START);
+const KIND = ['A', 'B'], KC = [Co.B, Co.A];
+const pts = () => P0.map(([a, b, y]) => [a, +(b * S.sc).toFixed(2), y]);
+function distOf(P, q, metric) { return P.map(([a, b]) => { const u = a - q[0], v = b - q[1]; return metric === 'manhattan' ? Math.abs(u) + Math.abs(v) : Math.sqrt(u * u + v * v); }); }
+function vote(P, q, k, metric) {
+  const d = distOf(P, q, metric), order = d.map((v, i) => i).sort((i, j) => d[i] - d[j] || i - j), nn = order.slice(0, k), votes = [0, 0];
+  for (const i of nn) votes[P[i][2]]++;
+  return { d, order, nn, votes, pB: votes[1] / k, pred: votes[1] > votes[0] ? 1 : 0, rad: d[order[k - 1]] };
+}
+function fit(o = {}) {
+  const st = { ...S, ...o }, P = P0.map(([a, b, y]) => [a, +(b * st.sc).toFixed(2), y]), q = [st.qx, +(st.qy * st.sc).toFixed(2)];
+  return { st, P, q, ...vote(P, q, st.k, st.metric) };
+}
+const compute = () => fit();
+const LAST = 7, kNow = () => (K.live() ? S.step : LAST);
+
+// ---------- pictures ----------
+function plane(R, bx, o = {}) {
+  const F = frame(bx, [0, 10, 0, 10]), { X, Y } = F, sc = R.st.sc, [h0, h1] = box(bx), Fo = o.focus;
+  let h = h0;
+  if (o.heat) { const nx = o.mini ? 16 : 32, ny = o.mini ? 10 : 26, [a0, a1, c0, c1] = F.range; for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) { const a = a0 + (i + 0.5) / nx * (a1 - a0), c = c0 + (j + 0.5) / ny * (c1 - c0), v = vote(R.P, [a, c * sc], o.k || R.st.k, R.st.metric); h += `<rect x="${f1(X(a) - (bx[1] - bx[0]) / nx / 2)}" y="${f1(Y(c) - (bx[3] - bx[2]) / ny / 2)}" width="${f1((bx[1] - bx[0]) / nx + 0.5)}" height="${f1((bx[3] - bx[2]) / ny + 0.5)}" fill="${KC[v.pred]}" opacity="${(0.06 + 0.1 * Math.abs(v.pB - 0.5) * 2).toFixed(3)}"/>`; } }
+  const q = [R.q[0], R.q[1] / sc];
+  if (o.ring) { const r = R.rad; if (R.st.metric === 'manhattan') h += `<path d="M${f1(X(q[0] + r))} ${f1(Y(q[1]))}L${f1(X(q[0]))} ${f1(Y(q[1] + r / sc))}L${f1(X(q[0] - r))} ${f1(Y(q[1]))}L${f1(X(q[0]))} ${f1(Y(q[1] - r / sc))}Z" fill="${Co.W}" fill-opacity=".05" stroke="${Co.W}" stroke-width="1.8" stroke-dasharray="5 4"/>`; else h += `<ellipse cx="${f1(X(q[0]))}" cy="${f1(Y(q[1]))}" rx="${f1(r / F.u)}" ry="${f1(r / sc / F.u)}" fill="${Co.W}" fill-opacity=".05" stroke="${Co.W}" stroke-width="1.8" stroke-dasharray="5 4"/>`; }
+  if (o.lines) for (const i of (o.all ? R.order : R.nn)) { const [a, b] = R.P[i]; h += `<line x1="${f1(X(q[0]))}" y1="${f1(Y(q[1]))}" x2="${f1(X(a))}" y2="${f1(Y(b / sc))}" stroke="${R.nn.includes(i) ? KC[R.P[i][2]] : '#5a6169'}" stroke-width="${R.nn.includes(i) ? 2 : 1}" opacity="${R.nn.includes(i) ? 0.9 : 0.4}"/>`; }
+  if (o.ghost) h += `<path d="M${f1(X(o.ghost[0]) - 6)} ${f1(Y(o.ghost[1]) - 6)}l12 12M${f1(X(o.ghost[0]) + 6)} ${f1(Y(o.ghost[1]) - 6)}l-12 12" stroke="${Co.W}" stroke-width="1.5" opacity=".4"/>`;
+  R.P.forEach(([a, b, y], i) => { const xx = X(a), yy = Y(b / sc), rr = o.mini ? 3 : 6, lit = Fo === i, inN = o.mark && R.nn.includes(i); const st = `stroke="${lit ? Co.W : inN ? Co.W : '#0d1520'}" stroke-width="${lit || inN ? 2.5 : 1.5}"`; h += y ? `<rect x="${f1(xx - rr)}" y="${f1(yy - rr)}" width="${2 * rr}" height="${2 * rr}" rx="2" fill="${Co.A}" ${st}/>` : `<circle cx="${f1(xx)}" cy="${f1(yy)}" r="${rr}" fill="${Co.B}" ${st}/>`; });
+  if (o.query !== false) h += `<path d="M${f1(X(q[0]) - 8)} ${f1(Y(q[1]) - 8)}l16 16M${f1(X(q[0]) + 8)} ${f1(Y(q[1]) - 8)}l-16 16" stroke="${Co.W}" stroke-width="3"/>`;
+  h += h1;
+  if (!o.mini) { for (const v of [0, 2, 4, 6, 8, 10]) h += `<text class="tk" x="${f1(X(v))}" y="${bx[3] + 13}" text-anchor="middle">${v}</text><text class="tk" x="${bx[0] - 4}" y="${f1(Y(v) + 4)}" text-anchor="end">${v}</text>`; }
+  return h;
+}
+function distBars(R, [l, r, t, b], o = {}) {
+  const mx = Math.max(...R.d) * 1.05, bw = (r - l) / R.d.length - 3;
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  R.order.forEach((i, j) => { const x = l + 2 + j * (bw + 3), hh = R.d[i] / mx * (b - t - 4), inN = j < R.st.k; h += `<rect x="${f1(x)}" y="${f1(b - hh)}" width="${f1(bw)}" height="${f1(hh)}" rx="2" fill="${KC[R.P[i][2]]}" opacity="${inN ? 1 : 0.3}"/>`; if (!o.mini) h += `<text class="tk" x="${f1(x + bw / 2)}" y="${b + 12}" text-anchor="middle" style="font-size:9px">${i + 1}</text>`; });
+  if (o.cut) { const x = l + 2 + R.st.k * (bw + 3) - 1.5; h += `<line x1="${f1(x)}" x2="${f1(x)}" y1="${t}" y2="${b}" stroke="${Co.W}" stroke-width="2" stroke-dasharray="4 3"/>`; }
+  return h;
+}
+const svg = document.getElementById('labmount');
+svg.outerHTML = ML.labHTML({
+  vizLabel: 'The flowers, the new flower, its k nearest neighbours and the vote over the plane, and the sorted distances', mathLabel: 'The vote with the current numbers',
+  readouts: [['p(B)', 'ro1'], ['prediction', 'ro2'], ['k-th distance', 'ro3']],
+  extraLeft: '<div class="featrow"><span class="muted">distance</span><span class="impl inl" id="mpick" role="group" aria-label="Distance"></span></div>',
+  tools: ['<b>Predict, then reveal:</b> press "Hide the vote and guess", estimate p(B) for the new flower, then press Reveal.', '<b>Tap to follow:</b> tap a flower in the math or a row of the table to light it up.', '<b>Nudge:</b> move the new flower 0.1 to the right: the change in p(B) is usually 0, and jumps when a neighbour swaps.', '<b>Break it:</b> "k = 1", "k = 15" and "Stretch x₂" go to the two ends of k, or measure the second feature in units 10 times smaller.', '<b>Ghost trail:</b> while you slide, the old position stays faintly, and "was …" shows the old radius.'],
+  pred: { hint: 'Look at the flowers around the cross, then hide the vote and estimate p(B).', btn: 'Hide the vote and guess', label: 'p(B)' },
+  nudge: { hint: 'Move the new flower 0.1 to the right and measure the change in p(B).', btn: 'Nudge q₁ +0.1' },
+  breakHint: 'Push k or the units to an extreme.', breaks: [['brkK1', 'k = 1'], ['brkKn', 'k = 15'], ['brkScale', 'Stretch x₂']],
+  file: 'knn.py', tblTitle: 'Every flower, by distance', tblNote: 'Each flower\'s measurements, kind and distance to the new flower (formula 1 or 2), in sorted order; the first k vote. The last row is p(B).',
+});
+const viz = document.getElementById('viz');
+function draw(R) {
+  const H = S.predicting, s = kNow(), sk = S.impl === 'sklearn', Fo = S.focus === null ? null : +S.focus;
+  const g = S.ghost && !H && !K.live() && (S.ghost.q[0] !== R.q[0] || S.ghost.q[1] !== R.q[1]) ? S.ghost : null;
+  let h = `<text class="lab-t" x="64" y="20">${s >= 7 && !H ? `the vote of ${R.st.k} over the whole plane` : 'the flowers and the new one'}</text>`;
+  h += plane(R, [64, 424, 30, 340], { heat: s >= 7 && !H, ring: s >= 4 && !H, lines: s >= 2 && !H, all: s === 2 || s === 3, mark: s >= 4 && !H, focus: Fo, ghost: g ? [g.q[0], g.q[1] / R.st.sc] : null, query: s >= 1 });
+  const RX = 474, tx = (y, t, c = '#b0b4ba') => `<text class="tk" x="${RX}" y="${y}" style="fill:${c}">${t}</text>`;
+  h += `<text class="lab-t" x="${RX}" y="20">every distance, sorted</text>`;
+  if (s >= 3) h += distBars(R, [RX + 4, 806, 32, 170], { cut: s >= 4 });
+  if (s >= 1) h += tx(222, `new flower q = (${d2(R.q[0])}, ${d2(R.q[1])}) · ${R.st.metric}`, Co.W);
+  if (s >= 2) h += tx(244, `nearest: ${R.order.slice(0, 3).map(i => `${i + 1} at ${d3(R.d[i])}`).join(', ')}`);
+  if (s >= 4) h += tx(266, `k = ${R.st.k}: radius ${H ? '?' : d3(R.rad)}`, Co.W);
+  if (s >= 5 && !H) h += tx(288, `votes: A ${R.votes[0]}, B ${R.votes[1]}`, Co.A);
+  if (s >= 6 && !H) h += tx(310, `p(B) = ${R.votes[1]}/${R.st.k} = ${d4(R.pB)} → kind ${KIND[R.pred]}`, KC[R.pred]);
+  if (s >= 7 && !H) h += tx(334, `${sk ? 'KNeighborsClassifier gives the same' : 'colour: the vote at every point'}`);
+  if (R.st.sc !== 1) h += tx(358, `x₂ measured ×${R.st.sc}: the circle is squashed`, Co.R);
+  if (H) h += tx(334, 'what share of the neighbours is B?', Co.A);
+  viz.innerHTML = h;
+  document.getElementById('ro1').textContent = K.hide(6) ? '?' : d4(R.pB);
+  document.getElementById('ro2').textContent = K.hide(6) ? '?' : KIND[R.pred];
+  document.getElementById('ro3').textContent = K.hide(4) ? '?' : d3(R.rad);
+  ML.ghostLabel('ro3G', g ? 'was ' + d3(g.rad) : '');
+  syncPick(); syncM();
+  document.getElementById('codetab').textContent = sk ? 'with_sklearn.py' : 'knn.py';
+  renderMath(R); renderTable(R); renderSheet(R); renderThumbs(R); renderCD(); D.render(); renderTheory(R);
+  for (const sl of sliders) sl.sync();
+}
+function renderMath(R) {
+  const q = (st, v) => (K.hide(st) ? '?' : v), tap = i => `<span class="tm tap" data-f="${i}" role="button" tabindex="0">${i + 1}</span>`;
+  document.getElementById('math').innerHTML = `<div class="cap"><span>The math · step ${kNow() + 1} of 8</span><span>p(B) = votes / k (4)</span></div>` +
+    `<div class="row">nearest first: ${R.order.slice(0, Math.min(9, R.P.length)).map(tap).join(' ')}</div>` +
+    `<div class="row">k = ${R.st.k} · ${R.st.metric} · radius ${q(4, d3(R.rad))}</div>` +
+    `<div class="row">votes A ${q(5, R.votes[0])} · B ${q(5, R.votes[1])} · prediction ${q(6, KIND[R.pred])}</div>` +
+    `<div class="row res">p(B) = <span class="tm hl" id="mathz">${q(6, d4(R.pB))}</span></div>`;
+}
+function sentence(R) {
+  const n = v => `<span class="n">${v}</span>`, Fo = S.focus;
+  if (S.predicting) return `Your turn: among the ${n(R.st.k)} nearest flowers, what <mark>share is kind B</mark>?`;
+  if (Fo !== null) { const i = +Fo; return `Flower ${n(i + 1)}, kind ${KIND[R.P[i][2]]}, is ${n(d3(R.d[i]))} away: ${R.nn.includes(i) ? `<mark>one of the ${R.st.k} nearest</mark>` : `number ${n(R.order.indexOf(i) + 1)} in line, <mark>not voting</mark>`}.`; }
+  if (K.live()) { const m = [`Fifteen flowers: kind <mark>A</mark> blue circles, kind <mark>B</mark> orange squares.`, `The <mark>new flower</mark> q, the cross: which kind is it?`, `Its <mark>distance</mark> to every flower (formula ${R.st.metric === 'manhattan' ? 2 : 1}).`, `<mark>Sort</mark> them: the bars on the right, nearest first.`, `The <mark>${n(R.st.k)} nearest</mark>: the dashed ${R.st.metric === 'manhattan' ? 'diamond' : 'circle'} just holds them (formula 3).`, `They <mark>vote</mark>: ${n(R.votes[0])} for A, ${n(R.votes[1])} for B.`, `<mark>p(B)</mark> = ${n(R.votes[1])}/${n(R.st.k)} = ${n(d3(R.pB))}, so kind ${n(KIND[R.pred])}.`]; if (S.step <= 6) return m[S.step]; }
+  return `With k = ${n(R.st.k)}, ${n(R.votes[1])} of the nearest are B: p(B) = ${n(d3(R.pB))}, so the new flower is kind <mark>${KIND[R.pred]}</mark>. The colours show what the vote says everywhere.`;
+}
+const STEPS = [
+  ['The data', '15 flowers, 2 kinds.', R => [['15 points', '']]],
+  ['The query', 'The new flower q.', R => [[`(${d2(R.q[0])}, ${d2(R.q[1])})`, '']]],
+  ['Distances', () => (S.metric === 'manhattan' ? 'Formula 2 to every flower.' : 'Formula 1 to every flower.'), R => [[`nearest ${d3(R.d[R.order[0]])}`, 'blue']]],
+  ['Sort', 'Nearest first.', R => [[`#${R.order[0] + 1} first`, '']]],
+  ['Neighbourhood', 'The first k, formula 3.', R => [[`radius ${d3(R.rad)}`, 'pos']]],
+  ['Vote', 'Count the kinds, formula 4.', R => [[`A ${R.votes[0]} · B ${R.votes[1]}`, '']]],
+  ['Probability', 'Share of B.', R => [[`p(B) ${d4(R.pB)}`, 'big']]],
+  ['Everywhere', 'The vote over the plane.', R => [[`kind ${KIND[R.pred]}`, 'mse']]],
+];
+
+// ---------- code ----------
+const K_ = w => T('k', w), fs = s => T('s', s);
+function code() {
+  const sk = S.impl === 'sklearn', man = S.metric === 'manhattan', L = [], add = (tags, ...tk) => L.push([tk, tags]), P = pts();
+  add([], K_('import'), T('', ' numpy '), K_('as'), T('', ' np'));
+  if (sk) add([], K_('from'), T('', ' sklearn.neighbors '), K_('import'), T('', ' KNeighborsClassifier'));
+  add([]);
+  add([0], T('', `X = np.array([${P.map(p => `[${p[0].toFixed(2)}, ${p[1].toFixed(2)}]`).join(', ')}])`), T('c', S.sc === 1 ? '' : `  # x2 in units ${S.sc} times smaller`));
+  add([0], T('', `y = np.array([${P.map(p => p[2]).join(', ')}])`), T('c', '  # 0 = kind A, 1 = kind B'));
+  add([1], T('', `q = np.array([${S.qx.toFixed(2)}, ${(+(S.qy * S.sc).toFixed(2)).toFixed(2)}])`), T('c', '  # the new flower'));
+  add([4], T('', `k = ${S.k}`));
+  add([]);
+  if (sk) {
+    add([2, 3, 4], T('', `model = KNeighborsClassifier(n_neighbors=k, metric=`), fs(`"${S.metric}"`), T('', ').fit(X, y)'));
+    add([3, 4], T('', 'dist, idx = model.kneighbors([q])'), T('c', '  # formula 3'));
+    add([4], T('', 'print('), fs('"nearest:"'), T('', ', '), fs('", "'), T('', '.join(f'), fs('"{i}: {v:.4f}"'), T('', ' '), K_('for'), T('', ' i, v '), K_('in'), T('', ' zip(idx[0], dist[0])))'));
+    add([5, 6], T('', 'p = model.predict_proba([q])[0]'), T('c', '  # formula 4'));
+    add([6, 7], T('', 'print(f'), fs('"p(B) {p[1]:.4f}  prediction {\'AB\'[model.predict([q])[0]]}"'), T('', ')'));
+    return L;
+  }
+  add([2], T('', man ? 'd = np.sum(np.abs(X - q), axis=1)' : 'd = np.sqrt(np.sum((X - q) ** 2, axis=1))'), T('c', man ? '  # formula 2' : '  # formula 1'));
+  add([3, 4], T('', 'nn = np.argsort(d, kind='), fs('"stable"'), T('', ')[:k]'), T('c', '  # formula 3'));
+  add([4], T('', 'print('), fs('"nearest:"'), T('', ', '), fs('", "'), T('', '.join(f'), fs('"{i}: {d[i]:.4f}"'), T('', ' '), K_('for'), T('', ' i '), K_('in'), T('', ' nn))'));
+  add([5], T('', 'votes = np.bincount(y[nn], minlength='), T('nu', '2'), T('', ')'), T('c', '  # formula 4'));
+  add([6, 7], T('', 'print(f'), fs('"votes A {votes[0]}  B {votes[1]}  p(B) {votes[1] / k:.4f}  prediction {\'AB\'[votes.argmax()]}"'), T('', ')'));
+  return L;
+}
+const tagged = st => code().map((l, i) => (l[1].includes(+st) ? i : -1)).filter(i => i >= 0);
+function output(R) {
+  const near = 'nearest: ' + R.nn.map(i => `${i}: ${pf(R.d[i], 4)}`).join(', ');
+  return S.impl === 'sklearn' ? [near, `p(B) ${pf(R.pB, 4)}  prediction ${KIND[R.pred]}`] : [near, `votes A ${R.votes[0]}  B ${R.votes[1]}  p(B) ${pf(R.pB, 4)}  prediction ${KIND[R.pred]}`];
+}
+const CX = {
+  numpy: [
+    ['X - q', 'Broadcasting: q is subtracted from every row of X at once.', ''],
+    ['np.sqrt(np.sum((X - q) ** 2, axis=1))', 'Square the differences, add them along each row (axis=1), take the root: one distance per flower.', '1'],
+    ['np.sum(np.abs(X - q), axis=1)', 'The Manhattan version.', '2'],
+    ['np.argsort(d, kind="stable")[:k]', 'The positions of the flowers in order of distance; keep the first k. "stable" keeps ties in data order.', '3'],
+    ['np.bincount(y[nn], minlength=2)', 'Count how many neighbours are kind 0 and kind 1.', '4'],
+    ['votes[1] / k; votes.argmax()', 'The share of B, and the kind with more votes (the first one on a tie).', '4'],
+  ],
+  sklearn: [
+    ['KNeighborsClassifier(n_neighbors=k, metric=...)', 'Stores the data and the settings. fit() only builds a search structure.', '1, 2'],
+    ['model.kneighbors([q])', 'The k smallest distances and the positions of those flowers, nearest first.', '3'],
+    ['model.predict_proba([q])', 'The share of each kind among the neighbours.', '4'],
+    ['model.predict([q])', 'The kind with the larger share.', '4'],
+  ],
+};
+function renderTable(R) {
+  const Fo = S.focus, q = (st, v) => (K.hide(st) ? '?' : v);
+  document.getElementById('tbl').innerHTML = `<tr><th>rank</th><th>#</th><th>x₁</th><th>x₂</th><th>kind</th><th>distance</th></tr>` +
+    R.order.map((i, j) => `<tr data-f="${i}"${Fo === String(i) ? ' class="focus"' : ''} style="cursor:pointer${j < R.st.k ? ';font-weight:600' : ''}"><td>${j + 1}${j < R.st.k ? ' ●' : ''}</td><td>${i + 1}</td><td>${d2(R.P[i][0])}</td><td>${d2(R.P[i][1])}</td><td>${KIND[R.P[i][2]]}</td><td>${q(2, d3(R.d[i]))}</td></tr>`).join('') +
+    `<tr><td>p(B)</td><td></td><td></td><td></td><td></td><td id="tblz">${q(6, d4(R.pB))}</td></tr>`;
+}
+function looErr(P, k, metric) { let e = 0; P.forEach((p, i) => { const rest = P.filter((_, j) => j !== i); if (vote(rest, p, k, metric).pred !== p[2]) e++; }); return e / P.length; }
+function renderSheet(R) {
+  const set = (id, v) => { document.getElementById(id).innerHTML = `with the lab's settings: ${v}`; }, i = R.order[0], [a, b] = R.P[i];
+  set('fv1', `to the nearest, #${i + 1}: √((${d2(a)} − ${d2(R.q[0])})² + (${d2(b)} − ${d2(R.q[1])})²) = ${d4(Math.hypot(a - R.q[0], b - R.q[1]))}`);
+  set('fv2', `Manhattan to #${i + 1}: ${d4(Math.abs(a - R.q[0]) + Math.abs(b - R.q[1]))}`);
+  set('fv3', `k = ${R.st.k}: flowers ${R.nn.map(j => j + 1).join(', ')}`);
+  set('fv4', `p(B) = ${R.votes[1]}/${R.st.k} = ${d4(R.pB)}, kind ${KIND[R.pred]}`);
+  const w = [0, 0]; R.nn.forEach(j => { w[R.P[j][2]] += 1 / Math.max(R.d[j], 1e-12); });
+  set('fv5', `weighted p(B) = ${d4(w[1] / (w[0] + w[1]))}`);
+  set('fv6', `the share of B among the neighbours is the same average: ${d3(R.pB)}`);
+  set('fv7', R.st.sc === 1 ? 'both features already span about 1 to 8' : `x₂ now spans ×${R.st.sc}: it dominates every distance`);
+  set('fv8', `leave-one-out error ${d3(looErr(R.P, R.st.k, R.st.metric))} at k = ${R.st.k}`);
+  set('fv9', `10% of the data needs edge ${d3(0.1 ** (1 / 2))} in 2 dimensions, ${d3(0.1 ** (1 / S3.d))} in ${S3.d}`);
+}
+
+// ---------- section 3: distances concentrate ----------
+const cdv = document.getElementById('cd'), S3 = { d: 2, seed: 1 };
+function cdSim() {
+  const r = rng(S3.seed * 7919 + S3.d), q = Array.from({ length: S3.d }, r), ds = [];
+  for (let i = 0; i < 200; i++) { let s = 0; for (let j = 0; j < S3.d; j++) { const v = r() - q[j]; s += v * v; } ds.push(Math.sqrt(s)); }
+  return { ds, mn: Math.min(...ds), mx: Math.max(...ds) };
+}
+function renderCD() {
+  const C = cdSim(), l = 40, r = 390, t = 16, b = 236, nb = 30, hi = C.mx * 1.12, cnt = Array(nb).fill(0);
+  C.ds.forEach(v => { cnt[Math.min(nb - 1, Math.floor(v / hi * nb))]++; });
+  const mc = Math.max(...cnt), bw = (r - l) / nb;
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  cnt.forEach((c, i) => { h += `<rect x="${f1(l + i * bw + 1)}" y="${f1(b - c / mc * (b - t - 10))}" width="${f1(bw - 2)}" height="${f1(c / mc * (b - t - 10))}" rx="1" fill="${Co.C}"/>`; });
+  for (const [v, col, nm] of [[C.mn, Co.G, 'nearest'], [C.mx, Co.R, 'farthest']]) { const x = l + v / hi * (r - l); h += `<line x1="${f1(x)}" x2="${f1(x)}" y1="${t}" y2="${b}" stroke="${col}" stroke-width="2"/><text class="tk" x="${f1(x + (nm === 'nearest' ? -4 : 4))}" y="${t + (nm === 'nearest' ? 14 : 30)}" text-anchor="${nm === 'nearest' ? 'end' : 'start'}" style="fill:${col}">${nm} ${d2(v)}</text>`; }
+  h += `<text class="tk" x="${l}" y="${b + 14}">0</text><text class="tk" x="${r}" y="${b + 14}" text-anchor="end">${d2(hi)}</text><text class="tk" x="${(l + r) / 2}" y="${b + 30}" text-anchor="middle" style="fill:#b0b4ba">distance to each of 200 random points →</text>`;
+  cdv.innerHTML = h;
+  const n = v => `<span class="n">${v}</span>`;
+  document.getElementById('cdSentence').innerHTML = `In ${n(S3.d)} dimension${S3.d > 1 ? 's' : ''} the farthest point is ${n(d2(C.mx / C.mn))} times as far as the nearest${C.mx / C.mn < 2 ? ': they are <mark>almost the same</mark>' : ': "nearest" still <mark>means something</mark>'}.`;
+}
+document.getElementById('cdNew').addEventListener('click', () => { S3.seed++; K.render(); });
+document.getElementById('cdHigh').addEventListener('click', () => { S3.d = 100; K.render(); });
+
+// ---------- section 4 ----------
+const D2 = { k: 3 };
+const DER = [
+  ['Measure a straight line', '1', 'd = √((x₁ − q₁)² + (x₂ − q₂)²)', 'np.sqrt(np.sum((X - q) ** 2, axis=1))', 'Pythagoras: the two differences are the sides of a right triangle and the distance is its long side. Shown for the new flower and its nearest neighbour; with more features, add more squares under the root.'],
+  ['Or walk the blocks', '2', 'd₁ = |x₁ − q₁| + |x₂ − q₂|', 'np.sum(np.abs(X - q), axis=1)', 'The Manhattan distance follows the grid: across, then up. It is never shorter than the straight line. Equal distances form a diamond instead of a circle, so the two can disagree about who is nearest.'],
+  ['Sort by distance', '3', 'd₍₁₎ ≤ d₍₂₎ ≤ … ≤ d₍ₙ₎', 'np.argsort(d, kind="stable")', 'Every distance, nearest first, coloured by kind. The ordering is all kNN ever uses: the actual sizes only matter for the weighted vote.'],
+  ['Grow the circle to k', '3', 'N_k(q) = {i : d(xᵢ, q) ≤ d₍ₖ₎}', 'np.argsort(d, kind="stable")[:k]', 'A circle around q that grows until it holds k flowers: its radius is the k-th smallest distance. Use the slider to change k and watch the circle swallow more flowers.'],
+  ['Count the vote', '4', 'p(c | q) = (number of neighbours of kind c) / k', 'np.bincount(y[nn], minlength=2) / k', 'The bars are the votes for A and B among the k nearest. Their shares are the probabilities, and the larger wins. With two kinds and odd k there is never a tie.'],
+  ['See the boundary for k = 1', '8', 'region of xᵢ = {q : d(q, xᵢ) ≤ d(q, xⱼ) for all j}', 'KNeighborsClassifier(n_neighbors=1)', 'With k = 1 each flower owns the area closer to it than to any other: its Voronoi cell. The colouring is the 1-NN prediction everywhere. Every training flower sits in its own colour, so the training error is 0.'],
+  ['Stretch one axis', '7', 'x₂ → 10·x₂  changes every distance', 'X[:, 1] *= 10', 'The same flowers with the second feature measured in units 10 times smaller, so its numbers are 10 times bigger. Now differences in x₂ dominate and the neighbours are the flowers in a thin horizontal band. The circle in the new units is a flat ellipse in the old ones.'],
+  ['Choose k by held-out error', '8', 'LOO error(k) = (1/n) Σᵢ [ prediction of xᵢ from the others ≠ yᵢ ]', 'for k in ks: errors.append(loo_error(k))', 'Leave each flower out, predict it from the other 14, and count the misses. The curve is that error for k = 1 to 13. Training error would always say k = 1; the held-out error says otherwise.'],
+];
+const D = ML.derCard({ der: DER, words: 'lab', draw: k => {
+  const R = fit({ k: k === 5 ? 1 : D2.k, sc: k === 6 ? 10 : 1, metric: k === 1 ? 'manhattan' : k === 0 ? 'euclidean' : S.metric }), bx = [52, 392, 14, 250];
+  if (k === 0 || k === 1) {
+    const F = frame(bx, [0, 10, 0, 10]), i = R.order[0], [a, b] = R.P[i], q = R.q;
+    let h = plane(R, bx, { lines: false });
+    h += k === 0 ? `<line x1="${f1(F.X(q[0]))}" y1="${f1(F.Y(q[1]))}" x2="${f1(F.X(a))}" y2="${f1(F.Y(b))}" stroke="${Co.A}" stroke-width="2.5"/><path d="M${f1(F.X(q[0]))} ${f1(F.Y(q[1]))}H${f1(F.X(a))}V${f1(F.Y(b))}" fill="none" stroke="${Co.W}" stroke-dasharray="4 3"/>` : `<path d="M${f1(F.X(q[0]))} ${f1(F.Y(q[1]))}H${f1(F.X(a))}V${f1(F.Y(b))}" fill="none" stroke="${Co.A}" stroke-width="2.5"/>`;
+    return h + `<text class="tk" x="60" y="30" style="fill:${Co.A}">to flower ${i + 1}: ${d3(R.d[i])}</text>`;
+  }
+  if (k === 2) return distBars(R, [56, 392, 20, 236], { cut: false }) + `<text class="tk" x="62" y="34" style="fill:${Co.W}">nearest first</text>`;
+  if (k === 3) return plane(R, bx, { ring: true, lines: true, mark: true }) + `<text class="tk" x="60" y="30" style="fill:${Co.W}">k = ${D2.k}: radius ${d3(R.rad)}</text>`;
+  if (k === 4) { const l = 120, r = 330, t = 30, b = 230, mx = R.st.k; let h = `<rect x="56" y="16" width="336" height="226" fill="#0d1520" stroke="#26292e"/>`; R.votes.forEach((v, j) => { const x = l + j * 120, hh = v / mx * (b - t); h += `<rect x="${x}" y="${f1(b - hh)}" width="80" height="${f1(hh)}" rx="4" fill="${KC[j]}"/><text class="tk" x="${x + 40}" y="${f1(b - hh - 6)}" text-anchor="middle" style="fill:${Co.W}">${v} of ${mx} = ${d3(v / mx)}</text><text class="tk" x="${x + 40}" y="${b + 16}" text-anchor="middle">kind ${KIND[j]}</text>`; }); void r; return h; }
+  if (k === 5 || k === 6) return plane(R, bx, { heat: true, ring: k === 6, mark: k === 6, lines: k === 6 }) + `<text class="tk" x="60" y="30" style="fill:${Co.W}">${k === 5 ? '1-NN: Voronoi cells' : 'x₂ ×10: neighbours in a flat band'}</text>`;
+  const l = 62, r = 392, t = 20, b = 230, ks = Array.from({ length: 13 }, (_, i) => i + 1), es = ks.map(kk => looErr(R.P, kk, S.metric)), mx = Math.max(0.5, ...es), X = kk => l + (kk - 1) / 12 * (r - l), Y = e => b - e / mx * (b - t);
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/><polyline points="${ks.map((kk, i) => `${f1(X(kk))},${f1(Y(es[i]))}`).join(' ')}" fill="none" stroke="${Co.A}" stroke-width="2.4"/>` + ks.map((kk, i) => `<circle cx="${f1(X(kk))}" cy="${f1(Y(es[i]))}" r="4" fill="${Co.A}"/>`).join('');
+  h += `<line x1="${l}" x2="${r}" y1="${f1(Y(0))}" y2="${f1(Y(0))}" stroke="${Co.B}" stroke-dasharray="5 4"/><text class="tk" x="${r - 6}" y="${f1(Y(0) - 6)}" text-anchor="end" style="fill:${Co.B}">training error of 1-NN: 0</text>`;
+  for (const kk of [1, 3, 5, 7, 9, 11, 13]) h += `<text class="tk" x="${f1(X(kk))}" y="${b + 14}" text-anchor="middle">${kk}</text>`;
+  return h + `<text class="tk" x="222" y="${b + 30}" text-anchor="middle" style="fill:#b0b4ba">k →</text><text class="tk" x="${l + 6}" y="${t + 14}" style="fill:${Co.A}">leave-one-out error</text>`;
+}, rows: k => {
+  const R = fit({ k: k === 5 ? 1 : D2.k, sc: k === 6 ? 10 : 1 });
+  return [[['nearest', R.d[R.order[0]], 3, 'mse']], [['Manhattan to nearest', fit({ metric: 'manhattan' }).d[R.order[0]], 3, 'mse']], [['nearest', R.d[R.order[0]], 3], ['farthest', R.d[R.order.at(-1)], 3, 'mse']], [['radius', R.rad, 3, 'mse']], [['p(B)', R.pB, 3, 'mse']], [['training error', looErr(R.P, 1, S.metric) * 0, 0, 'mse']], [['radius', R.rad, 3, 'mse']], [['LOO error', looErr(R.P, D2.k, S.metric), 3, 'mse']]][k];
+} });
+
+function renderThumbs(R) {
+  const bx = [8, 160, 6, 94], m = { mini: true };
+  ML.thumbs([
+    plane(R, bx, { ...m, lines: true }), plane(fit({ metric: 'manhattan' }), bx, { ...m, ring: true }),
+    plane(R, bx, { ...m, ring: true, mark: true }), distBars(R, bx, { mini: true, cut: true }),
+    plane(R, bx, { ...m, ring: true, lines: true }), plane(R, bx, { ...m, heat: true }),
+    plane(fit({ sc: 10 }), bx, { ...m, ring: true }), plane(fit({ k: 1 }), bx, { ...m, heat: true, k: 1 }),
+    (() => { const X = d => 10 + (d - 1) / 49 * 146, Y = e => 92 - e * 84; return `<polyline points="${Array.from({ length: 50 }, (_, i) => `${f1(X(i + 1))},${f1(Y(0.1 ** (1 / (i + 1))))}`).join(' ')}" fill="none" stroke="${Co.C}" stroke-width="2.2"/>`; })(),
+  ]);
+}
+function renderWex() {
+  const P = [[1, 1, 0, 'A'], [3, 0, 0, 'B'], [2, 3, 1, 'C'], [5, 2, 1, 'D'], [4, 4, 1, 'E']], bx = [40, 340, 16, 256], F = frame(bx, [-0.5, 5.5, -0.5, 5]), { X, Y } = F, [h0, h1] = box(bx);
+  let h = h0;
+  [[1, Co.W, 'k = 1'], [Math.sqrt(5), Co.B, 'k = 3'], [3, Co.A, 'k = 5']].forEach(([r, col]) => { h += `<circle cx="${f1(X(2))}" cy="${f1(Y(2))}" r="${f1(r / F.u)}" fill="none" stroke="${col}" stroke-width="1.8" stroke-dasharray="5 4"/>`; });
+  P.forEach(([a, b, y, nm]) => { h += y ? `<rect x="${f1(X(a) - 7)}" y="${f1(Y(b) - 7)}" width="14" height="14" rx="2" fill="${Co.A}" stroke="#0d1520" stroke-width="1.5"/>` : `<circle cx="${f1(X(a))}" cy="${f1(Y(b))}" r="7" fill="${Co.B}" stroke="#0d1520" stroke-width="1.5"/>`; h += `<text class="tk" x="${f1(X(a) + 10)}" y="${f1(Y(b) - 9)}" style="fill:${Co.W}">${nm}</text>`; });
+  h += `<path d="M${f1(X(2) - 7)} ${f1(Y(2) - 7)}l14 14M${f1(X(2) + 7)} ${f1(Y(2) - 7)}l-14 14" stroke="${Co.W}" stroke-width="3"/>` + h1;
+  h += `<text class="tk" x="${bx[0]}" y="${bx[3] + 18}" style="fill:${Co.W}">k = 1 → 1 · k = 3 → 0 · k = 5 → 1</text>`;
+  document.getElementById('wexfig').innerHTML = h;
+}
+function renderTheory(R) {
+  const set = (id, v) => { document.getElementById(id).textContent = v; };
+  set('th-cost', `each prediction computes ${R.P.length} distances of ${2} features, about ${R.P.length * 2 * 2} operations, and there is nothing to train`);
+  set('th-loo', [1, 3, 5, 7, 9].map(kk => `k = ${kk}: ${d2(looErr(R.P, kk, S.metric))}`).join(', '));
+}
+
+// ---------- kit ----------
+const sliders = [], b1 = document.getElementById('sliders'), b2 = document.getElementById('sliders2'), b3 = document.getElementById('sliders3');
+const K = GA.labKit({
+  S, id: '10.1', get file() { return S.impl === 'sklearn' ? 'with_sklearn.py' : 'knn.py'; }, nsteps: 8, compute, draw, sentence, steps: STEPS, stepMs: 1500,
+  summary: R => [[`p(B) ${d4(R.pB)}`, 'big']], codeLines: () => code().map(l => l[0]), codeHL: new Proxy({}, { get: (_, k) => tagged(k) }), focusHL: () => tagged(2),
+  output, get shown() { return [0, 0, 0, 0, 1, 1, 2, 99]; },
+  reset: () => { Object.assign(S, START); D.st.k = 0; D2.k = 3; S3.d = 2; S3.seed = 1; },
+  atStart: () => KEYS.every(k => S[k] === START[k]) && D2.k === 3 && S3.d === 2 && S3.seed === 1,
+  ghost: () => { const R = compute(); return { q: R.q, rad: R.rad }; },
+  snap: () => ({ ...Object.fromEntries(KEYS.map(k => [k, S[k]])) }), restore: s => Object.assign(S, s),
+  score: () => { const R = compute(); return [R.pB, 2, 'share of B', 'Count the kinds inside the circle that just holds k flowers: formula 4.']; },
+  tol: [0.005, 0.1, 0.2], focusKey: f => f,
+  compare(out) { const m = out.match(/p\(B\) (\S+)/), v = m ? m[1] : '?', bad = []; for (const [k, id] of Object.entries({ formula: 'mathz', table: 'tblz', 'read-out': 'ro1' })) { const t = document.getElementById(id).textContent; if (t !== '?' && t !== v) bad.push(`${k} shows ${t}, Python says ${v}`); } return bad; },
+});
+sliders.push(GA.slider({ box: b1, id: 's-qx', label: 'new flower x₁', min: 0, max: 10, step: 0.1, get: () => S.qx, set: v => { S.qx = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-qy', label: 'new flower x₂', min: 0, max: 10, step: 0.1, get: () => S.qy, set: v => { S.qy = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-k', label: 'k, neighbours who vote', min: 1, max: 15, step: 1, full: true, get: () => S.k, set: v => { S.k = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b2, id: 's-k2', label: 'k (steps 4, 5, 8)', min: 1, max: 13, step: 1, get: () => D2.k, set: v => { D2.k = v; K.render(); } }));
+sliders.push(GA.slider({ box: b3, id: 's-d', label: 'dimensions d', min: 1, max: 100, step: 1, get: () => S3.d, set: v => { S3.d = v; K.render(); } }));
+const syncPick = ML.implPick(S, K), syncM = ML.implPick(S, K, 'metric', 'mpick', [['euclidean', 'Euclidean'], ['manhattan', 'Manhattan']]);
+K.nudge(() => {
+  const R = compute(), R2 = fit({ qx: +(S.qx + 0.1).toFixed(2) });
+  return `<div class="nrow"><span>p(B) now</span><b>${d4(R.pB)}</b></div><div class="nrow"><span>with q₁ + 0.1</span><b>${d4(R2.pB)}</b></div><div class="nrow hl"><span>change ÷ 0.1</span><b>${show((R2.pB - R.pB) / 0.1, 2)}</b></div>
+    <p>A finite-difference <b>derivative</b> of p(B). It is 0 while the same k flowers stay nearest, and jumps by 1/k ÷ 0.1 when one leaves and another joins: kNN's answer is a step function of the input, flat almost everywhere. There is no gradient to follow, which is why kNN has nothing to train.</p>`;
+});
+K.breakIt('brkK1', () => { S.k = 1; }, (A, B) => `<b>k = 1.</b> Only the nearest flower, #${B.nn[0] + 1} (kind ${KIND[B.P[B.nn[0]][2]]}), decides, so p(B) is 0 or 1. Look at flower 15, a B among the As: with k = 1 it carves out its own B island.`);
+K.breakIt('brkKn', () => { S.k = 15; }, (A, B) => `<b>k = 15.</b> Every flower votes wherever the new one is: ${B.votes[0]} A against ${B.votes[1]} B, so the whole plane is kind ${KIND[B.pred]}. The model has forgotten where anything is.`);
+K.breakIt('brkScale', () => { S.sc = 10; }, (A, B) => `<b>Stretch x₂.</b> The second feature is now in units 10 times smaller, so its numbers are 10 times bigger and differences in x₂ swamp differences in x₁. The neighbourhood is a flat band and the nearest flowers are now ${B.nn.map(i => i + 1).join(', ')}, against ${A.nn.map(i => i + 1).join(', ')} before. Standardise (formula 7) and they come back.`);
+ML.codex(CX); renderWex();
+K.start();
+</script>
+</body>
+</html>
