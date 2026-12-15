@@ -1,0 +1,449 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>10.5 SVM: the dual and kernels · Gradient Atlas</title>
+<meta name="description" content="Kernel SVMs: the dual needs only dot products, feature maps, the polynomial and RBF kernels, the kernel decision function, Mercer's condition, gamma and C, in NumPy and scikit-learn.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+<script src="../assets/boot.js"></script>
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <a class="brand" href="../index.html">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 5 Q13 34 24 5" fill="none" stroke="#ffc53d" stroke-width="2.2" stroke-linecap="round"/><circle cx="13" cy="15.6" r="3.4" fill="#edeef0"/></svg>
+    Gradient <em>Atlas</em>
+  </a>
+  <a class="crumb" href="../index.html#map">All lessons ›</a>
+</header>
+
+<section class="hero">
+  <div class="kicker">Part 10 · Distance, probability and margins</div>
+  <h1>SVM: the dual and <em>kernels</em></h1>
+  <p class="lede">Some data no straight line can split: a ring of one kind around a cluster of the other. Add a feature, the squared distance from the centre, and a flat plane splits them easily. The SVM's dual from 10.4 only ever uses dot products of points, so we never have to build the new features at all; we just replace every dot product by a kernel. This lesson shows the lift, derives the kernel trick for polynomials and the RBF, and fits curved boundaries in NumPy and with SVC.</p>
+  <div class="meta">
+    <div><b>Time</b><span>50 min</span></div>
+    <div><b>Level</b><span>After 10.4</span></div>
+    <div class="wide"><b>You will be able to</b><span>explain why the dual allows kernels, check that a kernel equals a dot product of features, use polynomial and RBF kernels, write the kernel decision function, say what Mercer's condition guarantees, and tune γ and C</span></div>
+  </div>
+</section>
+
+<h2>1 · The <em>formulas</em></h2>
+<p class="muted">Every formula of the kernel SVM, numbered. K(x, z) is a kernel, φ(x) a feature map, αᵢ the dual weights of 10.4, γ (gamma) the RBF width parameter. The last line of each card is its value for the lab's current settings, live.</p>
+<div class="fsheet" id="fsheet">
+  <div class="fcard"><div class="fn">1</div><div><h3>The dual, with a kernel</h3><p class="feq">max Σᵢ αᵢ − ½ Σᵢ Σⱼ αᵢαⱼ yᵢyⱼ K(xᵢ, xⱼ), &nbsp;0 ≤ αᵢ ≤ C, Σ αᵢyᵢ = 0</p><p class="fw">Formula 7 of 10.4 with xᵢᵀxⱼ replaced by K(xᵢ, xⱼ). Nothing else in the problem changes, so the same solver works.</p><div class="fcode"><span>NumPy</span><code>Q = (y[:, None] * y[None, :]) * K</code><span>scikit-learn</span><code>SVC(kernel="rbf")</code></div><p class="fv" id="fv1"></p></div></div>
+  <div class="fcard"><div class="fn">2</div><div><h3>A kernel is a hidden dot product</h3><p class="feq">K(x, z) = φ(x)ᵀ φ(z)</p><p class="fw">φ maps each point into a bigger feature space. A kernel computes the dot product there directly from x and z, without ever building φ.</p><div class="fcode"><span>NumPy</span><code>phi(x) @ phi(z)  ==  kernel(x, z)</code><span>scikit-learn</span><code>sklearn.metrics.pairwise.pairwise_kernels</code></div><p class="fv" id="fv2"></p></div></div>
+  <div class="fcard"><div class="fn">3</div><div><h3>The polynomial kernel</h3><p class="feq">K(x, z) = (xᵀz + 1)² = φ(x)ᵀφ(z), φ(x) = (1, √2x₁, √2x₂, x₁², √2x₁x₂, x₂²)</p><p class="fw">Degree 2 in two features: six hidden features, every product of up to two of them. Its boundaries are conics: circles, ellipses, parabolas.</p><div class="fcode"><span>NumPy</span><code>(X @ X.T + 1) ** 2</code><span>scikit-learn</span><code>SVC(kernel="poly", degree=2, gamma=1, coef0=1)</code></div><p class="fv" id="fv3"></p></div></div>
+  <div class="fcard"><div class="fn">4</div><div><h3>The RBF kernel</h3><p class="feq">K(x, z) = exp(−γ ‖x − z‖²)</p><p class="fw">1 for identical points, falling towards 0 with distance. Its feature space has infinitely many dimensions; each support vector spreads a bump of influence about 1/√γ wide.</p><div class="fcode"><span>NumPy</span><code>np.exp(-gamma * np.sum((X[:, None] - X[None]) ** 2, axis=-1))</code><span>scikit-learn</span><code>SVC(kernel="rbf", gamma=gamma)</code></div><p class="fv" id="fv4"></p></div></div>
+  <div class="fcard"><div class="fn">5</div><div><h3>The decision function</h3><p class="feq">f(x) = Σᵢ αᵢ yᵢ K(xᵢ, x) + b</p><p class="fw">w = Σαᵢyᵢφ(xᵢ) lives in the hidden space; its dot product with φ(x) is a sum of kernels. Only support vectors (αᵢ &gt; 0) appear in the sum.</p><div class="fcode"><span>NumPy</span><code>np.sum(a * y * kernel(X, q)) + b</code><span>scikit-learn</span><code>model.decision_function([q])</code></div><p class="fv" id="fv5"></p></div></div>
+  <div class="fcard"><div class="fn">6</div><div><h3>Mercer's condition</h3><p class="feq">for any points, the matrix [K(xᵢ, xⱼ)] has eigenvalues ≥ 0</p><p class="fw">A function is a valid kernel, a dot product in some feature space, exactly when every Gram matrix it makes is positive semi-definite. Then the dual stays a bowl with one optimum.</p><div class="fcode"><span>NumPy</span><code>np.linalg.eigvalsh(K).min() &gt;= 0</code><span>scikit-learn</span><code>SVC(kernel=my_function)  # must be PSD</code></div><p class="fv" id="fv6"></p></div></div>
+  <div class="fcard"><div class="fn">7</div><div><h3>γ and C together</h3><p class="feq">large γ: narrow bumps, wiggly boundary &nbsp;·&nbsp; small γ: wide bumps, nearly linear</p><p class="fw">γ sets how far one point's influence reaches, C how hard violations are punished. Both large: memorise the training data. Both small: a blunt boundary. Tune them together on a log grid.</p><div class="fcode"><span>NumPy</span><code>for gamma in 10.0 ** np.arange(-2, 2): ...</code><span>scikit-learn</span><code>GridSearchCV(SVC(), {"C": [...], "gamma": [...]})</code></div><p class="fv" id="fv7"></p></div></div>
+  <div class="fcard"><div class="fn">8</div><div><h3>The bias inside the kernel</h3><p class="feq">K'(x, z) = K(x, z) + 1 &nbsp;⇒ &nbsp;b is absorbed, Σαᵢyᵢ = 0 drops out</p><p class="fw">Adding a constant feature 1 to φ adds 1 to every kernel value and plays the role of b. The dual then has only the box 0 ≤ α ≤ C, which simple projected gradient ascent can solve: the NumPy version below.</p><div class="fcode"><span>NumPy</span><code>Q = (y[:, None] * y[None, :]) * (K + 1)</code><span>scikit-learn</span><code>SVC keeps b separate and solves with SMO</code></div><p class="fv" id="fv8"></p></div></div>
+  <div class="fcard"><div class="fn">9</div><div><h3>What it costs</h3><p class="feq">training: an n × n Gram matrix, about n² to n³ work &nbsp;·&nbsp; predicting: one kernel per support vector</p><p class="fw">Fine for thousands of points, painful for millions. For big data, approximate the kernel with random features (RBFSampler) and train a linear model.</p><div class="fcode"><span>NumPy</span><code>K.shape == (n, n)</code><span>scikit-learn</span><code>RBFSampler + LinearSVC</code></div><p class="fv" id="fv9"></p></div></div>
+</div>
+
+<h2>2 · Where it is <em>used</em></h2>
+<div class="uses">
+  <div class="card"><h3>Used for</h3><ul class="tight">
+    <li><b>Curved boundaries on small and medium data</b>: before deep learning, RBF SVMs were the best general classifiers for images, handwriting and biology.</li>
+    <li><b>Data that is not vectors</b>: kernels exist for strings, graphs and sets, comparing two objects directly, so SVMs can classify DNA sequences or molecules.</li>
+    <li><b>Strong baselines</b> on tabular data of a few thousand rows, with C and γ tuned.</li>
+    <li><b>Kernel methods in general</b>: kernel ridge regression, kernel PCA and Gaussian processes reuse the same trick.</li>
+  </ul></div>
+  <div class="card"><h3>Not for</h3><ul class="tight">
+    <li><b>Large n</b>: the Gram matrix grows as n²; a million points is a trillion kernel values.</li>
+    <li><b>Unscaled features</b>: ‖x − z‖ mixes units, so one feature can dominate γ's notion of near.</li>
+    <li><b>Reading the model</b>: there is no w to inspect in infinite dimensions, only support vectors.</li>
+    <li><b>Untuned γ and C</b>: the defaults can be far off; the same data can go from blunt to memorised.</li>
+  </ul></div>
+</div>
+
+<h2>3 · The theory, <em>visually</em></h2>
+<p>The lift. Each point (x₁, x₂), centred on the middle of the data, is raised to the height z = x₁² + x₂², its squared distance from the centre, and the plane is viewed from an angle. The inner kind stays low, the ring rises high, and a flat sheet at height c separates them. Turn the view and move the sheet. A flat cut in three dimensions is a circle back in the plane: that is what a kernel buys.</p>
+<div class="card slope">
+  <p class="sentence" id="lfSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="lf" viewBox="0 0 400 300" role="img" aria-label="The points lifted to a third coordinate, the squared distance from the centre, with a flat sheet between the two kinds"></svg>
+  <div class="sliders two" id="sliders3"></div>
+  <div class="vplay-row"><button class="primary" id="lfBest">Best height</button><button class="ghost" id="lfFlat">Look from the side</button></div>
+</div>
+<div class="th-bar" style="margin-top:18px"><button class="ghost xall" data-scope="th105">Expand all</button></div>
+<div class="theory" id="th105">
+<details class="th"><summary><b>Why the dual makes this possible</b><span>Only dot products</span></summary>
+<div class="thb">
+<p>In the primal, w has one entry per feature, so lifting to six or infinitely many features makes w six or infinitely long. In the dual, the unknowns are the n values of α, and the data only appears as dot products, both in training (formula 1) and in prediction (formula 5). Replace each dot product with a kernel and the size of the problem stays n, whatever the hidden space. For the lab's 21 points the Gram matrix has <span class="mono" id="th-gram"></span> entries.</p>
+</div></details>
+<details class="th"><summary><b>RBF as similarity</b><span>A smooth kNN</span></summary>
+<div class="thb">
+<p>f(x) = Σαᵢyᵢe^(−γ‖xᵢ − x‖²) + b is a weighted vote of the support vectors, each counting less the further away it is. It looks like kNN (10.1) with soft, learned weights, and only the points that matter for the boundary keep a vote. γ sets how fast the vote fades: in the lab a point's influence halves at a distance of <span class="mono" id="th-half"></span>.</p>
+</div></details>
+<details class="th"><summary><b>Infinite features</b><span>The RBF's hidden space</span></summary>
+<div class="thb">
+<p>Expanding e^(−γ‖x − z‖²) = e^(−γ‖x‖²) e^(−γ‖z‖²) e^(2γxᵀz) and the last factor as a power series gives a sum over every power of xᵀz: every polynomial kernel at once, weighted. So the RBF kernel is a dot product in a space with infinitely many features. The SVM still only solves for 21 α.</p>
+</div></details>
+<details class="th"><summary><b>Overfitting with γ</b><span>A bump per point</span></summary>
+<div class="thb">
+<p>With a very large γ each kernel is a narrow spike, the Gram matrix approaches the identity, and every point becomes a support vector with its own island: perfect training accuracy, useless predictions. In the lab, from γ = 0.316 to γ = 316 the number of points on or inside the street goes <span class="mono" id="th-gamma"></span>.</p>
+</div></details>
+</div>
+
+<h2>4 · Derivation, step by <em>step</em></h2>
+<p>Eight steps from the dual's dot products (formula 1) through the feature map (2, 3) and the RBF kernel (4) to the kernel decision function (5), Mercer's condition (6), the role of γ (7) and the bias trick used by the NumPy code (8). Each step has its own picture from the lab's points.</p>
+<div class="card slope dcard">
+  <p class="sentence" id="cSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="der" viewBox="0 0 400 300" role="img" aria-label="A picture of the current derivation step"></svg>
+  <div class="dpills" id="dpills" role="group" aria-label="Go to a step"></div>
+  <div class="dstep" id="dstep" aria-live="polite"></div>
+  <div class="sliders two" id="sliders2"></div>
+  <div class="vplay-row"><button class="primary vplay" id="cPlay">▶ Play: derive it</button><button class="vstep" data-for="cPlay" data-dir="-1" aria-label="Step back">‹</button><button class="vstep" data-for="cPlay" data-dir="1" aria-label="Step forward">›</button><button class="ghost reset2" aria-label="Reset to the starting values">↺ Reset</button></div>
+</div>
+
+<h2>5 · A worked example, by <em>hand</em></h2>
+<p>XOR, the pattern no line can split (9.6): (1, 1) and (−1, −1) are +1, (1, −1) and (−1, 1) are −1. Use the polynomial kernel K(x, z) = (xᵀz + 1)².</p>
+<div class="wex">
+<ol class="wsteps">
+  <li><b>The Gram matrix (formula 3).</b> A point with itself: (1 + 1 + 1)² = 9. (1, 1) with (−1, −1): (−2 + 1)² = 1. (1, 1) with (1, −1): (0 + 1)² = 1. Every pair of different points gives 1, so K has 9 on the diagonal and 1 everywhere else.</li>
+  <li><b>Symmetry.</b> The four points are alike up to rotation, so all α are equal, α, and b = 0.</li>
+  <li><b>Put a point on the edge (formula 5).</b> f(1, 1) = α(1·9 + 1·1 − 1·1 − 1·1) = 8α. Asking y·f = 1 gives <b>α = 1/8</b>, so all four are support vectors.</li>
+  <li><b>The decision function.</b> f(x) = (1/8) Σ yᵢ(xᵢᵀx + 1)². Expanding, the constant and linear parts cancel because Σyᵢ = 0 and Σyᵢxᵢ = 0, and what is left is (1/8) × 8x₁x₂ = <b>x₁x₂</b>.</li>
+  <li><b>The boundary.</b> f = 0 where x₁x₂ = 0: the two axes. Positive in the quadrants where x₁ and x₂ have the same sign, exactly XOR.</li>
+  <li><b>In the hidden space (formula 3).</b> φ has the feature √2x₁x₂, and w = Σαᵢyᵢφ(xᵢ) uses only it: a flat plane in six dimensions, a cross in two.</li>
+</ol>
+<div class="card wex-fig"><svg class="plot" id="wexfig" viewBox="0 0 360 300" role="img" aria-label="The XOR points and the sign of f(x) = x1 x2 over the plane"></svg></div>
+</div>
+<p class="muted">The same in code: <code>SVC(kernel="poly", degree=2, gamma=1, coef0=1, C=1e6).fit([[1, 1], [-1, -1], [1, -1], [-1, 1]], [1, 1, -1, -1]).dual_coef_</code> gives <code>[[-0.125, -0.125, 0.125, 0.125]]</code>.</p>
+
+<h2>6 · The <em>lab</em></h2>
+<p class="muted">Twenty-one points: a cluster of −1 (blue) inside a ring of +1 (orange), and one −1 out in the ring, centred and scaled into [−1, 1] as kernels need (an RBF's γ only means something once distances do). Left: the sign of f(x) over the plane, the boundary f = 0, the street edges f = ±1, support vectors ringed, and the query point. Right: the kernel's Gram matrix, every K(xᵢ, xⱼ) as a square. Switch the kernel, change γ and C, move the query. NumPy solves the dual by projected gradient with the bias in the kernel; scikit-learn's SVC solves it exactly with SMO.</p>
+<div id="labmount"></div>
+
+<h2>7 · The code, <em>line by line</em></h2>
+<p class="muted">Both versions of the lab's code, each line with what it does and the formula it computes.</p>
+<div class="codex">
+  <div class="card"><h3>NumPy, by hand</h3><table class="cx" id="cxNumpy"></table></div>
+  <div class="card"><h3>scikit-learn</h3><table class="cx" id="cxSklearn"></table></div>
+</div>
+
+<h2>8 · Interview <em>questions</em></h2>
+<details><summary>What is the kernel trick?</summary><div class="ans">Many algorithms, the SVM dual among them, use the data only through dot products xᵢᵀxⱼ. If we map the data into a feature space with φ, those become φ(xᵢ)ᵀφ(xⱼ). A kernel K(x, z) computes that dot product directly from x and z, often far more cheaply than building φ, and sometimes for spaces with infinitely many dimensions (the RBF kernel). Replacing every dot product with K turns a linear method into a non-linear one: the SVM finds a maximum-margin hyperplane in the feature space, which is a curved boundary in the original space, while solving a problem whose size is the number of points.</div></details>
+<details><summary>What do γ and C do in an RBF SVM?</summary><div class="ans">γ controls the width of each support vector's influence, K = exp(−γ‖x − z‖²): small γ gives wide, smooth bumps and a nearly linear boundary (high bias), large γ gives narrow spikes, a boundary that wraps individual points and many support vectors (high variance). C is the penalty on margin violations: small C tolerates misclassified points for a smoother boundary, large C fits the training data harder. They interact, so they are tuned together on a logarithmic grid with cross-validation, after scaling the features so that distances are meaningful.</div></details>
+<details><summary>When is a function a valid kernel?</summary><div class="ans">By Mercer's theorem, a symmetric function K is a kernel, an inner product in some feature space, if and only if for every finite set of points its Gram matrix [K(xᵢ, xⱼ)] is positive semi-definite. That guarantees the SVM dual is a concave maximisation with a global optimum. Valid kernels can be built from others: sums, positive multiples, products and limits of kernels are kernels, and so are exp of a kernel and polynomials with non-negative coefficients of a kernel. A function that fails the condition, such as some sigmoid kernels for certain parameters, can make the problem non-convex.</div></details>
+
+<h2>9 · <em>Recap</em></h2>
+<ul class="tight">
+  <li>The dual needs only dot products (1), so replace them with a kernel K(x, z) = φ(x)ᵀφ(z) (2): polynomial (3) or RBF (4).</li>
+  <li>Predictions are f(x) = Σαᵢyᵢ K(xᵢ, x) + b over the support vectors (5). A valid kernel has PSD Gram matrices (6); γ and C set how wiggly the boundary is (7).</li>
+  <li>Adding 1 to the kernel absorbs b (8). It costs n² memory (9). Part 10 is complete; Part 11 moves to trees.</li>
+</ul>
+
+<nav class="lnav" id="lnav" aria-label="Lesson navigation"></nav>
+</div>
+
+<script src="../roadmap.js"></script>
+<script src="../assets/lab.js"></script>
+<script src="../assets/ml.js"></script>
+<script>
+const { tok: T, show, npexp } = GA, { f1, sh, pf, C: Co, frame, box, npsum, svmDual } = ML;
+const d2 = sh(2), d3 = sh(3), d4 = sh(4);
+const P0 = [[6.18, 5.21, -1], [5.86, 6.23, -1], [4.69, 6.77, -1], [4.02, 5.69, -1], [3.52, 4.74, -1], [3.97, 3.53, -1], [5.21, 3.82, -1], [6.23, 4.14, -1], [8.29, 5.29, 1], [8.07, 7.15, 1], [6.39, 7.99, 1], [4.67, 8.74, 1], [3.11, 7.7, 1], [1.6, 6.58, 1], [1.71, 4.71, 1], [1.93, 2.85, 1], [3.61, 2.01, 1], [5.33, 1.26, 1], [6.89, 2.3, 1], [8.4, 3.42, 1], [7.35, 6.1, -1]];
+const START = { lc: 0, lg: 0.9, qx: 0.0, qy: 0.0, steps: 2000, kern: 'rbf', impl: 'numpy' };
+const S = { ...START };
+const KEYS = Object.keys(START);
+const pr3 = v => +(10 ** v).toPrecision(3);
+const KC = y => (y > 0 ? Co.A : Co.B);
+const X = P0.map(p => [+((p[0] - 5) / 5).toFixed(3), +((p[1] - 5) / 5).toFixed(3)]), Y = P0.map(p => p[2]), N = X.length;   // centred and scaled into [-1, 1]
+// kernels exactly as the NumPy code computes them
+function kern(kind, g) {
+  if (kind === 'linear') return (a, b) => (0 + a[0] * b[0]) + a[1] * b[1];
+  if (kind === 'poly') return (a, b) => { const v = ((0 + a[0] * b[0]) + a[1] * b[1]) + 1; return v * v; };
+  return (a, b) => { const u = a[0] - b[0], v = a[1] - b[1]; return npexp(-g * (u * u + v * v)); };
+}
+function pgd(kind, g, C, steps) {
+  const k = kern(kind, g), K = X.map(a => X.map(b => k(a, b))), Q = K.map((r, i) => r.map((v, j) => (Y[i] * Y[j]) * (v + 1)));
+  const rs = Q.map(r => npsum(r.map(Math.abs))), lr = 1 / Math.max(...rs);
+  let a = Array(N).fill(0);
+  for (let t = 0; t < steps; t++) { const Qa = Q.map(r => { let s = 0; for (let j = 0; j < N; j++) s += r[j] * a[j]; return s; }); a = a.map((v, i) => Math.min(Math.max(v + lr * (1 - Qa[i]), 0), C)); }
+  const F = [...Array(N)].map((_, j) => { let s = 0; for (let i = 0; i < N; i++) s += (a[i] * Y[i]) * (K[i][j] + 1); return s; });
+  return { a, K, lr, F, f: q => npsum(X.map((x, i) => (a[i] * Y[i]) * (k(x, q) + 1))) };
+}
+function fit(o = {}) {
+  const st = { ...S, ...o }, g = pr3(st.lg), C = pr3(st.lc), q = [st.qx, st.qy];
+  let R;
+  if (st.impl === 'sklearn') {
+    const kd = st.kern === 'rbf' ? (a, b) => Math.exp(-g * ((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2)) : st.kern === 'poly' ? (a, b) => (a[0] * b[0] + a[1] * b[1] + 1) ** 2 : (a, b) => a[0] * b[0] + a[1] * b[1];
+    const Dd = svmDual((i, j) => kd(X[i], X[j]), Y, C), fx = z => Dd.f(i => kd(X[i], z));
+    R = { a: Dd.a, f: fx, F: X.map(fx), K: X.map(a => X.map(b => kd(a, b))), b: Dd.b };
+  } else R = pgd(st.kern, g, C, st.steps);
+  const fq = R.f(q), mm = R.F.map((v, i) => Y[i] * v);
+  return { st, g, C, q, ...R, fq, onst: mm.filter(v => v <= 1.001).length, acc: R.F.filter((v, i) => Math.sign(v) === Y[i]).length / N, nsv: R.a.filter(v => v > 1e-6 * C).length };
+}
+const compute = () => fit();
+const LAST = 7, kNow = () => (K.live() ? S.step : LAST);
+
+// ---------- pictures ----------
+function plane(R, bx, o = {}) {
+  const F = frame(bx, [-1.25, 1.25, -1.25, 1.25]), { X: PX, Y: PY } = F, [h0, h1] = box(bx), fn = o.f || R.f;
+  let h = h0;
+  if (o.heat !== false) { const nx = o.res || (o.mini ? 18 : 40), ny = o.res || (o.mini ? 12 : 34), [a0, a1, c0, c1] = F.range, cw = (bx[1] - bx[0]) / nx, chh = (bx[3] - bx[2]) / ny; for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) { const a = a0 + (i + 0.5) / nx * (a1 - a0), c = c0 + (j + 0.5) / ny * (c1 - c0), v = fn([a, c]); h += `<rect x="${f1(PX(a) - cw / 2)}" y="${f1(PY(c) - chh / 2)}" width="${f1(cw + 0.5)}" height="${f1(chh + 0.5)}" fill="${v > 0 ? Co.A : Co.B}" opacity="${(Math.abs(v) < 1 ? 0.1 : 0.22).toFixed(2)}"/>`; if (!o.mini && Math.abs(v) < 0.08) h += `<rect x="${f1(PX(a) - cw / 2)}" y="${f1(PY(c) - chh / 2)}" width="${f1(cw + 0.5)}" height="${f1(chh + 0.5)}" fill="${Co.W}" opacity=".55"/>`; } }
+  X.forEach((x, k) => { const xx = PX(x[0]), yy = PY(x[1]), rr = o.mini ? 3 : 6, a = R.a ? R.a[k] : 0; if (!o.mini && o.rings !== false && a > 1e-6 * R.C) h += `<circle cx="${f1(xx)}" cy="${f1(yy)}" r="11" fill="none" stroke="${a >= R.C * (1 - 1e-6) ? Co.R : Co.W}" stroke-width="1.8"/>`; h += Y[k] > 0 ? `<rect x="${f1(xx - rr)}" y="${f1(yy - rr)}" width="${2 * rr}" height="${2 * rr}" rx="2" fill="${Co.A}" stroke="${o.focus === k ? Co.W : '#0d1520'}" stroke-width="${o.focus === k ? 2.5 : 1.5}"/>` : `<circle cx="${f1(xx)}" cy="${f1(yy)}" r="${rr}" fill="${Co.B}" stroke="${o.focus === k ? Co.W : '#0d1520'}" stroke-width="${o.focus === k ? 2.5 : 1.5}"/>`; });
+  if (o.ghost) h += `<path d="M${f1(PX(o.ghost[0]) - 6)} ${f1(PY(o.ghost[1]) - 6)}l12 12M${f1(PX(o.ghost[0]) + 6)} ${f1(PY(o.ghost[1]) - 6)}l-12 12" stroke="${Co.W}" stroke-width="1.5" opacity=".4"/>`;
+  if (o.query) h += `<path d="M${f1(PX(R.q[0]) - 8)} ${f1(PY(R.q[1]) - 8)}l16 16M${f1(PX(R.q[0]) + 8)} ${f1(PY(R.q[1]) - 8)}l-16 16" stroke="${Co.W}" stroke-width="3"/>`;
+  h += h1;
+  if (!o.mini) for (const v of [-1, -0.5, 0, 0.5, 1]) h += `<text class="tk" x="${f1(PX(v))}" y="${bx[3] + 13}" text-anchor="middle">${v}</text><text class="tk" x="${bx[0] - 4}" y="${f1(PY(v) + 4)}" text-anchor="end">${v}</text>`;
+  return h;
+}
+function gram(Km, [l, r, t, b], o = {}) {
+  const n = Km.length, c = Math.min((r - l) / n, (b - t) / n), mx = Math.max(...Km.flat().map(Math.abs)) || 1;
+  let h = '';
+  Km.forEach((row, i) => row.forEach((v, j) => { h += `<rect x="${f1(l + j * c)}" y="${f1(t + i * c)}" width="${f1(c + 0.3)}" height="${f1(c + 0.3)}" fill="${v >= 0 ? Co.C : Co.R}" opacity="${(Math.abs(v) / mx).toFixed(3)}"/>`; }));
+  if (!o.mini) h += `<rect x="${l}" y="${t}" width="${f1(n * c)}" height="${f1(n * c)}" fill="none" stroke="#26292e"/><line x1="${f1(l + 8 * c)}" x2="${f1(l + 8 * c)}" y1="${t}" y2="${f1(t + n * c)}" stroke="${Co.W}" stroke-width=".8" opacity=".5"/><line x1="${l}" x2="${f1(l + n * c)}" y1="${f1(t + 8 * c)}" y2="${f1(t + 8 * c)}" stroke="${Co.W}" stroke-width=".8" opacity=".5"/>`;
+  return h;
+}
+document.getElementById('labmount').outerHTML = ML.labHTML({
+  vizLabel: 'The sign of the kernel decision function over the plane with the boundary and support vectors, and the Gram matrix', mathLabel: 'The kernel decision function with the current numbers',
+  readouts: [['f(query)', 'ro1'], ['on or in the street', 'ro2'], ['training accuracy', 'ro3']],
+  extraLeft: '<div class="featrow"><span class="muted">kernel</span><span class="impl inl" id="kpick" role="group" aria-label="Kernel"></span></div>',
+  tools: ['<b>Predict, then reveal:</b> press "Hide f and guess", estimate f at the query point, then press Reveal.', '<b>Tap to follow:</b> tap a point in the math or a row of the table to see its α and its score.', '<b>Nudge:</b> move the query 0.1 to the right: the change in f is the slope of the sum of kernel bumps there.', '<b>Break it:</b> "Linear", "γ too big" and "γ too small" try a straight line on a ring, then make every point its own island, then blur everything into one.', '<b>Ghost trail:</b> while you slide, the old query stays faintly, and "was …" shows the old accuracy.'],
+  pred: { hint: 'Look at the colour under the cross, then hide f and estimate its value.', btn: 'Hide f and guess', label: 'f(q)' },
+  nudge: { hint: 'Move the query 0.1 to the right and measure the change in f.', btn: 'Nudge q₁ +0.1' },
+  breakHint: 'Push the kernel or γ to an extreme.', breaks: [['brkLin', 'Linear'], ['brkBig', 'γ too big'], ['brkSmall', 'γ too small']],
+  file: 'kernel_svm.py', tblTitle: 'Every point, against f', tblNote: 'Each point, its label, its α and its score y·f(xᵢ). Points with y·f ≤ 1 are on or inside the street. The last row is f at the query.',
+});
+const viz = document.getElementById('viz');
+function draw(R) {
+  const H = S.predicting, s = kNow(), sk = S.impl === 'sklearn', g = S.ghost && !H && !K.live() && (S.ghost.q[0] !== R.q[0] || S.ghost.q[1] !== R.q[1] || S.ghost.acc !== R.acc) ? S.ghost : null;
+  let h = `<text class="lab-t" x="64" y="20">${s >= 5 && !H ? `the sign of f, ${R.st.kern} kernel` : 'the points'}</text>`;
+  h += plane(R, [64, 424, 30, 340], { heat: s >= 5 && !H, rings: s >= 4 && !H, query: s >= 6, focus: S.focus === null ? null : +S.focus, ghost: g ? g.q : null });
+  const RX = 474, tx = (y, t, c = '#b0b4ba') => `<text class="tk" x="${RX}" y="${y}" style="fill:${c}">${t}</text>`;
+  h += `<text class="lab-t" x="${RX}" y="20">the Gram matrix K(xᵢ, xⱼ)</text>`;
+  if (s >= 1) h += gram(R.K, [RX + 40, 806, 30, 186]);
+  if (s >= 1) h += tx(212, `${R.st.kern}${R.st.kern === 'rbf' ? `, γ = ${R.g}` : R.st.kern === 'poly' ? ', (xᵀz + 1)²' : ''} · C = ${R.C}`, Co.W);
+  if (s >= 2) h += tx(234, sk ? 'SVC: SMO on the exact dual' : `projected gradient, ${R.st.steps} steps, bias in K + 1`, Co.C);
+  if (s >= 4 && !H) h += tx(256, `${R.nsv} support vectors, ${R.onst} on or inside the street`);
+  if (s >= 6 && !H) h += tx(278, `f(query) = ${d4(R.fq)} → ${R.fq > 0 ? '+1' : '−1'}`, R.fq > 0 ? Co.A : Co.B);
+  if (s >= 7 && !H) h += tx(300, `training accuracy ${d3(R.acc)}`, Co.A);
+  if (H) h += tx(278, 'what is f at the cross?', Co.A);
+  viz.innerHTML = h;
+  document.getElementById('ro1').textContent = K.hide(6) ? '?' : d4(R.fq);
+  document.getElementById('ro2').textContent = K.hide(4) ? '?' : R.onst;
+  document.getElementById('ro3').textContent = K.hide(7) ? '?' : d3(R.acc);
+  ML.ghostLabel('ro3G', g ? 'was ' + d3(g.acc) : '');
+  syncPick(); syncK();
+  document.getElementById('codetab').textContent = sk ? 'with_sklearn.py' : 'kernel_svm.py';
+  renderMath(R); renderTable(R); renderSheet(R); renderThumbs(R); renderLF(); D.render(); renderTheory(R);
+  for (const sl of sliders) sl.sync();
+}
+function renderMath(R) {
+  const q = (st, v) => (K.hide(st) ? '?' : v), tap = i => `<span class="tm tap" data-f="${i}" role="button" tabindex="0">${i + 1}</span>`, sv = R.a.map((v, i) => (v > 1e-6 * R.C ? i : -1)).filter(i => i >= 0);
+  document.getElementById('math').innerHTML = `<div class="cap"><span>The math · step ${kNow() + 1} of 8</span><span>f(x) = Σ αᵢyᵢK(xᵢ, x) + b (5)</span></div>` +
+    `<div class="row">support vectors: ${sv.slice(0, 12).map(tap).join(' ')}${sv.length > 12 ? ' …' : ''}</div>` +
+    `<div class="row">${R.st.kern} · C = ${R.C}${R.st.kern === 'rbf' ? ` · γ = ${R.g}` : ''}</div>` +
+    `<div class="row">on or inside the street ${q(4, R.onst)} · accuracy ${q(7, d3(R.acc))}</div>` +
+    `<div class="row res">f(query) = <span class="tm hl" id="mathz">${q(6, d4(R.fq))}</span></div>`;
+}
+function sentence(R) {
+  const n = v => `<span class="n">${v}</span>`, Fo = S.focus;
+  if (S.predicting) return `Your turn: what is <mark>f at the cross</mark>, the kernel decision function?`;
+  if (Fo !== null) { const k = +Fo; return `Point ${n(k + 1)} (${Y[k] > 0 ? '+1' : '−1'}): α = ${n(d3(R.a[k]))}, y·f = ${n(d3(Y[k] * R.F[k]))}${R.a[k] > 1e-6 * R.C ? ': a <mark>support vector</mark>' : ': <mark>no say</mark>'}.`; }
+  if (K.live()) { const m = [`A ring of +1 around a cluster of −1. No straight line splits them.`, `The <mark>Gram matrix</mark>: every pair's kernel value. The first 8 rows are the inner points.`, `Solve the <mark>dual</mark> with the kernel in place of dot products (formula 1).`, `Most α are 0.`, `The <mark>support vectors</mark>, ringed: the points that hold the boundary.`, `f(x) = Σαyk(xᵢ, x) + b over the plane: a <mark>curved boundary</mark> (white).`, `At the query: <mark>f = ${n(d3(R.fq))}</mark>.`]; if (S.step <= 6) return m[S.step]; }
+  return `With the ${R.st.kern} kernel the boundary ${R.acc === 1 ? 'separates every point' : `gets ${n(Math.round(R.acc * N))} of ${n(N)} right`}; f at the query is ${n(d3(R.fq))}, so <mark>${R.fq > 0 ? '+1' : '−1'}</mark>.`;
+}
+const STEPS = [
+  ['The data', '21 points: a ring and a cluster.', R => [['21 points', '']]],
+  ['Gram matrix', 'K(xᵢ, xⱼ) for every pair.', R => [[`K₁₁ ${d2(R.K[0][0])}`, 'blue']]],
+  ['Dual', () => (S.impl === 'sklearn' ? 'SVC: SMO.' : 'Projected gradient ascent.'), R => [[`${R.nsv} α > 0`, '']]],
+  ['α', 'One per point.', R => [[`max ${d3(Math.max(...R.a))}`, '']]],
+  ['Support vectors', 'α > 0.', R => [[`${R.onst} on or in`, 'pos']]],
+  ['f over the plane', 'Formula 5.', R => [[`acc ${d3(R.acc)}`, '']]],
+  ['f(query)', 'Formula 5 at q.', R => [[`f ${d4(R.fq)}`, 'big']]],
+  ['Check', 'Training accuracy.', R => [[`acc ${d3(R.acc)}`, 'mse']]],
+];
+
+// ---------- code ----------
+const K_ = w => T('k', w), fs = s => T('s', s);
+function code() {
+  const sk = S.impl === 'sklearn', L = [], add = (tags, ...tk) => L.push([tk, tags]), g = pr3(S.lg), C = pr3(S.lc), kd = S.kern;
+  add([], K_('import'), T('', ' numpy '), K_('as'), T('', ' np'));
+  if (sk) add([], K_('from'), T('', ' sklearn.svm '), K_('import'), T('', ' SVC'));
+  add([]);
+  add([0], T('', `X = np.array([${X.map(x => `[${x[0].toFixed(3)}, ${x[1].toFixed(3)}]`).join(', ')}])`));
+  add([0], T('', `y = np.array([${Y.join(', ')}])`), T('c', '  # -1 inside, +1 in the ring; features scaled into [-1, 1]'));
+  add([6], T('', `q = np.array([${S.qx.toFixed(2)}, ${S.qy.toFixed(2)}])`), T('c', '  # the query point'));
+  add([2], T('', sk ? `C, gamma = ${C}, ${g}` : `C, gamma, steps = ${C}, ${g}, ${S.steps}`));
+  if (sk) {
+    const ka = kd === 'rbf' ? 'kernel="rbf", gamma=gamma' : kd === 'poly' ? 'kernel="poly", degree=2, gamma=1, coef0=1' : 'kernel="linear"';
+    add([1, 2, 3, 4], T('', `model = SVC(${ka}, C=C, tol=1e-8).fit(X, y)`), T('c', '  # formula 1, by SMO'));
+    add([4, 5], T('', 'F = model.decision_function(X)'), T('c', '  # formula 5 at every point'));
+    add([6], T('', 'fq = model.decision_function([q])[0]'));
+    add([6, 7], T('', 'print(f'), fs(`"on or inside the street {np.sum(y * F <= 1.001)}  f(q) {fq:.4f}  class {'+1' if fq > 0 else '-1'}  training accuracy {np.mean(np.sign(F) == y):.4f}"`), T('', ')'));
+    return L;
+  }
+  add([]);
+  if (kd === 'rbf') { add([1], T('', 'd2 = np.sum((X[:, '), K_('None'), T('', ', :] - X['), K_('None'), T('', ', :, :]) ** 2, axis=-1)'), T('c', '  # every squared distance')); add([1], T('', 'K = np.exp(-gamma * d2)'), T('c', '  # formula 4')); }
+  else if (kd === 'poly') add([1], T('', 'K = (X @ X.T + 1) ** 2'), T('c', '  # formula 3'));
+  else add([1], T('', 'K = X @ X.T'), T('c', '  # plain dot products'));
+  add([2], T('', 'Q = (y[:, '), K_('None'), T('', '] * y['), K_('None'), T('', ', :]) * (K + 1)'), T('c', '  # formula 8: the bias inside the kernel'));
+  add([2], T('', 'lr = 1 / np.max(np.sum(np.abs(Q), axis=1))'), T('c', '  # a safe step: 1 / (bound on the curvature)'));
+  add([2, 3], T('', 'a = np.zeros(len(y))'));
+  add([2, 3], K_('for'), T('', ' _ '), K_('in'), T('', ' range(steps):'));
+  add([2, 3], T('', '    a = np.clip(a + lr * (1 - Q @ a), 0, C)'), T('c', '  # uphill on the dual, back into the box'));
+  add([]);
+  add([4, 5], T('', 'F = (a * y) @ (K + 1)'), T('c', '  # formula 5 at every point'));
+  if (kd === 'rbf') add([6], T('', 'kq = np.exp(-gamma * np.sum((X - q) ** 2, axis=1))'));
+  else if (kd === 'poly') add([6], T('', 'kq = (X @ q + 1) ** 2'));
+  else add([6], T('', 'kq = X @ q'));
+  add([6], T('', 'fq = np.sum(a * y * (kq + 1))'), T('c', '  # formula 5 at the query'));
+  add([6, 7], T('', 'print(f'), fs(`"on or inside the street {np.sum(y * F <= 1.001)}  f(q) {fq:.4f}  class {'+1' if fq > 0 else '-1'}  training accuracy {np.mean(np.sign(F) == y):.4f}"`), T('', ')'));
+  return L;
+}
+const tagged = st => code().map((l, i) => (l[1].includes(+st) ? i : -1)).filter(i => i >= 0);
+const output = R => [`on or inside the street ${R.onst}  f(q) ${pf(R.fq, 4)}  class ${R.fq > 0 ? '+1' : '-1'}  training accuracy ${pf(R.acc, 4)}`];
+const CX = {
+  numpy: [
+    ['X[:, None, :] - X[None, :, :]', 'Broadcasting: a 21 × 21 × 2 array of every difference xᵢ − xⱼ.', '4'],
+    ['np.exp(-gamma * d2)', 'The RBF kernel for every pair: the Gram matrix.', '4'],
+    ['(X @ X.T + 1) ** 2', 'The polynomial kernel for every pair.', '3'],
+    ['Q = (y[:, None] * y[None, :]) * (K + 1)', 'The dual\'s matrix, with 1 added to every kernel value to absorb the bias.', '1, 8'],
+    ['lr = 1 / np.max(np.sum(np.abs(Q), axis=1))', 'The largest row sum bounds the largest eigenvalue, so this step can never overshoot.', ''],
+    ['a + lr * (1 - Q @ a)', 'One step up the dual: its gradient is 1 − Qα.', '1'],
+    ['np.clip(..., 0, C)', 'Back into the box 0 ≤ α ≤ C. With the bias in the kernel there is no Σαy = 0 to keep.', '8'],
+    ['np.sum(a * y * (kq + 1))', 'f at the query: a weighted sum of kernel values against every point.', '5'],
+  ],
+  sklearn: [
+    ['SVC(kernel="rbf", gamma=gamma, C=C, tol=1e-8)', 'The kernel SVM. gamma is the RBF width; for poly, degree=2, gamma=1, coef0=1 gives (xᵀz + 1)².', '1, 4'],
+    ['.fit(X, y)', 'Builds kernel values as needed and solves the dual exactly with SMO, keeping b separate.', '1'],
+    ['model.decision_function(X)', 'f(x) = Σαᵢyᵢ K(xᵢ, x) + b over the support vectors.', '5'],
+    ['model.support_, model.dual_coef_', 'Which points are support vectors, and their αᵢyᵢ.', '5'],
+  ],
+};
+function renderTable(R) {
+  const Fo = S.focus, q = (st, v) => (K.hide(st) ? '?' : v);
+  document.getElementById('tbl').innerHTML = `<tr><th>#</th><th>x₁</th><th>x₂</th><th>y</th><th>α</th><th>y·f</th></tr>` +
+    X.map((x, k) => `<tr data-f="${k}"${Fo === String(k) ? ' class="focus"' : ''} style="cursor:pointer"><td>${k + 1}</td><td>${d2(x[0])}</td><td>${d2(x[1])}</td><td>${Y[k] > 0 ? '+1' : '−1'}</td><td>${q(3, d3(R.a[k]))}</td><td>${q(5, d3(Y[k] * R.F[k]))}</td></tr>`).join('') +
+    `<tr><td>query</td><td>${d2(R.q[0])}</td><td>${d2(R.q[1])}</td><td></td><td></td><td id="tblz">${q(6, d4(R.fq))}</td></tr>`;
+}
+const phi = x => [1, Math.SQRT2 * x[0], Math.SQRT2 * x[1], x[0] * x[0], Math.SQRT2 * x[0] * x[1], x[1] * x[1]];
+function eigSym(A) {   // Jacobi eigenvalues, for the Mercer check (display only)
+  const n = A.length, M = A.map(r => [...r]);
+  for (let sweep = 0; sweep < 30; sweep++) for (let p = 0; p < n; p++) for (let q = p + 1; q < n; q++) { if (Math.abs(M[p][q]) < 1e-12) continue; const th = (M[q][q] - M[p][p]) / (2 * M[p][q]), t = Math.sign(th || 1) / (Math.abs(th) + Math.sqrt(th * th + 1)), c = 1 / Math.sqrt(t * t + 1), s = t * c; for (let k = 0; k < n; k++) { const a = M[k][p], b = M[k][q]; M[k][p] = c * a - s * b; M[k][q] = s * a + c * b; } for (let k = 0; k < n; k++) { const a = M[p][k], b = M[q][k]; M[p][k] = c * a - s * b; M[q][k] = s * a + c * b; } }
+  return M.map((r, i) => r[i]).sort((a, b) => b - a);
+}
+function renderSheet(R) {
+  const set = (id, v) => { document.getElementById(id).innerHTML = `with the lab's settings: ${v}`; }, x = X[0], z = X[8], pd = phi(x).reduce((s, v, i) => s + v * phi(z)[i], 0);
+  set('fv1', `Σα = ${d3(R.a.reduce((s, v) => s + v, 0))} over ${R.nsv} non-zero α`);
+  set('fv2', `points 1 and 9: φ(x)ᵀφ(z) = ${d3(pd)}, (xᵀz + 1)² = ${d3((x[0] * z[0] + x[1] * z[1] + 1) ** 2)}`);
+  set('fv3', `point 1: φ = (${phi(x).map(v => d2(v)).join(', ')})`);
+  set('fv4', `γ = ${R.g}: K(point 1, point 9) = ${d4(Math.exp(-R.g * ((x[0] - z[0]) ** 2 + (x[1] - z[1]) ** 2)))}`);
+  set('fv5', `f(query) = ${d4(R.fq)}`);
+  const ev = eigSym(R.K); set('fv6', `the Gram matrix's eigenvalues run from ${d3(ev[0])} down to ${d3(Math.abs(ev.at(-1)) < 5e-4 ? 0 : ev.at(-1))}`);
+  set('fv7', `an RBF bump at γ = ${R.g} falls to half at distance ${d2(Math.sqrt(Math.log(2) / R.g))}`);
+  set('fv8', S.impl === 'sklearn' ? `SVC's separate b = ${d3(R.b)}` : `the NumPy version absorbs b; its step size is ${R.lr.toExponential(2)}`);
+  set('fv9', `${N} × ${N} = ${N * N} kernel values; predicting needs ${R.nsv}`);
+}
+
+// ---------- section 3: the lift ----------
+const lfv = document.getElementById('lf'), S3 = { rot: 30, c: 0.2 };
+function renderLF() {
+  const th = S3.rot * Math.PI / 180, cx = 200, cy = 230, s = 150, kz = 225, P = X.map((x, k) => { const u = x[0], v = x[1], z = u * u + v * v; return { u, v, z, y: Y[k] }; });
+  const proj = (u, v, z) => { const xr = u * Math.cos(th) - v * Math.sin(th), d = u * Math.sin(th) + v * Math.cos(th); return [cx + s * xr, cy - s * d * 0.45 - z * kz]; };
+  let h = `<rect x="0" y="0" width="400" height="300" fill="#0d1520" stroke="#26292e"/>`;
+  const sheet = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([u, v]) => proj(u, v, S3.c));
+  const below = P.filter(p => p.z < S3.c), above = P.filter(p => p.z >= S3.c);
+  const dot = p => { const [a, b] = proj(p.u, p.v, p.z), [a0, b0] = proj(p.u, p.v, 0); return `<line x1="${f1(a0)}" y1="${f1(b0)}" x2="${f1(a)}" y2="${f1(b)}" stroke="${KC(p.y)}" opacity=".3"/>` + (p.y > 0 ? `<rect x="${f1(a - 4.5)}" y="${f1(b - 4.5)}" width="9" height="9" rx="1.5" fill="${Co.A}"/>` : `<circle cx="${f1(a)}" cy="${f1(b)}" r="5" fill="${Co.B}"/>`); };
+  h += `<polygon points="${[[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([u, v]) => proj(u, v, 0).map(f1).join(',')).join(' ')}" fill="none" stroke="#26292e"/>`;
+  h += below.map(dot).join('');
+  h += `<polygon points="${sheet.map(p => p.map(f1).join(',')).join(' ')}" fill="${Co.C}" opacity=".22" stroke="${Co.C}"/>`;
+  h += above.map(dot).join('');
+  lfv.innerHTML = h + `<text class="tk" x="10" y="18" style="fill:${Co.C}">sheet at height c = ${d2(S3.c)}</text><text class="tk" x="10" y="34" style="fill:#b0b4ba">height z = x₁² + x₂²</text>`;
+  const right = P.filter(p => (p.z >= S3.c ? 1 : -1) === p.y).length, n = v => `<span class="n">${v}</span>`;
+  document.getElementById('lfSentence').innerHTML = `The sheet at height ${n(d2(S3.c))} puts ${n(right)} of ${n(N)} points on their own side: a <mark>circle of radius ${d2(Math.sqrt(S3.c))}</mark> back in the plane.`;
+}
+document.getElementById('lfBest').addEventListener('click', () => { let best = [0, 5]; for (let c = 0.02; c <= 0.8; c += 0.01) { const r = X.filter((x, k) => ((x[0] ** 2 + x[1] ** 2) >= c ? 1 : -1) === Y[k]).length; if (r > best[0]) best = [r, +c.toFixed(2)]; } S3.c = best[1]; K.render(); });
+document.getElementById('lfFlat').addEventListener('click', () => { S3.rot = 0; K.render(); });
+
+// ---------- section 4 ----------
+const D2 = { lg: 0.9 };
+const DER = [
+  ['See what the dual needs', '1', 'max Σα − ½ ΣΣ αᵢαⱼyᵢyⱼ ⟨xᵢ, xⱼ⟩: only dot products', 'K = X @ X.T', 'Every number the dual uses is a dot product between two training points: the Gram matrix, one square per pair. Bright squares are large values. With plain dot products the ring problem has no good answer.'],
+  ['Lift the points', '2', 'φ(x) = (x₁, x₂, x₁² + x₂²)', 'np.column_stack([X, np.sum(X ** 2, axis=1)])', 'Add one feature, the squared distance from the centre. Plotted against it, the inner points sit low and the ring high: a flat cut at one height splits them, the circle of the theory section.'],
+  ['Compute the lift without lifting', '3', '(xᵀz + 1)² = 1 + 2x₁z₁ + 2x₂z₂ + x₁²z₁² + 2x₁x₂z₁z₂ + x₂²z₂² = φ(x)ᵀφ(z)', '(X @ X.T + 1) ** 2', 'Expand the square: it is exactly the dot product of the six features of formula 3. The bars compare φ(x)ᵀφ(z) with (xᵀz + 1)² for several pairs of the lab\'s points: equal every time, but the kernel needs one dot product, not six features.'],
+  ['Use similarity: the RBF', '4', 'K(x, z) = exp(−γ‖x − z‖²)', 'np.exp(-gamma * d2)', 'The kernel against distance for the γ of the slider: 1 at distance 0, fading to 0. Bigger γ, faster fade. It has an infinite feature map, but you only ever need this curve.'],
+  ['Write f without w', '5', 'f(x) = wᵀφ(x) + b = Σᵢ αᵢyᵢ φ(xᵢ)ᵀφ(x) + b = Σᵢ αᵢyᵢ K(xᵢ, x) + b', 'model.decision_function(X)', 'Put w = Σαᵢyᵢφ(xᵢ) from 10.4 into f. Every φ meets another φ in a dot product, so it becomes a kernel. The colour is the sign of f with the RBF kernel and γ of the slider: a curved boundary from a linear method.'],
+  ['Check it is a kernel', '6', 'cᵀKc = ‖Σcᵢφ(xᵢ)‖² ≥ 0 for any c  ⇒  all eigenvalues ≥ 0', 'np.linalg.eigvalsh(K)', 'If K is a dot product of features, any combination of rows has a squared length, never negative, so the Gram matrix has no negative eigenvalues. The bars are its eigenvalues, largest first: all at or above 0.'],
+  ['Turn γ', '7', 'γ → ∞: K → I, every point its own island  ·  γ → 0: K → all ones, nearly linear', 'SVC(kernel="rbf", gamma=gamma)', 'The same points with a large γ (left) and a small γ (right). Large: a blob around each support vector. Small: one smooth curve. The right γ is somewhere between, chosen by cross-validation.'],
+  ['Hide the bias in the kernel', '8', 'f(x) = Σ αᵢyᵢ (K(xᵢ, x) + 1): b = Σ αᵢyᵢ, no Σαᵢyᵢ = 0 needed', 'Q = (y[:, None] * y[None, :]) * (K + 1)', 'Adding the constant feature 1 to φ adds 1 to every kernel and lets the weight on that feature play b. The equality constraint of the dual disappears, leaving a box that np.clip can enforce. Left: the NumPy version\'s boundary; right: SVC\'s. Close, not identical: one penalises b a little, the other not at all.'],
+];
+const D = ML.derCard({ der: DER, words: 'lab', draw: k => {
+  const g = pr3(D2.lg), R = fit({ kern: 'rbf', lg: D2.lg, impl: 'sklearn' }), bx = [52, 392, 14, 250];
+  if (k === 0) return gram(X.map(a => X.map(b => a[0] * b[0] + a[1] * b[1])), [120, 340, 20, 240]) + `<text class="tk" x="60" y="30" style="fill:${Co.C}">xᵢᵀxⱼ</text>`;
+  if (k === 1) { const l = 62, r = 392, t = 20, b = 236, Xx = v => l + (v + 1.25) / 2.5 * (r - l), zs = X.map(x => x[0] ** 2 + x[1] ** 2), mz = Math.max(...zs) * 1.1, Yy = z => b - z / mz * (b - t); let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/><line x1="${l}" x2="${r}" y1="${f1(Yy(0.208))}" y2="${f1(Yy(0.208))}" stroke="${Co.C}" stroke-width="2" stroke-dasharray="6 4"/>`; X.forEach((x, i) => { h += Y[i] > 0 ? `<rect x="${f1(Xx(x[0]) - 5)}" y="${f1(Yy(zs[i]) - 5)}" width="10" height="10" rx="2" fill="${Co.A}"/>` : `<circle cx="${f1(Xx(x[0]))}" cy="${f1(Yy(zs[i]))}" r="5" fill="${Co.B}"/>`; }); return h + `<text class="tk" x="222" y="${b + 16}" text-anchor="middle" style="fill:#b0b4ba">x₁ → · up: x₁² + x₂²</text><text class="tk" x="${l + 6}" y="${t + 14}" style="fill:${Co.C}">a flat cut</text>`; }
+  if (k === 2) { const prs = [[0, 8], [1, 12], [4, 15], [20, 9], [3, 3]], l = 62, r = 392, t = 20, b = 230, vals = prs.map(([i, j]) => [phi(X[i]).reduce((s, v, m) => s + v * phi(X[j])[m], 0), (X[i][0] * X[j][0] + X[i][1] * X[j][1] + 1) ** 2]), mx = Math.max(...vals.flat()) * 1.1, bw = (r - l) / prs.length / 2 - 6; let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`; vals.forEach(([a, c], i) => { const x = l + 8 + i * (2 * bw + 12); h += `<rect x="${f1(x)}" y="${f1(b - a / mx * (b - t))}" width="${f1(bw)}" height="${f1(a / mx * (b - t))}" fill="${Co.C}"/><rect x="${f1(x + bw)}" y="${f1(b - c / mx * (b - t))}" width="${f1(bw)}" height="${f1(c / mx * (b - t))}" fill="${Co.A}"/><text class="tk" x="${f1(x + bw)}" y="${b + 13}" text-anchor="middle" style="font-size:9px">${prs[i][0] + 1},${prs[i][1] + 1}</text>`; }); return h + `<text class="tk" x="${l + 6}" y="${t + 14}" style="fill:${Co.C}">φ(x)ᵀφ(z)</text><text class="tk" x="${l + 6}" y="${t + 30}" style="fill:${Co.A}">(xᵀz + 1)²</text>`; }
+  if (k === 3) { const l = 62, r = 392, t = 20, b = 230, Xx = d => l + d / 1.2 * (r - l), Yy = v => b - v * (b - t); return `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/><polyline points="${Array.from({ length: 121 }, (_, i) => { const d = i / 100; return `${f1(Xx(d))},${f1(Yy(Math.exp(-g * d * d)))}`; }).join(' ')}" fill="none" stroke="${Co.C}" stroke-width="2.6"/>` + [0, 0.2, 0.4, 0.6, 0.8, 1, 1.2].map(v => `<text class="tk" x="${f1(Xx(v))}" y="${b + 14}" text-anchor="middle">${v}</text>`).join('') + `<text class="tk" x="222" y="${b + 30}" text-anchor="middle" style="fill:#b0b4ba">distance ‖x − z‖ →</text><text class="tk" x="${r - 6}" y="${t + 14}" text-anchor="end" style="fill:${Co.C}">γ = ${g}</text>`; }
+  if (k === 4) return plane(R, bx, {}) + `<text class="tk" x="60" y="30" style="fill:${Co.W}">RBF, γ = ${g}</text>`;
+  if (k === 5) { const ev = eigSym(R.K), l = 62, r = 392, t = 20, b = 230, mx = ev[0] * 1.1, bw = (r - l) / ev.length - 2; let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`; ev.forEach((v, i) => { h += `<rect x="${f1(l + 1 + i * (bw + 2))}" y="${f1(b - Math.max(v, 0) / mx * (b - t))}" width="${f1(bw)}" height="${f1(Math.max(1, Math.max(v, 0) / mx * (b - t)))}" fill="${v < -1e-9 ? Co.R : Co.C}"/>`; }); return h + `<text class="tk" x="${l + 6}" y="${t + 14}" style="fill:${Co.C}">eigenvalues of the RBF Gram matrix, smallest ${d3(Math.abs(ev.at(-1)) < 5e-4 ? 0 : ev.at(-1))}</text>`; }
+  if (k === 6) return plane(fit({ kern: 'rbf', lg: 2, impl: 'sklearn' }), [52, 218, 40, 206], { mini: true, res: 44 }) + plane(fit({ kern: 'rbf', lg: -0.5, impl: 'sklearn' }), [228, 392, 40, 206], { mini: true, res: 44 }) + `<text class="tk" x="56" y="30" style="fill:${Co.W}">γ = 100</text><text class="tk" x="232" y="30" style="fill:${Co.W}">γ = 0.316</text>`;
+  return plane(fit({ kern: 'rbf', lg: D2.lg, impl: 'numpy', steps: 3000 }), [52, 218, 40, 206], { mini: true, res: 44 }) + plane(R, [228, 392, 40, 206], { mini: true, res: 44 }) + `<text class="tk" x="56" y="30" style="fill:${Co.W}">NumPy, b in the kernel</text><text class="tk" x="232" y="30" style="fill:${Co.W}">SVC, separate b</text>`;
+}, rows: k => {
+  const R = fit({ kern: 'rbf', lg: D2.lg, impl: 'sklearn' });
+  return [[['K₁,₉', X[0][0] * X[8][0] + X[0][1] * X[8][1], 2, 'mse']], [['inner max z', Math.max(...X.filter((_, i) => Y[i] < 0).map(x => x[0] ** 2 + x[1] ** 2)), 3, 'mse']], [['(xᵀz + 1)², points 1, 9', (X[0][0] * X[8][0] + X[0][1] * X[8][1] + 1) ** 2, 2, 'mse']], [['γ', pr3(D2.lg), 3, 'mse']], [['accuracy', R.acc, 3, 'mse']], [['smallest eigenvalue', Math.max(0, eigSym(R.K).at(-1)), 4, 'mse']], [['on street, γ = 316', fit({ kern: 'rbf', lg: 2.5, impl: 'sklearn' }).onst, 0], ['γ = 0.316', fit({ kern: 'rbf', lg: -0.5, impl: 'sklearn' }).onst, 0, 'mse']], [['accuracy NumPy', fit({ kern: 'rbf', lg: D2.lg, impl: 'numpy', steps: 3000 }).acc, 3], ['SVC', R.acc, 3, 'mse']]][k];
+} });
+
+function renderThumbs(R) {
+  const bx = [8, 160, 6, 94], m = { mini: true }, Rs = fit({ impl: 'sklearn' });
+  ML.thumbs([gram(R.K, [40, 126, 6, 92], m), plane(Rs, bx, { ...m, heat: false }), plane(fit({ kern: 'poly', impl: 'sklearn' }), bx, m), plane(fit({ kern: 'rbf', impl: 'sklearn' }), bx, m), plane(Rs, bx, m), gram(Rs.K, [40, 126, 6, 92], m), plane(fit({ kern: 'rbf', lg: 2.5, impl: 'sklearn' }), bx, m), plane(fit({ impl: 'numpy' }), bx, m), gram(R.K, [40, 126, 6, 92], m)]);
+}
+function renderWex() {
+  const bx = [40, 340, 16, 256], F = frame(bx, [-2, 2, -2, 2]), { X: PX, Y: PY } = F, [h0, h1] = box(bx);
+  let h = h0;
+  for (let i = 0; i < 30; i++) for (let j = 0; j < 30; j++) { const a = -2 + (i + 0.5) / 30 * 4, c = -2 + (j + 0.5) / 30 * 4, v = a * c; h += `<rect x="${f1(PX(a) - 5.2)}" y="${f1(PY(c) - 4.2)}" width="10.5" height="8.5" fill="${v > 0 ? Co.A : Co.B}" opacity="${Math.min(0.3, 0.08 + Math.abs(v) * 0.08).toFixed(2)}"/>`; }
+  h += `<line x1="${f1(PX(-2))}" x2="${f1(PX(2))}" y1="${f1(PY(0))}" y2="${f1(PY(0))}" stroke="${Co.W}" stroke-width="2.5"/><line x1="${f1(PX(0))}" x2="${f1(PX(0))}" y1="${f1(PY(-2))}" y2="${f1(PY(2))}" stroke="${Co.W}" stroke-width="2.5"/>`;
+  [[1, 1, 1], [-1, -1, 1], [1, -1, -1], [-1, 1, -1]].forEach(([a, c, y]) => { h += y > 0 ? `<rect x="${f1(PX(a) - 8)}" y="${f1(PY(c) - 8)}" width="16" height="16" rx="2" fill="${Co.A}" stroke="#0d1520" stroke-width="1.5"/>` : `<circle cx="${f1(PX(a))}" cy="${f1(PY(c))}" r="8" fill="${Co.B}" stroke="#0d1520" stroke-width="1.5"/>`; h += `<text class="tk" x="${f1(PX(a) + 12)}" y="${f1(PY(c) - 10)}" style="fill:${Co.W}">α = 1/8</text>`; });
+  h += h1 + `<text class="tk" x="${bx[0]}" y="${bx[3] + 18}" style="fill:${Co.W}">f(x) = x₁x₂: the boundary is the two axes</text>`;
+  document.getElementById('wexfig').innerHTML = h;
+}
+function renderTheory(R) {
+  const set = (id, v) => { document.getElementById(id).textContent = v; };
+  set('th-gram', `${N} × ${N} = ${N * N}`);
+  set('th-half', `${d2(Math.sqrt(Math.log(2) / R.g))} (γ = ${R.g})`);
+  set('th-gamma', `${fit({ kern: 'rbf', lg: -0.5, impl: 'sklearn' }).onst} → ${fit({ kern: 'rbf', lg: 2.5, impl: 'sklearn' }).onst} of ${N}`);
+}
+
+// ---------- kit ----------
+const sliders = [], b1 = document.getElementById('sliders'), b2 = document.getElementById('sliders2'), b3 = document.getElementById('sliders3');
+const K = GA.labKit({
+  S, id: '10.5', get file() { return S.impl === 'sklearn' ? 'with_sklearn.py' : 'kernel_svm.py'; }, nsteps: 8, compute, draw, sentence, steps: STEPS, stepMs: 1500,
+  summary: R => [[`f(q) ${d4(R.fq)}`, 'big']], codeLines: () => code().map(l => l[0]), codeHL: new Proxy({}, { get: (_, k) => tagged(k) }), focusHL: () => tagged(6),
+  output, get shown() { return [0, 0, 0, 0, 0, 0, 0, 99]; },
+  reset: () => { Object.assign(S, START); D.st.k = 0; D2.lg = 0.9; S3.rot = 30; S3.c = 0.2; },
+  atStart: () => KEYS.every(k => S[k] === START[k]) && D2.lg === 0.9 && S3.rot === 30 && S3.c === 0.2,
+  ghost: () => { const R = compute(); return { q: R.q, acc: R.acc }; },
+  snap: () => Object.fromEntries(KEYS.map(k => [k, S[k]])), restore: s => Object.assign(S, s),
+  score: () => { const R = compute(); return [R.fq, 2, 'f(query)', 'A sum of kernel bumps from the support vectors, plus b: formula 5.']; },
+  tol: [0.02, 0.15, 0.4], focusKey: f => f,
+  compare(out) { const m = out.match(/f\(q\) (\S+)/), v = m ? m[1] : '?', bad = []; for (const [k, id] of Object.entries({ formula: 'mathz', table: 'tblz', 'read-out': 'ro1' })) { const t = document.getElementById(id).textContent.replace('−', '-'); if (t !== '?' && t !== v) bad.push(`${k} shows ${t}, Python says ${v}`); } return bad; },
+});
+sliders.push(GA.slider({ box: b1, id: 's-lc', label: 'log₁₀ C', min: -1, max: 2, step: 0.1, get: () => S.lc, set: v => { S.lc = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-lg', label: 'log₁₀ γ (RBF)', min: -0.5, max: 2.5, step: 0.1, get: () => S.lg, set: v => { S.lg = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-qx', label: 'query x₁', min: -1.2, max: 1.2, step: 0.1, get: () => S.qx, set: v => { S.qx = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-qy', label: 'query x₂', min: -1.2, max: 1.2, step: 0.1, get: () => S.qy, set: v => { S.qy = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b2, id: 's-lg2', label: 'log₁₀ γ (steps 4, 5, 8)', min: -0.5, max: 2.5, step: 0.1, get: () => D2.lg, set: v => { D2.lg = v; K.render(); } }));
+sliders.push(GA.slider({ box: b3, id: 's-rot', label: 'turn the view (°)', min: -90, max: 90, step: 1, get: () => S3.rot, set: v => { S3.rot = v; K.render(); } }));
+sliders.push(GA.slider({ box: b3, id: 's-c', label: 'height of the sheet', min: 0.02, max: 0.8, step: 0.01, get: () => S3.c, set: v => { S3.c = v; K.render(); } }));
+const syncPick = ML.implPick(S, K), syncK = ML.implPick(S, K, 'kern', 'kpick', [['linear', 'linear'], ['poly', 'poly, degree 2'], ['rbf', 'RBF']]);
+K.nudge(() => {
+  const R = compute(), R2 = fit({ qx: +(S.qx + 0.1).toFixed(2) });
+  return `<div class="nrow"><span>f(q) now</span><b>${d4(R.fq)}</b></div><div class="nrow"><span>with q₁ + 0.1</span><b>${d4(R2.fq)}</b></div><div class="nrow hl"><span>change ÷ 0.1</span><b>${show((R2.fq - R.fq) / 0.1, 4)}</b></div>
+    <p>The <b>derivative</b> of f along x₁ at the query: the sum of each support vector's kernel slope, αᵢyᵢ ∂K(xᵢ, q)/∂q₁. For the RBF kernel that is −2γ(q₁ − xᵢ₁)K(xᵢ, q) per point, so only nearby support vectors move it.</p>`;
+});
+K.breakIt('brkLin', () => { S.kern = 'linear'; }, (A, B) => `<b>Linear.</b> Plain dot products: the boundary has to be a straight line, which cannot separate a ring from its centre. Training accuracy drops from ${d3(A.acc)} to ${d3(B.acc)}, and ${B.onst} of ${N} points sit on or inside the street.`);
+K.breakIt('brkBig', () => { S.kern = 'rbf'; S.lg = 2.5; }, (A, B) => `<b>γ too big.</b> γ = 316: each kernel falls to half within ${d3(Math.sqrt(Math.log(2) / 316))} units, so every point gets its own small island. Training accuracy ${d3(B.acc)}, but f is near ${d2(B.fq)} almost everywhere away from the points: a model that memorised, not learned.`);
+K.breakIt('brkSmall', () => { S.kern = 'rbf'; S.lg = -0.5; }, (A, B) => `<b>γ too small.</b> γ = 0.316: every kernel is nearly 1 across the whole plot, so the RBF behaves almost like a constant plus a gentle slope and the curve flattens: accuracy ${d3(B.acc)}, with ${B.onst} points in the street.`);
+ML.codex(CX); renderWex();
+K.start();
+</script>
+</body>
+</html>

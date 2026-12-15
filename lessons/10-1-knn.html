@@ -417,7 +417,7 @@ const K = GA.labKit({
   snap: () => ({ ...Object.fromEntries(KEYS.map(k => [k, S[k]])) }), restore: s => Object.assign(S, s),
   score: () => { const R = compute(); return [R.pB, 2, 'share of B', 'Count the kinds inside the circle that just holds k flowers: formula 4.']; },
   tol: [0.005, 0.1, 0.2], focusKey: f => f,
-  compare(out) { const m = out.match(/p\(B\) (\S+)/), v = m ? m[1] : '?', bad = []; for (const [k, id] of Object.entries({ formula: 'mathz', table: 'tblz', 'read-out': 'ro1' })) { const t = document.getElementById(id).textContent; if (t !== '?' && t !== v) bad.push(`${k} shows ${t}, Python says ${v}`); } return bad; },
+  compare(out) { const m = out.match(/p\(B\) (\S+)/), v = m ? m[1] : '?', bad = []; for (const [k, id] of Object.entries({ formula: 'mathz', table: 'tblz', 'read-out': 'ro1' })) { const t = document.getElementById(id).textContent.replace('−', '-'); if (t !== '?' && t !== v) bad.push(`${k} shows ${t}, Python says ${v}`); } return bad; },
 });
 sliders.push(GA.slider({ box: b1, id: 's-qx', label: 'new flower x₁', min: 0, max: 10, step: 0.1, get: () => S.qx, set: v => { S.qx = v; K.changed(); }, before: () => K.markGhost() }));
 sliders.push(GA.slider({ box: b1, id: 's-qy', label: 'new flower x₂', min: 0, max: 10, step: 0.1, get: () => S.qy, set: v => { S.qy = v; K.changed(); }, before: () => K.markGhost() }));
