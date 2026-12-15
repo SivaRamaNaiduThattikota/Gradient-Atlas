@@ -1,0 +1,453 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>10.3 Linear discriminant analysis · Gradient Atlas</title>
+<meta name="description" content="Linear discriminant analysis: Gaussians with one shared covariance, the pooled estimate, why the boundary is a straight line, the logistic posterior, Mahalanobis distance and Fisher's projection, in NumPy and scikit-learn.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+<script src="../assets/boot.js"></script>
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <a class="brand" href="../index.html">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 5 Q13 34 24 5" fill="none" stroke="#ffc53d" stroke-width="2.2" stroke-linecap="round"/><circle cx="13" cy="15.6" r="3.4" fill="#edeef0"/></svg>
+    Gradient <em>Atlas</em>
+  </a>
+  <a class="crumb" href="../index.html#map">All lessons ›</a>
+</header>
+
+<section class="hero">
+  <div class="kicker">Part 10 · Distance, probability and margins</div>
+  <h1>Linear discriminant <em>analysis</em></h1>
+  <p class="lede">Naive Bayes gave each kind its own axis-aligned bell and got a curved boundary. LDA makes the opposite bet: every kind has the same tilted bell, one shared covariance, shifted to its own centre. That single assumption makes the curved parts cancel, so the boundary is a straight line, the posterior is a logistic curve, and the best direction to look at the data along has a closed form, Fisher's. This lesson derives all three.</p>
+  <div class="meta">
+    <div><b>Time</b><span>45 min</span></div>
+    <div><b>Level</b><span>After 10.2 and 4.x matrices</span></div>
+    <div class="wide"><b>You will be able to</b><span>estimate class means and the pooled covariance, derive the linear discriminant and its logistic posterior, compute w = Σ⁻¹(μ_B − μ_A) by hand and in NumPy, explain Mahalanobis distance and Fisher's criterion, and say when QDA is needed</span></div>
+  </div>
+</section>
+
+<h2>1 · The <em>formulas</em></h2>
+<p class="muted">Every formula of two-class LDA, numbered. μ_A and μ_B are the kinds' mean vectors, Σ the shared 2 × 2 covariance, π the priors, x a flower. The last line of each card is its value for the lab's current settings, live.</p>
+<div class="fsheet" id="fsheet">
+  <div class="fcard"><div class="fn">1</div><div><h3>The model: one shape, two centres</h3><p class="feq">x | c ~ N(μ_c, Σ), &nbsp;the same Σ for every kind</p><p class="fw">Each kind is a two-dimensional bell curve (a Gaussian with a full covariance, so it can tilt). Only the centre differs between kinds.</p><div class="fcode"><span>NumPy</span><code>multivariate normal with mean mu[c] and covariance Sigma</code><span>scikit-learn</span><code>LinearDiscriminantAnalysis()</code></div><p class="fv" id="fv1"></p></div></div>
+  <div class="fcard"><div class="fn">2</div><div><h3>The pooled covariance</h3><p class="feq">Σ = Σ_c Σ_{i in c} (xᵢ − μ_c)(xᵢ − μ_c)ᵀ / (n − K)</p><p class="fw">Centre every flower on its own kind's mean, then take one covariance of all of them. K = 2 kinds; dividing by n − K makes it unbiased.</p><div class="fcode"><span>NumPy</span><code>Xc = X - mu[y]; Xc.T @ Xc / (len(X) - 2)</code><span>scikit-learn</span><code>LinearDiscriminantAnalysis(store_covariance=True).covariance_</code></div><p class="fv" id="fv2"></p></div></div>
+  <div class="fcard"><div class="fn">3</div><div><h3>The discriminant of a kind</h3><p class="feq">δ_c(x) = xᵀΣ⁻¹μ_c − ½ μ_cᵀΣ⁻¹μ_c + log π_c</p><p class="fw">The log of prior × density with everything the kinds share dropped. It is linear in x: the quadratic part xᵀΣ⁻¹x is the same for both kinds and cancels.</p><div class="fcode"><span>NumPy</span><code>x @ Si @ mu[c] - 0.5 * mu[c] @ Si @ mu[c] + np.log(prior[c])</code><span>scikit-learn</span><code>model.decision_function(X)</code></div><p class="fv" id="fv3"></p></div></div>
+  <div class="fcard"><div class="fn">4</div><div><h3>The boundary is a line</h3><p class="feq">wᵀx + b = 0, &nbsp;w = Σ⁻¹(μ_B − μ_A), &nbsp;b = −½(μ_A + μ_B)ᵀw + log(π_B/π_A)</p><p class="fw">δ_B − δ_A. w is the direction from A's centre to B's, bent by Σ⁻¹; with equal priors the line passes through the midpoint of the centres.</p><div class="fcode"><span>NumPy</span><code>w = np.linalg.solve(Sigma, mu[1] - mu[0])</code><span>scikit-learn</span><code>model.coef_[0], model.intercept_[0]</code></div><p class="fv" id="fv4"></p></div></div>
+  <div class="fcard"><div class="fn">5</div><div><h3>The posterior is logistic</h3><p class="feq">p(B | x) = σ(wᵀx + b) = 1 / (1 + e^−(wᵀx + b))</p><p class="fw">Exactly the form of logistic regression (9.5). The difference is how w and b are found: from means and a covariance, not by maximising the likelihood of the labels.</p><div class="fcode"><span>NumPy</span><code>1 / (1 + np.exp(-(q @ w + b)))</code><span>scikit-learn</span><code>model.predict_proba([q])[0, 1]</code></div><p class="fv" id="fv5"></p></div></div>
+  <div class="fcard"><div class="fn">6</div><div><h3>Mahalanobis distance</h3><p class="feq">D²(x, μ) = (x − μ)ᵀ Σ⁻¹ (x − μ)</p><p class="fw">Distance measured in standard deviations along the bell's own axes. LDA assigns a flower to the kind it is closest to in this sense, corrected for the prior.</p><div class="fcode"><span>NumPy</span><code>(q - mu[c]) @ np.linalg.solve(Sigma, q - mu[c])</code><span>scikit-learn</span><code>scipy.spatial.distance.mahalanobis</code></div><p class="fv" id="fv6"></p></div></div>
+  <div class="fcard"><div class="fn">7</div><div><h3>Fisher's criterion</h3><p class="feq">J(w) = (wᵀ(μ_B − μ_A))² / (wᵀ S_W w) &nbsp;is largest at &nbsp;w ∝ S_W⁻¹(μ_B − μ_A)</p><p class="fw">S_W is the within-kind scatter, (n − K)·Σ. Find the line to project the flowers onto that separates the kinds' means most, measured against their spread: the same w as formula 4.</p><div class="fcode"><span>NumPy</span><code>(w @ (mu[1] - mu[0])) ** 2 / (w @ Sw @ w)</code><span>scikit-learn</span><code>LinearDiscriminantAnalysis(n_components=1)</code></div><p class="fv" id="fv7"></p></div></div>
+  <div class="fcard"><div class="fn">8</div><div><h3>Projection: LDA shrinks dimensions</h3><p class="feq">z = wᵀx &nbsp;(at most K − 1 dimensions)</p><p class="fw">With K kinds, LDA finds K − 1 directions that keep the kinds apart: a supervised alternative to PCA (13.1). With two kinds, one number per flower.</p><div class="fcode"><span>NumPy</span><code>X @ w</code><span>scikit-learn</span><code>model.transform(X)</code></div><p class="fv" id="fv8"></p></div></div>
+  <div class="fcard"><div class="fn">9</div><div><h3>QDA: a covariance each</h3><p class="feq">x | c ~ N(μ_c, Σ_c) &nbsp;⇒ &nbsp;a quadratic boundary</p><p class="fw">Let each kind keep its own covariance and the xᵀΣ_c⁻¹x terms no longer cancel. More flexible, more parameters, more variance.</p><div class="fcode"><span>NumPy</span><code>one covariance per kind</code><span>scikit-learn</span><code>QuadraticDiscriminantAnalysis()</code></div><p class="fv" id="fv9"></p></div></div>
+</div>
+
+<h2>2 · Where it is <em>used</em></h2>
+<div class="uses">
+  <div class="card"><h3>Used for</h3><ul class="tight">
+    <li><b>Classification with correlated features</b>, when the kinds really do look like shifted copies of one shape: measurements of organisms, sensor readings, credit scores.</li>
+    <li><b>Supervised dimensionality reduction</b>: project many features onto K − 1 that separate the classes, for plotting or as input to another model.</li>
+    <li><b>Small data</b>: one shared covariance is fewer parameters than QDA or a flexible model, and has a closed form.</li>
+    <li><b>Face recognition</b> history: "Fisherfaces" projected images onto LDA directions.</li>
+  </ul></div>
+  <div class="card"><h3>Not for</h3><ul class="tight">
+    <li><b>Kinds with clearly different spreads</b>: the straight line is wrong; use QDA or another model.</li>
+    <li><b>Heavy outliers or far-from-normal features</b>: means and covariances are pulled around by single points.</li>
+    <li><b>More features than examples</b>: Σ cannot be inverted; use shrinkage (solver="lsqr", shrinkage="auto").</li>
+    <li><b>Probabilities when the Gaussian story is false</b>: logistic regression makes fewer assumptions.</li>
+  </ul></div>
+</div>
+
+<h2>3 · The theory, <em>visually</em></h2>
+<p>Fisher's idea: squash the flowers onto a single line and look for the line where the two kinds overlap least. Turn the line with the slider. The dots below the plane are every flower's position along it, A on top, B below. When the line runs along the kinds' spread they overlap; turned the right way they separate. J, Fisher's score, measures it, and the button jumps to its maximum, which is LDA's w.</p>
+<div class="card slope">
+  <p class="sentence" id="fsSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="fs" viewBox="0 0 400 300" role="img" aria-label="The flowers, a projection line through them, and their positions along it"></svg>
+  <div class="sliders two" id="sliders3"></div>
+  <div class="vplay-row"><button class="primary" id="fsBest">Fisher's direction</button><button class="ghost" id="fsMeans">Just join the means</button></div>
+</div>
+<div class="th-bar" style="margin-top:18px"><button class="ghost xall" data-scope="th103">Expand all</button></div>
+<div class="theory" id="th103">
+<details class="th"><summary><b>LDA against logistic regression</b><span>Same form, different fit</span></summary>
+<div class="thb">
+<p>Both give p(B | x) = σ(wᵀx + b). Logistic regression finds w by maximising the likelihood of the labels and assumes nothing about how x is spread. LDA computes w from the means and the covariance, which is optimal if the Gaussian story is true and uses the data more efficiently, but can be badly off if it is not. With the lab's flowers, logistic regression without a penalty would put w at <span class="mono" id="th-lr"></span>, LDA at <span class="mono" id="th-lda"></span>.</p>
+</div></details>
+<details class="th"><summary><b>Why the boundary is straight</b><span>The quadratic term cancels</span></summary>
+<div class="thb">
+<p>log N(x; μ_c, Σ) = −½(x − μ_c)ᵀΣ⁻¹(x − μ_c) + const = −½xᵀΣ⁻¹x + xᵀΣ⁻¹μ_c − ½μ_cᵀΣ⁻¹μ_c + const. The first term does not depend on the kind, so in the difference δ_B − δ_A it cancels, leaving a linear function of x. With separate covariances (QDA) it does not cancel.</p>
+</div></details>
+<details class="th"><summary><b>What Σ⁻¹ does to the direction</b><span>Not just joining the means</span></summary>
+<div class="thb">
+<p>The obvious direction is μ_B − μ_A, the line between the centres. Σ⁻¹ turns it away from directions in which the kinds are spread out, where a difference means little, towards directions in which they are tight. For the lab's flowers the angle between the two is <span class="mono" id="th-angle"></span>.</p>
+</div></details>
+<details class="th"><summary><b>Shrinkage</b><span>When Σ is unreliable</span></summary>
+<div class="thb">
+<p>With few examples per feature, the estimated covariance is noisy and its inverse wild. Shrinkage blends it with a multiple of the identity, (1 − λ)Σ + λ·(average variance)·I, which is the ridge idea of 9.3 applied to a covariance. scikit-learn chooses λ automatically with shrinkage="auto" (the Ledoit-Wolf formula).</p>
+</div></details>
+</div>
+
+<h2>4 · Derivation, step by <em>step</em></h2>
+<p>Eight steps from the shared Gaussians (formula 1) and the pooled covariance (2) to the linear discriminant (3, 4), the logistic posterior (5), Mahalanobis distance (6), Fisher's criterion (7) and what changes in QDA (9). Each step has its own picture from the lab's flowers.</p>
+<div class="card slope dcard">
+  <p class="sentence" id="cSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="der" viewBox="0 0 400 300" role="img" aria-label="A picture of the current derivation step"></svg>
+  <div class="dpills" id="dpills" role="group" aria-label="Go to a step"></div>
+  <div class="dstep" id="dstep" aria-live="polite"></div>
+  <div class="sliders two" id="sliders2"></div>
+  <div class="vplay-row"><button class="primary vplay" id="cPlay">▶ Play: derive it</button><button class="vstep" data-for="cPlay" data-dir="-1" aria-label="Step back">‹</button><button class="vstep" data-for="cPlay" data-dir="1" aria-label="Step forward">›</button><button class="ghost reset2" aria-label="Reset to the starting values">↺ Reset</button></div>
+</div>
+
+<h2>5 · A worked example, by <em>hand</em></h2>
+<p>The one-feature example of 10.2: kind A at x = 1, 2, 3 and kind B at x = 4, 6. Now with one shared variance.</p>
+<div class="wex">
+<ol class="wsteps">
+  <li><b>Means and priors.</b> μ_A = 2, μ_B = 5, π_A = 0.6, π_B = 0.4.</li>
+  <li><b>Pooled variance (formula 2).</b> Deviations from each kind's own mean: −1, 0, 1 and −1, 1. Their squares add up to 4; divide by n − K = 5 − 2 = 3: σ² = <b>1.333</b>.</li>
+  <li><b>Weight and bias (formula 4).</b> w = (μ_B − μ_A) / σ² = 3 / 1.333 = <b>2.25</b>. b = −½(2 + 5) × 2.25 + log(0.4 / 0.6) = −7.875 − 0.405 = <b>−8.280</b>.</li>
+  <li><b>The new flower at 3.5 (formula 5).</b> z = 2.25 × 3.5 − 8.280 = −0.405, so p(B) = σ(−0.405) = <b>0.400</b>. 3.5 is exactly half way between the means, so the data says nothing either way and only the prior is left.</li>
+  <li><b>The boundary.</b> z = 0 at x = 8.280 / 2.25 = <b>3.680</b>: past the midpoint, towards B, because A is more common.</li>
+  <li><b>Against Naive Bayes.</b> 10.2 gave p(A | 3.5) = 0.511, so p(B) = 0.489, with A's narrower variance. With one shared variance the answer is 0.400: the assumption about spread changes the answer.</li>
+</ol>
+<div class="card wex-fig"><svg class="plot" id="wexfig" viewBox="0 0 360 300" role="img" aria-label="The two kinds with one shared variance, and the logistic posterior with the boundary at 3.68"></svg></div>
+</div>
+<p class="muted">The same in code: <code>LinearDiscriminantAnalysis().fit([[1], [2], [3], [4], [6]], [0, 0, 0, 1, 1]).predict_proba([[3.5]])</code> gives <code>[[0.6, 0.4]]</code>.</p>
+
+<h2>6 · The <em>lab</em></h2>
+<p class="muted">The fifteen flowers again. Left: both kinds' Gaussians with the one shared covariance, as rings at 1 and 2 Mahalanobis units; the straight boundary; w as an arrow; the colour of p(B). Right: every flower projected onto w, its score z = wᵀx + b, on the logistic curve. Move the new flower and one flower of kind B, switch the priors, and the code between NumPy and scikit-learn.</p>
+<div id="labmount"></div>
+
+<h2>7 · The code, <em>line by line</em></h2>
+<p class="muted">Both versions of the lab's code, each line with what it does and the formula it computes.</p>
+<div class="codex">
+  <div class="card"><h3>NumPy, by hand</h3><table class="cx" id="cxNumpy"></table></div>
+  <div class="card"><h3>scikit-learn</h3><table class="cx" id="cxSklearn"></table></div>
+</div>
+
+<h2>8 · Interview <em>questions</em></h2>
+<details><summary>Why is the LDA decision boundary linear?</summary><div class="ans">LDA models each class as a Gaussian with its own mean and a covariance Σ shared by all classes. The log of π_c·N(x; μ_c, Σ) is −½xᵀΣ⁻¹x + xᵀΣ⁻¹μ_c − ½μ_cᵀΣ⁻¹μ_c + log π_c + const. The quadratic term −½xᵀΣ⁻¹x is identical for every class, so it cancels when comparing classes, and each discriminant δ_c(x) is linear in x. The boundary δ_B = δ_A is therefore a hyperplane wᵀx + b = 0 with w = Σ⁻¹(μ_B − μ_A). If each class has its own covariance (QDA) the quadratic terms differ and the boundary is a quadric.</div></details>
+<details><summary>How are LDA and logistic regression related?</summary><div class="ans">For two classes LDA's posterior is exactly logistic: p(B | x) = σ(wᵀx + b). So both are linear classifiers of the same form. They differ in estimation: LDA is generative, computing w and b in closed form from class means, a pooled covariance and priors, which is efficient and optimal when the Gaussian, shared-covariance assumption holds; logistic regression is discriminative, fitting w and b to the labels by maximum likelihood with no assumption on the distribution of x, which is more robust when that assumption fails and with outliers. With much data and non-Gaussian features, logistic regression usually wins; with little data and roughly Gaussian classes, LDA can.</div></details>
+<details><summary>What does Fisher's linear discriminant maximise?</summary><div class="ans">It looks for a projection direction w maximising the ratio of between-class to within-class variance of the projected data: J(w) = (wᵀ(μ₁ − μ₀))² / (wᵀS_W w), where S_W is the within-class scatter matrix. Setting the gradient to zero gives S_W w ∝ (μ₁ − μ₀), so w ∝ S_W⁻¹(μ₁ − μ₀), the same direction as the Gaussian LDA classifier. With K classes it generalises to the top K − 1 eigenvectors of S_W⁻¹S_B, which is why LDA can reduce to at most K − 1 dimensions.</div></details>
+
+<h2>9 · <em>Recap</em></h2>
+<ul class="tight">
+  <li>Each kind is N(μ_c, Σ) with one shared Σ (1), estimated by pooling the kinds' deviations (2). The quadratic term cancels, so each discriminant is linear (3) and the boundary is a line with w = Σ⁻¹(μ_B − μ_A) (4).</li>
+  <li>The posterior is logistic (5); LDA assigns by Mahalanobis distance plus prior (6). Fisher's criterion finds the same w as the best line to project onto (7), giving at most K − 1 dimensions (8).</li>
+  <li>Separate covariances give QDA and a curved boundary (9). Next: the SVM, which ignores densities and looks for the widest gap.</li>
+</ul>
+
+<nav class="lnav" id="lnav" aria-label="Lesson navigation"></nav>
+</div>
+
+<script src="../roadmap.js"></script>
+<script src="../assets/lab.js"></script>
+<script src="../assets/ml.js"></script>
+<script>
+const { tok: T, show, npexp } = GA, { f1, sh, pf, C: Co, frame, box, solveN, arrowS } = ML;
+const d2 = sh(2), d3 = sh(3), d4 = sh(4);
+const P0 = [[1.23, 2.41, 0], [2.08, 1.37, 0], [2.91, 3.12, 0], [1.67, 4.05, 0], [3.54, 2.26, 0], [4.12, 4.38, 0], [5.33, 2.87, 0],
+  [6.18, 5.42, 1], [7.36, 6.71, 1], [5.47, 6.93, 1], [8.12, 4.86, 1], [6.85, 8.04, 1], [4.71, 5.62, 1], [3.48, 6.35, 1], [3.05, 2.94, 1]];
+const START = { qx: 4.5, qy: 4.0, bx: 3.05, impl: 'numpy', pr: 'data', far: false, stretch: false };
+const S = { ...START };
+const KEYS = Object.keys(START);
+const KIND = ['A', 'B'], KC = [Co.B, Co.A];
+// the data the code sees: flower 15 movable, optional outlier and stretched kind
+function data(st) {
+  const P = P0.map(p => [...p]); P[14][0] = st.bx;
+  if (st.stretch) for (const p of P) if (p[2] === 1) { p[0] = +(6.2 + (p[0] - 6.2) * 2.5).toFixed(2); p[1] = +(6.2 + (p[1] - 6.2) * 0.4).toFixed(2); }
+  if (st.far) P.push([9.6, 0.4, 0]);
+  return P;
+}
+const sig = z => 1 / (1 + npexp(-z));
+function lda(P, pr) {
+  const n = P.length, mu = [0, 1].map(c => { const R = P.filter(p => p[2] === c); const m = [0, 0]; for (const r of R) { m[0] += r[0]; m[1] += r[1]; } return [m[0] / R.length, m[1] / R.length]; });
+  const nc = [0, 1].map(c => P.filter(p => p[2] === c).length), prior = pr === 'half' ? [0.5, 0.5] : nc.map(v => v / n);
+  const Xc = P.map(p => [p[0] - mu[p[2]][0], p[1] - mu[p[2]][1]]), G = [[0, 0], [0, 0]];
+  for (const r of Xc) { G[0][0] += r[0] * r[0]; G[0][1] += r[0] * r[1]; G[1][1] += r[1] * r[1]; }
+  G[1][0] = G[0][1]; const Sg = G.map(r => r.map(v => v / (n - 2)));
+  const dm = [mu[1][0] - mu[0][0], mu[1][1] - mu[0][1]], w = solveN(Sg, dm), sm = [mu[1][0] + mu[0][0], mu[1][1] + mu[0][1]];
+  const b = -0.5 * ((0 + sm[0] * w[0]) + sm[1] * w[1]) + Math.log(prior[1] / prior[0]);
+  return { n, mu, prior, Sg, w, b, dm, nc };
+}
+function fit(o = {}) {
+  const st = { ...S, ...o }, P = data(st), L = lda(P, st.pr), q = [st.qx, st.qy], z = ((0 + q[0] * L.w[0]) + q[1] * L.w[1]) + L.b, pB = sig(z);
+  const zs = P.map(p => p[0] * L.w[0] + p[1] * L.w[1] + L.b), acc = zs.filter((v, i) => (v > 0 ? 1 : 0) === P[i][2]).length / P.length;
+  return { st, P, ...L, q, z, pB, pred: z > 0 ? 1 : 0, zs, acc };
+}
+const compute = () => fit();
+const LAST = 7, kNow = () => (K.live() ? S.step : LAST);
+const inv2 = M => { const d = M[0][0] * M[1][1] - M[0][1] * M[1][0]; return [[M[1][1] / d, -M[0][1] / d], [-M[1][0] / d, M[0][0] / d]]; };
+const maha = (x, m, Si) => { const d = [x[0] - m[0], x[1] - m[1]]; return d[0] * (Si[0][0] * d[0] + Si[0][1] * d[1]) + d[1] * (Si[1][0] * d[0] + Si[1][1] * d[1]); };
+function ellipse(c, Sg, z, X, Y, u) { const a = Sg[0][0], b = Sg[0][1], d = Sg[1][1], tr = a + d, dt = a * d - b * b, l1 = tr / 2 + Math.sqrt(Math.max(0, tr * tr / 4 - dt)), l2 = Math.max(1e-9, dt / l1), th = Math.atan2(l1 - a, b); return `<ellipse cx="${f1(X(c[0]))}" cy="${f1(Y(c[1]))}" rx="${f1(z * Math.sqrt(l1) / u)}" ry="${f1(z * Math.sqrt(l2) / u)}" transform="rotate(${f1(-th * 180 / Math.PI)} ${f1(X(c[0]))} ${f1(Y(c[1]))})"`; }
+
+// ---------- pictures ----------
+function plane(R, bx, o = {}) {
+  const F = frame(bx, [0, 10, 0, 10]), { X, Y } = F, [h0, h1] = box(bx), Sgs = o.qda ? [0, 1].map(c => { const Rr = R.P.filter(p => p[2] === c), m = R.mu[c], G = [[0, 0], [0, 0]]; for (const p of Rr) { const d = [p[0] - m[0], p[1] - m[1]]; G[0][0] += d[0] * d[0]; G[0][1] += d[0] * d[1]; G[1][1] += d[1] * d[1]; } G[1][0] = G[0][1]; return G.map(r => r.map(v => v / (Rr.length - 1))); }) : [R.Sg, R.Sg];
+  let h = h0;
+  if (o.heat) { const nx = o.mini ? 16 : 34, ny = o.mini ? 10 : 28, [a0, a1, c0, c1] = F.range; for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) { const a = a0 + (i + 0.5) / nx * (a1 - a0), c = c0 + (j + 0.5) / ny * (c1 - c0); let p; if (o.qda) { const sc = [0, 1].map(k => { const Si = inv2(Sgs[k]), dt = Sgs[k][0][0] * Sgs[k][1][1] - Sgs[k][0][1] ** 2; return Math.log(R.prior[k]) - 0.5 * Math.log(dt) - 0.5 * maha([a, c], R.mu[k], Si); }); p = 1 / (1 + Math.exp(sc[0] - sc[1])); } else p = sig(a * R.w[0] + c * R.w[1] + R.b); h += `<rect x="${f1(X(a) - (bx[1] - bx[0]) / nx / 2)}" y="${f1(Y(c) - (bx[3] - bx[2]) / ny / 2)}" width="${f1((bx[1] - bx[0]) / nx + 0.5)}" height="${f1((bx[3] - bx[2]) / ny + 0.5)}" fill="${p > 0.5 ? Co.A : Co.B}" opacity="${(0.05 + 0.22 * Math.abs(p - 0.5) * 2).toFixed(3)}"/>`; } }
+  if (o.rings !== false) [0, 1].forEach(k => { for (const z of [1, 2]) h += `${ellipse(R.mu[k], Sgs[k], z, X, Y, F.u)} fill="none" stroke="${KC[k]}" stroke-width="${z === 1 ? 2 : 1.2}" ${z === 2 ? 'stroke-dasharray="4 4"' : ''}/>`; h += `<circle cx="${f1(X(R.mu[k][0]))}" cy="${f1(Y(R.mu[k][1]))}" r="${o.mini ? 2.5 : 4.5}" fill="${KC[k]}" stroke="#0d1520" stroke-width="1.5"/>`; });
+  if (o.line && !o.qda) { const w = R.w, n = Math.hypot(...w), ux = w[0] / n, uy = w[1] / n, c0 = -R.b / n, px = ux * c0, py0 = uy * c0, L = 30; h += `<line x1="${f1(X(px - uy * L))}" y1="${f1(Y(py0 + ux * L))}" x2="${f1(X(px + uy * L))}" y2="${f1(Y(py0 - ux * L))}" stroke="${Co.W}" stroke-width="${o.mini ? 2 : 3}"/>`; if (o.arrow && !o.mini) { const m = [(R.mu[0][0] + R.mu[1][0]) / 2, (R.mu[0][1] + R.mu[1][1]) / 2]; h += arrowS(X(m[0]), Y(m[1]), X(m[0] + ux * 1.8), Y(m[1] + uy * 1.8), Co.C, 2.8) + `<text class="tk" x="${f1(X(m[0] + ux * 1.8) + 6)}" y="${f1(Y(m[1] + uy * 1.8))}" style="fill:${Co.C}">w</text>`; } }
+  if (o.join) h += `<line x1="${f1(X(R.mu[0][0]))}" y1="${f1(Y(R.mu[0][1]))}" x2="${f1(X(R.mu[1][0]))}" y2="${f1(Y(R.mu[1][1]))}" stroke="${Co.W}" stroke-dasharray="5 4" opacity=".7"/>`;
+  if (o.centred) { const c = [5, 5]; R.P.forEach(p => { const d = [p[0] - R.mu[p[2]][0] + c[0], p[1] - R.mu[p[2]][1] + c[1]]; h += `<circle cx="${f1(X(d[0]))}" cy="${f1(Y(d[1]))}" r="4" fill="${KC[p[2]]}" opacity=".85"/>`; }); h += `${ellipse(c, R.Sg, 1, X, Y, F.u)} fill="none" stroke="${Co.C}" stroke-width="2"/>${ellipse(c, R.Sg, 2, X, Y, F.u)} fill="none" stroke="${Co.C}" stroke-dasharray="4 4"/>`; }
+  else R.P.forEach(([a, b, y], i) => { const xx = X(a), yy = Y(b), rr = o.mini ? 3 : 6, lit = o.focus === i || (i === 14 && o.mark15), st = `stroke="${lit ? Co.W : '#0d1520'}" stroke-width="${lit ? 2.5 : 1.5}"`; h += y ? `<rect x="${f1(xx - rr)}" y="${f1(yy - rr)}" width="${2 * rr}" height="${2 * rr}" rx="2" fill="${Co.A}" ${st}/>` : `<circle cx="${f1(xx)}" cy="${f1(yy)}" r="${rr}" fill="${Co.B}" ${st}/>`; });
+  if (o.ghost) h += `<path d="M${f1(X(o.ghost[0]) - 6)} ${f1(Y(o.ghost[1]) - 6)}l12 12M${f1(X(o.ghost[0]) + 6)} ${f1(Y(o.ghost[1]) - 6)}l-12 12" stroke="${Co.W}" stroke-width="1.5" opacity=".4"/>`;
+  if (o.query) h += `<path d="M${f1(X(R.q[0]) - 8)} ${f1(Y(R.q[1]) - 8)}l16 16M${f1(X(R.q[0]) + 8)} ${f1(Y(R.q[1]) - 8)}l-16 16" stroke="${Co.W}" stroke-width="3"/>`;
+  h += h1;
+  if (!o.mini) for (const v of [0, 2, 4, 6, 8, 10]) h += `<text class="tk" x="${f1(X(v))}" y="${bx[3] + 13}" text-anchor="middle">${v}</text><text class="tk" x="${bx[0] - 4}" y="${f1(Y(v) + 4)}" text-anchor="end">${v}</text>`;
+  return h;
+}
+function scurve(R, [l, r, t, b], o = {}) {
+  const Z = Math.max(8, ...R.zs.map(Math.abs)) * 1.05, X = v => l + (v + Z) / (2 * Z) * (r - l), Y = v => b - v * (b - t);
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/><line x1="${f1(X(0))}" x2="${f1(X(0))}" y1="${t}" y2="${b}" stroke="${Co.W}" stroke-dasharray="4 4" opacity=".6"/>`;
+  h += `<polyline points="${Array.from({ length: 121 }, (_, i) => { const z = -Z + i / 120 * 2 * Z; return `${f1(X(z))},${f1(Y(1 / (1 + Math.exp(-z))))}`; }).join(' ')}" fill="none" stroke="${Co.C}" stroke-width="2.4"/>`;
+  R.zs.forEach((z, i) => { const y = R.P[i][2], yy = y ? Y(1) + 6 + (i % 3) * 4 : Y(0) - 6 - (i % 3) * 4; h += y ? `<rect x="${f1(X(z) - 4)}" y="${f1(yy - 4)}" width="8" height="8" rx="1" fill="${Co.A}"/>` : `<circle cx="${f1(X(z))}" cy="${f1(yy)}" r="4" fill="${Co.B}"/>`; });
+  if (o.query) h += `<circle cx="${f1(X(R.z))}" cy="${f1(Y(R.pB))}" r="6.5" fill="${Co.W}" stroke="#0d1520" stroke-width="1.5"/>`;
+  if (!o.mini) h += `<text class="tk" x="${(l + r) / 2}" y="${b + 14}" text-anchor="middle" style="fill:#b0b4ba">z = wᵀx + b →</text><text class="tk" x="${l - 4}" y="${f1(Y(1) + 4)}" text-anchor="end">1</text><text class="tk" x="${l - 4}" y="${f1(Y(0) + 4)}" text-anchor="end">0</text>`;
+  return h;
+}
+document.getElementById('labmount').outerHTML = ML.labHTML({
+  vizLabel: 'The flowers with the shared-covariance rings, the straight boundary and w, and every flower on the logistic curve', mathLabel: 'The linear discriminant with the current numbers',
+  readouts: [['p(B)', 'ro1'], ['w₁', 'ro2'], ['accuracy', 'ro3']],
+  extraLeft: '<div class="featrow"><span class="muted">priors</span><span class="impl inl" id="ppick" role="group" aria-label="Priors"></span></div>',
+  tools: ['<b>Predict, then reveal:</b> press "Hide the fit and guess", estimate p(B) for the new flower, then press Reveal.', '<b>Tap to follow:</b> tap a flower in the math or a row of the table to light it up.', '<b>Nudge:</b> move the new flower 0.1 to the right: the change in p(B) is w₁·p(1 − p), as for logistic regression.', '<b>Break it:</b> "Outlier", "Different spreads" and "Swap flower 15" add one far point, give kind B its own shape, or move the B among the As.', '<b>Ghost trail:</b> while you slide, the old boundary stays faintly, and "was …" shows the old accuracy.'],
+  pred: { hint: 'Look at which side of the line the cross is and how far, then hide the fit and estimate p(B).', btn: 'Hide the fit and guess', label: 'p(B)' },
+  nudge: { hint: 'Move the new flower 0.1 to the right and measure the change in p(B).', btn: 'Nudge q₁ +0.1' },
+  breakHint: 'Push the data to break LDA\'s assumptions.', breaks: [['brkFar', 'Outlier'], ['brkStretch', 'Different spreads'], ['brkMove', 'Move flower 15']],
+  file: 'lda.py', tblTitle: 'Every flower, along w', tblNote: 'Each flower\'s measurements, kind, score z = wᵀx + b (formula 4) and p(B) (formula 5). The last row is the new flower\'s p(B).',
+});
+const viz = document.getElementById('viz');
+function draw(R) {
+  const H = S.predicting, s = kNow(), sk = S.impl === 'sklearn', g = S.ghost && !H && !K.live() && (S.ghost.q[0] !== R.q[0] || S.ghost.q[1] !== R.q[1] || S.ghost.acc !== R.acc) ? S.ghost : null;
+  let h = `<text class="lab-t" x="64" y="20">one shape, two centres, a straight line</text>`;
+  h += plane(R, [64, 424, 30, 340], { heat: s >= 7 && !H, rings: s >= 2, line: s >= 4 && !H, arrow: s >= 4 && !H, query: s >= 1, focus: S.focus === null ? null : +S.focus, ghost: g ? g.q : null, mark15: true });
+  const RX = 474, tx = (y, t, c = '#b0b4ba') => `<text class="tk" x="${RX}" y="${y}" style="fill:${c}">${t}</text>`;
+  h += `<text class="lab-t" x="${RX}" y="20">every flower along w</text>`;
+  if (s >= 5 && !H) h += scurve(R, [RX + 20, 806, 32, 170], { query: true });
+  if (s >= 1) h += tx(222, `μ_A (${R.mu[0].map(d2).join(', ')}), μ_B (${R.mu[1].map(d2).join(', ')})`, Co.W);
+  if (s >= 2) h += tx(244, `Σ = [[${d3(R.Sg[0][0])}, ${d3(R.Sg[0][1])}], [${d3(R.Sg[1][0])}, ${d3(R.Sg[1][1])}]]`, Co.C);
+  if (s >= 3) h += tx(266, `priors ${R.prior.map(d3).join(', ')}`);
+  if (s >= 4) h += tx(288, H ? 'w = ?' : `w = (${d3(R.w[0])}, ${d3(R.w[1])}), b = ${d3(R.b)}`, Co.C);
+  if (s >= 6 && !H) h += tx(310, `new flower: z = ${d3(R.z)}, p(B) = ${d4(R.pB)}`, KC[R.pred]);
+  if (s >= 7 && !H) h += tx(332, `accuracy ${d3(R.acc)}${sk ? ' · LinearDiscriminantAnalysis agrees' : ''}`, Co.A);
+  if (H) h += tx(310, 'how likely is kind B?', Co.A);
+  viz.innerHTML = h;
+  document.getElementById('ro1').textContent = K.hide(6) ? '?' : d4(R.pB);
+  document.getElementById('ro2').textContent = K.hide(4) ? '?' : d3(R.w[0]);
+  document.getElementById('ro3').textContent = K.hide(7) ? '?' : d3(R.acc);
+  ML.ghostLabel('ro3G', g ? 'was ' + d3(g.acc) : '');
+  syncPick(); syncP();
+  document.getElementById('codetab').textContent = sk ? 'with_sklearn.py' : 'lda.py';
+  renderMath(R); renderTable(R); renderSheet(R); renderThumbs(R); renderFS(); D.render(); renderTheory(R);
+  for (const sl of sliders) sl.sync();
+}
+function renderMath(R) {
+  const q = (st, v) => (K.hide(st) ? '?' : v), tap = i => `<span class="tm tap" data-f="${i}" role="button" tabindex="0">${i + 1}</span>`;
+  document.getElementById('math').innerHTML = `<div class="cap"><span>The math · step ${kNow() + 1} of 8</span><span>p(B) = σ(wᵀq + b) (5)</span></div>` +
+    `<div class="row">flowers: ${R.P.map((_, i) => tap(i)).join(' ')}</div>` +
+    `<div class="row">w = Σ⁻¹(μ_B − μ_A) = (${q(4, d3(R.w[0]))}, ${q(4, d3(R.w[1]))}) · b = ${q(4, d3(R.b))}</div>` +
+    `<div class="row">z = wᵀq + b = ${q(6, d3(R.z))} · prediction ${q(6, KIND[R.pred])}</div>` +
+    `<div class="row res">p(B) = <span class="tm hl" id="mathz">${q(6, d4(R.pB))}</span></div>`;
+}
+function sentence(R) {
+  const n = v => `<span class="n">${v}</span>`, Fo = S.focus;
+  if (S.predicting) return `Your turn: what is the probability that the new flower is <mark>kind B</mark>?`;
+  if (Fo !== null && R.P[+Fo]) { const i = +Fo, p = R.P[i]; return `Flower ${n(i + 1)}, kind ${KIND[p[2]]}: z = ${n(d2(R.zs[i]))}, so p(B) = ${n(d3(1 / (1 + Math.exp(-R.zs[i]))))}${(R.zs[i] > 0 ? 1 : 0) === p[2] ? '' : ', on the <mark>wrong side</mark>'}.`; }
+  if (K.live()) { const m = [`The flowers. Flower 15, a B among the As, can be moved with the slider.`, `Each kind's <mark>centre</mark> and the new flower.`, `The <mark>pooled covariance</mark> (formula 2): one tilted shape, drawn around both centres.`, `The <mark>priors</mark>: ${n(d3(R.prior[0]))} and ${n(d3(R.prior[1]))}.`, `<mark>w = Σ⁻¹(μ_B − μ_A)</mark> and the straight boundary (formula 4).`, `Every flower's <mark>score</mark> z on the logistic curve.`, `The new flower: z = ${n(d2(R.z))}, <mark>p(B) = ${n(d3(R.pB))}</mark> (formula 5).`]; if (S.step <= 6) return m[S.step]; }
+  return `The new flower is kind <mark>${KIND[R.pred]}</mark> with p(B) = ${n(d3(R.pB))}. The straight line gets ${n(Math.round(R.acc * R.P.length))} of ${n(R.P.length)} flowers right.`;
+}
+const STEPS = [
+  ['The data', '15 flowers.', R => [[`${R.P.length} points`, '']]],
+  ['Means', 'μ_A and μ_B.', R => [[`μ_B₁ ${d2(R.mu[1][0])}`, '']]],
+  ['Covariance', 'Pooled, formula 2.', R => [[`Σ₁₂ ${d3(R.Sg[0][1])}`, 'blue']]],
+  ['Priors', 'The shares of the kinds.', R => [[`π_B ${d3(R.prior[1])}`, '']]],
+  ['w and b', 'Formula 4.', R => [[`w (${d2(R.w[0])}, ${d2(R.w[1])})`, 'pos']]],
+  ['Scores', 'z = wᵀx + b for every flower.', R => [[`${R.zs.filter(z => z > 0).length} above 0`, '']]],
+  ['Posterior', 'Formula 5.', R => [[`p(B) ${d4(R.pB)}`, 'big']]],
+  ['Check', 'Accuracy over the flowers.', R => [[`accuracy ${d3(R.acc)}`, 'mse']]],
+];
+
+// ---------- code ----------
+const K_ = w => T('k', w), fs = s => T('s', s);
+function code() {
+  const sk = S.impl === 'sklearn', L = [], add = (tags, ...tk) => L.push([tk, tags]), P = data(S), half = S.pr === 'half';
+  add([], K_('import'), T('', ' numpy '), K_('as'), T('', ' np'));
+  if (sk) add([], K_('from'), T('', ' sklearn.discriminant_analysis '), K_('import'), T('', ' LinearDiscriminantAnalysis'));
+  add([]);
+  add([0], T('', `X = np.array([${P.map(p => `[${p[0].toFixed(2)}, ${p[1].toFixed(2)}]`).join(', ')}])`));
+  add([0], T('', `y = np.array([${P.map(p => p[2]).join(', ')}])`), T('c', '  # 0 = kind A, 1 = kind B'));
+  add([1], T('', `q = np.array([${S.qx.toFixed(2)}, ${S.qy.toFixed(2)}])`), T('c', '  # the new flower'));
+  add([]);
+  if (sk) {
+    add([2, 3, 4], T('', `model = LinearDiscriminantAnalysis(${half ? 'priors=[0.5, 0.5]' : ''}).fit(X, y)`), T('c', '  # formulas 2 and 4'));
+    add([4], T('', 'w, b = model.coef_[0], model.intercept_[0]'));
+    add([4], T('', 'print(f'), fs('"w ({w[0]:.4f}, {w[1]:.4f})  b {b:.4f}"'), T('', ')'));
+    add([6], T('', 'pB = model.predict_proba([q])[0, 1]'), T('c', '  # formula 5'));
+    add([6, 7], T('', 'print(f'), fs(`"p(B) {pB:.4f}  prediction {'AB'[int(pB > 0.5)]}  accuracy {model.score(X, y):.4f}"`), T('', ')'));
+    return L;
+  }
+  add([1], T('', 'mu = np.array([X[y == c].mean(axis=0) '), K_('for'), T('', ' c '), K_('in'), T('', ' (0, 1)])'), T('c', '  # the two centres'));
+  add([3], T('', half ? 'prior = np.array([0.5, 0.5])' : 'prior = np.array([np.mean(y == c) for c in (0, 1)])'));
+  add([2], T('', 'Xc = X - mu[y]'), T('c', '  # each flower minus its own kind\'s centre'));
+  add([2], T('', 'Sigma = Xc.T @ Xc / (len(X) - '), T('nu', '2'), T('', ')'), T('c', '  # formula 2'));
+  add([2], T('', 'print(f'), fs('"Sigma [[{Sigma[0, 0]:.4f}, {Sigma[0, 1]:.4f}], [{Sigma[1, 0]:.4f}, {Sigma[1, 1]:.4f}]]"'), T('', ')'));
+  add([4], T('', 'w = np.linalg.solve(Sigma, mu[1] - mu[0])'), T('c', '  # formula 4'));
+  add([4], T('', 'b = -0.5 * (mu[1] + mu[0]) @ w + np.log(prior[1] / prior[0])'));
+  add([4], T('', 'print(f'), fs('"w ({w[0]:.4f}, {w[1]:.4f})  b {b:.4f}"'), T('', ')'));
+  add([6], T('', 'pB = 1 / (1 + np.exp(-(q @ w + b)))'), T('c', '  # formula 5'));
+  add([7], T('', 'acc = np.mean((X @ w + b > 0) == y)'));
+  add([6, 7], T('', 'print(f'), fs(`"p(B) {pB:.4f}  prediction {'AB'[int(pB > 0.5)]}  accuracy {acc:.4f}"`), T('', ')'));
+  return L;
+}
+const tagged = st => code().map((l, i) => (l[1].includes(+st) ? i : -1)).filter(i => i >= 0);
+function output(R) {
+  const wl = `w (${pf(R.w[0], 4)}, ${pf(R.w[1], 4)})  b ${pf(R.b, 4)}`, fin = `p(B) ${pf(R.pB, 4)}  prediction ${KIND[R.pB > 0.5 ? 1 : 0]}  accuracy ${pf(R.acc, 4)}`;
+  return S.impl === 'sklearn' ? [wl, fin] : [`Sigma [[${pf(R.Sg[0][0], 4)}, ${pf(R.Sg[0][1], 4)}], [${pf(R.Sg[1][0], 4)}, ${pf(R.Sg[1][1], 4)}]]`, wl, fin];
+}
+const CX = {
+  numpy: [
+    ['mu = np.array([X[y == c].mean(axis=0) for c in (0, 1)])', 'Each kind\'s centre: a 2 × 2 array, one row per kind.', '1'],
+    ['np.mean(y == c)', 'The share of kind c: True counts as 1.', '3'],
+    ['Xc = X - mu[y]', 'mu[y] picks each flower\'s own centre, so every flower is centred on its kind.', '2'],
+    ['Xc.T @ Xc / (len(X) - 2)', 'The pooled covariance: sums of products of the centred columns, divided by n − K.', '2'],
+    ['np.linalg.solve(Sigma, mu[1] - mu[0])', 'w = Σ⁻¹(μ_B − μ_A), without forming the inverse.', '4'],
+    ['-0.5 * (mu[1] + mu[0]) @ w + np.log(prior[1] / prior[0])', 'b: the midpoint of the centres, shifted by the log of the prior ratio.', '4'],
+    ['1 / (1 + np.exp(-(q @ w + b)))', 'The logistic posterior.', '5'],
+  ],
+  sklearn: [
+    ['from sklearn.discriminant_analysis import LinearDiscriminantAnalysis', 'LDA, as a classifier and as a projection.', '1'],
+    ['LinearDiscriminantAnalysis(priors=[0.5, 0.5])', 'Fixed priors; leave it out to use the shares in the data.', '3'],
+    ['.fit(X, y)', 'Means, priors and the pooled covariance, solved with an SVD for stability.', '2, 4'],
+    ['model.coef_[0], model.intercept_[0]', 'For two kinds, w and b of formula 4.', '4'],
+    ['model.predict_proba([q])[0, 1]', 'σ(wᵀq + b).', '5'],
+  ],
+};
+function renderTable(R) {
+  const Fo = S.focus, q = (st, v) => (K.hide(st) ? '?' : v);
+  document.getElementById('tbl').innerHTML = `<tr><th>#</th><th>x₁</th><th>x₂</th><th>kind</th><th>z</th><th>p(B)</th></tr>` +
+    R.P.map((p, i) => `<tr data-f="${i}"${Fo === String(i) ? ' class="focus"' : ''} style="cursor:pointer"><td>${i + 1}</td><td>${d2(p[0])}</td><td>${d2(p[1])}</td><td>${KIND[p[2]]}</td><td>${q(5, d2(R.zs[i]))}</td><td>${q(5, d3(1 / (1 + Math.exp(-R.zs[i]))))}</td></tr>`).join('') +
+    `<tr><td>new</td><td>${d2(R.q[0])}</td><td>${d2(R.q[1])}</td><td></td><td></td><td id="tblz">${q(6, d4(R.pB))}</td></tr>`;
+}
+function renderSheet(R) {
+  const set = (id, v) => { document.getElementById(id).innerHTML = `with the lab's settings: ${v}`; }, Si = inv2(R.Sg), dl = [0, 1].map(c => { const m = R.mu[c], a = Si[0][0] * m[0] + Si[0][1] * m[1], bb = Si[1][0] * m[0] + Si[1][1] * m[1]; return R.q[0] * a + R.q[1] * bb - 0.5 * (m[0] * a + m[1] * bb) + Math.log(R.prior[c]); });
+  set('fv1', `centres (${R.mu[0].map(d2).join(', ')}) and (${R.mu[1].map(d2).join(', ')})`);
+  set('fv2', `Σ = [[${d3(R.Sg[0][0])}, ${d3(R.Sg[0][1])}], [${d3(R.Sg[1][0])}, ${d3(R.Sg[1][1])}]]`);
+  set('fv3', `δ_A(q) = ${d3(dl[0])}, δ_B(q) = ${d3(dl[1])}`);
+  set('fv4', `w = (${d3(R.w[0])}, ${d3(R.w[1])}), b = ${d3(R.b)}`);
+  set('fv5', `p(B | q) = σ(${d3(R.z)}) = ${d4(R.pB)}`);
+  set('fv6', `D² from A ${d3(maha(R.q, R.mu[0], Si))}, from B ${d3(maha(R.q, R.mu[1], Si))}`);
+  const Sw = R.Sg.map(r => r.map(v => v * (R.n - 2))), J = w => ((w[0] * R.dm[0] + w[1] * R.dm[1]) ** 2) / (w[0] * (Sw[0][0] * w[0] + Sw[0][1] * w[1]) + w[1] * (Sw[1][0] * w[0] + Sw[1][1] * w[1]));
+  set('fv7', `J(w) = ${d3(J(R.w))}, against ${d3(J(R.dm))} for the line joining the means`);
+  set('fv8', `the flowers' z run from ${d2(Math.min(...R.zs))} to ${d2(Math.max(...R.zs))}`);
+  set('fv9', `QDA would give each kind its own Σ: ${R.nc[0]} and ${R.nc[1]} flowers to estimate 3 numbers each`);
+}
+
+// ---------- section 3: Fisher's projection ----------
+const fsv = document.getElementById('fs'), S3 = { ang: 0 };
+function fisher(R, ang) { const t = ang * Math.PI / 180, u = [Math.cos(t), Math.sin(t)], z = R.P.map(p => p[0] * u[0] + p[1] * u[1]), st = [0, 1].map(c => { const zz = z.filter((_, i) => R.P[i][2] === c), m = zz.reduce((a, v) => a + v, 0) / zz.length; return { m, ss: zz.reduce((a, v) => a + (v - m) ** 2, 0) }; }); return { u, z, J: (st[1].m - st[0].m) ** 2 / (st[0].ss + st[1].ss) }; }
+const angOf = v => { let a = Math.atan2(v[1], v[0]) * 180 / Math.PI; if (a > 90) a -= 180; if (a < -90) a += 180; return Math.round(a); };
+function renderFS() {
+  const R = fit({ far: false, stretch: false }), Fz = fisher(R, S3.ang), bx = [40, 390, 10, 200], F = frame(bx, [0, 10, 0, 10]), { X, Y } = F, [h0, h1] = box(bx);
+  let h = h0; const u = Fz.u, c = [5, 5];
+  h += `<line x1="${f1(X(c[0] - u[0] * 9))}" y1="${f1(Y(c[1] - u[1] * 9))}" x2="${f1(X(c[0] + u[0] * 9))}" y2="${f1(Y(c[1] + u[1] * 9))}" stroke="${Co.C}" stroke-width="2.5"/>`;
+  R.P.forEach((p, i) => { const s = (p[0] - c[0]) * u[0] + (p[1] - c[1]) * u[1], f = [c[0] + s * u[0], c[1] + s * u[1]]; h += `<line x1="${f1(X(p[0]))}" y1="${f1(Y(p[1]))}" x2="${f1(X(f[0]))}" y2="${f1(Y(f[1]))}" stroke="${KC[p[2]]}" opacity=".3"/>` + (p[2] ? `<rect x="${f1(X(p[0]) - 4)}" y="${f1(Y(p[1]) - 4)}" width="8" height="8" rx="1" fill="${Co.A}"/>` : `<circle cx="${f1(X(p[0]))}" cy="${f1(Y(p[1]))}" r="4" fill="${Co.B}"/>`); });
+  h += h1;
+  const zl = Math.min(...Fz.z), zh = Math.max(...Fz.z), Zx = v => 46 + (v - zl) / Math.max(zh - zl, 1e-9) * 338;
+  h += `<rect x="40" y="214" width="350" height="62" fill="#0d1520" stroke="#26292e"/>`;
+  Fz.z.forEach((v, i) => { const y = R.P[i][2]; h += y ? `<rect x="${f1(Zx(v) - 4)}" y="250" width="8" height="8" rx="1" fill="${Co.A}"/>` : `<circle cx="${f1(Zx(v))}" cy="232" r="4" fill="${Co.B}"/>`; });
+  h += `<text class="tk" x="44" y="290" style="fill:#b0b4ba">position along the line →</text>`;
+  fsv.innerHTML = h;
+  const best = angOf(R.w), n = v => `<span class="n">${v}</span>`;
+  document.getElementById('fsSentence').innerHTML = `At ${n(S3.ang + '°')} Fisher's score J = ${n(d3(Fz.J))}; at LDA's direction, ${n(best + '°')}, it is ${n(d3(fisher(R, best).J))}${Math.abs(S3.ang - best) <= 2 ? ': this is <mark>the best line</mark>' : ''}.`;
+}
+document.getElementById('fsBest').addEventListener('click', () => { S3.ang = angOf(fit({ far: false, stretch: false }).w); K.render(); });
+document.getElementById('fsMeans').addEventListener('click', () => { S3.ang = angOf(fit({ far: false, stretch: false }).dm); K.render(); });
+
+// ---------- section 4 ----------
+const DER = [
+  ['Give both kinds one shape', '1', 'p(x | c) = exp(−½(x − μ_c)ᵀΣ⁻¹(x − μ_c)) / (2π√det Σ)', 'multivariate normal(mu[c], Sigma)', 'The same tilted ellipse around each centre: rings at 1 and 2 Mahalanobis units. Only the centre moves between kinds; the size, stretch and tilt are shared.'],
+  ['Pool the spread', '2', 'Σ = Σ_c Σᵢ∈c (xᵢ − μ_c)(xᵢ − μ_c)ᵀ / (n − K)', 'Xc = X - mu[y]; Xc.T @ Xc / (len(X) - 2)', 'Move every flower so its own kind\'s centre sits in the middle. All fifteen now form one cloud, and Σ is its covariance: the purple ellipse. This is the shape both kinds get.'],
+  ['Watch the square cancel', '3', 'log π_c p(x | c) = −½xᵀΣ⁻¹x + xᵀΣ⁻¹μ_c − ½μ_cᵀΣ⁻¹μ_c + log π_c + const', 'x @ Si @ mu[c] - 0.5 * mu[c] @ Si @ mu[c] + np.log(prior[c])', 'Expand the exponent. −½xᵀΣ⁻¹x is the same for both kinds, so when you compare them it drops out, and what is left, δ_c, is linear in x. The colour shows δ_B − δ_A over the plane: its contours are straight lines.'],
+  ['Get the line', '4', 'δ_B − δ_A = wᵀx + b,  w = Σ⁻¹(μ_B − μ_A)', 'w = np.linalg.solve(Sigma, mu[1] - mu[0])', 'Subtract the two discriminants. The boundary δ_B = δ_A is a straight line at right angles to w. The dashed line joins the centres: w is not along it, because Σ⁻¹ turns it away from the direction in which the kinds are spread.'],
+  ['Read the posterior', '5', 'p(B | x) = e^δ_B / (e^δ_A + e^δ_B) = σ(δ_B − δ_A) = σ(wᵀx + b)', '1 / (1 + np.exp(-(q @ w + b)))', 'Two kinds\' softmax is a sigmoid of the difference. Every flower sits on the logistic curve at its score z; the new flower is the white dot.'],
+  ['Measure in standard deviations', '6', 'D²(x, μ) = (x − μ)ᵀΣ⁻¹(x − μ)', '(q - mu[c]) @ np.linalg.solve(Sigma, q - mu[c])', 'The rings are equal Mahalanobis distance from each centre. A point along the ellipse\'s long axis can be far in centimetres and near in standard deviations. With equal priors, LDA picks the kind whose centre is Mahalanobis-nearest.'],
+  ['Maximise Fisher\'s ratio', '7', '∇J = 0  ⇒  S_W w ∝ (μ_B − μ_A)  ⇒  w ∝ S_W⁻¹(μ_B − μ_A)', '(w @ dm) ** 2 / (w @ Sw @ w)', 'J for every direction from −90° to 90°. Its peak is exactly the direction of LDA\'s w (the dot); the dashed line marks the direction joining the means, a worse choice. Fisher found this with no Gaussians at all.'],
+  ['Drop the shared shape: QDA', '9', 'Σ_A ≠ Σ_B  ⇒  −½xᵀ(Σ_B⁻¹ − Σ_A⁻¹)x stays  ⇒  a curved boundary', 'QuadraticDiscriminantAnalysis().fit(X, y)', 'Give each kind its own covariance: the rings now differ, the quadratic terms no longer cancel, and the boundary bends. More flexible, but each kind needs enough points to estimate its own shape.'],
+];
+const D = ML.derCard({ der: DER, words: 'lab', draw: k => {
+  const R = fit(), bx = [52, 392, 14, 250];
+  if (k === 0) return plane(R, bx, { rings: true });
+  if (k === 1) return plane(R, bx, { rings: false, centred: true }) + `<text class="tk" x="60" y="30" style="fill:${Co.C}">all flowers, centred on their own kind</text>`;
+  if (k === 2) return plane(R, bx, { heat: true, rings: false, line: true }) + `<text class="tk" x="60" y="30" style="fill:${Co.W}">δ_B − δ_A: straight contours</text>`;
+  if (k === 3) return plane(R, bx, { rings: true, line: true, arrow: true, join: true });
+  if (k === 4) return scurve(R, [62, 392, 20, 236], { query: true });
+  if (k === 5) return plane(R, bx, { rings: true, query: true }) + `<text class="tk" x="60" y="30" style="fill:${Co.W}">new flower: D² ${d2(maha(R.q, R.mu[0], inv2(R.Sg)))} from A, ${d2(maha(R.q, R.mu[1], inv2(R.Sg)))} from B</text>`;
+  if (k === 6) { const l = 62, r = 392, t = 20, b = 230, an = Array.from({ length: 181 }, (_, i) => i - 90), J = an.map(a => fisher(R, a).J), mx = Math.max(...J) * 1.1, X = a => l + (a + 90) / 180 * (r - l), Y = v => b - v / mx * (b - t), best = angOf(R.w), mean = angOf(R.dm);
+    let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/><polyline points="${an.map((a, i) => `${f1(X(a))},${f1(Y(J[i]))}`).join(' ')}" fill="none" stroke="${Co.C}" stroke-width="2.4"/><line x1="${f1(X(mean))}" x2="${f1(X(mean))}" y1="${t}" y2="${b}" stroke="${Co.W}" stroke-dasharray="5 4" opacity=".6"/><circle cx="${f1(X(best))}" cy="${f1(Y(fisher(R, best).J))}" r="6" fill="${Co.A}" stroke="#0d1520" stroke-width="1.5"/>`;
+    for (const a of [-90, -45, 0, 45, 90]) h += `<text class="tk" x="${f1(X(a))}" y="${b + 14}" text-anchor="middle">${a}°</text>`;
+    return h + `<text class="tk" x="${l + 6}" y="${t + 14}" style="fill:${Co.A}">peak at ${best}°: LDA's w</text><text class="tk" x="222" y="${b + 30}" text-anchor="middle" style="fill:#b0b4ba">direction of the line →</text>`; }
+  return plane(R, bx, { heat: true, rings: true, qda: true });
+}, rows: k => {
+  const R = fit(), Si = inv2(R.Sg);
+  return [[['Σ₁₁', R.Sg[0][0], 3], ['Σ₂₂', R.Sg[1][1], 3, 'mse']], [['Σ₁₂', R.Sg[0][1], 3, 'mse']], [['b', R.b, 3, 'mse']], [['w₁', R.w[0], 3], ['w₂', R.w[1], 3, 'mse']], [['z', R.z, 3], ['p(B)', R.pB, 4, 'mse']], [['D² to A', maha(R.q, R.mu[0], Si), 3], ['D² to B', maha(R.q, R.mu[1], Si), 3, 'mse']], [['best angle', angOf(R.w), 0], ['means angle', angOf(R.dm), 0, 'mse']], [['accuracy LDA', R.acc, 3, 'mse']]][k];
+} });
+
+function renderThumbs(R) {
+  const bx = [8, 160, 6, 94], m = { mini: true };
+  ML.thumbs([plane(R, bx, { ...m }), plane(R, bx, { ...m, rings: false, centred: true }), plane(R, bx, { ...m, heat: true, rings: false, line: true }), plane(R, bx, { ...m, line: true }), scurve(R, bx, { mini: true }), plane(R, bx, { ...m, query: true }), plane(R, bx, { ...m, line: true, join: true }), ML.noText(scurve(R, bx, { mini: true })), plane(R, bx, { ...m, heat: true, qda: true })]);
+}
+function renderWex() {
+  const l = 44, r = 344, t = 16, b = 200, X = v => l + v / 8 * (r - l), xs = Array.from({ length: 161 }, (_, i) => i / 20), v2 = 4 / 3, g = (x, m, p) => p * Math.exp(-0.5 * (x - m) ** 2 / v2) / Math.sqrt(2 * Math.PI * v2), top = 0.24, Y = v => b - v / top * (b - t);
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  [[2, 0.6, Co.B], [5, 0.4, Co.A]].forEach(([m, p, col]) => { h += `<path d="M${f1(X(0))} ${f1(Y(0))}${xs.map(x => `L${f1(X(x))} ${f1(Y(g(x, m, p)))}`).join('')}L${f1(X(8))} ${f1(Y(0))}Z" fill="${col}" fill-opacity=".18" stroke="${col}" stroke-width="2.2"/>`; });
+  h += `<line x1="${f1(X(3.68))}" x2="${f1(X(3.68))}" y1="${t}" y2="${b}" stroke="${Co.W}" stroke-width="2"/><text class="tk" x="${f1(X(3.68) + 4)}" y="${t + 14}" style="fill:${Co.W}">boundary 3.68</text><line x1="${f1(X(3.5))}" x2="${f1(X(3.5))}" y1="${t}" y2="${b}" stroke="${Co.W}" stroke-dasharray="3 3" opacity=".6"/>`;
+  const t2 = 222, b2 = 286, Y2 = v => b2 - v * (b2 - t2);
+  h += `<rect x="${l}" y="${t2}" width="${r - l}" height="${b2 - t2}" fill="#0d1520" stroke="#26292e"/><polyline points="${xs.map(x => `${f1(X(x))},${f1(Y2(1 / (1 + Math.exp(-(2.25 * x - 8.2805)))))}`).join(' ')}" fill="none" stroke="${Co.A}" stroke-width="2.4"/><circle cx="${f1(X(3.5))}" cy="${f1(Y2(0.4))}" r="5" fill="${Co.W}"/><text class="tk" x="${f1(X(3.5) - 6)}" y="${f1(Y2(0.4) - 6)}" text-anchor="end" style="fill:${Co.W}">p(B | 3.5) = 0.4</text>`;
+  for (let v = 0; v <= 8; v += 2) h += `<text class="tk" x="${f1(X(v))}" y="${b2 + 14}" text-anchor="middle">${v}</text>`;
+  document.getElementById('wexfig').innerHTML = h;
+}
+function renderTheory(R) {
+  const set = (id, v) => { document.getElementById(id).textContent = v; };
+  let t = [0, 0, 0]; const X = R.P.map(p => [1, p[0], p[1]]), y = R.P.map(p => p[2]);
+  for (let it = 0; it < 30; it++) { const p = X.map(r => 1 / (1 + Math.exp(-(r[0] * t[0] + r[1] * t[1] + r[2] * t[2])))), g = [0, 1, 2].map(j => X.reduce((a, r, i) => a + r[j] * (p[i] - y[i]), 0)), Hm = [0, 1, 2].map(j => [0, 1, 2].map(k => X.reduce((a, r, i) => a + r[j] * r[k] * p[i] * (1 - p[i]), 0) + (j === k ? 1e-6 : 0))), st = solveN(Hm, g); t = t.map((v, j) => v - st[j]); }
+  set('th-lr', `(${d2(t[1])}, ${d2(t[2])})`); set('th-lda', `(${d2(R.w[0])}, ${d2(R.w[1])})`);
+  const a = Math.acos((R.w[0] * R.dm[0] + R.w[1] * R.dm[1]) / (Math.hypot(...R.w) * Math.hypot(...R.dm))) * 180 / Math.PI;
+  set('th-angle', `${a.toFixed(0)}°`);
+}
+
+// ---------- kit ----------
+const sliders = [], b1 = document.getElementById('sliders'), b2 = document.getElementById('sliders2'), b3 = document.getElementById('sliders3');
+const K = GA.labKit({
+  S, id: '10.3', get file() { return S.impl === 'sklearn' ? 'with_sklearn.py' : 'lda.py'; }, nsteps: 8, compute, draw, sentence, steps: STEPS, stepMs: 1500,
+  summary: R => [[`p(B) ${d4(R.pB)}`, 'big']], codeLines: () => code().map(l => l[0]), codeHL: new Proxy({}, { get: (_, k) => tagged(k) }), focusHL: () => tagged(4),
+  output, get shown() { return S.impl === 'sklearn' ? [0, 0, 0, 0, 1, 1, 2, 99] : [0, 0, 1, 1, 2, 2, 3, 99]; },
+  reset: () => { Object.assign(S, START); D.st.k = 0; S3.ang = 0; },
+  atStart: () => KEYS.every(k => S[k] === START[k]) && S3.ang === 0,
+  ghost: () => { const R = compute(); return { q: R.q, acc: R.acc }; },
+  snap: () => Object.fromEntries(KEYS.map(k => [k, S[k]])), restore: s => Object.assign(S, s),
+  score: () => { const R = compute(); return [R.pB, 2, 'p(B)', 'σ of the new flower\'s score along w: formula 5.']; },
+  tol: [0.01, 0.05, 0.15], focusKey: f => f,
+  compare(out) { const m = out.match(/p\(B\) (\S+)/), v = m ? m[1] : '?', bad = []; for (const [k, id] of Object.entries({ formula: 'mathz', table: 'tblz', 'read-out': 'ro1' })) { const t = document.getElementById(id).textContent; if (t !== '?' && t !== v) bad.push(`${k} shows ${t}, Python says ${v}`); } return bad; },
+});
+sliders.push(GA.slider({ box: b1, id: 's-qx', label: 'new flower x₁', min: 0, max: 10, step: 0.1, get: () => S.qx, set: v => { S.qx = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-qy', label: 'new flower x₂', min: 0, max: 10, step: 0.1, get: () => S.qy, set: v => { S.qy = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-bx', label: 'flower 15 (a B) x₁', min: 0, max: 10, step: 0.01, full: true, get: () => S.bx, set: v => { S.bx = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b2, id: 's-q2', label: 'new flower x₁', min: 0, max: 10, step: 0.1, get: () => S.qx, set: v => { S.qx = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b3, id: 's-ang', label: 'direction of the line (°)', min: -90, max: 90, step: 1, get: () => S3.ang, set: v => { S3.ang = v; K.render(); } }));
+const syncPick = ML.implPick(S, K), syncP = ML.implPick(S, K, 'pr', 'ppick', [['data', 'from the data'], ['half', '50 / 50']]);
+K.nudge(() => {
+  const R = compute(), R2 = fit({ qx: +(S.qx + 0.1).toFixed(2) });
+  return `<div class="nrow"><span>p(B) now</span><b>${d4(R.pB)}</b></div><div class="nrow"><span>with q₁ + 0.1</span><b>${d4(R2.pB)}</b></div><div class="nrow hl"><span>change ÷ 0.1</span><b>${show((R2.pB - R.pB) / 0.1, 4)}</b></div>
+    <p>The <b>derivative</b> of p(B) with respect to q₁. The chain rule gives w₁·p(1 − p) = ${d3(R.w[0])} × ${d3(R.pB * (1 - R.pB))} = ${show(R.w[0] * R.pB * (1 - R.pB), 4)}, the same rule as logistic regression.</p>`;
+});
+K.breakIt('brkFar', () => { S.far = true; }, (A, B) => `<b>Outlier.</b> One extra kind-A flower at (9.6, 0.4), far from the others. It drags A's centre and inflates the shared covariance: w goes from (${d2(A.w[0])}, ${d2(A.w[1])}) to (${d2(B.w[0])}, ${d2(B.w[1])}). Means and covariances have no defence against a single wild point.`);
+K.breakIt('brkStretch', () => { S.stretch = true; }, (A, B) => `<b>Different spreads.</b> Kind B is now stretched along x₁ and squashed along x₂, so the two kinds no longer share a shape. LDA still forces one Σ, a compromise, and gets ${Math.round(B.acc * B.P.length)} of ${B.P.length} right. The rings show the mismatch; QDA (step 8 of the derivation) would bend the line.`);
+K.breakIt('brkMove', () => { S.bx = 8.5; }, (A, B) => `<b>Move flower 15.</b> The B that sat among the As is now at x₁ = 8.5, inside the B cloud. B's centre shifts, the pooled spread shrinks, and the line moves: accuracy ${d3(A.acc)} → ${d3(B.acc)}.`);
+ML.codex(CX); renderWex();
+K.start();
+</script>
+</body>
+</html>
