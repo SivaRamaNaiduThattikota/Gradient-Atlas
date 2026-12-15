@@ -1,0 +1,674 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>9.5 Logistic regression · Gradient Atlas</title>
+<meta name="description" content="Logistic regression: the sigmoid, the likelihood and the log-loss, the gradient and Hessian, Newton's method (IRLS), the decision boundary and the L2 penalty, in NumPy and scikit-learn.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+<script src="../assets/boot.js"></script>
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <a class="brand" href="../index.html">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 5 Q13 34 24 5" fill="none" stroke="#ffc53d" stroke-width="2.2" stroke-linecap="round"/><circle cx="13" cy="15.6" r="3.4" fill="#edeef0"/></svg>
+    Gradient <em>Atlas</em>
+  </a>
+  <a class="crumb" href="../index.html#map">All lessons ›</a>
+</header>
+
+<section class="hero">
+  <div class="kicker">Part 9 · Classical ML: linear models</div>
+  <h1>Logistic <em>regression</em></h1>
+  <p class="lede">Twelve students, the hours each studied and slept, and whether they passed. A straight line cannot output "pass" or "fail", but squeezed through the sigmoid it outputs a probability. This lesson builds the model, derives its loss from the likelihood, its gradient and its Hessian, fits it with Newton's method in NumPy, and checks the result against scikit-learn's LogisticRegression, penalty and all.</p>
+  <div class="meta">
+    <div><b>Time</b><span>50 min</span></div>
+    <div><b>Level</b><span>After 9.1 to 9.3, and 5.3</span></div>
+    <div class="wide"><b>You will be able to</b><span>write the sigmoid, the log-odds and the log-loss, derive the gradient Xᵀ(p − y) and the Hessian XᵀSX, run Newton's method (IRLS) by hand and in NumPy, explain the decision boundary and scikit-learn's C</span></div>
+  </div>
+</section>
+
+<h2>1 · The <em>formulas</em></h2>
+<p class="muted">Every formula of logistic regression, numbered. X has a 1, the hours studied and the hours slept on each row; θ = (b, w₁, w₂) holds the intercept and the two weights; y is 1 for a pass and 0 for a fail. The last line of each card is its value for the lab's current settings, live.</p>
+<div class="fsheet" id="fsheet">
+  <div class="fcard"><div class="fn">1</div><div><h3>The model: a line through the sigmoid</h3><p class="feq">p = σ(z) = 1 / (1 + e⁻ᶻ), &nbsp;z = b + w₁x₁ + w₂x₂ = Xθ</p><p class="fw">z is any number; σ (sigma) squeezes it into (0, 1), so p can be read as the probability of a pass. z = 0 gives p = 0.5.</p><div class="fcode"><span>NumPy</span><code>p = 1 / (1 + np.exp(-X @ theta))</code><span>scikit-learn</span><code>model.predict_proba(X)[:, 1]</code></div><p class="fv" id="fv1"></p></div></div>
+  <div class="fcard"><div class="fn">2</div><div><h3>Log-odds: the line it really is</h3><p class="feq">log(p / (1 − p)) = z</p><p class="fw">p/(1 − p) are the odds of passing. Their logarithm, the logit, is linear in the features: one more hour studied multiplies the odds by e^w₁.</p><div class="fcode"><span>NumPy</span><code>np.log(p / (1 - p))</code><span>scikit-learn</span><code>model.decision_function(X)</code></div><p class="fv" id="fv2"></p></div></div>
+  <div class="fcard"><div class="fn">3</div><div><h3>The likelihood of one answer</h3><p class="feq">P(yᵢ | xᵢ) = pᵢ^yᵢ (1 − pᵢ)^(1 − yᵢ)</p><p class="fw">pᵢ if student i passed, 1 − pᵢ if they failed. The likelihood of the whole dataset is the product over students; the best θ makes it as large as possible (5.3).</p><div class="fcode"><span>NumPy</span><code>np.where(y == 1, p, 1 - p)</code><span>scikit-learn</span><code>model.predict_proba(X)[np.arange(n), y]</code></div><p class="fv" id="fv3"></p></div></div>
+  <div class="fcard"><div class="fn">4</div><div><h3>The log-loss</h3><p class="feq">L(θ) = −(1/n) Σᵢ [ yᵢ log pᵢ + (1 − yᵢ) log(1 − pᵢ) ]</p><p class="fw">The negative log of the likelihood, averaged. Maximising the likelihood is the same as minimising this. Also called binary cross-entropy (5.4).</p><div class="fcode"><span>NumPy</span><code>np.mean(-(y * np.log(p) + (1 - y) * np.log(1 - p)))</code><span>scikit-learn</span><code>log_loss(y, model.predict_proba(X))</code></div><p class="fv" id="fv4"></p></div></div>
+  <div class="fcard"><div class="fn">5</div><div><h3>The gradient</h3><p class="feq">∇L = (1/n) Xᵀ(p − y)</p><p class="fw">The same shape as least squares (9.1), with the prediction p in place of Xw. Setting it to 0 has no closed-form solution, because p depends on θ through the sigmoid.</p><div class="fcode"><span>NumPy</span><code>X.T @ (p - y) / n</code><span>scikit-learn</span><code>computed inside fit() by the lbfgs solver</code></div><p class="fv" id="fv5"></p></div></div>
+  <div class="fcard"><div class="fn">6</div><div><h3>The Hessian: always a bowl</h3><p class="feq">H = (1/n) Xᵀ S X, &nbsp;S = diag(pᵢ(1 − pᵢ))</p><p class="fw">Each student is weighted by pᵢ(1 − pᵢ), largest (0.25) for the ones the model is unsure about. H is positive semi-definite, so the log-loss is convex: one bottom, no traps.</p><div class="fcode"><span>NumPy</span><code>X.T @ (X * (p * (1 - p))[:, None]) / n</code><span>scikit-learn</span><code>LogisticRegression(solver="newton-cg") uses it</code></div><p class="fv" id="fv6"></p></div></div>
+  <div class="fcard"><div class="fn">7</div><div><h3>Newton's method (IRLS)</h3><p class="feq">θ ← θ − H⁻¹ ∇L</p><p class="fw">Fit the bowl at the current point by a quadratic and jump to its bottom. Near the answer the number of correct digits roughly doubles each step. Also called iteratively reweighted least squares.</p><div class="fcode"><span>NumPy</span><code>theta = theta - np.linalg.solve(H, grad)</code><span>scikit-learn</span><code>LogisticRegression(solver="newton-cholesky")</code></div><p class="fv" id="fv7"></p></div></div>
+  <div class="fcard"><div class="fn">8</div><div><h3>scikit-learn's penalty, C</h3><p class="feq">minimise C Σᵢ ℓᵢ(θ) + ½(w₁² + w₂²) &nbsp;·&nbsp; ∇ = C Xᵀ(p − y) + I₀θ, &nbsp;H = C XᵀSX + I₀</p><p class="fw">ℓᵢ is student i's log-loss. LogisticRegression always adds a ridge penalty (9.3) unless told not to; C is its inverse strength. I₀ = diag(0, 1, 1) leaves the intercept alone.</p><div class="fcode"><span>NumPy</span><code>C * X.T @ (p - y) + I0 @ theta</code><span>scikit-learn</span><code>LogisticRegression(C=C)</code></div><p class="fv" id="fv8"></p></div></div>
+  <div class="fcard"><div class="fn">9</div><div><h3>The decision boundary</h3><p class="feq">p = 0.5 &nbsp;⇔&nbsp; b + w₁x₁ + w₂x₂ = 0</p><p class="fw">A straight line in the plane of the two features. Predict "pass" on one side. For another threshold t, the line moves to z = log(t/(1 − t)).</p><div class="fcode"><span>NumPy</span><code>(X @ theta &gt; 0).astype(int)</code><span>scikit-learn</span><code>model.predict(X)</code></div><p class="fv" id="fv9"></p></div></div>
+</div>
+
+<h2>2 · Where it is <em>used</em></h2>
+<div class="uses">
+  <div class="card"><h3>Used for</h3><ul class="tight">
+    <li><b>Yes/no predictions with a probability</b>: will this customer churn, is this transaction fraud, will this patient be readmitted, will this email be clicked.</li>
+    <li><b>The baseline classifier</b>: fast, hard to overfit with a penalty, and the model every fancier one must beat.</li>
+    <li><b>Explaining</b>: e^w is an odds ratio, which is why medicine and credit scoring use it.</li>
+    <li><b>The last layer of a neural network</b> for two classes is exactly this model; softmax regression (5.2) is its many-class form.</li>
+  </ul></div>
+  <div class="card"><h3>Not for</h3><ul class="tight">
+    <li><b>Curved boundaries</b>, unless you add curved features: the boundary is always a straight line (a flat plane in more dimensions).</li>
+    <li><b>Perfectly separable data without a penalty</b>: the weights grow without limit (Break it → Separable).</li>
+    <li><b>Predicting numbers</b>: that is regression (9.1).</li>
+    <li><b>Probabilities you must trust as is</b> when classes are very unbalanced or the penalty is strong: check calibration first.</li>
+  </ul></div>
+</div>
+
+<h2>3 · The theory, <em>visually</em></h2>
+<p>One feature, hours studied. Each student is a dot at 0 (failed) or 1 (passed); the curve is σ(b + wx). The bar on each student is the probability the curve gives to what really happened: p for a pass, 1 − p for a fail. The likelihood multiplies all twelve bars; the log-loss averages −log of them. Move w and b to make the bars as tall as you can, then press the button to see the best fit.</p>
+<div class="card slope">
+  <p class="sentence" id="lkSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="lk" viewBox="0 0 400 300" role="img" aria-label="Students at 0 or 1 against hours studied, the sigmoid curve, and the probability it gives each real outcome"></svg>
+  <div class="sliders two" id="sliders3"></div>
+  <div class="vplay-row"><button class="primary" id="lkBest">Best fit</button><button class="ghost" id="lkOff">Start again</button></div>
+</div>
+<div class="th-bar" style="margin-top:18px"><button class="ghost xall" data-scope="th95">Expand all</button></div>
+<div class="theory" id="th95">
+<details class="th"><summary><b>Why not least squares on 0 and 1?</b><span>Lines leave (0, 1)</span></summary>
+<div class="thb">
+<p>A straight line fitted to 0/1 answers predicts values below 0 and above 1, and one extreme student can tilt it badly. Its errors are not normal either. The sigmoid keeps every prediction in (0, 1), and the log-loss punishes confident mistakes hard: −log(0.01) = 4.6, while −log(0.5) = 0.69.</p>
+</div></details>
+<details class="th"><summary><b>Reading a weight</b><span>Odds ratios</span></summary>
+<div class="thb">
+<p>Because the log-odds are linear (formula 2), adding one to a feature adds its weight to the log-odds, which multiplies the odds by e^w. In the lab: <span class="mono" id="th-or"></span>. This only holds on the odds scale; the change in probability depends on where you start.</p>
+</div></details>
+<details class="th"><summary><b>Why no closed form</b><span>And why that is fine</span></summary>
+<div class="thb">
+<p>Setting the gradient Xᵀ(p − y) to zero gives equations in which θ sits inside e⁻ˣᶿ, so they cannot be rearranged to θ = … the way the normal equation can. But the loss is convex (formula 6), so any method that keeps going downhill finds the one minimum: gradient descent (9.2), Newton (formula 7), or lbfgs, scikit-learn's default, which estimates the curvature from recent gradients instead of computing H.</p>
+</div></details>
+<details class="th"><summary><b>When the weights run away</b><span>Separable data</span></summary>
+<div class="thb">
+<p>If a line separates passes from fails perfectly, making the weights bigger always lowers the log-loss, by pushing every p towards 0 or 1, so the unpenalised minimum is at infinity. The penalty of formula 8 stops this. With the lab's settings, the size of the weights is <span class="mono" id="th-norm"></span>.</p>
+</div></details>
+<details class="th"><summary><b>Newton's steps, counted</b><span>Quadratic convergence</span></summary>
+<div class="thb">
+<p>Gradient descent shrinks the error by a fixed share each step (9.2). Newton squares it, once close: an error of 0.01 becomes about 0.0001, then 0.00000001. The price is forming and solving with H, d × d for d features, which is cheap here (3 × 3) and expensive for millions of features. For the lab's students: <span class="mono" id="th-newton"></span>.</p>
+</div></details>
+</div>
+
+<h2>4 · Derivation, step by <em>step</em></h2>
+<p>Eight steps from the sigmoid (formula 1) to the likelihood (3), the loss (4), its gradient (5) and Hessian (6), Newton's method (7) and the boundary (9). Each step has its own picture from the lab's students, with the step's equation, code and reasoning beside it. Press › or tap a step number.</p>
+<div class="card slope dcard">
+  <p class="sentence" id="cSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="der" viewBox="0 0 400 300" role="img" aria-label="A picture of the current derivation step"></svg>
+  <div class="dpills" id="dpills" role="group" aria-label="Go to a step"></div>
+  <div class="dstep" id="dstep" aria-live="polite"></div>
+  <div class="sliders two" id="sliders2"></div>
+  <div class="vplay-row"><button class="primary vplay" id="cPlay">▶ Play: derive it</button><button class="vstep" data-for="cPlay" data-dir="-1" aria-label="Step back">‹</button><button class="vstep" data-for="cPlay" data-dir="1" aria-label="Step forward">›</button><button class="ghost reset2" aria-label="Reset to the starting values">↺ Reset</button></div>
+</div>
+
+<h2>5 · A worked example, by <em>hand</em></h2>
+<p>Four students with one feature: x = (0, 1, 2, 3) and y = (0, 1, 0, 1). One Newton step from θ = (b, w) = (0, 0), with no penalty.</p>
+<div class="wex">
+<ol class="wsteps">
+  <li><b>Start (formula 1).</b> z = 0 for everyone, so p = σ(0) = 0.5 for all four. The log-loss is −log 0.5 = <b>0.6931</b>.</li>
+  <li><b>Gradient (formula 5, as a sum).</b> p − y = (0.5, −0.5, 0.5, −0.5). Xᵀ(p − y) = (0.5 − 0.5 + 0.5 − 0.5, 0 − 0.5 + 1 − 1.5) = <b>(0, −1)</b>.</li>
+  <li><b>Hessian (formula 6, as a sum).</b> Every p(1 − p) = 0.25, so XᵀSX = 0.25 × XᵀX = 0.25 × [[4, 6], [6, 14]] = <b>[[1, 1.5], [1.5, 3.5]]</b>.</li>
+  <li><b>Newton step (formula 7).</b> Its inverse is (1/1.25)[[3.5, −1.5], [−1.5, 1]], and −H⁻¹(0, −1) = (−1.5/1.25, 1/1.25) = <b>(−1.2, 0.8)</b>.</li>
+  <li><b>New probabilities.</b> z = −1.2 + 0.8x = (−1.2, −0.4, 0.4, 1.2), so p = (0.231, 0.401, 0.599, 0.769). The log-loss drops to <b>0.5881</b>.</li>
+  <li><b>Two more steps</b> give θ = (−1.3623, 0.9082) and log-loss 0.5869, which no further step changes. The boundary is where z = 0: x = 1.3623 / 0.9082 = <b>1.5</b>, half way, as the symmetry of the data says it must be.</li>
+</ol>
+<div class="card wex-fig"><svg class="plot" id="wexfig" viewBox="0 0 360 300" role="img" aria-label="The four students, the sigmoid at the start, after one Newton step and at the end"></svg></div>
+</div>
+<p class="muted">The same in code: <code>LogisticRegression(C=np.inf).fit([[0], [1], [2], [3]], [0, 1, 0, 1])</code> gives intercept −1.3623 and coefficient 0.9082; <code>C=np.inf</code> turns the penalty off.</p>
+
+<h2>6 · The <em>lab</em></h2>
+<p class="muted">Twelve students: hours studied across, hours slept up, green for passed, red for failed. Left: the probability of passing everywhere in the plane, with the decision boundary p = 0.5 and the 0.1 and 0.9 lines. Right: every student placed at their z = b + w·x on the sigmoid. Move the chosen student, change C and the number of Newton steps. The toggle on the code switches between Newton's method by hand in NumPy and scikit-learn's LogisticRegression; the terminal follows.</p>
+
+<div class="lab lab2">
+  <div class="left card">
+    <p class="sentence" id="sentence" aria-live="polite"></p>
+    <div class="stage"><svg class="plot plane viz big" id="viz" style="--voff:470px;--vasp:2.05" viewBox="0 0 820 400" role="img" aria-label="The probability of passing over the plane of hours studied and slept, the decision boundary, and every student on the sigmoid"></svg></div>
+    <div class="lossro mini">
+      <div class="mae"><span>p(chosen passes)</span><b id="ro1"></b></div>
+      <div class="mae"><span>accuracy</span><b id="ro2"></b></div>
+      <div class="mse"><span>log-loss</span><b id="ro3"></b><i id="ro3G"></i></div>
+    </div>
+    <div class="ctrl" style="margin-top:12px">
+      <button class="primary" id="play">Play</button>
+      <button id="prev" aria-label="Previous step">‹</button>
+      <button id="next" aria-label="Next step">›</button>
+      <button id="reset" class="ghost" aria-label="Reset to the starting values">↺ Reset</button>
+      <div class="dots" id="dots"></div>
+    </div>
+    <div class="sliders two" id="sliders" style="margin-top:12px"></div>
+  </div>
+
+  <div class="right"><div class="rin">
+    <div class="math" id="math" aria-label="The Newton step with the current numbers"></div>
+    <div class="stepcard" id="stepCard" aria-live="polite"><div class="sc-h" id="stepHead"></div><div class="sc-b" id="stepBody"></div></div>
+    <details class="allsteps" id="allSteps"><summary>All 8 steps</summary><ol class="steps" id="steps" aria-label="Every step and what it gives"></ol></details>
+    <div class="tools">
+      <div class="tabs" role="tablist">
+        <button role="tab" class="tab-b" data-tab="t-pred" aria-selected="true">Predict</button>
+        <button role="tab" class="tab-b" data-tab="t-nudge" aria-selected="false">Nudge</button>
+        <button role="tab" class="tab-b" data-tab="t-break" aria-selected="false">Break it</button>
+        <button class="i-btn" data-note="n-tools" aria-label="What these tools are for">i</button>
+      </div>
+      <div class="i-note" id="n-tools" hidden>
+        <span class="t">How to use the lab</span>
+        <ul>
+          <li><b>Predict, then reveal:</b> press "Hide the fit and guess", estimate the probability that the chosen student passes, then press Reveal.</li>
+          <li><b>Tap to follow:</b> tap a student in the math or a row of the table to light them up in both pictures.</li>
+          <li><b>Nudge:</b> one more 0.1 hour of study for the chosen student, with the model fixed: the change in p is the derivative w₁·p(1 − p).</li>
+          <li><b>Break it:</b> "Separable", "Strong penalty" and "One Newton step" make the weights run away, crush them, or stop early.</li>
+          <li><b>Ghost trail:</b> while you slide, the old boundary stays faintly, and "was …" shows the old loss.</li>
+        </ul>
+      </div>
+      <div class="tab-p" id="t-pred" role="tabpanel">
+        <p class="muted">Look at where the chosen student sits, then hide the fit and estimate their probability of passing.</p>
+        <div class="tool-row" id="predIdle"><button class="ghost" id="predStart">Hide the fit and guess</button></div>
+        <div class="tool-row" id="predAsk" hidden>
+          <label for="guess" class="muted">p(pass)</label>
+          <input class="numin wide" id="guess" type="number" step="0.01" placeholder="0.00">
+          <button class="primary" id="predReveal">Reveal</button>
+        </div>
+        <p class="live" id="predOut" aria-live="polite"></p>
+      </div>
+      <div class="tab-p" id="t-nudge" role="tabpanel" hidden>
+        <p class="muted">Give the chosen student 0.1 more hours of study and measure the change in their probability, with the model fixed.</p>
+        <div class="tool-row"><button class="primary" id="nudgeGo">Nudge study +0.1</button><button class="ghost" id="nudgeUndo" hidden>↺ Undo nudge</button></div>
+        <div class="nudge-out" id="nudgeOut" aria-live="polite"></div>
+      </div>
+      <div class="tab-p" id="t-break" role="tabpanel" hidden>
+        <p class="muted">Push the data or the penalty to an extreme.</p>
+        <div class="tool-row">
+          <button class="ghost brk" id="brkSep">Separable</button>
+          <button class="ghost brk" id="brkStrong">Strong penalty</button>
+          <button class="ghost brk" id="brkOne">One Newton step</button>
+          <button class="ghost" id="brkUndo" hidden>Undo</button>
+        </div>
+        <p class="live" id="brkOut" aria-live="polite"></p>
+      </div>
+    </div>
+    <div class="editor" id="editor">
+      <div class="bar"><span class="tab" id="codetab">logistic_newton.py</span><span class="impl" id="fpick" role="group" aria-label="Write it with"></span><span class="sp"></span><button id="edit">Edit</button><button class="i-btn" data-note="n-code" aria-label="About this code">i</button></div>
+      <div class="i-note" id="n-code" hidden>
+        <span class="t">Reading this code</span>
+        <p>Every line is explained in section 7, next to the formula it computes. Both versions minimise the same penalised loss (formula 8), so once Newton has converged they agree.</p>
+      </div>
+      <pre id="code"></pre>
+      <textarea id="area" hidden spellcheck="false" autocapitalize="off" aria-label="Edit the Python code"></textarea>
+    </div>
+    <div class="term">
+      <div class="bar"><span>Terminal</span><span class="sp"></span><button id="runpy">Run in real Python</button><button class="i-btn" data-note="n-py" aria-label="How the real Python works">i</button></div>
+      <div class="i-note" id="n-py" hidden>
+        <span class="t">How "Run in real Python" works</span>
+        <ul>
+          <li><b>Pyodide is Python compiled to WebAssembly</b>, running inside the page with NumPy, and with scikit-learn when the code imports it (about 10 MB more the first time).</li>
+          <li><b>It runs the exact code in the editor</b> and compares the output with the terminal line by line.</li>
+        </ul>
+        <p><b>Checked before publishing too:</b> the build runs both versions for the starting values and 30 random settings.</p>
+      </div>
+      <pre id="term"></pre>
+      <div class="check" id="check">Numbers above are computed live. Press "Run in real Python" to check them yourself.</div>
+    </div>
+    <div class="card">
+      <h3 style="display:flex;justify-content:space-between;align-items:center">Every student, against the model <button class="i-btn" data-note="n-tbl" aria-label="About the table">i</button></h3>
+      <div class="i-note" id="n-tbl" hidden>
+        <span class="t">Why a table?</span>
+        <p>Each student's hours, result, z (formula 1), probability of passing, and their weight p(1 − p) in the Hessian (formula 6). The last row is the chosen student's probability.</p>
+      </div>
+      <div class="tblwrap"><table id="tbl"></table></div>
+    </div>
+  </div></div>
+</div>
+
+<h2>7 · The code, <em>line by line</em></h2>
+<p class="muted">Both versions of the lab's code, each line with what it does and the formula it computes.</p>
+<div class="codex">
+  <div class="card"><h3>NumPy, by hand</h3><table class="cx" id="cxNumpy"></table></div>
+  <div class="card"><h3>scikit-learn</h3><table class="cx" id="cxSklearn"></table></div>
+</div>
+
+<h2>8 · Interview <em>questions</em></h2>
+<details><summary>Derive the gradient of the logistic regression loss.</summary><div class="ans">With p = σ(z), z = xᵀθ, the per-example loss is ℓ = −[y log p + (1 − y) log(1 − p)]. The sigmoid's derivative is σ′(z) = σ(z)(1 − σ(z)) = p(1 − p). By the chain rule, ∂ℓ/∂z = −y/p · p(1 − p) + (1 − y)/(1 − p) · p(1 − p) = −y(1 − p) + (1 − y)p = p − y. Then ∂z/∂θ = x, so ∇ℓ = (p − y)x, and over the dataset ∇L = (1/n)Xᵀ(p − y). The Hessian follows the same way: ∂p/∂θ = p(1 − p)x, so H = (1/n)Σ pᵢ(1 − pᵢ)xᵢxᵢᵀ = (1/n)XᵀSX, which is positive semi-definite, so the loss is convex.</div></details>
+<details><summary>Why use log-loss and not squared error for classification?</summary><div class="ans">Log-loss is the negative log-likelihood of a Bernoulli model, so minimising it is maximum likelihood estimation. With the sigmoid it gives a convex objective with the simple gradient Xᵀ(p − y). Squared error on top of a sigmoid is not convex in θ, and its gradient contains p(1 − p), which vanishes for confidently wrong predictions, so learning stalls exactly where it is needed. Log-loss grows without bound as a confident prediction becomes wrong, which pushes hard against those mistakes and also yields better calibrated probabilities.</div></details>
+<details><summary>What does C do in scikit-learn's LogisticRegression, and what happens with separable data?</summary><div class="ans">scikit-learn minimises C·Σᵢℓᵢ + ½‖w‖², an L2 penalty on the weights (not the intercept) with C as the inverse regularisation strength: small C means strong shrinkage towards 0 and probabilities pulled to the base rate; large C approaches the unpenalised fit. On linearly separable data the unpenalised log-loss keeps decreasing as ‖w‖ grows, so the maximum-likelihood weights are infinite and the solver either diverges or stops at a huge value with a warning. The penalty makes the problem strictly convex with a finite answer. Features should be scaled so the penalty treats them equally, and C is chosen by cross-validation (LogisticRegressionCV).</div></details>
+
+<h2>9 · <em>Recap</em></h2>
+<ul class="tight">
+  <li>p = σ(b + wᵀx) (1), so the log-odds are linear (2). The likelihood of the data (3) gives the log-loss (4).</li>
+  <li>Its gradient is (1/n)Xᵀ(p − y) (5) and its Hessian (1/n)XᵀSX (6): convex, but with no closed form, so it is solved by Newton's method (7) or lbfgs. scikit-learn adds a ridge penalty with strength 1/C (8).</li>
+  <li>The decision boundary b + wᵀx = 0 is a straight line (9). Next: the perceptron, which finds such a line with no probabilities at all.</li>
+</ul>
+
+<nav class="lnav" id="lnav" aria-label="Lesson navigation"></nav>
+</div>
+
+<script src="../roadmap.js"></script>
+<script src="../assets/lab.js"></script>
+<script>
+const { py, show, tok: T, npexp } = GA;
+const X1 = [1.0, 2.0, 2.5, 3.0, 4.0, 4.5, 5.0, 5.5, 6.0, 7.0, 8.0, 9.0], X2 = [6.0, 8.0, 5.0, 7.0, 4.5, 8.5, 6.0, 7.5, 5.0, 6.5, 8.0, 5.5];
+const Y0 = [0, 0, 0, 1, 0, 1, 0, 1, 0, 0, 1, 1], YSEP = [0, 0, 0, 0, 0, 1, 0, 1, 0, 1, 1, 1], N = 12;
+const START = { k: 3, impl: 'numpy', lc: 0, it: 5, sep: false };
+const S = { ...START, x1: [...X1] };
+const KEYS = ['k', 'impl', 'lc', 'it', 'sep'];
+const CA = '#ffc53d', CB = '#70b8ff', CC = '#d19dff', CW = '#edeef0', CR = '#e5484d', CG = '#71d083';
+const sh = dg => v => (Number.isFinite(v) ? show(v, dg) : 'nan'), d2 = sh(2), d3 = sh(3), d4 = sh(4);
+const pf = (v, dg) => (Number.isNaN(v) ? 'nan' : py(v, dg));
+const f1 = v => v.toFixed(1);
+function npsum(a) {
+  const n = a.length;
+  if (n < 8) { let r = 0; for (const v of a) r += v; return r; }
+  const r = a.slice(0, 8); let i = 8; for (; i < n - (n % 8); i += 8) for (let j = 0; j < 8; j++) r[j] += a[i + j];
+  let res = ((r[0] + r[1]) + (r[2] + r[3])) + ((r[4] + r[5]) + (r[6] + r[7])); for (; i < n; i++) res += a[i]; return res;
+}
+const Cof = lc => +(10 ** lc).toPrecision(3);
+// LAPACK's LU with partial pivoting (dgetf2) and the two triangular solves, as np.linalg.solve does it
+function solveN(A0, b0) {
+  const n = b0.length, A = A0.map(r => [...r]), b = [...b0];
+  for (let j = 0; j < n; j++) {
+    let p = j; for (let i = j + 1; i < n; i++) if (Math.abs(A[i][j]) > Math.abs(A[p][j])) p = i;
+    if (p !== j) { [A[p], A[j]] = [A[j], A[p]]; [b[p], b[j]] = [b[j], b[p]]; }
+    if (A[j][j] !== 0) { const r = 1 / A[j][j]; for (let i = j + 1; i < n; i++) A[i][j] *= r; }
+    for (let k = j + 1; k < n; k++) { const t = -A[j][k]; for (let i = j + 1; i < n; i++) A[i][k] = A[i][k] + A[i][j] * t; }
+  }
+  for (let k = 0; k < n; k++) if (b[k] !== 0) for (let i = k + 1; i < n; i++) b[i] = b[i] - b[k] * A[i][k];
+  for (let k = n - 1; k >= 0; k--) if (b[k] !== 0) { b[k] = b[k] / A[k][k]; for (let i = 0; i < k; i++) b[i] = b[i] - b[k] * A[i][k]; }
+  return b;
+}
+const rows = x1 => x1.map((v, i) => [1, v, X2[i]]);
+const zOf = (r, t) => ((0 + r[0] * t[0]) + r[1] * t[1]) + r[2] * t[2];
+const sig = z => 1 / (1 + npexp(-z));
+const logloss = (y, p) => npsum(y.map((v, i) => -(v * Math.log(p[i]) + (1 - v) * Math.log(1 - p[i])))) / N;
+// Newton's method on C * sum of log-losses + half the squared weights, exactly as the NumPy code does it
+function newton(x1, y, C, iters) {
+  const X = rows(x1), I0 = [[0, 0, 0], [0, 1, 0], [0, 0, 1]];
+  let t = [0, 0, 0]; const hist = [];
+  for (let it = 0; it < iters; it++) {
+    const p = X.map(r => sig(zOf(r, t)));
+    const g = [0, 1, 2].map(j => { let s = 0; for (let i = 0; i < N; i++) s += (C * X[i][j]) * (p[i] - y[i]); return s + (((0 + I0[j][0] * t[0]) + I0[j][1] * t[1]) + I0[j][2] * t[2]); });
+    const sw = p.map(v => v * (1 - v));
+    const H = [0, 1, 2].map(j => [0, 1, 2].map(k => { let s = 0; for (let i = 0; i < N; i++) s += (C * X[i][j]) * (X[i][k] * sw[i]); return s + I0[j][k]; }));
+    const step = solveN(H, g);
+    t = [t[0] - step[0], t[1] - step[1], t[2] - step[2]];
+    const p2 = X.map(r => sig(zOf(r, t)));
+    hist.push({ t: [...t], loss: logloss(y, p2), g, H });
+  }
+  return hist;
+}
+function fit(o = {}) {
+  const x1 = o.x1 || S.x1, sep = o.sep ?? S.sep, y = sep ? YSEP : Y0, C = Cof(o.lc ?? S.lc), it = o.it ?? S.it, impl = o.impl || S.impl;
+  const hist = newton(x1, y, C, it), conv = newton(x1, y, C, 40).at(-1).t, t = impl === 'sklearn' ? conv : hist.at(-1).t, X = rows(x1);
+  const z = X.map(r => zOf(r, t)), p = z.map(sig), loss = logloss(y, p), pred = z.map(v => (v > 0 ? 1 : 0)), acc = pred.filter((v, i) => v === y[i]).length / N;
+  const p0 = X.map(() => 0.5), g0 = [0, 1, 2].map(j => X.reduce((a, r, i) => a + r[j] * (p0[i] - y[i]), 0) / N);
+  return { x1, y, sep, C, it, impl, hist, conv, t, X, z, p, loss, pred, acc, g0 };
+}
+const compute = () => fit();
+const LAST = 7;
+const kNow = () => (K.live() ? S.step : LAST);
+
+// ---------- pictures ----------
+const PX0 = 0, PX1 = 10, PY0 = 4, PY1 = 9.5;
+function field(R, [l, r, t, b], o = {}) {
+  const X = v => l + (v - PX0) / (PX1 - PX0) * (r - l), Y = v => b - (v - PY0) / (PY1 - PY0) * (b - t), th = o.t || R.t, F = o.focus;
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  if (o.heat !== false) { const nx = o.mini ? 16 : 30, ny = o.mini ? 10 : 18; for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) { const a = PX0 + (i + 0.5) / nx * (PX1 - PX0), c = PY0 + (j + 0.5) / ny * (PY1 - PY0), p = sig(th[0] + th[1] * a + th[2] * c); h += `<rect x="${f1(X(a) - (r - l) / nx / 2)}" y="${f1(Y(c) - (b - t) / ny / 2)}" width="${f1((r - l) / nx + 0.5)}" height="${f1((b - t) / ny + 0.5)}" fill="${p > 0.5 ? CG : CR}" opacity="${(Math.abs(p - 0.5) * 0.5).toFixed(3)}"/>`; } }
+  const id = 'f' + Math.random().toString(36).slice(2, 8);
+  h += `<clipPath id="${id}"><rect x="${l}" y="${t}" width="${r - l}" height="${b - t}"/></clipPath><g clip-path="url(#${id})">`;
+  const line = (zc, col, wd, dash = '', op = 1, q = th) => { if (Math.abs(q[2]) < 1e-9) return ''; const yA = (zc - q[0] - q[1] * PX0) / q[2], yB = (zc - q[0] - q[1] * PX1) / q[2]; return `<line x1="${f1(X(PX0))}" y1="${f1(Math.max(-3000, Math.min(3000, Y(yA))))}" x2="${f1(X(PX1))}" y2="${f1(Math.max(-3000, Math.min(3000, Y(yB))))}" stroke="${col}" stroke-width="${wd}" ${dash} opacity="${op}"/>`; };
+  if (o.ghost) h += line(0, CW, 1.5, 'stroke-dasharray="5 4"', 0.4, o.ghost);
+  if (o.lines !== false) { h += line(Math.log(0.1 / 0.9), CW, 1, 'stroke-dasharray="3 4"', 0.55) + line(Math.log(0.9 / 0.1), CW, 1, 'stroke-dasharray="3 4"', 0.55) + line(0, CA, o.mini ? 2 : 3); }
+  R.x1.forEach((x, i) => { const me = i === S.k && !o.mini, lit = F === i; h += `<circle cx="${f1(X(x))}" cy="${f1(Y(X2[i]))}" r="${o.mini ? 3 : me || lit ? 8 : 6}" fill="${R.y[i] ? CG : CR}" stroke="${lit ? CA : me ? CW : '#0d1520'}" stroke-width="${me || lit ? 2.5 : 1.5}"/>`; });
+  h += '</g>';
+  if (!o.mini) { for (const v of [0, 2, 4, 6, 8, 10]) h += `<text class="tk" x="${f1(X(v))}" y="${b + 14}" text-anchor="middle">${v}</text>`; for (const v of [4, 6, 8]) h += `<text class="tk" x="${l - 5}" y="${f1(Y(v) + 4)}" text-anchor="end">${v}</text>`; h += `<text class="tk" x="${(l + r) / 2}" y="${b + 28}" text-anchor="middle" style="fill:#b0b4ba">hours studied →</text><text class="tk" x="${l - 24}" y="${(t + b) / 2}" text-anchor="middle" style="fill:#b0b4ba" transform="rotate(-90 ${l - 24} ${(t + b) / 2})">hours slept →</text>`; }
+  return h;
+}
+function scurve(R, [l, r, t, b], o = {}) {
+  const Z = 8, X = v => l + (Math.max(-Z, Math.min(Z, v)) + Z) / (2 * Z) * (r - l), Y = v => b - v * (b - t), F = o.focus;
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/><line x1="${f1(X(0))}" x2="${f1(X(0))}" y1="${t}" y2="${b}" stroke="${CA}" stroke-dasharray="4 4" opacity=".7"/><line x1="${l}" x2="${r}" y1="${f1(Y(0.5))}" y2="${f1(Y(0.5))}" stroke="#26292e"/>`;
+  h += `<polyline points="${Array.from({ length: 121 }, (_, i) => { const z = -Z + i / 120 * 2 * Z; return `${f1(X(z))},${f1(Y(sig(z)))}`; }).join(' ')}" fill="none" stroke="${CC}" stroke-width="2.4"/>`;
+  if (o.points !== false) R.z.forEach((z, i) => { const yy = R.y[i] ? Y(1) - 6 - (i % 3) * 5 : Y(0) + 6 + (i % 3) * 5; h += `<line x1="${f1(X(z))}" x2="${f1(X(z))}" y1="${f1(Y(sig(z)))}" y2="${f1(yy)}" stroke="${R.y[i] ? CG : CR}" opacity=".35"/><circle cx="${f1(X(z))}" cy="${f1(yy)}" r="${F === i || i === S.k ? 6.5 : 4.5}" fill="${R.y[i] ? CG : CR}" stroke="${F === i ? CA : i === S.k ? CW : '#0d1520'}" stroke-width="1.5"/>`; });
+  if (!o.mini) { for (const v of [-8, -4, 0, 4, 8]) h += `<text class="tk" x="${f1(X(v))}" y="${b + 14}" text-anchor="middle">${v}</text>`; for (const v of [0, 0.5, 1]) h += `<text class="tk" x="${l - 5}" y="${f1(Y(v) + 4)}" text-anchor="end">${v}</text>`; h += `<text class="tk" x="${(l + r) / 2}" y="${b + 28}" text-anchor="middle" style="fill:#b0b4ba">z = b + w·x →</text>`; }
+  return h;
+}
+function barsOf(vals, cols, [l, r, t, b], o = {}) {
+  const lo = o.lo ?? 0, hi = o.hi ?? 1, Y = v => b - (Math.min(Math.max(v, lo), hi) - lo) / (hi - lo) * (b - t), bw = (r - l) / vals.length - 4;
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>` + (lo < 0 ? `<line x1="${l}" x2="${r}" y1="${f1(Y(0))}" y2="${f1(Y(0))}" stroke="#5a6169"/>` : '');
+  vals.forEach((v, i) => { const x = l + 2 + i * (bw + 4), y0 = Y(Math.max(0, lo)), y1 = Y(v); h += `<rect x="${f1(x)}" y="${f1(Math.min(y0, y1))}" width="${f1(bw)}" height="${f1(Math.max(1, Math.abs(y1 - y0)))}" rx="2" fill="${cols[i]}"/>`; if (!o.mini) h += `<text class="tk" x="${f1(x + bw / 2)}" y="${b + 13}" text-anchor="middle">${i + 1}</text>`; });
+  return h;
+}
+
+// ---------- the lab picture ----------
+const svg = document.getElementById('viz');
+function draw(R) {
+  const H = S.predicting, s = kNow(), sk = S.impl === 'sklearn', F = S.focus === null ? null : +S.focus;
+  const g = S.ghost && !H && !K.live() && S.ghost.loss !== R.loss ? S.ghost : null;
+  const shownT = s < 2 ? [0, 0, 0] : s < 5 ? [0, 0, 0] : s === 5 ? R.hist[0].t : R.t;
+  const Rv = { ...R, t: shownT, z: R.X.map(r => zOf(r, shownT)) };
+  let h = `<text class="lab-t" x="64" y="20">probability of passing over the plane</text>`;
+  h += field(Rv, [64, 424, 30, 320], { heat: !H && s >= 2, lines: !H && s >= 5, focus: F, ghost: g && g.t && s >= 5 ? g.t : null, t: shownT });
+  const RX = 474, tx = (y, txt, col = '#b0b4ba') => `<text class="tk" x="${RX}" y="${y}" style="fill:${col}">${txt}</text>`;
+  h += `<text class="lab-t" x="${RX}" y="20">every student on the sigmoid</text>`;
+  h += scurve(Rv, [RX + 30, 806, 32, 172], { focus: F, points: !H && s >= 2 });
+  if (s >= 1) h += tx(222, `X: a 1, hours studied, hours slept · C = ${R.C}`, CW);
+  if (s >= 2) h += tx(244, s < 5 ? 'start: θ = 0, so p = 0.5 for everyone' : `θ = (${d3(Rv.t[0])}, ${d3(Rv.t[1])}, ${d3(Rv.t[2])})`);
+  if (s >= 3) h += tx(266, `gradient at θ = 0: (${d2(R.g0[0])}, ${d2(R.g0[1])}, ${d2(R.g0[2])})`, CB);
+  if (s >= 4) h += tx(288, 'Hessian XᵀSX: every p(1 − p) is 0.25', CC);
+  if (s >= 6 && !H) { const L = R.hist.map(q => d4(q.loss)); h += tx(312, `${sk ? 'Newton, for reference' : 'log-loss'}: ${L.slice(0, 3).join(' → ')}${L.length > 3 ? ' …' : ''}`, CA); }
+  if (s >= 7 && !H) h += tx(336, `accuracy ${d3(R.acc)} · boundary where z = 0`, CA) + tx(358, `p(student ${S.k + 1} passes) = ${d4(R.p[S.k])}`, CW);
+  if (H) h += tx(358, `how likely is student ${S.k + 1} to pass?`, CA);
+  svg.innerHTML = h;
+  document.getElementById('ro1').textContent = K.hide(7) ? '?' : d4(R.p[S.k]);
+  document.getElementById('ro2').textContent = K.hide(7) ? '?' : d4(R.acc);
+  document.getElementById('ro3').textContent = K.hide(6) ? '?' : d4(R.loss);
+  const gEl = document.getElementById('ro3G'), gt = g ? 'was ' + d4(g.loss) : '';
+  gEl.textContent = gt; gEl.classList.remove('ghost-t'); void gEl.offsetWidth; if (gt) gEl.classList.add('ghost-t');
+  for (const b of document.querySelectorAll('#fpick [data-pick]')) b.setAttribute('aria-pressed', String(b.dataset.pick === S.impl));
+  document.getElementById('codetab').textContent = sk ? 'with_sklearn.py' : 'logistic_newton.py';
+  renderMath(R); renderTable(R); renderSheet(R); renderThumbs(R); renderLK(); renderDer(); renderTheory(R);
+  for (const sl of sliders) sl.sync();
+}
+function renderMath(R) {
+  const q = (st, v) => (K.hide(st) ? '?' : v), tap = i => `<span class="tm tap" data-f="${i}" role="button" tabindex="0">${i + 1}</span>`;
+  document.getElementById('math').innerHTML = `<div class="cap"><span>The math · step ${kNow() + 1} of 8</span><span>θ ← θ − H⁻¹∇ (7)</span></div>` +
+    `<div class="row">students: ${R.x1.map((_, i) => tap(i)).join(' ')} · chosen ${S.k + 1}</div>` +
+    `<div class="row">C = ${R.C} · ${R.impl === 'sklearn' ? 'lbfgs, converged' : `${R.it} Newton steps`} · θ = (${q(6, d3(R.t[0]))}, ${q(6, d3(R.t[1]))}, ${q(6, d3(R.t[2]))})</div>` +
+    `<div class="row">z = ${q(7, d3(R.z[S.k]))} · log-loss (4) = ${q(6, d4(R.loss))} · accuracy ${q(7, d3(R.acc))}</div>` +
+    `<div class="row res">p(student ${S.k + 1} passes) = <span class="tm hl" id="mathz">${q(7, d4(R.p[S.k]))}</span></div>`;
+}
+function sentence(R) {
+  const n = v => `<span class="n">${v}</span>`, F = S.focus;
+  if (S.predicting) return `Your turn: how likely is student ${n(S.k + 1)}, with ${n(d2(R.x1[S.k]))} hours of study and ${n(d2(X2[S.k]))} of sleep, to <mark>pass</mark>?`;
+  if (F !== null) { const i = +F; return `Student ${n(i + 1)}: ${n(d2(R.x1[i]))} h study, ${n(d2(X2[i]))} h sleep, ${R.y[i] ? '<mark>passed</mark>' : '<mark>failed</mark>'}; z = ${n(d2(R.z[i]))}, p = ${n(d3(R.p[i]))}.`; }
+  if (K.live()) {
+    const st = S.step;
+    const m = [`Twelve students: <mark>green</mark> passed, <mark>red</mark> failed.`, `The design matrix X: a 1 for the intercept, then the two features.`, `Start at θ = 0: z = 0 and <mark>p = 0.5</mark> for everyone, log-loss ${n('0.6931')}.`,
+      `The <mark>gradient</mark> C·Xᵀ(p − y) + I₀θ (formula 8) says which way is downhill.`, `The <mark>Hessian</mark> C·XᵀSX + I₀ says how curved the bowl is.`, `One <mark>Newton step</mark>: the boundary appears, log-loss ${n(d4(R.hist[0].loss))}.`, `<mark>${R.impl === 'sklearn' ? 'lbfgs runs until it converges' : `${R.it} Newton steps`}</mark>: log-loss ${n(d4(R.loss))}.`];
+    if (st <= 6) return m[st];
+  }
+  return `The boundary gets ${n(Math.round(R.acc * N))} of 12 students right. Student ${n(S.k + 1)} passes with probability ${n(d3(R.p[S.k]))}${R.y[S.k] ? ' (they did pass)' : ' (they failed)'}; log-loss ${n(d4(R.loss))}.`;
+}
+const STEPS = [
+  ['The data', '12 students, 2 features, pass or fail.', R => [[`${R.y.filter(v => v).length} passed`, '']]],
+  ['Design matrix', 'X = [1, study, sleep].', R => [['12 × 3', '']]],
+  ['Start', 'θ = 0, p = 0.5, formula 1.', R => [['loss 0.6931', '']]],
+  ['Gradient', 'Formula 8: C·Xᵀ(p − y) + I₀θ.', R => [[`∇ size ${d2(Math.hypot(...R.hist[0].g))}`, 'blue']]],
+  ['Hessian', 'Formula 8: C·XᵀSX + I₀.', R => [[`H₁₁ ${d2(R.hist[0].H[1][1])}`, '']]],
+  ['Newton step', 'θ − H⁻¹∇, formula 7.', R => [[`loss ${d4(R.hist[0].loss)}`, 'pos']]],
+  ['All steps', () => (S.impl === 'sklearn' ? 'LogisticRegression().fit.' : 'Repeat formula 7.'), R => [[`loss ${d4(R.loss)}`, 'mse']]],
+  ['Predict', 'Boundary and probabilities, formula 9.', R => [[`p ${d4(R.p[S.k])}`, 'big']]],
+];
+
+// ---------- code + terminal ----------
+const K_ = w => T('k', w), fs = s => T('s', s);
+const arr = (a, dg = 1) => `np.array([${a.map(v => v.toFixed(dg)).join(', ')}])`;
+function code() {
+  const sk = S.impl === 'sklearn', L = [], add = (tags, ...tk) => L.push([tk, tags]), C = Cof(S.lc), y = S.sep ? YSEP : Y0;
+  add([], K_('import'), T('', ' numpy '), K_('as'), T('', ' np'));
+  if (sk) add([], K_('from'), T('', ' sklearn.linear_model '), K_('import'), T('', ' LogisticRegression'));
+  add([]);
+  add([0], T('', `study = ${arr(S.x1)}`), T('c', '  # hours'));
+  add([0], T('', `sleep = ${arr(X2)}`), T('c', '  # hours'));
+  add([0], T('', `y = np.array([${y.join(', ')}])`), T('c', '  # 1 = passed'));
+  add([0], T('', `k = ${S.k}`), T('c', '  # the chosen student, counting from 0'));
+  if (sk) {
+    add([1], T('', `C = ${C}`), T('c', '  # inverse penalty strength, formula 8'));
+    add([1], T('', 'X = np.column_stack([study, sleep])'), T('c', '  # no column of 1s: fit_intercept does it'));
+    add([]);
+    add([2, 3, 4, 5, 6], T('', 'model = LogisticRegression(C=C, tol=1e-10, max_iter=1000).fit(X, y)'), T('c', '  # formula 8'));
+    add([6], T('', 'b, (w1, w2) = model.intercept_[0], model.coef_[0]'));
+    add([6], T('', 'p = model.predict_proba(X)[:, 1]'), T('c', '  # formula 1'));
+    add([6], T('', 'loss = np.mean(-(y * np.log(p) + (1 - y) * np.log(1 - p)))'), T('c', '  # formula 4'));
+    add([6], T('', 'print(f'), fs('"b {b:8.4f}  w_study {w1:7.4f}  w_sleep {w2:7.4f}  log-loss {loss:.4f}"'), T('', ')'));
+    add([7], T('', 'print(f'), fs('"accuracy {model.score(X, y):.4f}  p(student {k + 1} passes) {p[k]:.4f}"'), T('', ')'), T('c', '  # formula 9'));
+    return L;
+  }
+  add([1], T('', `C, iters = ${C}, ${S.it}`), T('c', '  # inverse penalty strength, Newton steps'));
+  add([1], T('', 'X = np.column_stack([np.ones(len(y)), study, sleep])'), T('c', '  # a 1 for the intercept'));
+  add([2], T('', 'theta = np.zeros(3)'), T('c', '  # b, w_study, w_sleep'));
+  add([3], T('', 'I0 = np.diag([0.0, 1.0, 1.0])'), T('c', '  # the penalty skips the intercept'));
+  add([]);
+  add([6], K_('for'), T('', ' it '), K_('in'), T('', ' range(iters):'));
+  add([2], T('', '    p = 1 / (1 + np.exp(-X @ theta))'), T('c', '  # formula 1'));
+  add([3], T('', '    grad = C * X.T @ (p - y) + I0 @ theta'), T('c', '  # formula 8'));
+  add([4], T('', '    H = C * X.T @ (X * (p * (1 - p))[:, '), K_('None'), T('', ']) + I0'), T('c', '  # formula 8'));
+  add([5], T('', '    theta = theta - np.linalg.solve(H, grad)'), T('c', '  # formula 7'));
+  add([5], T('', '    p = 1 / (1 + np.exp(-X @ theta))'));
+  add([5, 6], T('', '    loss = np.mean(-(y * np.log(p) + (1 - y) * np.log(1 - p)))'), T('c', '  # formula 4'));
+  add([5, 6], T('', '    print(f'), fs('"iter {it + 1}  b {theta[0]:8.4f}  w_study {theta[1]:7.4f}  w_sleep {theta[2]:7.4f}  log-loss {loss:.4f}"'), T('', ')'));
+  add([]);
+  add([7], T('', 'pred = (X @ theta > '), T('nu', '0'), T('', ').astype(int)'), T('c', '  # formula 9'));
+  add([7], T('', 'print(f'), fs('"accuracy {np.mean(pred == y):.4f}  p(student {k + 1} passes) {p[k]:.4f}"'), T('', ')'));
+  return L;
+}
+const codeLines = () => code().map(l => l[0]);
+const tagged = st => code().map((l, i) => (l[1].includes(+st) ? i : -1)).filter(i => i >= 0);
+function output(R) {
+  const fin = `accuracy ${pf(R.acc, 4)}  p(student ${S.k + 1} passes) ${pf(R.p[S.k], 4)}`;
+  if (S.impl === 'sklearn') return [`b ${pf(R.t[0], 4).padStart(8)}  w_study ${pf(R.t[1], 4).padStart(7)}  w_sleep ${pf(R.t[2], 4).padStart(7)}  log-loss ${pf(R.loss, 4)}`, fin];
+  return [...R.hist.map((q, i) => `iter ${i + 1}  b ${pf(q.t[0], 4).padStart(8)}  w_study ${pf(q.t[1], 4).padStart(7)}  w_sleep ${pf(q.t[2], 4).padStart(7)}  log-loss ${pf(q.loss, 4)}`), fin];
+}
+const CX = {
+  numpy: [
+    ['X = np.column_stack([np.ones(len(y)), study, sleep])', 'The design matrix, 12 × 3, with a column of 1s for the intercept.', '1'],
+    ['theta = np.zeros(3)', 'Start at b = w₁ = w₂ = 0, where every p is 0.5.', ''],
+    ['I0 = np.diag([0.0, 1.0, 1.0])', 'A 3 × 3 matrix with 0, 1, 1 on the diagonal: the penalty without the intercept.', '8'],
+    ['p = 1 / (1 + np.exp(-X @ theta))', 'Every student\'s probability of passing.', '1'],
+    ['grad = C * X.T @ (p - y) + I0 @ theta', 'The gradient of the penalised loss.', '5, 8'],
+    ['X * (p * (1 - p))[:, None]', 'Multiply each row of X by that student\'s p(1 − p); [:, None] turns the 12 numbers into a column so they line up with the rows.', '6'],
+    ['H = C * X.T @ (...) + I0', 'The Hessian, XᵀSX, without ever building the 12 × 12 diagonal matrix S.', '6, 8'],
+    ['theta - np.linalg.solve(H, grad)', 'One Newton step: solve H·step = grad instead of inverting H.', '7'],
+    ['(X @ theta > 0).astype(int)', 'Predict pass where z > 0, which is p > 0.5.', '9'],
+  ],
+  sklearn: [
+    ['from sklearn.linear_model import LogisticRegression', 'The model, with an L2 penalty by default.', '8'],
+    ['LogisticRegression(C=C, tol=1e-10, max_iter=1000)', 'C is the inverse penalty strength; the tiny tol makes lbfgs converge far enough to match Newton to 4 decimals.', '8'],
+    ['.fit(X, y)', 'Minimises C·Σℓᵢ + ½‖w‖² with the lbfgs solver; the intercept is added for you.', '8'],
+    ['model.intercept_[0], model.coef_[0]', 'b and the two weights. coef_ is 1 × 2, one row per class boundary.', ''],
+    ['model.predict_proba(X)[:, 1]', 'Column 0 is p(fail), column 1 is p(pass).', '1'],
+    ['model.score(X, y)', 'The accuracy of predict(), which thresholds p at 0.5.', '9'],
+  ],
+};
+function renderCodex() {
+  const esc = GA.esc, row = ([c, w, f]) => `<tr><td><code>${esc(c)}</code></td><td>${w}</td><td class="cf">${f ? `(${f})` : ''}</td></tr>`;
+  document.getElementById('cxNumpy').innerHTML = '<tr><th>line</th><th>what it does</th><th>formula</th></tr>' + CX.numpy.map(row).join('');
+  document.getElementById('cxSklearn').innerHTML = '<tr><th>line</th><th>what it does</th><th>formula</th></tr>' + CX.sklearn.map(row).join('');
+}
+function renderTable(R) {
+  const F = S.focus, q = (st, v) => (K.hide(st) ? '?' : v);
+  document.getElementById('tbl').innerHTML = `<tr><th>#</th><th>study</th><th>sleep</th><th>y</th><th>z</th><th>p</th><th>p(1 − p)</th></tr>` +
+    R.x1.map((x, i) => `<tr data-f="${i}"${F === String(i) ? ' class="focus"' : ''} style="cursor:pointer"><td>${i + 1}${i === S.k ? ' ●' : ''}</td><td>${d2(x)}</td><td>${d2(X2[i])}</td><td>${R.y[i]}</td><td>${q(6, d2(R.z[i]))}</td><td>${q(6, d3(R.p[i]))}</td><td>${q(6, d3(R.p[i] * (1 - R.p[i])))}</td></tr>`).join('') +
+    `<tr><td>p(${S.k + 1})</td><td></td><td></td><td></td><td></td><td></td><td id="tblz">${q(7, d4(R.p[S.k]))}</td></tr>`;
+}
+
+// ---------- section 1 ----------
+function renderSheet(R) {
+  const set = (id, v) => { document.getElementById(id).innerHTML = `with the lab's settings: ${v}`; }, k = S.k, p = R.p[k], gU = [0, 1, 2].map(j => R.X.reduce((a, r, i) => a + r[j] * (R.p[i] - R.y[i]), 0) / N);
+  set('fv1', `student ${k + 1}: z = ${d3(R.z[k])}, p = σ(z) = ${d4(p)}`);
+  set('fv2', `log(${d3(p)} / ${d3(1 - p)}) = ${d3(Math.log(p / (1 - p)))} = z; e^w_study = ${d3(Math.exp(R.t[1]))}`);
+  set('fv3', `student ${k + 1} ${R.y[k] ? 'passed' : 'failed'}, so the model gave it ${d4(R.y[k] ? p : 1 - p)}`);
+  set('fv4', `L = ${d4(R.loss)} (0.6931 at θ = 0)`);
+  set('fv5', `unpenalised gradient at the answer (${d3(gU[0])}, ${d3(gU[1])}, ${d3(gU[2])}); the penalty balances it`);
+  const S0 = R.p.map(v => v * (1 - v)); set('fv6', `the largest weight p(1 − p) is ${d3(Math.max(...S0))}, student ${S0.indexOf(Math.max(...S0)) + 1}`);
+  set('fv7', `log-loss by step: ${R.hist.slice(0, 4).map(q => d4(q.loss)).join(' → ')}`);
+  set('fv8', `C = ${R.C}: ‖w‖ = ${d3(Math.hypot(R.t[1], R.t[2]))}`);
+  set('fv9', `${d2(R.t[0])} + ${d2(R.t[1])}·study + ${d2(R.t[2])}·sleep = 0; accuracy ${d3(R.acc)}`);
+}
+
+// ---------- section 3: the likelihood bars ----------
+const lkv = document.getElementById('lk');
+const S3 = { w: 0.5, b: -2.5 };
+function fit1() { let t = [0, 0]; const y = Y0; for (let it = 0; it < 40; it++) { const p = X1.map(x => sig(t[0] + t[1] * x)), g = [npsum(p.map((v, i) => v - y[i])), npsum(p.map((v, i) => (v - y[i]) * X1[i]))], s = p.map(v => v * (1 - v)), a = npsum(s), bb = npsum(s.map((v, i) => v * X1[i])), c = npsum(s.map((v, i) => v * X1[i] * X1[i])), dt = a * c - bb * bb; t = [t[0] - (c * g[0] - bb * g[1]) / dt, t[1] - (a * g[1] - bb * g[0]) / dt]; } return t; }
+function renderLK() {
+  const l = 40, r = 390, t = 16, b = 236, X = v => l + v / 10 * (r - l), Y = v => b - v * (b - t), y = Y0;
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/><line x1="${l}" x2="${r}" y1="${f1(Y(0.5))}" y2="${f1(Y(0.5))}" stroke="#26292e"/>`;
+  h += `<polyline points="${Array.from({ length: 101 }, (_, i) => `${f1(X(i / 10))},${f1(Y(sig(S3.b + S3.w * i / 10)))}`).join(' ')}" fill="none" stroke="${CC}" stroke-width="2.4"/>`;
+  let ll = 0;
+  X1.forEach((x, i) => { const p = sig(S3.b + S3.w * x), q = y[i] ? p : 1 - p; ll += Math.log(q); const xx = X(x) + (i % 2 ? 3 : -3); h += `<rect x="${f1(xx - 4)}" y="${f1(y[i] ? Y(q) : Y(1))}" width="8" height="${f1(q * (b - t))}" fill="${y[i] ? CG : CR}" opacity=".35"/><circle cx="${f1(xx)}" cy="${f1(Y(y[i]))}" r="5" fill="${y[i] ? CG : CR}" stroke="#0d1520" stroke-width="1.5"/>`; });
+  for (const v of [0, 2, 4, 6, 8, 10]) h += `<text class="tk" x="${f1(X(v))}" y="${b + 14}" text-anchor="middle">${v}</text>`;
+  h += `<text class="tk" x="${l - 5}" y="${f1(Y(1) + 4)}" text-anchor="end">1</text><text class="tk" x="${l - 5}" y="${f1(Y(0) + 4)}" text-anchor="end">0</text><text class="tk" x="${(l + r) / 2}" y="${b + 30}" text-anchor="middle" style="fill:#b0b4ba">hours studied →</text>`;
+  lkv.innerHTML = h;
+  const n = v => `<span class="n">${v}</span>`;
+  document.getElementById('lkSentence').innerHTML = `Log-loss ${n(d4(-ll / N))}: the bars multiply to a likelihood of ${n(Math.exp(ll).toExponential(2))}. ${-ll / N < 0.47 ? 'That is about <mark>as good</mark> as one feature gets.' : 'Make the bars <mark>taller</mark>.'}`;
+}
+document.getElementById('lkBest').addEventListener('click', () => { const t = fit1(); S3.w = Math.round(t[1] * 100) / 100; S3.b = Math.round(t[0] * 10) / 10; K.render(); });
+document.getElementById('lkOff').addEventListener('click', () => { S3.w = 0.5; S3.b = -2.5; K.render(); });
+
+// ---------- section 4 ----------
+const dv = document.getElementById('der');
+const S2 = { k: 0, z: 1.0 };
+const DER = [
+  ['Squeeze a line into (0, 1)', '1', 'σ(z) = 1/(1 + e⁻ᶻ),  σ′(z) = σ(z)(1 − σ(z))', '1 / (1 + np.exp(-z))', 'The purple S-curve is σ, the blue bump its slope. Differentiate: σ′ = e⁻ᶻ/(1 + e⁻ᶻ)² = σ·(1 − σ). The slope is largest, 0.25, at z = 0 and fades in both tails. That one identity makes every later step short. Move z to see both values.'],
+  ['Write the likelihood', '3', 'P(y | X, θ) = Πᵢ pᵢ^yᵢ (1 − pᵢ)^(1 − yᵢ)', 'np.prod(np.where(y == 1, p, 1 - p))', 'Each student contributes the probability the model gave to what really happened: green bars are p for passes, red bars 1 − p for fails, at the lab\'s fitted θ. Independent students multiply. Taller bars everywhere means a more likely model.'],
+  ['Take the log, flip the sign', '4', 'L(θ) = −(1/n) Σᵢ [yᵢ log pᵢ + (1 − yᵢ) log(1 − pᵢ)]', 'np.mean(-(y * np.log(p) + (1 - y) * np.log(1 - p)))', 'A product of twelve numbers below 1 is tiny and awkward; its log is a sum. Minus the average log is the log-loss. Each bar is one student\'s −log(probability of the truth): near 0 when the model was right and sure, large when it was sure and wrong.'],
+  ['Differentiate: the gradient', '5', '∂ℓᵢ/∂zᵢ = pᵢ − yᵢ  ⇒  ∇L = (1/n) Xᵀ(p − y)', 'X.T @ (p - y) / n', 'Chain rule with step 1: −y/p·p(1 − p) + (1 − y)/(1 − p)·p(1 − p) = p − y. So each student pushes θ by their error p − y times their features. The bars are those errors at the fitted θ: they balance out, which is what a zero gradient means.'],
+  ['Differentiate again: the Hessian', '6', 'H = (1/n) Σᵢ pᵢ(1 − pᵢ) xᵢxᵢᵀ = (1/n) XᵀSX', 'X.T @ (X * (p * (1 - p))[:, None]) / n', 'The derivative of pᵢ − yᵢ is p(1 − p)xᵢ, by step 1 again. Each student\'s weight p(1 − p) is shown as a bar: the students close to the boundary, where the model is unsure, shape the curvature most. Every term is ≥ 0, so H is positive semi-definite and the loss is a bowl.'],
+  ['Jump to the bottom of the local bowl', '7', 'L(θ + d) ≈ L + ∇Lᵀd + ½dᵀHd  ⇒  d = −H⁻¹∇L', 'theta = theta - np.linalg.solve(H, grad)', 'Fit a quadratic at the current θ and jump to its minimum. Purple: log-loss after each Newton step; blue: gradient descent with the step size of the slider, starting from the same θ = 0. Newton is done in a handful of steps; gradient descent is still going, and above about η = 0.1 it overshoots, because the features are not scaled (9.2).'],
+  ['Add scikit-learn\'s penalty', '8', 'C Σᵢ ℓᵢ + ½‖w‖²  ⇒  ∇ = C Xᵀ(p − y) + I₀θ,  H = C XᵀSX + I₀', 'C * X.T @ (p - y) + I0 @ theta', 'The ridge penalty of 9.3 on the two weights, written the way scikit-learn writes it, with C on the data part. Its gradient is I₀θ and its Hessian I₀. The curve shows the size of the weights against C: small C pulls them to 0, large C lets them grow.'],
+  ['Find the boundary', '9', 'p = 0.5  ⇔  z = 0  ⇔  b + w₁x₁ + w₂x₂ = 0', '(X @ theta > 0).astype(int)', 'σ(z) = 0.5 exactly when z = 0, and z is linear in the features, so the boundary is a straight line in the plane. The dashed lines are p = 0.1 and p = 0.9: z = ±2.2. The weights set the tilt; the bigger they are, the closer together those lines.'],
+];
+function renderDer() {
+  const R = fit({ impl: 'sklearn' }), k = S2.k, l = 52, r = 392, t = 14, b = 236;
+  let h = '';
+  if (k === 0) {
+    const Z = 7, X = v => l + (v + Z) / (2 * Z) * (r - l), Y = v => b - v * (b - t), z0 = S2.z;
+    h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/><line x1="${f1(X(0))}" x2="${f1(X(0))}" y1="${t}" y2="${b}" stroke="#26292e"/>`;
+    h += `<polyline points="${Array.from({ length: 141 }, (_, i) => { const z = -Z + i * 0.1; return `${f1(X(z))},${f1(Y(sig(z)))}`; }).join(' ')}" fill="none" stroke="${CC}" stroke-width="2.6"/><polyline points="${Array.from({ length: 141 }, (_, i) => { const z = -Z + i * 0.1, s = sig(z); return `${f1(X(z))},${f1(Y(s * (1 - s) * 3))}`; }).join(' ')}" fill="none" stroke="${CB}" stroke-width="2.2"/>`;
+    const s = sig(z0); h += `<line x1="${f1(X(z0))}" x2="${f1(X(z0))}" y1="${t}" y2="${b}" stroke="${CW}" opacity=".5"/><circle cx="${f1(X(z0))}" cy="${f1(Y(s))}" r="6" fill="${CC}" stroke="#0d1520" stroke-width="1.5"/><circle cx="${f1(X(z0))}" cy="${f1(Y(s * (1 - s) * 3))}" r="5" fill="${CB}" stroke="#0d1520" stroke-width="1.5"/>`;
+    h += `<text class="tk" x="60" y="30" style="fill:${CC}">σ(${d2(z0)}) = ${d4(s)}</text><text class="tk" x="60" y="46" style="fill:${CB}">σ′ = σ(1 − σ) = ${d4(s * (1 - s))} (drawn ×3)</text>`;
+    for (const v of [-6, -3, 0, 3, 6]) h += `<text class="tk" x="${f1(X(v))}" y="${b + 14}" text-anchor="middle">${v}</text>`;
+    h += `<text class="tk" x="222" y="${b + 30}" text-anchor="middle" style="fill:#b0b4ba">z →</text>`;
+  } else if (k === 1 || k === 2 || k === 3 || k === 4) {
+    const vals = k === 1 ? R.p.map((p, i) => (R.y[i] ? p : 1 - p)) : k === 2 ? R.p.map((p, i) => -Math.log(R.y[i] ? p : 1 - p)) : k === 3 ? R.p.map((p, i) => p - R.y[i]) : R.p.map(p => p * (1 - p));
+    const o = k === 3 ? { lo: -1, hi: 1 } : k === 2 ? { lo: 0, hi: Math.max(1, ...vals) } : k === 4 ? { lo: 0, hi: 0.25 } : {};
+    h = barsOf(vals, R.y.map(v => (v ? CG : CR)), [l, r, t, b], o);
+    const cap = [, `product = ${R.p.reduce((a, p, i) => a * (R.y[i] ? p : 1 - p), 1).toExponential(2)}`, `mean = log-loss ${d4(R.loss)}`, `Σ(p − y) = ${d3(R.p.reduce((a, p, i) => a + p - R.y[i], 0))}`, 'max possible 0.25'][k];
+    h += `<text class="tk" x="60" y="30" style="fill:${CW}">${cap}</text><text class="tk" x="222" y="${b + 28}" text-anchor="middle" style="fill:#b0b4ba">student →</text>`;
+  } else if (k === 5) {
+    const nt = newton(R.x1, R.y, R.C, 8), eta = S2.eta, gd = []; let th = [0, 0, 0];
+    for (let i = 0; i < 40; i++) { const p = R.X.map(rw => sig(zOf(rw, th))), g = [0, 1, 2].map(j => R.C * R.X.reduce((a, rw, ii) => a + rw[j] * (p[ii] - R.y[ii]), 0) + (j ? th[j] : 0)); th = th.map((v, j) => v - eta * g[j] / N); gd.push(logloss(R.y, R.X.map(rw => sig(zOf(rw, th))))); }
+    const lo = Math.min(R.loss, ...gd) - 0.02, hi = 0.72, X = i => l + i / 40 * (r - l), Y = v => b - (Math.min(Math.max(v, lo), hi) - lo) / (hi - lo) * (b - t);
+    h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/><line x1="${l}" x2="${r}" y1="${f1(Y(R.loss))}" y2="${f1(Y(R.loss))}" stroke="${CG}" stroke-dasharray="5 4"/>`;
+    h += `<polyline points="${[0.6931, ...gd].map((v, i) => `${f1(X(i))},${f1(Y(v))}`).join(' ')}" fill="none" stroke="${CB}" stroke-width="2.2"/><polyline points="${[0.6931, ...nt.map(q => q.loss)].map((v, i) => `${f1(X(i))},${f1(Y(v))}`).join(' ')}" fill="none" stroke="${CC}" stroke-width="2.6"/>` + [0.6931, ...nt.map(q => q.loss)].map((v, i) => `<circle cx="${f1(X(i))}" cy="${f1(Y(v))}" r="3.5" fill="${CC}"/>`).join('');
+    h += `<text class="tk" x="${r - 6}" y="150" text-anchor="end" style="fill:${CC}">Newton</text><text class="tk" x="${r - 6}" y="166" text-anchor="end" style="fill:${CB}">gradient descent, η = ${d2(eta)}</text><text class="tk" x="${l + 6}" y="${f1(Y(R.loss) - 6)}" style="fill:${CG}">the minimum ${d4(R.loss)}</text>`;
+    for (const i of [0, 10, 20, 30, 40]) h += `<text class="tk" x="${f1(X(i))}" y="${b + 14}" text-anchor="middle">${i}</text>`;
+    h += `<text class="tk" x="222" y="${b + 30}" text-anchor="middle" style="fill:#b0b4ba">step →</text>`;
+  } else if (k === 6) {
+    const X = v => l + (v + 2) / 4 * (r - l), cs = Array.from({ length: 41 }, (_, i) => -2 + i * 0.1), nr = cs.map(lc => { const q = newton(R.x1, R.y, 10 ** lc, 25).at(-1).t; return Math.hypot(q[1], q[2]); }), hi = Math.max(...nr) * 1.1, Y = v => b - v / hi * (b - t);
+    h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/><polyline points="${cs.map((v, i) => `${f1(X(v))},${f1(Y(nr[i]))}`).join(' ')}" fill="none" stroke="${CA}" stroke-width="2.6"/>`;
+    const cn = Math.hypot(R.t[1], R.t[2]); h += `<circle cx="${f1(X(S.lc))}" cy="${f1(Y(cn))}" r="6" fill="${CA}" stroke="#0d1520" stroke-width="1.5"/><text class="tk" x="60" y="30" style="fill:${CA}">‖w‖ = ${d3(cn)} at C = ${R.C}</text>`;
+    for (const v of [-2, -1, 0, 1, 2]) h += `<text class="tk" x="${f1(X(v))}" y="${b + 14}" text-anchor="middle">${10 ** v >= 1 ? 10 ** v : (10 ** v).toFixed(-v)}</text>`;
+    h += `<text class="tk" x="222" y="${b + 30}" text-anchor="middle" style="fill:#b0b4ba">C, log scale →</text>`;
+  } else h = field(R, [62, 392, 14, 236], {});
+  dv.innerHTML = h;
+  const [name, f, eq, cd0, why] = DER[k], n = v => `<span class="n">${v}</span>`;
+  document.getElementById('cSentence').innerHTML = `Step ${n(k + 1)} of 8: <mark>${name.toLowerCase()}</mark>, formula ${n(f)}.`;
+  document.getElementById('dstep').innerHTML = `<p class="feq">${eq}</p><code>${GA.esc(cd0)}</code><p>${why}</p>`;
+  document.getElementById('dpills').innerHTML = DER.map((d, i) => `<button class="chip-b" data-ds="${i}" aria-pressed="${i === k}" title="${d[0]}">${i + 1}</button>`).join('');
+}
+S2.eta = 0.05;
+document.getElementById('dpills').addEventListener('click', e => { const b = e.target.closest('[data-ds]'); if (b) { S2.k = +b.dataset.ds; renderDer(); } });
+GA.stepper('cPlay', { ms: 16000, steps: 7, frame: t => { S2.k = Math.round(t * 7); renderDer(); }, end: () => {}, note: () => {
+  const R = fit({ impl: 'sklearn' }), i = S2.k, s = sig(S2.z);
+  const rows = [
+    [['σ(z)', s, 4], ['σ′(z)', s * (1 - s), 4, 'mse']],
+    [['likelihood', R.p.reduce((a, p, j) => a * (R.y[j] ? p : 1 - p), 1), 6, 'mse']],
+    [['log-loss', R.loss, 4, 'mse']],
+    [['Σ(p − y)', R.p.reduce((a, p, j) => a + p - R.y[j], 0), 4, 'mse']],
+    [['Σ p(1 − p)', R.p.reduce((a, p) => a + p * (1 - p), 0), 4, 'mse']],
+    [['after 1 Newton step', R.hist[0].loss, 4], ['converged', R.loss, 4, 'mse']],
+    [['‖w‖', Math.hypot(R.t[1], R.t[2]), 3, 'mse']],
+    [['b', R.t[0], 3], ['w₁', R.t[1], 3], ['w₂', R.t[2], 3, 'mse']],
+  ][i];
+  return { title: DER[i][0], rows, text: 'The numbers for this step, with the lab\'s students.' };
+} });
+
+// ---------- small pictures ----------
+function renderThumbs(R) {
+  const box = [8, 160, 6, 94], m = { mini: true }, sgm = (fn, col) => `<polyline points="${Array.from({ length: 61 }, (_, i) => { const z = -6 + i * 0.2; return `${f1(8 + (z + 6) / 12 * 152)},${f1(92 - fn(z) * 84)}`; }).join(' ')}" fill="none" stroke="${col}" stroke-width="2.2"/>`;
+  const cols = R.y.map(v => (v ? CG : CR));
+  const pic = [
+    sgm(sig, CC), sgm(z => (z + 6) / 12, CA) + sgm(z => sig(z), CC),
+    barsOf(R.p.map((p, i) => (R.y[i] ? p : 1 - p)), cols, box, m), barsOf(R.p.map((p, i) => -Math.log(R.y[i] ? p : 1 - p)), cols, box, { ...m, hi: 2 }),
+    barsOf(R.p.map((p, i) => p - R.y[i]), cols, box, { ...m, lo: -1, hi: 1 }), barsOf(R.p.map(p => p * (1 - p)), cols, box, { ...m, hi: 0.25 }),
+    (() => { const L = [0.6931, ...R.hist.map(q => q.loss)], lo = Math.min(...L) - 0.02, X = i => 10 + i / (L.length - 1) * 146, Y = v => 92 - (v - lo) / (0.7 - lo) * 84; return `<polyline points="${L.map((v, i) => `${f1(X(i))},${f1(Y(v))}`).join(' ')}" fill="none" stroke="${CC}" stroke-width="2.2"/>` + L.map((v, i) => `<circle cx="${f1(X(i))}" cy="${f1(Y(v))}" r="3" fill="${CC}"/>`).join(''); })(),
+    field(R, box, { ...m, heat: false }),
+    field(R, box, m),
+  ];
+  document.querySelectorAll('#fsheet .fcard').forEach((c, i) => {
+    let s = c.querySelector('svg.fthumb');
+    if (!s) { s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('class', 'plot fthumb'); s.setAttribute('viewBox', '0 0 166 100'); s.setAttribute('aria-hidden', 'true'); c.appendChild(s); }
+    s.innerHTML = pic[i] || '';
+  });
+}
+function renderWex() {
+  const l = 44, r = 344, t = 16, b = 236, X = v => l + (v + 0.5) / 4 * (r - l), Y = v => b - v * (b - t), xs = [0, 1, 2, 3], ys = [0, 1, 0, 1];
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/><line x1="${l}" x2="${r}" y1="${f1(Y(0.5))}" y2="${f1(Y(0.5))}" stroke="#26292e"/>`;
+  [[[0, 0], CW, 0.5, 'start, p = 0.5'], [[-1.2, 0.8], CB, 0.8, 'after 1 step'], [[-1.3623, 0.9082], CA, 1, 'final']].forEach(([th, col, op, nm], j) => { h += `<polyline points="${Array.from({ length: 81 }, (_, i) => { const x = -0.5 + i / 20; return `${f1(X(x))},${f1(Y(sig(th[0] + th[1] * x)))}`; }).join(' ')}" fill="none" stroke="${col}" stroke-width="2.4" opacity="${op}"/><text class="tk" x="${l + 8}" y="${t + 16 + j * 16}" style="fill:${col}">${nm}</text>`; });
+  h += `<line x1="${f1(X(1.5))}" x2="${f1(X(1.5))}" y1="${t}" y2="${b}" stroke="${CA}" stroke-dasharray="4 4"/><text class="tk" x="${f1(X(1.5) + 4)}" y="${b - 8}" style="fill:${CA}">boundary x = 1.5</text>`;
+  xs.forEach((x, i) => { h += `<circle cx="${f1(X(x))}" cy="${f1(Y(ys[i]))}" r="6.5" fill="${ys[i] ? CG : CR}" stroke="#0d1520" stroke-width="1.5"/>`; });
+  for (const v of xs) h += `<text class="tk" x="${f1(X(v))}" y="${b + 14}" text-anchor="middle">${v}</text>`;
+  h += `<text class="tk" x="${l - 5}" y="${f1(Y(1) + 4)}" text-anchor="end">1</text><text class="tk" x="${l - 5}" y="${f1(Y(0) + 4)}" text-anchor="end">0</text><text class="tk" x="${(l + r) / 2}" y="${b + 30}" text-anchor="middle" style="fill:#b0b4ba">x →</text>`;
+  h += `<text class="tk" x="${l}" y="${b + 56}" style="fill:${CW}">log-loss 0.6931 → 0.5881 → 0.5869</text>`;
+  document.getElementById('wexfig').innerHTML = h;
+}
+function renderTheory(R) {
+  const set = (id, v) => { document.getElementById(id).textContent = v; };
+  set('th-or', `e^${d3(R.t[1])} = ${d3(Math.exp(R.t[1]))} times the odds per hour studied, e^${d3(R.t[2])} = ${d3(Math.exp(R.t[2]))} per hour slept`);
+  set('th-norm', `‖w‖ = ${d3(Math.hypot(R.t[1], R.t[2]))} at C = ${R.C}, and ${d3(Math.hypot(...newton(R.x1, YSEP, 100, 25).at(-1).t.slice(1)))} on separable data at C = 100`);
+  const L = newton(R.x1, R.y, R.C, 6).map(q => q.loss), fin = newton(R.x1, R.y, R.C, 40).at(-1).loss;
+  set('th-newton', `the gap to the minimum after steps 1 to 4 is ${L.slice(0, 4).map(v => (v - fin).toExponential(1)).join(', ')}`);
+}
+
+// ---------- sliders + kit ----------
+const sliders = [];
+const box1 = document.getElementById('sliders'), box2 = document.getElementById('sliders2'), box3 = document.getElementById('sliders3');
+const K = GA.labKit({
+  S, id: '9.5', get file() { return S.impl === 'sklearn' ? 'with_sklearn.py' : 'logistic_newton.py'; }, nsteps: 8, compute, draw, sentence, steps: STEPS, stepMs: 1500,
+  summary: R => [[`p ${d4(R.p[S.k])}`, 'big']],
+  codeLines, codeHL: new Proxy({}, { get: (_, k) => tagged(k) }),
+  focusHL: () => tagged(7),
+  output, get shown() { return S.impl === 'sklearn' ? [0, 0, 0, 0, 0, 0, 1, 99] : [0, 0, 0, 0, 0, 1, S.it, 99]; },
+  reset: () => { Object.assign(S, START, { x1: [...X1] }); S2.k = 0; S2.z = 1.0; S2.eta = 0.05; S3.w = 0.5; S3.b = -2.5; },
+  atStart: () => KEYS.every(k => S[k] === START[k]) && S.x1.every((v, i) => v === X1[i]) && S2.z === 1.0 && S2.eta === 0.05 && S3.w === 0.5 && S3.b === -2.5,
+  ghost: () => { const R = compute(); return { loss: R.loss, t: R.t }; },
+  snap: () => ({ k: S.k, impl: S.impl, lc: S.lc, it: S.it, sep: S.sep, x1: [...S.x1] }), restore: s => { Object.assign(S, s, { x1: [...s.x1] }); },
+  score: () => { const R = compute(); return [R.p[S.k], 2, 'probability of passing', 'σ of the student\'s z: how far they sit from the boundary, formula 1.']; },
+  tol: [0.005, 0.03, 0.1], focusKey: f => f,
+  compare(out) {
+    const m = out.match(/passes\) (\S+)/), v = m ? m[1] : '?', bad = [];
+    for (const [k, id] of Object.entries({ formula: 'mathz', table: 'tblz', 'read-out': 'ro1' })) { const t = document.getElementById(id).textContent.replace('−', '-'); if (t !== '?' && t !== v) bad.push(`${k} shows ${t}, Python says ${v}`); }
+    return bad;
+  },
+});
+sliders.push(GA.slider({ box: box1, id: 's-x', label: 'hours studied, chosen student', min: 0, max: 10, step: 0.1, get: () => S.x1[S.k], set: v => { S.x1[S.k] = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: box1, id: 's-k', label: 'chosen student', min: 0, max: 11, step: 1, get: () => S.k, set: v => { S.k = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: box1, id: 's-c', label: 'log₁₀ C', min: -2, max: 2, step: 0.1, get: () => S.lc, set: v => { S.lc = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: box1, id: 's-it', label: 'Newton steps', min: 1, max: 10, step: 1, get: () => S.it, set: v => { S.it = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: box2, id: 's-z', label: 'z (step 1)', min: -6, max: 6, step: 0.1, get: () => S2.z, set: v => { S2.z = v; K.render(); } }));
+sliders.push(GA.slider({ box: box2, id: 's-eta', label: 'gradient descent η (step 6)', min: 0.01, max: 0.15, step: 0.01, get: () => S2.eta, set: v => { S2.eta = v; K.render(); } }));
+sliders.push(GA.slider({ box: box3, id: 's-w3', label: 'weight w', min: -1, max: 2, step: 0.01, get: () => S3.w, set: v => { S3.w = v; K.render(); } }));
+sliders.push(GA.slider({ box: box3, id: 's-b3', label: 'intercept b', min: -8, max: 4, step: 0.1, get: () => S3.b, set: v => { S3.b = v; K.render(); } }));
+const fpick = document.getElementById('fpick');
+fpick.innerHTML = [['numpy', 'NumPy'], ['sklearn', 'scikit-learn']].map(([k, t]) => `<button class="chip-b" data-pick="${k}" aria-pressed="false">${t}</button>`).join('');
+fpick.addEventListener('click', e => { const b = e.target.closest('[data-pick]'); if (!b || b.dataset.pick === S.impl) return; S.impl = b.dataset.pick; K.changed(); });
+K.nudge(() => {
+  const R = compute(), k = S.k, z2 = R.z[k] + R.t[1] * 0.1, p2 = sig(z2), p = R.p[k];
+  return `<div class="nrow"><span>p(student ${k + 1}) now</span><b>${d4(p)}</b></div>
+    <div class="nrow"><span>with 0.1 more hours of study</span><b>${d4(p2)}</b></div>
+    <div class="nrow hl"><span>change ÷ 0.1</span><b>${show((p2 - p) / 0.1, 4)}</b></div>
+    <p>The <b>derivative</b> of p with respect to hours studied, model fixed. The chain rule says w₁·p(1 − p) = ${d3(R.t[1])} × ${d3(p * (1 - p))} = ${show(R.t[1] * p * (1 - p), 4)}: largest for students near the boundary, almost 0 for those the model is sure about.</p>`;
+});
+K.breakIt('brkSep', () => { S.sep = true; S.lc = 2; S.impl = 'numpy'; S.it = 10; }, (A, B) =>
+  `<b>Separable.</b> Student 4 now fails and student 10 passes, so a line can split the class perfectly. With C = 100 the weights grow to b ${d2(B.t[0])}, w ${d2(B.t[1])}, ${d2(B.t[2])} and the log-loss sinks to ${d4(B.loss)}; without any penalty they would never stop growing. The 0.1 and 0.9 lines squeeze onto the boundary.`);
+K.breakIt('brkStrong', () => { S.lc = -2; }, (A, B) =>
+  `<b>Strong penalty.</b> C = 0.01 crushes the weights to ${d3(B.t[1])} and ${d3(B.t[2])}, so z barely changes across the plane and every p sits near the share of passes, ${d2(B.y.filter(v => v).length / N)}. Accuracy falls to ${d3(B.acc)}.`);
+K.breakIt('brkOne', () => { S.it = 1; S.impl = 'numpy'; }, (A, B) =>
+  `<b>One Newton step.</b> From θ = 0, one step already gives log-loss ${d4(B.loss)} against the minimum ${d4(newton(B.x1, B.y, B.C, 40).at(-1).loss)}. A second step gets most of the rest: Newton's error shrinks quadratically.`);
+renderCodex(); renderWex();
+K.start();
+</script>
+</body>
+</html>
