@@ -273,7 +273,7 @@ function solve2(A, b) {
   const l = d * (1 / a), u = e - l * c, w1 = (q - l * p) / u;
   return [(p - c * w1) / a, w1];
 }
-const alphaOf = la => +(10 ** la).toPrecision(4);
+const alphaOf = la => +(10 ** la).toPrecision(3);   // 3 digits: alpha + 8 never ends on a 5 at the 5th decimal
 const roomsOf = copy => (copy ? SZ.map(v => +(3 * v).toFixed(2)) : RM0);
 function eig2(M) {   // eigenvalues and the first eigenvector of a symmetric 2 x 2 matrix
   const [[a, b], [, c]] = M, tr = a + c, dt = a * c - b * b, l1 = tr / 2 + Math.sqrt(Math.max(0, tr * tr / 4 - dt)), l2 = Math.max(0, dt / l1), th = Math.atan2(l1 - a, b);
@@ -450,7 +450,7 @@ function output(R) {
 }
 const CX = {
   numpy: [
-    ['alpha = 3.162', 'The penalty strength. The slider moves log₁₀ α, so each step multiplies α by about 1.26.', '1'],
+    ['alpha = 3.16', 'The penalty strength. The slider moves log₁₀ α, so each step multiplies α by about 1.26.', '1'],
     ['X = np.column_stack([size, rooms])', 'The feature table, 8 × 2.', ''],
     ['Z = (X - X.mean(axis=0)) / X.std(axis=0)', 'Standardise each column: axis=0 takes the mean and spread down each column.', '2'],
     ['b = y.mean()', 'The intercept, the average price.', '3'],
