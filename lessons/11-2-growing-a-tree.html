@@ -1,0 +1,487 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>11.2 Growing and pruning a tree · Gradient Atlas</title>
+<meta name="description" content="Decision trees: recursive splitting, stopping rules, leaf predictions, the tree as a piecewise-constant function, overfitting with depth, and minimal cost-complexity pruning, in NumPy and scikit-learn.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+<script src="../assets/boot.js"></script>
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <a class="brand" href="../index.html">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 5 Q13 34 24 5" fill="none" stroke="#ffc53d" stroke-width="2.2" stroke-linecap="round"/><circle cx="13" cy="15.6" r="3.4" fill="#edeef0"/></svg>
+    Gradient <em>Atlas</em>
+  </a>
+  <a class="crumb" href="../index.html#map">All lessons ›</a>
+</header>
+
+<section class="hero">
+  <div class="kicker">Part 11 · Trees and ensembles</div>
+  <h1>Growing and pruning a <em>tree</em></h1>
+  <p class="lede">One split (11.1) cuts the plane in two. Split each half again, and again, and the plane becomes a patchwork of rectangles, each with its own answer: a decision tree. Left alone it keeps going until every training flower is right, which is exactly what you do not want. This lesson grows a tree by recursion, shows how depth turns into overfitting, and derives the cost-complexity rule that prunes it back.</p>
+  <div class="meta">
+    <div><b>Time</b><span>40 min</span></div>
+    <div><b>Level</b><span>After 11.1</span></div>
+    <div class="wide"><b>You will be able to</b><span>grow a tree recursively by hand and in NumPy, apply the stopping rules, read a tree as a piecewise-constant function, explain overfitting with depth, and derive and apply minimal cost-complexity pruning</span></div>
+  </div>
+</section>
+
+<h2>1 · The <em>formulas</em></h2>
+<p class="muted">Every formula for growing and pruning a classification tree, numbered. t is a node, n_t its number of points, R(t) = (n_t/n)·I(t) its weighted impurity, |T| a tree's number of leaves and α the price per leaf. The last line of each card is its value for the lab's current settings, live.</p>
+<div class="fsheet" id="fsheet">
+  <div class="fcard"><div class="fn">1</div><div><h3>Grow by recursion</h3><p class="feq">grow(node): find the best split (11.1), then grow(left), grow(right)</p><p class="fw">The same greedy rule at every node, each time on only the points that reached it.</p><div class="fcode"><span>NumPy</span><code>return {"L": grow(left), "R": grow(right), ...}</code><span>scikit-learn</span><code>DecisionTreeClassifier().fit(X, y)</code></div><p class="fv" id="fv1"></p></div></div>
+  <div class="fcard"><div class="fn">2</div><div><h3>When to stop</h3><p class="feq">stop if pure, or depth = max_depth, or a child would have fewer than min_samples_leaf points</p><p class="fw">Without a limit a tree grows until every leaf is pure. The limits are the knobs that control how flexible it is.</p><div class="fcode"><span>NumPy</span><code>if depth == max_depth or gini(y[idx]) == 0: return leaf</code><span>scikit-learn</span><code>max_depth=..., min_samples_leaf=...</code></div><p class="fv" id="fv2"></p></div></div>
+  <div class="fcard"><div class="fn">3</div><div><h3>What a leaf says</h3><p class="feq">p̂(c | leaf) = n_c / n_leaf, &nbsp;ŷ = argmaxᶜ n_c</p><p class="fw">The share of each class among the training points that ended in the leaf, and its majority. Ties go to the first class.</p><div class="fcode"><span>NumPy</span><code>np.bincount(y[idx], minlength=2).argmax()</code><span>scikit-learn</span><code>model.predict_proba(X)</code></div><p class="fv" id="fv3"></p></div></div>
+  <div class="fcard"><div class="fn">4</div><div><h3>A tree is a step function</h3><p class="feq">f(x) = Σ_leaves ŷ_leaf · 1[x ∈ region(leaf)]</p><p class="fw">The leaves' regions are axis-aligned rectangles that tile the plane; inside each, the prediction is constant.</p><div class="fcode"><span>NumPy</span><code>while not node["leaf"]: node = node["L" if x[j] &lt;= s else "R"]</code><span>scikit-learn</span><code>model.apply(X)  # the leaf of each point</code></div><p class="fv" id="fv4"></p></div></div>
+  <div class="fcard"><div class="fn">5</div><div><h3>Training error goes to 0</h3><p class="feq">fully grown, distinct points ⇒ every leaf pure ⇒ training error = 0</p><p class="fw">Every flower can get its own leaf. Training error therefore says nothing about how good a deep tree is; held-out error does.</p><div class="fcode"><span>NumPy</span><code>np.mean(predict(X) == y)</code><span>scikit-learn</span><code>model.score(X, y)</code></div><p class="fv" id="fv5"></p></div></div>
+  <div class="fcard"><div class="fn">6</div><div><h3>The cost-complexity of a tree</h3><p class="feq">R_α(T) = Σ_leaves R(t) + α |T|</p><p class="fw">The leaves' weighted impurity plus a price α for every leaf. α = 0 keeps the full tree; a large α leaves only the root.</p><div class="fcode"><span>NumPy</span><code>sum of leaf["R"] + alpha * n_leaves</code><span>scikit-learn</span><code>DecisionTreeClassifier(ccp_alpha=alpha)</code></div><p class="fv" id="fv6"></p></div></div>
+  <div class="fcard"><div class="fn">7</div><div><h3>Prune bottom-up</h3><p class="feq">replace a subtree T_t by a leaf when R(t) + α ≤ R_α(T_t)</p><p class="fw">Working up from the leaves, a split is kept only if what it saves in impurity pays for its extra leaves. This gives the smallest tree that minimises R_α.</p><div class="fcode"><span>NumPy</span><code>if t["R"] + alpha &lt;= cost_left + cost_right: make it a leaf</code><span>scikit-learn</span><code>tree is pruned after growing</code></div><p class="fv" id="fv7"></p></div></div>
+  <div class="fcard"><div class="fn">8</div><div><h3>The weakest link</h3><p class="feq">α_t = (R(t) − R(T_t)) / (|T_t| − 1)</p><p class="fw">The α at which pruning node t starts to pay. Raising α removes the subtree with the smallest α_t first, giving a nested sequence of trees, the pruning path.</p><div class="fcode"><span>NumPy</span><code>(t["R"] - subtree_R) / (subtree_leaves - 1)</code><span>scikit-learn</span><code>model.cost_complexity_pruning_path(X, y)</code></div><p class="fv" id="fv8"></p></div></div>
+  <div class="fcard"><div class="fn">9</div><div><h3>Size limits</h3><p class="feq">|T| ≤ 2^depth, &nbsp;|T| ≤ n / min_samples_leaf</p><p class="fw">A tree of depth d has at most 2^d leaves; with at least m points per leaf it has at most n/m. Both cap how finely it can carve the data.</p><div class="fcode"><span>NumPy</span><code>2 ** max_depth</code><span>scikit-learn</span><code>model.get_n_leaves(), model.get_depth()</code></div><p class="fv" id="fv9"></p></div></div>
+</div>
+
+<h2>2 · Where it is <em>used</em></h2>
+<div class="uses">
+  <div class="card"><h3>Used for</h3><ul class="tight">
+    <li><b>Rules people can read</b>: credit decisions, triage, eligibility, where each prediction must be explained as a few if-then questions.</li>
+    <li><b>Mixed and messy tables</b>: no scaling needed, any monotone transformation of a feature gives the same tree, and interactions come for free.</li>
+    <li><b>The building block of forests and boosting</b> (11.3 to 11.5), which fix a single tree's instability.</li>
+    <li><b>Quick exploration</b>: a shallow tree shows which features and thresholds matter.</li>
+  </ul></div>
+  <div class="card"><h3>Not for</h3><ul class="tight">
+    <li><b>Stable answers</b>: a small change in the data can change the root split and the whole tree.</li>
+    <li><b>Smooth or diagonal relationships</b>: a slanted boundary becomes a staircase of many small splits.</li>
+    <li><b>Extrapolation</b>: beyond the training data the prediction is the nearest leaf's constant.</li>
+    <li><b>Best accuracy</b> on its own: an ensemble of trees almost always beats one.</li>
+  </ul></div>
+</div>
+
+<h2>3 · The theory, <em>visually</em></h2>
+<p>Overfitting, measured. For every depth from 1 to 8 a tree is grown on the fifteen training flowers and scored on sixteen new test flowers. Training accuracy climbs to 100% and stays there; test accuracy rises, peaks, and then falls as the tree starts carving out single noisy flowers. Move the depth and watch the partition. Then add pruning with the second slider: the same idea, applied after growing.</p>
+<div class="card slope">
+  <p class="sentence" id="ofSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="of" viewBox="0 0 400 300" role="img" aria-label="Train and test accuracy against tree depth, and the partition at the chosen depth"></svg>
+  <div class="sliders two" id="sliders3"></div>
+  <div class="vplay-row"><button class="primary" id="ofBest">Best test depth</button><button class="ghost" id="ofFull">Fully grown</button></div>
+</div>
+<div class="th-bar" style="margin-top:18px"><button class="ghost xall" data-scope="th112">Expand all</button></div>
+<div class="theory" id="th112">
+<details class="th"><summary><b>Why trees overfit</b><span>Variance, not bias</span></summary>
+<div class="thb">
+<p>A deep tree can follow any training set exactly, so its bias is near zero, but which rectangles it draws depends on every single point, so its variance is high: grow it on a slightly different sample and the tree changes shape. Limiting depth or leaf size, or pruning, trades a little bias for much less variance. For the lab's flowers: <span class="mono" id="th-of"></span>.</p>
+</div></details>
+<details class="th"><summary><b>Pre-pruning or post-pruning</b><span>Stop early or cut back</span></summary>
+<div class="thb">
+<p>Stopping rules (max_depth, min_samples_leaf) are pre-pruning: cheap, but a split that looks useless can enable a very useful one below it (XOR is the classic case), and stopping early never finds it. Cost-complexity pruning grows the full tree first and then removes the branches that do not pay for themselves, so it can keep that pair of splits. Its α is chosen by cross-validation along the pruning path.</p>
+</div></details>
+<details class="th"><summary><b>The pruning path is nested</b><span>One sequence of trees</span></summary>
+<div class="thb">
+<p>As α rises from 0, the optimal tree loses subtrees one weakest link at a time, and each tree on the path is a pruned version of the one before. So there are only a handful of distinct trees to compare, one per breakpoint α. For the lab's flowers the breakpoints are <span class="mono" id="th-path"></span>.</p>
+</div></details>
+<details class="th"><summary><b>How scikit-learn breaks ties</b><span>random_state matters</span></summary>
+<div class="thb">
+<p>When two features give exactly the same gain, scikit-learn keeps the one it happened to try first, and it tries the features in a shuffled order drawn from random_state. Small nodes tie often. So two trees fitted with different random_state can differ even with every feature in use; fixing it makes the result repeatable. The NumPy version below always tries x₁ first.</p>
+</div></details>
+</div>
+
+<h2>4 · Derivation, step by <em>step</em></h2>
+<p>Eight steps from one split to a grown tree (formulas 1, 2), the leaf prediction (3), the step function (4), zero training error (5), the cost-complexity criterion (6), pruning bottom-up (7) and the weakest-link sequence (8). Each step has its own picture from the lab's flowers.</p>
+<div class="card slope dcard">
+  <p class="sentence" id="cSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="der" viewBox="0 0 400 300" role="img" aria-label="A picture of the current derivation step"></svg>
+  <div class="dpills" id="dpills" role="group" aria-label="Go to a step"></div>
+  <div class="dstep" id="dstep" aria-live="polite"></div>
+  <div class="sliders two" id="sliders2"></div>
+  <div class="vplay-row"><button class="primary vplay" id="cPlay">▶ Play: derive it</button><button class="vstep" data-for="cPlay" data-dir="-1" aria-label="Step back">‹</button><button class="vstep" data-for="cPlay" data-dir="1" aria-label="Step forward">›</button><button class="ghost reset2" aria-label="Reset to the starting values">↺ Reset</button></div>
+</div>
+
+<h2>5 · A worked example, by <em>hand</em></h2>
+<p>The six points of 11.1: x = 1, 2, 3, 4, 5, 6 with classes 0, 0, 1, 0, 1, 1. Grow with Gini, then prune.</p>
+<div class="wex">
+<ol class="wsteps">
+  <li><b>Root (11.1).</b> Best split x ≤ 2.5, gain 0.25. Left {1, 2}: pure 0, a leaf. Right {3, 4, 5, 6} = {1, 0, 1, 1}, Gini 0.375.</li>
+  <li><b>Grow the right node (formula 1).</b> Its candidates: 3.5 gives {1} | {0, 1, 1}, score (0 + 3 × 0.444)/4 = 0.333; 4.5 gives {1, 0} | {1, 1}, score (2 × 0.5 + 0)/4 = 0.25. Best: <b>x ≤ 4.5</b>. Left {3, 4} = {1, 0}, right {5, 6} pure 1.</li>
+  <li><b>Grow {3, 4}.</b> x ≤ 3.5 gives {1} | {0}: both pure. The full tree has <b>4 leaves</b> and training error 0 (formula 5).</li>
+  <li><b>Weights (formula 6).</b> R(t) = (n_t/6)·Gini. Node {3, 4}: (2/6) × 0.5 = 0.167, its two leaves 0. Node {3, 4, 5, 6}: (4/6) × 0.375 = 0.25, leaves below it 0.</li>
+  <li><b>Weakest links (formula 8).</b> Node {3, 4}: α = (0.167 − 0)/(2 − 1) = 0.167. Node {3, 4, 5, 6}: α = (0.25 − 0)/(3 − 1) = 0.125. The root: (0.5 − 0)/(4 − 1) = 0.167.</li>
+  <li><b>Prune (formula 7).</b> At α = 0.13, the node {3, 4, 5, 6} has the smallest α_t, 0.125 &lt; 0.13, and becomes a leaf predicting 1: <b>2 leaves</b>, one wrong point, R_α = 0.25 + 2 × 0.13 = 0.51 against 0 + 4 × 0.13 = 0.52 for the full tree.</li>
+</ol>
+<div class="card wex-fig"><svg class="plot" id="wexfig" viewBox="0 0 360 300" role="img" aria-label="The full tree for the six points and its pruned version"></svg></div>
+</div>
+<p class="muted">The same in code: <code>DecisionTreeClassifier(ccp_alpha=0.13).fit([[1], [2], [3], [4], [5], [6]], [0, 0, 1, 0, 1, 1]).get_n_leaves()</code> gives <code>2</code>, and without ccp_alpha it gives <code>4</code>.</p>
+
+<h2>6 · The <em>lab</em></h2>
+<p class="muted">The fifteen training flowers of 11.1 (flower 15 at x₁ = 3.1), and sixteen test flowers drawn as rings. Left: every leaf's rectangle in the colour it predicts. Right: the tree itself, root at the top, each split labelled and each leaf showing its counts. Change the depth limit, the minimum leaf size and the pruning α, and move flower 15. The toggle switches between growing the tree in NumPy and scikit-learn's DecisionTreeClassifier.</p>
+<div id="labmount"></div>
+
+<h2>7 · The code, <em>line by line</em></h2>
+<p class="muted">Both versions of the lab's code, each line with what it does and the formula it computes.</p>
+<div class="codex">
+  <div class="card"><h3>NumPy, by hand</h3><table class="cx" id="cxNumpy"></table></div>
+  <div class="card"><h3>scikit-learn</h3><table class="cx" id="cxSklearn"></table></div>
+</div>
+
+<h2>8 · Interview <em>questions</em></h2>
+<details><summary>How does a decision tree overfit, and how do you control it?</summary><div class="ans">Grown without limits, a tree keeps splitting until each leaf is pure, which on data with distinct points means it memorises the training set, including noise: zero training error, high variance, poor test error. It is controlled by pre-pruning hyperparameters (max_depth, min_samples_leaf, min_samples_split, max_leaf_nodes, min_impurity_decrease), by post-pruning such as minimal cost-complexity pruning with ccp_alpha chosen by cross-validation, or, most effectively, by averaging many trees (random forests) or adding many shallow ones (boosting).</div></details>
+<details><summary>Explain cost-complexity pruning.</summary><div class="ans">For a tree T define R_α(T) = R(T) + α|T|, where R(T) is the total (weighted) impurity or error of its leaves and |T| the number of leaves. For each internal node t, compare the subtree T_t with the single leaf t: the effective α at which collapsing it pays is α_t = (R(t) − R(T_t))/(|T_t| − 1). Increasing α from 0 prunes the node with the smallest α_t first, then recomputes, giving a nested sequence of subtrees, each optimal for a range of α (Breiman's weakest-link pruning). In scikit-learn, cost_complexity_pruning_path returns the breakpoints, and ccp_alpha selects the tree; α is tuned by cross-validation.</div></details>
+<details><summary>Why are trees unstable, and why do ensembles fix it?</summary><div class="ans">The greedy top-down construction amplifies small changes: if the best root split changes because a few points moved, every split below changes too, so the fitted function has high variance. Averaging many trees fitted on bootstrap samples (bagging, random forests) reduces the variance roughly by the number of trees when they are not too correlated, while keeping the low bias of deep trees; random feature subsets decorrelate them further. Boosting instead adds many shallow, high-bias trees sequentially, each correcting the residual errors, reducing bias with controlled variance.</div></details>
+
+<h2>9 · <em>Recap</em></h2>
+<ul class="tight">
+  <li>A tree is grown by applying the best split recursively (1) until a stopping rule (2); each leaf predicts its majority and shares (3), so the tree is a step function on rectangles (4).</li>
+  <li>Fully grown, training error is 0 (5): depth must be limited or pruned. Cost-complexity adds α per leaf (6); pruning bottom-up keeps only splits that pay (7), along a nested weakest-link path (8).</li>
+  <li>Depth and leaf size cap the size (9). Next: random forests, many trees averaged into one steady vote.</li>
+</ul>
+
+<nav class="lnav" id="lnav" aria-label="Lesson navigation"></nav>
+</div>
+
+<script src="../roadmap.js"></script>
+<script src="../assets/lab.js"></script>
+<script src="../assets/ml.js"></script>
+<script>
+const { tok: T, show } = GA, { f1, sh, pf, C: Co, frame, box, sklTree } = ML;
+const d2 = sh(2), d3 = sh(3), d4 = sh(4);
+const P0 = [[1.23, 2.41, 0], [2.08, 1.37, 0], [2.91, 3.12, 0], [1.67, 4.05, 0], [3.54, 2.26, 0], [4.12, 4.38, 0], [5.33, 2.87, 0],
+  [6.18, 5.42, 1], [7.36, 6.71, 1], [5.47, 6.93, 1], [8.12, 4.86, 1], [6.85, 8.04, 1], [4.71, 5.62, 1], [3.48, 6.35, 1], [3.05, 2.94, 1]];
+const TEST = [[1.8, 3.1, 0], [2.6, 2.2, 0], [3.3, 4.0, 0], [4.4, 2.9, 0], [1.1, 1.6, 0], [5.0, 3.6, 0], [2.2, 5.1, 0], [3.2, 2.7, 0], [2.9, 3.3, 0], [6.5, 6.0, 1], [7.8, 5.6, 1], [5.2, 7.4, 1], [4.0, 6.7, 1], [7.0, 7.7, 1], [8.6, 6.3, 1], [6.0, 4.4, 1]];
+const START = { bx: 3.1, md: 3, ml: 1, ccp: 0, impl: 'numpy' };
+const S = { ...START };
+const KEYS = Object.keys(START);
+const KC = [Co.B, Co.A], KIND = ['A', 'B'];
+function data(st) { const P = P0.map(p => [...p]); P[14][0] = st.bx; return P; }
+// the NumPy version, exactly: Gini, x1 tried before x2, first best wins, then bottom-up pruning
+function npTree(P, md, ml, ccp) {
+  const X = P.map(p => [p[0], p[1]]), y = P.map(p => p[2]), n = y.length;
+  const gini = idx => { const k1 = idx.filter(i => y[i] === 1).length, m = idx.length, p0 = (m - k1) / m, p1 = k1 / m; return 1 - (p0 ** 2 + p1 ** 2); };
+  const cls = idx => (idx.filter(i => y[i] === 1).length > idx.filter(i => y[i] === 0).length ? 1 : 0);
+  function grow(idx, depth) {
+    const node = { n: idx.length, cnt: [idx.filter(i => y[i] === 0).length, idx.filter(i => y[i] === 1).length], cls: cls(idx), R: idx.length / n * gini(idx), depth };
+    if (depth === md || gini(idx) === 0) return { ...node, leaf: true };
+    let best = [gini(idx), null, null];
+    for (let j = 0; j < 2; j++) { const v = [...new Set(idx.map(i => X[i][j]))].sort((a, b) => a - b); for (let q = 0; q < v.length - 1; q++) { const s = (v[q] + v[q + 1]) / 2, L = idx.filter(i => X[i][j] <= s), R = idx.filter(i => X[i][j] > s); if (L.length < ml || R.length < ml) continue; const sc = (L.length * gini(L) + R.length * gini(R)) / idx.length; if (sc < best[0]) best = [sc, j, s]; } }
+    if (best[1] === null) return { ...node, leaf: true };
+    const [, j, s] = best;
+    return { ...node, leaf: false, f: j, th: s, L: grow(idx.filter(i => X[i][j] <= s), depth + 1), Rt: grow(idx.filter(i => X[i][j] > s), depth + 1) };
+  }
+  function prune(t) { if (t.leaf) return [t, t.R + ccp]; const [l, cl] = prune(t.L), [r, cr] = prune(t.Rt); if (t.R + ccp <= cl + cr) return [{ ...t, leaf: true, L: null, Rt: null }, t.R + ccp]; return [{ ...t, L: l, Rt: r }, cl + cr]; }
+  let root = grow([...Array(n).keys()], 0);
+  if (ccp > 0) root = prune(root)[0];
+  return root;
+}
+// one shape for both versions: { leaf, f, th, L, R, cnt, cls, depth }
+function fromSkl(T) { const conv = i => { const t = T.nodes[i]; const c = t.cnt.indexOf(Math.max(...t.cnt)); return t.leaf ? { leaf: true, cnt: t.cnt, cls: c, depth: t.depth, n: t.n } : { leaf: false, f: t.f, th: t.th, L: conv(t.l), Rt: conv(t.r), cnt: t.cnt, cls: c, depth: t.depth, n: t.n }; }; return conv(0); }
+const predict = (t, x) => { while (!t.leaf) t = (t.skl ? Math.fround(x[t.f]) : x[t.f]) <= t.th ? t.L : t.Rt; return t.cls; };
+const leavesOf = t => (t.leaf ? [t] : [...leavesOf(t.L), ...leavesOf(t.Rt)]);
+const depthOf = t => (t.leaf ? 0 : 1 + Math.max(depthOf(t.L), depthOf(t.Rt)));
+const mark = t => { t.skl = true; if (!t.leaf) { mark(t.L); mark(t.Rt); } return t; };
+function fit(o = {}) {
+  const st = { ...S, ...o }, P = data(st);
+  const root = st.impl === 'sklearn' ? mark(fromSkl(sklTree(P.map(p => [p[0], p[1]]), P.map(p => p[2]), { maxDepth: st.md, minLeaf: st.ml, ccp: st.ccp }))) : npTree(P, st.md, st.ml, st.ccp);
+  const tr = P.filter(p => predict(root, p) === p[2]).length / P.length, te = TEST.filter(p => predict(root, p) === p[2]).length / TEST.length;
+  return { st, P, root, leaves: leavesOf(root).length, depth: depthOf(root), train: tr, test: te };
+}
+const compute = () => fit();
+const LAST = 7, kNow = () => (K.live() ? S.step : LAST);
+
+// ---------- pictures ----------
+function regions(t, box0, out = []) { if (t.leaf) { out.push([box0, t]); return out; } const [a0, a1, c0, c1] = box0; if (t.f === 0) { regions(t.L, [a0, Math.min(a1, t.th), c0, c1], out); regions(t.Rt, [Math.max(a0, t.th), a1, c0, c1], out); } else { regions(t.L, [a0, a1, c0, Math.min(c1, t.th)], out); regions(t.Rt, [a0, a1, Math.max(c0, t.th), c1], out); } return out; }
+function plane(R, bx, o = {}) {
+  const F = frame(bx, [0, 10, 0, 10]), { X, Y } = F, [h0, h1] = box(bx), root = o.root || R.root;
+  let h = h0;
+  if (o.regions !== false) regions(root, F.range).forEach(([[a0, a1, c0, c1], t]) => { h += `<rect x="${f1(X(a0))}" y="${f1(Y(c1))}" width="${f1(Math.max(0, X(a1) - X(a0)))}" height="${f1(Math.max(0, Y(c0) - Y(c1)))}" fill="${KC[t.cls]}" opacity="${o.mini ? 0.18 : 0.15}" stroke="${Co.W}" stroke-opacity=".35" stroke-width="${o.mini ? 0.6 : 1}"/>`; });
+  if (o.test) TEST.forEach(([a, b, y]) => { const ok = predict(root, [a, b]) === y; h += `<circle cx="${f1(X(a))}" cy="${f1(Y(b))}" r="${o.mini ? 3 : 6}" fill="none" stroke="${ok ? KC[y] : Co.R}" stroke-width="${ok ? 2 : 2.6}"/>`; });
+  R.P.forEach(([a, b, y], i) => { const rr = o.mini ? 3 : 5.5, st = `stroke="${o.focus === i ? Co.W : '#0d1520'}" stroke-width="${o.focus === i ? 2.5 : 1.3}"`; h += y ? `<rect x="${f1(X(a) - rr)}" y="${f1(Y(b) - rr)}" width="${2 * rr}" height="${2 * rr}" rx="2" fill="${Co.A}" ${st}/>` : `<circle cx="${f1(X(a))}" cy="${f1(Y(b))}" r="${rr}" fill="${Co.B}" ${st}/>`; });
+  h += h1;
+  if (!o.mini) for (const v of [0, 2, 4, 6, 8, 10]) h += `<text class="tk" x="${f1(X(v))}" y="${bx[3] + 13}" text-anchor="middle">${v}</text><text class="tk" x="${bx[0] - 4}" y="${f1(Y(v) + 4)}" text-anchor="end">${v}</text>`;
+  return h;
+}
+function treeDiagram(root, [l, r, t, b], o = {}) {
+  const maxD = Math.min(depthOf(root), o.maxD ?? 4), dy = (b - t) / (maxD + 1), lv = leavesOf(root).length;
+  let h = '', k = 0;
+  const pos = new Map(); const place = (nd, d) => { if (nd.leaf || d >= maxD) { const x = l + (k + 0.5) / Math.max(1, countAt(root, maxD)) * (r - l); k++; pos.set(nd, [x, t + d * dy + 12]); return x; } const xl = place(nd.L, d + 1), xr = place(nd.Rt, d + 1), x = (xl + xr) / 2; pos.set(nd, [x, t + d * dy + 12]); return x; };
+  function countAt(nd, md, d = 0) { return nd.leaf || d >= md ? 1 : countAt(nd.L, md, d + 1) + countAt(nd.Rt, md, d + 1); }
+  place(root, 0); void lv;
+  const draw = (nd, d) => { const [x, y] = pos.get(nd); if (!nd.leaf && d < maxD) { for (const c of [nd.L, nd.Rt]) { const [cx, cy] = pos.get(c); h += `<line x1="${f1(x)}" y1="${f1(y + 8)}" x2="${f1(cx)}" y2="${f1(cy - 8)}" stroke="#5a6169"/>`; draw(c, d + 1); } h += `<rect x="${f1(x - 34)}" y="${f1(y - 9)}" width="68" height="18" rx="5" fill="#0d1520" stroke="${Co.C}"/><text class="tk" x="${f1(x)}" y="${f1(y + 4)}" text-anchor="middle" style="font-size:10px;fill:${Co.W}">x${nd.f + 1} ≤ ${nd.th.toFixed(2)}</text>`; } else { const more = !nd.leaf; h += `<rect x="${f1(x - 15)}" y="${f1(y - 9)}" width="30" height="18" rx="4" fill="${KC[nd.cls]}" opacity="${more ? 0.45 : 0.9}"/><text class="tk" x="${f1(x)}" y="${f1(y + 4)}" text-anchor="middle" style="font-size:9px;fill:#0d1520">${more ? '…' : `${nd.cnt[0]}|${nd.cnt[1]}`}</text>`; } };
+  draw(root, 0);
+  return h;
+}
+document.getElementById('labmount').outerHTML = ML.labHTML({
+  vizLabel: 'The flowers in the tree\'s rectangles, the test flowers as rings, and the tree diagram', mathLabel: 'The grown tree with the current numbers',
+  readouts: [['test accuracy', 'ro1'], ['leaves', 'ro2'], ['train accuracy', 'ro3']],
+  tools: ['<b>Predict, then reveal:</b> press "Hide the tree and guess", estimate the test accuracy, then press Reveal.', '<b>Tap to follow:</b> tap a flower in the math or a row of the table to light it up.', '<b>Nudge:</b> move flower 15 by 0.1: the tree usually does not change, then suddenly does.', '<b>Break it:</b> "Grow it all", "Stump" and "Prune hard" go to an unlimited depth, a single split, or a large α.', '<b>Ghost trail:</b> "was …" shows the old training accuracy after you slide.'],
+  pred: { hint: 'Look at the rectangles and the test rings, then hide the tree and estimate the test accuracy.', btn: 'Hide the tree and guess', label: 'test accuracy' },
+  nudge: { hint: 'Move flower 15 by 0.1 and see how much the tree changes.', btn: 'Nudge flower 15 +0.1' },
+  breakHint: 'Push the size of the tree to an extreme.', breaks: [['brkAll', 'Grow it all'], ['brkStump', 'Stump'], ['brkPrune', 'Prune hard']],
+  file: 'grow_tree.py', tblTitle: 'Every leaf', tblNote: 'Each leaf of the tree: its depth, how many training flowers of each kind reached it (formula 3), and what it predicts. The last row is the test accuracy.',
+});
+const viz = document.getElementById('viz');
+function draw(R) {
+  const H = S.predicting, s = kNow(), sk = S.impl === 'sklearn', g = S.ghost && !H && !K.live() && S.ghost.train !== R.train ? S.ghost : null;
+  const shown = s < 2 ? npTree(R.P, 0, 1, 0) : s < 5 ? fit({ md: Math.min(R.st.md, s - 1) }).root : R.root;
+  let h = `<text class="lab-t" x="64" y="20">${s < 2 ? 'the training flowers' : `the tree's rectangles${s >= 6 ? ', with test flowers' : ''}`}</text>`;
+  h += plane(R, [64, 424, 30, 340], { root: shown, regions: s >= 2 && !H, test: s >= 6 && !H, focus: S.focus === null ? null : +S.focus });
+  const RX = 474, tx = (y, t, c = '#b0b4ba') => `<text class="tk" x="${RX}" y="${y}" style="fill:${c}">${t}</text>`;
+  h += `<text class="lab-t" x="${RX}" y="20">the tree</text>`;
+  if (s >= 2 && !H) h += treeDiagram(shown, [RX, 806, 32, 200]);
+  if (s >= 1) h += tx(222, `max depth ${R.st.md}, min leaf ${R.st.ml}, α = ${R.st.ccp}`, Co.W);
+  if (s >= 2 && !H) h += tx(244, `root: ${R.root.leaf ? 'a leaf' : `x${R.root.f + 1} ≤ ${d3(R.root.th)}`}`, Co.C);
+  if (s >= 5 && !H) h += tx(266, `${R.leaves} leaves, depth ${R.depth}`);
+  if (s >= 6 && !H) h += tx(288, `train accuracy ${d3(R.train)}`, Co.W) + tx(310, `test accuracy ${d3(R.test)}`, Co.A);
+  if (s >= 7 && !H) h += tx(334, sk ? 'DecisionTreeClassifier, the same tree' : 'red rings: test flowers it gets wrong', sk ? Co.A : Co.R);
+  if (H) h += tx(310, 'how many test flowers will it get right?', Co.A);
+  viz.innerHTML = h;
+  document.getElementById('ro1').textContent = K.hide(6) ? '?' : d4(R.test);
+  document.getElementById('ro2').textContent = K.hide(5) ? '?' : R.leaves;
+  document.getElementById('ro3').textContent = K.hide(6) ? '?' : d4(R.train);
+  ML.ghostLabel('ro3G', g ? 'was ' + d4(g.train) : '');
+  syncPick();
+  document.getElementById('codetab').textContent = sk ? 'with_sklearn.py' : 'grow_tree.py';
+  renderMath(R); renderTable(R); renderSheet(R); renderThumbs(R); renderOF(); D.render(); renderTheory(R);
+  for (const sl of sliders) sl.sync();
+}
+function renderMath(R) {
+  const q = (st, v) => (K.hide(st) ? '?' : v), tap = i => `<span class="tm tap" data-f="${i}" role="button" tabindex="0">${i + 1}</span>`;
+  document.getElementById('math').innerHTML = `<div class="cap"><span>The math · step ${kNow() + 1} of 8</span><span>R_α(T) = Σ R(leaf) + α|T| (6)</span></div>` +
+    `<div class="row">leaves: ${leavesOf(R.root).map((_, i) => tap(i)).join(' ')}</div>` +
+    `<div class="row">depth ${q(5, R.depth)} of at most ${R.st.md} · min leaf ${R.st.ml} · α = ${R.st.ccp}</div>` +
+    `<div class="row">leaves ${q(5, R.leaves)} · train accuracy ${q(6, d3(R.train))}</div>` +
+    `<div class="row res">test accuracy = <span class="tm hl" id="mathz">${q(6, d4(R.test))}</span></div>`;
+}
+function sentence(R) {
+  const n = v => `<span class="n">${v}</span>`, Fo = S.focus;
+  if (S.predicting) return `Your turn: what share of the <mark>test flowers</mark> will this tree get right?`;
+  if (Fo !== null) { const L = leavesOf(R.root)[+Fo]; if (L) return `Leaf ${n(+Fo + 1)} at depth ${n(L.depth)}: ${n(L.cnt[0])} A and ${n(L.cnt[1])} B reached it, so it says <mark>${KIND[L.cls]}</mark> with p(B) = ${n(d2(L.cnt[1] / (L.cnt[0] + L.cnt[1])))}.`; }
+  if (K.live()) { const m = [`Fifteen training flowers.`, `The settings: depth up to ${n(R.st.md)}, at least ${n(R.st.ml)} per leaf, α = ${n(R.st.ccp)}.`, `<mark>Depth 1</mark>: the best single split (11.1).`, `<mark>Depth 2</mark>: each half split again with its own points.`, `<mark>Depth 3</mark>: and again.`, `The <mark>full tree</mark> for these settings: ${n(R.leaves)} leaves.`, `<mark>Test flowers</mark> (rings): red where the tree is wrong. Train ${n(d3(R.train))}, test ${n(d3(R.test))}.`]; if (S.step <= 6) return m[S.step]; }
+  return `${n(R.leaves)} leaves get ${n(d3(R.train))} of the training flowers and ${n(d3(R.test))} of the new ones right${R.train - R.test > 0.15 ? ': a sign of <mark>overfitting</mark>' : ''}.`;
+}
+const STEPS = [
+  ['The data', '15 training flowers.', R => [['15 points', '']]],
+  ['Settings', 'Stopping rules, formula 2.', R => [[`depth ≤ ${R.st.md}`, '']]],
+  ['Depth 1', 'The root split.', R => [[R.root.leaf ? 'leaf' : `x${R.root.f + 1} ≤ ${d2(R.root.th)}`, 'blue']]],
+  ['Depth 2', 'Recurse, formula 1.', R => [['2 levels', '']]],
+  ['Depth 3', 'Recurse again.', R => [['3 levels', '']]],
+  ['Full tree', () => (S.ccp > 0 ? 'Grown, then pruned, formula 7.' : 'Grown to the limits.'), R => [[`${R.leaves} leaves`, 'pos']]],
+  ['Test it', 'Fresh flowers, formula 5.', R => [[`test ${d3(R.test)}`, 'big']]],
+  ['Compare', 'Train against test.', R => [[`train ${d3(R.train)}`, 'mse']]],
+];
+
+// ---------- code ----------
+const K_ = w => T('k', w), fs = s => T('s', s);
+function code() {
+  const sk = S.impl === 'sklearn', L = [], add = (tags, ...tk) => L.push([tk, tags]), P = data(S);
+  add([], K_('import'), T('', ' numpy '), K_('as'), T('', ' np'));
+  if (sk) add([], K_('from'), T('', ' sklearn.tree '), K_('import'), T('', ' DecisionTreeClassifier'));
+  add([]);
+  add([0], T('', `X = np.array([${P.map(p => `[${p[0].toFixed(2)}, ${p[1].toFixed(2)}]`).join(', ')}])`));
+  add([0], T('', `y = np.array([${P.map(p => p[2]).join(', ')}])`));
+  add([6], T('', `X_test = np.array([${TEST.map(p => `[${p[0].toFixed(1)}, ${p[1].toFixed(1)}]`).join(', ')}])`));
+  add([6], T('', `y_test = np.array([${TEST.map(p => p[2]).join(', ')}])`));
+  add([1], T('', `max_depth, min_leaf, alpha = ${S.md}, ${S.ml}, ${S.ccp}`), T('c', '  # formulas 2 and 6'));
+  add([]);
+  if (sk) {
+    add([2, 3, 4, 5], T('', 'model = DecisionTreeClassifier(max_depth=max_depth, min_samples_leaf=min_leaf, ccp_alpha=alpha, random_state=0).fit(X, y)'));
+    add([2], T('', 'tr = model.tree_'));
+    add([2], T('', 'print(f'), fs('"root x{tr.feature[0] + 1} <= {tr.threshold[0]:.4f}"'), T('', ' '), K_('if'), T('', ' tr.node_count > 1 '), K_('else'), T('', ' '), fs('"root is a leaf"'), T('', ')'));
+    add([5, 6, 7], T('', 'print(f'), fs('"leaves {model.get_n_leaves()}  depth {model.get_depth()}  train {model.score(X, y):.4f}  test {model.score(X_test, y_test):.4f}"'), T('', ')'));
+    return L;
+  }
+  add([2], K_('def'), T('', ' gini(c):'));
+  add([2], T('', '    p = np.bincount(c, minlength='), T('nu', '2'), T('', ') / len(c)'));
+  add([2], T('', '    '), K_('return'), T('', ' 1 - np.sum(p ** 2)'));
+  add([]);
+  add([3, 4], K_('def'), T('', ' grow(idx, depth):'), T('c', '  # formula 1'));
+  add([3, 4], T('', '    node = {"cls": np.bincount(y[idx], minlength=2).argmax(), "R": len(idx) / len(y) * gini(y[idx])}'), T('c', '  # formula 3'));
+  add([3, 4], T('', '    '), K_('if'), T('', ' depth == max_depth '), K_('or'), T('', ' gini(y[idx]) == 0:'), T('c', '  # formula 2'));
+  add([3, 4], T('', '        '), K_('return'), T('', ' {**node, "leaf": '), K_('True'), T('', '}'));
+  add([3, 4], T('', '    best = (gini(y[idx]), '), K_('None'), T('', ', '), K_('None'), T('', ')'));
+  add([3, 4], T('', '    '), K_('for'), T('', ' j '), K_('in'), T('', ' range(2):'), T('c', '  # the best split of 11.1'));
+  add([3, 4], T('', '        v = np.unique(X[idx, j])'));
+  add([3, 4], T('', '        '), K_('for'), T('', ' s '), K_('in'), T('', ' (v[:-1] + v[1:]) / 2:'));
+  add([3, 4], T('', '            left, right = idx[X[idx, j] <= s], idx[X[idx, j] > s]'));
+  add([3, 4], T('', '            '), K_('if'), T('', ' len(left) < min_leaf '), K_('or'), T('', ' len(right) < min_leaf:'));
+  add([3, 4], T('', '                '), K_('continue'));
+  add([3, 4], T('', '            sc = (len(left) * gini(y[left]) + len(right) * gini(y[right])) / len(idx)'));
+  add([3, 4], T('', '            '), K_('if'), T('', ' sc < best[0]:'));
+  add([3, 4], T('', '                best = (sc, j, s)'));
+  add([3, 4], T('', '    '), K_('if'), T('', ' best[1] '), K_('is'), T('', ' '), K_('None'), T('', ':'));
+  add([3, 4], T('', '        '), K_('return'), T('', ' {**node, "leaf": '), K_('True'), T('', '}'));
+  add([3, 4], T('', '    _, j, s = best'));
+  add([3, 4], T('', '    '), K_('return'), T('', ' {**node, "leaf": '), K_('False'), T('', ', "j": j, "s": s, "L": grow(idx[X[idx, j] <= s], depth + 1), "Rt": grow(idx[X[idx, j] > s], depth + 1)}'));
+  add([]);
+  add([5], K_('def'), T('', ' prune(t):'), T('c', '  # formula 7: returns the pruned tree and its cost'));
+  add([5], T('', '    '), K_('if'), T('', ' t["leaf"]:'));
+  add([5], T('', '        '), K_('return'), T('', ' t, t["R"] + alpha'));
+  add([5], T('', '    l, cl = prune(t["L"])'));
+  add([5], T('', '    r, cr = prune(t["Rt"])'));
+  add([5], T('', '    '), K_('if'), T('', ' t["R"] + alpha <= cl + cr:'), T('c', '  # the split does not pay for its leaves'));
+  add([5], T('', '        '), K_('return'), T('', ' {**t, "leaf": '), K_('True'), T('', '}, t["R"] + alpha'));
+  add([5], T('', '    '), K_('return'), T('', ' {**t, "L": l, "Rt": r}, cl + cr'));
+  add([]);
+  add([6], K_('def'), T('', ' predict(t, x):'), T('c', '  # formula 4'));
+  add([6], T('', '    '), K_('while'), T('', ' '), K_('not'), T('', ' t["leaf"]:'));
+  add([6], T('', '        t = t["L"] '), K_('if'), T('', ' x[t["j"]] <= t["s"] '), K_('else'), T('', ' t["Rt"]'));
+  add([6], T('', '    '), K_('return'), T('', ' t["cls"]'));
+  add([]);
+  add([5], K_('def'), T('', ' leaves(t):'));
+  add([5], T('', '    '), K_('return'), T('', ' 1 '), K_('if'), T('', ' t["leaf"] '), K_('else'), T('', ' leaves(t["L"]) + leaves(t["Rt"])'));
+  add([5], K_('def'), T('', ' depth(t):'));
+  add([5], T('', '    '), K_('return'), T('', ' 0 '), K_('if'), T('', ' t["leaf"] '), K_('else'), T('', ' 1 + max(depth(t["L"]), depth(t["Rt"]))'));
+  add([]);
+  add([3, 4, 5], T('', 'tree = grow(np.arange(len(y)), 0)'));
+  add([5], K_('if'), T('', ' alpha > 0:'));
+  add([5], T('', '    tree = prune(tree)[0]'));
+  add([2], T('', 'print(f'), fs('"root x{tree[\'j\'] + 1} <= {tree[\'s\']:.4f}"'), T('', ' '), K_('if'), T('', ' '), K_('not'), T('', ' tree["leaf"] '), K_('else'), T('', ' '), fs('"root is a leaf"'), T('', ')'));
+  add([6, 7], T('', 'acc = '), K_('lambda'), T('', ' A, b: np.mean([predict(tree, x) == t '), K_('for'), T('', ' x, t '), K_('in'), T('', ' zip(A, b)])'));
+  add([5, 6, 7], T('', 'print(f'), fs('"leaves {leaves(tree)}  depth {depth(tree)}  train {acc(X, y):.4f}  test {acc(X_test, y_test):.4f}"'), T('', ')'));
+  return L;
+}
+const tagged = st => code().map((l, i) => (l[1].includes(+st) ? i : -1)).filter(i => i >= 0);
+const output = R => [R.root.leaf ? 'root is a leaf' : `root x${R.root.f + 1} <= ${pf(R.root.th, 4)}`, `leaves ${R.leaves}  depth ${R.depth}  train ${pf(R.train, 4)}  test ${pf(R.test, 4)}`];
+const CX = {
+  numpy: [
+    ['grow(idx, depth)', 'Grow a tree on the points whose positions are in idx; it calls itself for both halves.', '1'],
+    ['np.bincount(y[idx], minlength=2).argmax()', 'The leaf\'s majority class; on a tie, class 0.', '3'],
+    ['len(idx) / len(y) * gini(y[idx])', 'R(t): the node\'s impurity weighted by its share of the points, used by pruning.', '6'],
+    ['if depth == max_depth or gini(y[idx]) == 0', 'The stopping rules: deep enough, or already pure.', '2'],
+    ['len(left) < min_leaf ... continue', 'Skip splits that would leave too few points on one side.', '2'],
+    ['{**node, "leaf": False, ...}', 'A dictionary per node: ** copies the node\'s fields, then the split and the two children are added.', '1'],
+    ['prune(t)', 'Bottom-up: a subtree becomes a leaf when its own cost R + α is no more than its children\'s total cost.', '6, 7'],
+    ['predict(t, x)', 'Walk down the questions until a leaf.', '4'],
+  ],
+  sklearn: [
+    ['DecisionTreeClassifier(max_depth=..., min_samples_leaf=..., ccp_alpha=..., random_state=0)', 'The same tree, with the stopping rules and the pruning α. random_state fixes the order features are tried in, which breaks ties.', '2, 6'],
+    ['.fit(X, y)', 'Grows depth first, then applies minimal cost-complexity pruning.', '1, 7'],
+    ['model.tree_.feature[0], .threshold[0]', 'The root\'s question.', ''],
+    ['model.get_n_leaves(), model.get_depth()', 'The size of the fitted tree.', '9'],
+    ['model.score(X_test, y_test)', 'Accuracy on flowers the tree has not seen.', '5'],
+  ],
+};
+function renderTable(R) {
+  const Fo = S.focus, q = (st, v) => (K.hide(st) ? '?' : v);
+  document.getElementById('tbl').innerHTML = `<tr><th>leaf</th><th>depth</th><th>A</th><th>B</th><th>says</th></tr>` +
+    leavesOf(R.root).map((L, i) => `<tr data-f="${i}"${Fo === String(i) ? ' class="focus"' : ''} style="cursor:pointer"><td>${i + 1}</td><td>${L.depth}</td><td>${L.cnt[0]}</td><td>${L.cnt[1]}</td><td>${KIND[L.cls]}</td></tr>`).join('') +
+    `<tr><td>test</td><td></td><td></td><td></td><td id="tblz">${q(6, d4(R.test))}</td></tr>`;
+}
+function weakest(root, n) { const out = []; const rec = t => { if (t.leaf) return [t.n / n * gini2(t.cnt), 1]; const [a, la] = rec(t.L), [b, lb] = rec(t.Rt), rt = t.n / n * gini2(t.cnt); out.push((rt - (a + b)) / (la + lb - 1)); return [a + b, la + lb]; }; rec(root); return out; }
+const gini2 = c => { const m = c[0] + c[1]; return 1 - ((c[0] / m) ** 2 + (c[1] / m) ** 2); };
+function renderSheet(R) {
+  const set = (id, v) => { document.getElementById(id).innerHTML = `with the lab's settings: ${v}`; }, L = leavesOf(R.root), full = fit({ md: 20, ml: 1, ccp: 0 });
+  set('fv1', `${R.leaves} leaves after recursion${R.st.ccp ? ' and pruning' : ''}`);
+  set('fv2', `stopped at depth ${R.depth} (limit ${R.st.md}), min leaf ${R.st.ml}`);
+  set('fv3', `largest leaf: ${Math.max(...L.map(t => t.cnt[0] + t.cnt[1]))} flowers`);
+  set('fv4', `${L.length} rectangles tile the plane`);
+  set('fv5', `fully grown: ${full.leaves} leaves, training accuracy ${d3(full.train)}, test ${d3(full.test)}`);
+  const cost = L.reduce((s, t) => s + (t.cnt[0] + t.cnt[1]) / 15 * gini2(t.cnt), 0);
+  set('fv6', `Σ R(leaf) = ${d4(cost)} + α × ${R.leaves} = ${d4(cost + R.st.ccp * R.leaves)}`);
+  set('fv7', `α = ${R.st.ccp}: ${R.st.ccp ? `${full.leaves - fit({ md: 20, ml: 1 }).leaves + (fit({ md: 20, ml: 1 }).leaves - fit({ md: 20, ml: 1, ccp: R.st.ccp }).leaves)} leaves pruned from the full tree` : 'nothing pruned'}`);
+  const w = weakest(full.root, 15).sort((a, b) => a - b);
+  set('fv8', `the full tree's weakest links: ${w.slice(0, 4).map(v => d3(v)).join(', ')}…`);
+  set('fv9', `depth ${R.st.md}: at most ${2 ** R.st.md} leaves; min leaf ${R.st.ml}: at most ${Math.floor(15 / R.st.ml)}`);
+}
+
+// ---------- section 3: depth against accuracy ----------
+const ofv = document.getElementById('of'), S3 = { d: 3, a: 0 };
+function renderOF() {
+  const ds = [1, 2, 3, 4, 5, 6, 7, 8], rs = ds.map(d => fit({ md: d, ccp: S3.a })), l = 40, r = 220, t = 20, b = 230, X = d => l + (d - 1) / 7 * (r - l), Y = v => b - (v - 0.4) / 0.62 * (b - t);
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  [['train', Co.W], ['test', Co.A]].forEach(([k, col]) => { h += `<polyline points="${rs.map((q, i) => `${f1(X(ds[i]))},${f1(Y(q[k]))}`).join(' ')}" fill="none" stroke="${col}" stroke-width="2.4"/>` + rs.map((q, i) => `<circle cx="${f1(X(ds[i]))}" cy="${f1(Y(q[k]))}" r="3.5" fill="${col}"/>`).join(''); });
+  h += `<line x1="${f1(X(S3.d))}" x2="${f1(X(S3.d))}" y1="${t}" y2="${b}" stroke="${Co.C}" stroke-width="1.5"/>`;
+  for (const d of ds) h += `<text class="tk" x="${f1(X(d))}" y="${b + 14}" text-anchor="middle">${d}</text>`;
+  for (const v of [0.5, 0.75, 1]) h += `<text class="tk" x="${l - 4}" y="${f1(Y(v) + 4)}" text-anchor="end">${v}</text>`;
+  h += `<text class="tk" x="${(l + r) / 2}" y="${b + 30}" text-anchor="middle" style="fill:#b0b4ba">max depth →</text><text class="tk" x="${r - 6}" y="${b - 26}" text-anchor="end" style="fill:${Co.W}">train</text><text class="tk" x="${r - 6}" y="${b - 10}" text-anchor="end" style="fill:${Co.A}">test</text>`;
+  const cur = rs[S3.d - 1];
+  h += plane(cur, [236, 392, 40, 196], { mini: true, test: true });
+  ofv.innerHTML = h;
+  const nn = v => `<span class="n">${v}</span>`;
+  document.getElementById('ofSentence').innerHTML = `Depth ${nn(S3.d)}${S3.a ? `, α = ${nn(S3.a)}` : ''}: ${nn(cur.leaves)} leaves, train ${nn(d2(cur.train))}, test ${nn(d2(cur.test))}${cur.train - cur.test > 0.15 ? ': <mark>overfitting</mark>' : ''}.`;
+}
+document.getElementById('ofBest').addEventListener('click', () => { let bd = 1, bv = -1; for (let d = 1; d <= 8; d++) { const v = fit({ md: d, ccp: S3.a }).test; if (v > bv) { bv = v; bd = d; } } S3.d = bd; K.render(); });
+document.getElementById('ofFull').addEventListener('click', () => { S3.d = 8; S3.a = 0; K.render(); });
+
+// ---------- section 4 ----------
+const D2 = { a: 0.02 };
+const DER = [
+  ['Split, then split again', '1', 'T = grow(all points): best split, then grow(left points), grow(right points)', 'grow(idx[X[idx, j] <= s], depth + 1)', 'The tree to depth 2: the root\'s question, then a separate best question for each half, each using only its own flowers. Every node solves the 11.1 problem on a smaller set.'],
+  ['Know when to stop', '2', 'leaf if pure, or depth = d_max, or no split leaves ≥ m points each side', 'if depth == max_depth or gini(y[idx]) == 0', 'The same tree with depth limit 2: below that every node is a leaf, pure or not. The counts in the leaves show the mixed ones.'],
+  ['Read a leaf', '3', 'p̂(c | leaf) = n_c / n_leaf', 'np.bincount(y[idx]).argmax()', 'Each leaf of the lab\'s tree as a bar of its A and B counts. The taller colour is its answer; the shares are what predict_proba returns.'],
+  ['See the step function', '4', 'f(x) = Σ_leaves ŷ · 1[x ∈ rectangle]', 'model.apply(X)', 'Every leaf owns a rectangle, and the rectangles tile the plane. Within one the answer never changes: a tree is a step function in two dimensions.'],
+  ['Watch training error vanish', '5', 'no limits ⇒ split until every leaf is pure ⇒ 0 training errors', 'DecisionTreeClassifier().fit(X, y).score(X, y)', 'The fully grown tree: tiny rectangles around single flowers, every training flower right. The rings are the test flowers; the red ones are wrong.'],
+  ['Put a price on leaves', '6', 'R_α(T) = Σ_leaves (n_t/n) I(t) + α|T|', 'impurity_of_leaves + alpha * n_leaves', 'R_α of the pruned trees against α (the α of the slider is marked). Each line is one tree on the path: its slope is its number of leaves, so at large α the small trees win.'],
+  ['Prune from the bottom', '7', 'collapse t when R(t) + α ≤ R_α(T_t)', 'if t["R"] + alpha <= cl + cr: make it a leaf', 'The full tree pruned at the α of the slider. Splits whose impurity drop is worth less than α per extra leaf have been folded back.'],
+  ['Find the weakest link', '8', 'α_t = (R(t) − R(T_t)) / (|T_t| − 1)', 'model.cost_complexity_pruning_path(X, y)', 'Every internal node of the full tree with its α_t, sorted. Raising α past a bar prunes that node; that gives the nested pruning path.'],
+];
+const D = ML.derCard({ der: DER, words: 'lab', draw: k => {
+  const R = fit(), bx = [52, 392, 14, 250];
+  if (k === 0 || k === 1) { const R2 = fit({ md: 2 }); return plane(R2, [52, 210, 30, 200], { mini: true }) + treeDiagram(R2.root, [220, 392, 30, 200]) + `<text class="tk" x="56" y="22" style="fill:${Co.W}">depth 2</text>`; }
+  if (k === 2) { const L = leavesOf(R.root), l = 62, r = 392, t = 20, b = 236, mx = Math.max(...L.map(q => Math.max(...q.cnt))), bw = (r - l) / L.length / 2 - 3; let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`; L.forEach((q, i) => { const x = l + 4 + i * (2 * bw + 6); q.cnt.forEach((c, j) => { h += `<rect x="${f1(x + j * bw)}" y="${f1(b - c / mx * (b - t - 14))}" width="${f1(bw)}" height="${f1(c / mx * (b - t - 14))}" fill="${KC[j]}"/>`; }); h += `<text class="tk" x="${f1(x + bw)}" y="${b + 13}" text-anchor="middle" style="font-size:9px">${i + 1}</text>`; }); return h + `<text class="tk" x="${l + 6}" y="${t + 14}" style="fill:${Co.W}">A and B counts in each leaf</text>`; }
+  if (k === 3) return plane(R, bx, {}) + `<text class="tk" x="60" y="30" style="fill:${Co.W}">${R.leaves} rectangles</text>`;
+  if (k === 4) { const F = fit({ md: 20, ml: 1, ccp: 0 }); return plane(F, bx, { test: true }) + `<text class="tk" x="60" y="30" style="fill:${Co.W}">fully grown: ${F.leaves} leaves, train ${d2(F.train)}, test ${d2(F.test)}</text>`; }
+  if (k === 5) { const as = [0, 0.01, 0.02, 0.04, 0.08, 0.16], trees = [...new Map(as.map(a => { const f = fit({ md: 20, ml: 1, ccp: a }); return [f.leaves, f]; })).values()], l = 62, r = 392, t = 20, b = 230, X = a => l + a / 0.2 * (r - l), cost = f => leavesOf(f.root).reduce((s, q) => s + (q.cnt[0] + q.cnt[1]) / 15 * gini2(q.cnt), 0), top = Math.max(...trees.map(f => cost(f) + 0.2 * f.leaves)) * 1.05, Y = v => b - v / top * (b - t); let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`; trees.forEach((f, i) => { const c = cost(f), col = [Co.B, Co.C, Co.A, Co.G, Co.W, Co.R][i % 6]; h += `<line x1="${l}" y1="${f1(Y(c))}" x2="${r}" y2="${f1(Y(c + 0.2 * f.leaves))}" stroke="${col}" stroke-width="2"/><text class="tk" x="${r - 4}" y="${f1(Y(c + 0.2 * f.leaves) - 4)}" text-anchor="end" style="fill:${col};font-size:10px">${f.leaves} leaves</text>`; }); h += `<line x1="${f1(X(D2.a))}" x2="${f1(X(D2.a))}" y1="${t}" y2="${b}" stroke="${Co.W}" stroke-dasharray="4 4"/>`; for (const a of [0, 0.05, 0.1, 0.15, 0.2]) h += `<text class="tk" x="${f1(X(a))}" y="${b + 14}" text-anchor="middle">${a}</text>`; return h + `<text class="tk" x="222" y="${b + 30}" text-anchor="middle" style="fill:#b0b4ba">α →  ·  up: R_α(T)</text>`; }
+  if (k === 6) { const F = fit({ md: 20, ml: 1, ccp: D2.a }); return plane(F, [52, 210, 30, 200], { mini: true }) + treeDiagram(F.root, [220, 392, 30, 200]) + `<text class="tk" x="56" y="22" style="fill:${Co.W}">α = ${D2.a}: ${F.leaves} leaves</text>`; }
+  const w = weakest(fit({ md: 20, ml: 1, ccp: 0 }).root, 15).sort((a, b) => a - b), l = 62, r = 392, t = 20, b = 230, mx = Math.max(...w) * 1.1, bw = (r - l) / w.length - 4;
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`; w.forEach((v, i) => { h += `<rect x="${f1(l + 2 + i * (bw + 4))}" y="${f1(b - v / mx * (b - t))}" width="${f1(bw)}" height="${f1(v / mx * (b - t))}" fill="${v <= D2.a ? Co.R : Co.C}"/>`; });
+  return h + `<line x1="${l}" x2="${r}" y1="${f1(b - D2.a / mx * (b - t))}" y2="${f1(b - D2.a / mx * (b - t))}" stroke="${Co.W}" stroke-dasharray="4 4"/><text class="tk" x="${l + 6}" y="${t + 14}" style="fill:${Co.R}">red: pruned at α = ${D2.a}</text>`;
+}, rows: k => { const R = fit(), F = fit({ md: 20, ml: 1, ccp: 0 }); return [[['leaves at depth 2', fit({ md: 2 }).leaves, 0, 'mse']], [['depth', R.depth, 0, 'mse']], [['leaves', R.leaves, 0, 'mse']], [['rectangles', R.leaves, 0, 'mse']], [['full leaves', F.leaves, 0], ['test', F.test, 3, 'mse']], [['α', D2.a, 3, 'mse']], [['leaves after pruning', fit({ md: 20, ml: 1, ccp: D2.a }).leaves, 0, 'mse']], [['smallest α_t', Math.min(...weakest(F.root, 15)), 4, 'mse']]][k]; } });
+
+function renderThumbs(R) {
+  const bx = [8, 160, 6, 94], m = { mini: true };
+  ML.thumbs([plane(fit({ md: 2 }), bx, m), plane(R, bx, m), plane(R, bx, { ...m, test: true }), plane(R, bx, m), plane(fit({ md: 20, ml: 1 }), bx, { ...m, test: true }), plane(fit({ md: 20, ml: 1, ccp: 0.02 }), bx, m), plane(fit({ md: 20, ml: 1, ccp: 0.05 }), bx, m), plane(fit({ md: 20, ml: 1, ccp: 0.1 }), bx, m), plane(fit({ md: 1 }), bx, m)]);
+}
+function renderWex() {
+  const nd = (x, y, txt, col, w = 64) => `<rect x="${x - w / 2}" y="${y - 11}" width="${w}" height="22" rx="5" fill="${col === 'q' ? '#0d1520' : col}" stroke="${col === 'q' ? Co.C : 'none'}"/><text class="tk" x="${x}" y="${y + 4}" text-anchor="middle" style="font-size:11px;fill:${col === 'q' ? Co.W : '#0d1520'}">${txt}</text>`, ln = (a, b, c, d) => `<line x1="${a}" y1="${b + 11}" x2="${c}" y2="${d - 11}" stroke="#5a6169"/>`;
+  let h = `<text class="tk" x="10" y="16" style="fill:${Co.W}">full tree, 4 leaves</text>`;
+  h += ln(90, 40, 40, 90) + ln(90, 40, 140, 90) + ln(140, 90, 100, 140) + ln(140, 90, 180, 140) + ln(100, 140, 70, 190) + ln(100, 140, 130, 190);
+  h += nd(90, 40, 'x ≤ 2.5', 'q') + nd(40, 90, '0 (2)', Co.B, 44) + nd(140, 90, 'x ≤ 4.5', 'q') + nd(100, 140, 'x ≤ 3.5', 'q') + nd(180, 140, '1 (2)', Co.A, 44) + nd(70, 190, '1 (1)', Co.A, 44) + nd(130, 190, '0 (1)', Co.B, 44);
+  h += `<text class="tk" x="226" y="16" style="fill:${Co.W}">α = 0.13, 2 leaves</text>` + ln(290, 40, 250, 90) + ln(290, 40, 330, 90) + nd(290, 40, 'x ≤ 2.5', 'q') + nd(250, 90, '0 (2)', Co.B, 44) + nd(330, 90, '1 (3 of 4)', Co.A, 64);
+  h += `<text class="tk" x="10" y="236" style="fill:#b0b4ba">weakest links: {3,4,5,6} 0.125 · {3,4} 0.167 · root 0.167</text><text class="tk" x="10" y="256" style="fill:${Co.A}">α = 0.13 > 0.125: that subtree goes first</text>`;
+  document.getElementById('wexfig').innerHTML = h;
+}
+function renderTheory(R) {
+  const set = (id, v) => { document.getElementById(id).textContent = v; }, a = fit({ md: 2 }), b = fit({ md: 20, ml: 1 });
+  set('th-of', `depth 2 scores ${d2(a.train)} train and ${d2(a.test)} test; fully grown, ${d2(b.train)} and ${d2(b.test)}`);
+  set('th-path', weakest(b.root, 15).sort((x, y) => x - y).map(v => d3(v)).filter((v, i, arr) => arr.indexOf(v) === i).join(', '));
+}
+
+// ---------- kit ----------
+const sliders = [], b1 = document.getElementById('sliders'), b2 = document.getElementById('sliders2'), b3 = document.getElementById('sliders3');
+const K = GA.labKit({
+  S, id: '11.2', get file() { return S.impl === 'sklearn' ? 'with_sklearn.py' : 'grow_tree.py'; }, nsteps: 8, compute, draw, sentence, steps: STEPS, stepMs: 1500,
+  summary: R => [[`test ${d4(R.test)}`, 'big']], codeLines: () => code().map(l => l[0]), codeHL: new Proxy({}, { get: (_, k) => tagged(k) }), focusHL: () => tagged(6),
+  output, get shown() { return [0, 0, 1, 1, 1, 1, 2, 99]; },
+  reset: () => { Object.assign(S, START); D.st.k = 0; D2.a = 0.02; S3.d = 3; S3.a = 0; },
+  atStart: () => KEYS.every(k => S[k] === START[k]) && D2.a === 0.02 && S3.d === 3 && S3.a === 0,
+  ghost: () => ({ train: compute().train }),
+  snap: () => Object.fromEntries(KEYS.map(k => [k, S[k]])), restore: s => Object.assign(S, s),
+  score: () => { const R = compute(); return [R.test, 2, 'test accuracy', 'Count the test rings that land in a rectangle of their own colour: formula 5.']; },
+  tol: [0.01, 0.07, 0.15], focusKey: f => f,
+  compare(out) { const m = out.match(/test (\S+)/), v = m ? m[1] : '?', bad = []; for (const [k, id] of Object.entries({ formula: 'mathz', table: 'tblz', 'read-out': 'ro1' })) { const t = document.getElementById(id).textContent.replace('−', '-'); if (t !== '?' && t !== v) bad.push(`${k} shows ${t}, Python says ${v}`); } return bad; },
+});
+sliders.push(GA.slider({ box: b1, id: 's-bx', label: 'flower 15 (a B) x₁', min: 0, max: 10, step: 0.1, get: () => S.bx, set: v => { S.bx = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-md', label: 'max depth', min: 1, max: 8, step: 1, get: () => S.md, set: v => { S.md = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-ml', label: 'min samples per leaf', min: 1, max: 5, step: 1, get: () => S.ml, set: v => { S.ml = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-ccp', label: 'pruning α', min: 0, max: 0.1, step: 0.005, get: () => S.ccp, set: v => { S.ccp = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b2, id: 's-a2', label: 'α (steps 6 to 8)', min: 0, max: 0.2, step: 0.005, get: () => D2.a, set: v => { D2.a = v; K.render(); } }));
+sliders.push(GA.slider({ box: b3, id: 's-d3', label: 'max depth', min: 1, max: 8, step: 1, get: () => S3.d, set: v => { S3.d = v; K.render(); } }));
+sliders.push(GA.slider({ box: b3, id: 's-a3', label: 'pruning α', min: 0, max: 0.1, step: 0.005, get: () => S3.a, set: v => { S3.a = v; K.render(); } }));
+const syncPick = ML.implPick(S, K);
+K.nudge(() => {
+  const R = compute(), R2 = fit({ bx: +(S.bx + 0.1).toFixed(2) });
+  return `<div class="nrow"><span>test accuracy now</span><b>${d4(R.test)}</b></div><div class="nrow"><span>flower 15 moved 0.1</span><b>${d4(R2.test)}</b></div><div class="nrow hl"><span>change ÷ 0.1</span><b>${show((R2.test - R.test) / 0.1, 2)}</b></div>
+    <p>A finite-difference <b>derivative</b> of the test accuracy with respect to one training point. Mostly 0, then a jump when the point crosses a threshold and the tree reorganises: a tree is not a smooth function of its data, which is why single trees are unstable.</p>`;
+});
+K.breakIt('brkAll', () => { S.md = 8; S.ml = 1; S.ccp = 0; }, (A, B) => `<b>Grow it all.</b> With no real limits the tree uses ${B.leaves} leaves and gets every training flower right (${d3(B.train)}), but only ${d3(B.test)} of the test flowers. The tiny rectangles around single flowers are noise it learned.`);
+K.breakIt('brkStump', () => { S.md = 1; }, (A, B) => `<b>Stump.</b> One question, two leaves: train ${d3(B.train)}, test ${d3(B.test)}. Too simple to follow the boundary, but stable: it would barely change on new data.`);
+K.breakIt('brkPrune', () => { S.md = 8; S.ml = 1; S.ccp = 0.08; }, (A, B) => `<b>Prune hard.</b> The full tree pruned at α = 0.08 keeps ${B.leaves} leaves: every split that does not lower the weighted impurity by at least 0.08 per extra leaf is folded back. Train ${d3(B.train)}, test ${d3(B.test)}.`);
+ML.codex(CX); renderWex();
+K.start();
+</script>
+</body>
+</html>

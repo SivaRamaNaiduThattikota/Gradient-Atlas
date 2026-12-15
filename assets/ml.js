@@ -142,5 +142,88 @@ window.ML = (() => {
     const rho = nf ? sum / nf : (ub + lb) / 2;
     return { a, b: -rho, nsv: a.filter(v => v > 1e-9 * C).length, free: nf, f: x => { let s = -rho; for (let i = 0; i < n; i++) if (a[i]) s += a[i] * y[i] * x(i); return s; } };
   }
-  return { f1, sh, pf, C, npsum, svmDual, solveN, arrowS, uid, frame, box, codex, thumbs, noText, derCard, labHTML, implPick, ghostLabel, rng };
+  // scikit-learn's DecisionTreeClassifier, step for step: float32 features, the xorshift feature order
+  // of its BestSplitter (seed from RandomState(random_state)), the proxy impurity, depth-first growth,
+  // and minimal cost-complexity pruning. Two classes. Returns nodes in sklearn's order.
+  function sklTree(X0, y, o = {}) {
+    const maxDepth = o.maxDepth ?? Infinity, minLeaf = o.minLeaf ?? 1, crit = o.crit || 'gini', ccp = o.ccp || 0;
+    const X = X0.map(r => r.map(Math.fround)), n = X.length, d = X[0].length, K = o.nClasses || 2, EPS = 2.220446049250313e-16, FT = 1e-7;
+    let rs = (o.seed ?? 209652396) >>> 0;
+    const randr = () => { if (rs === 0) rs = 1; rs = (rs ^ (rs << 13)) >>> 0; rs = (rs ^ (rs >>> 17)) >>> 0; rs = (rs ^ (rs << 5)) >>> 0; return rs % 2147483648; };
+    const randInt = (lo, hi) => lo + randr() % (hi - lo);
+    const lg = v => Math.log(v) / Math.log(2);
+    const imp = (cnt, w) => { if (crit === 'gini') { let sq = 0; for (let c = 0; c < K; c++) sq += cnt[c] * cnt[c]; return 0 + (1 - sq / (w * w)); } let e = 0; for (let c = 0; c < K; c++) { let ck = cnt[c]; if (ck > 0) { ck /= w; e -= ck * lg(ck); } } return 0 + e; };
+    const samples = [...Array(n).keys()], features = [...Array(d).keys()], constF = Array(d).fill(0), nodes = [];
+    const counts = (a, b) => { const c = Array(K).fill(0); for (let i = a; i < b; i++) c[y[samples[i]]]++; return c; };
+    function split(start, end, impurity, nKnown) {
+      let fi = d, nDrawn = 0, nFound = 0, nTotal = nKnown, nVis = 0, best = { pos: end, proxy: -Infinity };
+      while (fi > nTotal && (nVis < d || nVis <= nFound + nDrawn)) {
+        nVis++;
+        let fj = randInt(nDrawn, fi - nFound);
+        if (fj < nKnown) { [features[nDrawn], features[fj]] = [features[fj], features[nDrawn]]; nDrawn++; continue; }
+        fj += nFound;
+        const f = features[fj], idx = samples.slice(start, end).sort((a, b) => X[a][f] - X[b][f]);
+        for (let i = start; i < end; i++) samples[i] = idx[i - start];
+        const Xf = idx.map(i => X[i][f]);
+        if (Xf[end - start - 1] <= Xf[0] + FT) { [features[fj], features[nTotal]] = [features[nTotal], features[fj]]; nFound++; nTotal++; continue; }
+        fi--; [features[fi], features[fj]] = [features[fj], features[fi]];
+        const tot = counts(start, end), L = Array(K).fill(0); let p = 0, pPrev;
+        while (p < end - start) {
+          pPrev = p; p++; while (p < end - start && Xf[p] <= Xf[p - 1] + FT) p++;
+          if (p >= end - start) break;
+          for (let i = pPrev; i < p; i++) {} // counts are updated below from start
+          const nl = p, nr = end - start - p;
+          if (nl < minLeaf || nr < minLeaf) continue;
+          for (let c = 0; c < K; c++) L[c] = 0; for (let i = 0; i < p; i++) L[y[idx[i]]]++;
+          const R = tot.map((v, c) => v - L[c]), proxy = -nr * imp(R, nr) - nl * imp(L, nl);
+          if (proxy > best.proxy) { let th = Xf[pPrev] / 2 + Xf[p] / 2; if (th === Xf[p] || !Number.isFinite(th)) th = Xf[pPrev]; best = { pos: start + p, proxy, f, th }; }
+        }
+      }
+      if (best.pos < end) {
+        let pe = end, q = start;
+        while (q < pe) { if (X[samples[q]][best.f] <= best.th) q++; else { pe--; [samples[q], samples[pe]] = [samples[pe], samples[q]]; } }
+        const Lc = counts(start, best.pos), Rc = counts(best.pos, end);
+        best.iL = imp(Lc, best.pos - start); best.iR = imp(Rc, end - best.pos);
+        best.impv = ((end - start) / n) * (impurity - ((end - best.pos) / (end - start)) * best.iR - ((best.pos - start) / (end - start)) * best.iL);
+      }
+      for (let i = 0; i < nKnown; i++) features[i] = constF[i];
+      for (let i = nKnown; i < nKnown + nFound; i++) constF[i] = features[i];
+      best.nConst = nTotal;
+      return best;
+    }
+    const stack = [{ start: 0, end: n, depth: 0, parent: -1, left: false, impurity: NaN, nConst: 0 }];
+    let first = true;
+    while (stack.length) {
+      const nd = stack.pop(), nn = nd.end - nd.start;
+      let leaf = nd.depth >= maxDepth || nn < 2 || nn < 2 * minLeaf;
+      if (first) { nd.impurity = imp(counts(0, n), n); first = false; }
+      leaf = leaf || nd.impurity <= EPS;
+      let sp = null;
+      if (!leaf) { sp = split(nd.start, nd.end, nd.impurity, nd.nConst); leaf = sp.pos >= nd.end || sp.impv + EPS < 0; }
+      const id = nodes.length, cnt = counts(nd.start, nd.end);
+      nodes.push({ id, parent: nd.parent, depth: nd.depth, n: nn, cnt, impurity: nd.impurity, leaf, f: leaf ? -1 : sp.f, th: leaf ? NaN : sp.th, l: -1, r: -1 });
+      if (nd.parent >= 0) { if (nd.left) nodes[nd.parent].l = id; else nodes[nd.parent].r = id; }
+      if (!leaf) { stack.push({ start: sp.pos, end: nd.end, depth: nd.depth + 1, parent: id, left: false, impurity: sp.iR, nConst: sp.nConst }); stack.push({ start: nd.start, end: sp.pos, depth: nd.depth + 1, parent: id, left: true, impurity: sp.iL, nConst: sp.nConst }); }
+    }
+    if (ccp > 0) pruneCCP(nodes, ccp, n);
+    return treeAPI(nodes, X0);
+  }
+  function pruneCCP(nodes, ccp, n) {
+    const r = nodes.map(t => t.impurity * t.n / n);
+    const live = t => !t.cut;
+    for (;;) {
+      const leavesOf = i => { const t = nodes[i]; return t.leaf ? [i] : [...leavesOf(t.l), ...leavesOf(t.r)]; };
+      let best = Infinity, bi = -1;
+      for (const t of nodes) { if (!live(t) || t.leaf) continue; const L = leavesOf(t.id), a = (r[t.id] - L.reduce((s, i) => s + r[i], 0)) / (L.length - 1); if (a < best) { best = a; bi = t.id; } }
+      if (bi < 0 || ccp < best) break;
+      const kill = i => { const t = nodes[i]; if (!t.leaf) { kill(t.l); kill(t.r); nodes[t.l].cut = nodes[t.r].cut = true; } };
+      kill(bi); nodes[bi].leaf = true;
+    }
+  }
+  function treeAPI(nodes, X0) {
+    const live = nodes.filter(t => !t.cut), predictNode = x => { let t = nodes[0]; while (!t.leaf) t = Math.fround(x[t.f]) <= t.th ? nodes[t.l] : nodes[t.r]; return t; };
+    const cls = t => t.cnt.indexOf(Math.max(...t.cnt));
+    return { nodes, live, leaves: live.filter(t => t.leaf).length, depth: Math.max(...live.map(t => t.depth)), leafOf: predictNode, predict: x => cls(predictNode(x)), proba: x => { const t = predictNode(x), s = t.cnt.reduce((a, b) => a + b, 0); return t.cnt.map(v => v / s); } };
+  }
+  return { f1, sh, pf, C, npsum, svmDual, sklTree, solveN, arrowS, uid, frame, box, codex, thumbs, noText, derCard, labHTML, implPick, ghostLabel, rng };
 })();
