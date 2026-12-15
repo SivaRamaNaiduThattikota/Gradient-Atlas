@@ -1,0 +1,689 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>9.4 Lasso · Gradient Atlas</title>
+<meta name="description" content="Lasso regression: the L1 penalty, the soft threshold, coordinate descent, why weights become exactly zero, and alpha_max, in NumPy and scikit-learn.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+<script src="../assets/boot.js"></script>
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <a class="brand" href="../index.html">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 5 Q13 34 24 5" fill="none" stroke="#ffc53d" stroke-width="2.2" stroke-linecap="round"/><circle cx="13" cy="15.6" r="3.4" fill="#edeef0"/></svg>
+    Gradient <em>Atlas</em>
+  </a>
+  <a class="crumb" href="../index.html#map">All lessons ›</a>
+</header>
+
+<section class="hero">
+  <div class="kicker">Part 9 · Classical ML: linear models</div>
+  <h1><em>Lasso</em></h1>
+  <p class="lede">Ridge shrinks every weight but never to zero. Lasso swaps the squared penalty for the absolute value, and that one change makes weights land exactly on 0: the model picks its own features. The absolute value has a corner, so there is no closed form and no ordinary gradient at 0. This lesson builds the tool that handles the corner, the soft threshold, and solves lasso one weight at a time by coordinate descent.</p>
+  <div class="meta">
+    <div><b>Time</b><span>45 min</span></div>
+    <div><b>Level</b><span>After 9.3</span></div>
+    <div class="wide"><b>You will be able to</b><span>derive the soft-threshold update from the subgradient, run coordinate descent by hand and in NumPy, explain exactly when a weight is 0 and what α_max is, and fit lasso in scikit-learn</span></div>
+  </div>
+</section>
+
+<h2>1 · The <em>formulas</em></h2>
+<p class="muted">Every formula of the lasso, numbered, in scikit-learn's scaling: the squared error is divided by 2n. Z holds the standardised features (as in 9.3), zⱼ is column j, w the weights and α the penalty. The last line of each card is its value for the lab's current settings, live.</p>
+<div class="fsheet" id="fsheet">
+  <div class="fcard"><div class="fn">1</div><div><h3>The lasso loss</h3><p class="feq">L(w) = (1/2n) ‖y − ȳ − Zw‖² + α Σⱼ |wⱼ|</p><p class="fw">Squared error plus α times the sum of the absolute weights, the L1 norm ‖w‖₁. The intercept is ȳ, as in ridge (9.3), and is not penalised.</p><div class="fcode"><span>NumPy</span><code>np.sum((y - b - Z @ w) ** 2) / (2 * n) + alpha * np.sum(np.abs(w))</code><span>scikit-learn</span><code>Lasso(alpha=alpha)</code></div><p class="fv" id="fv1"></p></div></div>
+  <div class="fcard"><div class="fn">2</div><div><h3>The subgradient of |w|</h3><p class="feq">∂|w| = sign(w) if w ≠ 0, &nbsp;any value in [−1, 1] at w = 0</p><p class="fw">|w| has a corner at 0, so it has no single slope there. Every slope between −1 and 1 touches it from below: that set is its subgradient.</p><div class="fcode"><span>NumPy</span><code>np.sign(w)  # the slope away from 0</code><span>scikit-learn</span><code>handled inside the solver</code></div><p class="fv" id="fv2"></p></div></div>
+  <div class="fcard"><div class="fn">3</div><div><h3>One weight's own signal, ρⱼ</h3><p class="feq">ρⱼ = (1/n) zⱼᵀ (y − ȳ − Σₖ≠ⱼ zₖwₖ)</p><p class="fw">Remove every other feature's part of the prediction and see how much of what is left feature j lines up with. ρ is the Greek letter rho.</p><div class="fcode"><span>NumPy</span><code>r = y - b - Z @ w + Z[:, j] * w[j]; rho = Z[:, j] @ r / n</code><span>scikit-learn</span><code>computed for each weight in each pass</code></div><p class="fv" id="fv3"></p></div></div>
+  <div class="fcard"><div class="fn">4</div><div><h3>The soft threshold</h3><p class="feq">wⱼ = S(ρⱼ, α) = sign(ρⱼ) · max(|ρⱼ| − α, 0)</p><p class="fw">The best wⱼ with the others fixed. Signals weaker than α become exactly 0; stronger ones are pulled α closer to 0. (This uses Σzⱼ² = n, true for standardised features.)</p><div class="fcode"><span>NumPy</span><code>np.sign(rho) * max(abs(rho) - alpha, 0.0)</code><span>scikit-learn</span><code>the update in Lasso's coordinate descent</code></div><p class="fv" id="fv4"></p></div></div>
+  <div class="fcard"><div class="fn">5</div><div><h3>Coordinate descent</h3><p class="feq">repeat: for j = 1 … p, set wⱼ = S(ρⱼ, α)</p><p class="fw">Update one weight at a time with formula 4, then the next, and sweep again until nothing moves. Each update can only lower the loss.</p><div class="fcode"><span>NumPy</span><code>for sweep in range(sweeps): for j in range(p): ...</code><span>scikit-learn</span><code>Lasso(max_iter=..., tol=...)  # sweeps until converged</code></div><p class="fv" id="fv5"></p></div></div>
+  <div class="fcard"><div class="fn">6</div><div><h3>When a weight is exactly 0</h3><p class="feq">wⱼ = 0 &nbsp;⇔&nbsp; |(1/n) zⱼᵀr| ≤ α, &nbsp;else (1/n) zⱼᵀr = α·sign(wⱼ)</p><p class="fw">r = y − ȳ − Zw is the residual at the answer. These are the optimality (KKT) conditions: a feature stays out while its pull on the residual is no more than α.</p><div class="fcode"><span>NumPy</span><code>np.abs(Z.T @ (y - b - Z @ w)) / n &lt;= alpha</code><span>scikit-learn</span><code>model[-1].coef_ == 0</code></div><p class="fv" id="fv6"></p></div></div>
+  <div class="fcard"><div class="fn">7</div><div><h3>α_max: where everything is 0</h3><p class="feq">α_max = maxⱼ |(1/n) zⱼᵀ(y − ȳ)|</p><p class="fw">Formula 6 at w = 0. For any α at or above it, every weight is 0 and the model predicts ȳ for everyone. The lasso path starts here.</p><div class="fcode"><span>NumPy</span><code>np.max(np.abs(Z.T @ (y - b))) / n</code><span>scikit-learn</span><code>lasso_path(Z, y)  # starts from this α</code></div><p class="fv" id="fv7"></p></div></div>
+  <div class="fcard"><div class="fn">8</div><div><h3>The same thing as a budget</h3><p class="feq">min ‖y − ȳ − Zw‖² &nbsp;subject to&nbsp; Σⱼ |wⱼ| ≤ t</p><p class="fw">The budget is a diamond with corners on the axes. The error ellipse usually first touches it at a corner, where some weights are 0.</p><div class="fcode"><span>NumPy</span><code>t = np.sum(np.abs(w))</code><span>scikit-learn</span><code>no budget parameter: you set α</code></div><p class="fv" id="fv8"></p></div></div>
+  <div class="fcard"><div class="fn">9</div><div><h3>Elastic net: both penalties</h3><p class="feq">α (ρ_l1 ‖w‖₁ + (1 − ρ_l1)/2 ‖w‖²)</p><p class="fw">A mix of lasso and ridge. It still sets weights to 0 but shares the credit among correlated features instead of picking one.</p><div class="fcode"><span>NumPy</span><code>np.sign(rho) * max(abs(rho) - a * l1, 0.0) / (1 + a * (1 - l1))</code><span>scikit-learn</span><code>ElasticNet(alpha=alpha, l1_ratio=0.5)</code></div><p class="fv" id="fv9"></p></div></div>
+</div>
+
+<h2>2 · Where it is <em>used</em></h2>
+<div class="uses">
+  <div class="card"><h3>Used for</h3><ul class="tight">
+    <li><b>Choosing features</b>: with hundreds of candidates, lasso keeps a handful and sets the rest to exactly 0, which gives a model people can read.</li>
+    <li><b>Many features, few examples</b>: genetics, text with large vocabularies, sensor data. Lasso keeps at most n features.</li>
+    <li><b>Cheaper models</b>: a weight of 0 means a feature that does not have to be collected or computed in production.</li>
+    <li><b>A first screen</b> before a bigger model, and inside methods such as sparse coding and compressed sensing.</li>
+  </ul></div>
+  <div class="card"><h3>Not for</h3><ul class="tight">
+    <li><b>Groups of correlated features</b>: lasso tends to keep one and drop the others more or less at random (rooms here). Use ridge (9.3) or elastic net.</li>
+    <li><b>Unscaled features</b>: as with ridge, the penalty sees units. Standardise first.</li>
+    <li><b>When every feature matters a little</b>: ridge usually predicts better.</li>
+    <li><b>Trusting the zeros blindly</b>: a 0 means "not needed given the others", not "unrelated to the target".</li>
+  </ul></div>
+</div>
+
+<h2>3 · The theory, <em>visually</em></h2>
+<p>Two features, size and rooms. The ellipses are the squared error around the least-squares answer. The lasso's budget is a diamond, ridge's is a circle; each answer sits where the smallest ellipse touches its shape. The diamond's corners stick out along the axes, so the ellipse usually hits a corner first, and a corner means one weight is exactly 0. Switch between the two and change α. Then make rooms really matter, and watch the lasso answer leave the corner.</p>
+<div class="card slope">
+  <p class="sentence" id="dmSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="dm" viewBox="0 0 400 300" role="img" aria-label="Error ellipses around least squares, with the lasso diamond or the ridge circle touching them"></svg>
+  <div class="sliders two" id="sliders3"></div>
+  <div class="vplay-row"><button class="primary" id="dmL1">Lasso: diamond</button><button class="ghost" id="dmL2">Ridge: circle</button></div>
+</div>
+<div class="th-bar" style="margin-top:18px"><button class="ghost xall" data-scope="th94">Expand all</button></div>
+<div class="theory" id="th94">
+<details class="th"><summary><b>Why the corner makes zeros</b><span>Constant pull against a shrinking one</span></summary>
+<div class="thb">
+<p>Near w = 0 the squared penalty αw² is flat: its pull towards 0, 2αw, fades as w gets small, so it never quite gets there. The absolute penalty α|w| pulls with the same force α however small w is. Any feature whose signal |ρⱼ| is weaker than that constant pull is held at exactly 0 (formula 6). For the lab's houses the signals are <span class="mono" id="th-rho"></span>.</p>
+</div></details>
+<details class="th"><summary><b>Why coordinate descent works here</b><span>One weight is easy</span></summary>
+<div class="thb">
+<p>With all other weights fixed, the lasso loss in wⱼ alone is a parabola plus α|wⱼ|, whose minimum is the soft threshold of formula 4, exactly, with no step size to tune. The loss is convex and the non-smooth part splits into one term per weight, which is what makes one-at-a-time updates converge to the true minimum. The lab's NumPy code reaches it to 4 decimals in <span class="mono" id="th-sweeps"></span>.</p>
+</div></details>
+<details class="th"><summary><b>Lasso picks one of two copies</b><span>Correlated features</span></summary>
+<div class="thb">
+<p>Size and rooms have a correlation near 0.97. Once size is in the model, rooms adds almost nothing new, so its ρ falls below α and it is set to 0. Had rooms been a little more correlated with price than size, lasso would have kept rooms and dropped size instead. Ridge keeps both and shares the weight; elastic net (formula 9) sits in between.</p>
+</div></details>
+<details class="th"><summary><b>The lasso path</b><span>All α at once</span></summary>
+<div class="thb">
+<p>As α falls from α_max, features enter one at a time, and between entries every weight moves in a straight line. Algorithms like LARS trace this path exactly; scikit-learn's lasso_path solves a grid of α values from α_max down, starting each from the last answer (a warm start), which is very fast. For the lab's houses, the order in which features leave as α grows is <span class="mono" id="th-order"></span>.</p>
+</div></details>
+<details class="th"><summary><b>Lasso as a prior</b><span>The Bayesian reading</span></summary>
+<div class="thb">
+<p>Ridge is the most probable answer with a normal prior on the weights; lasso is the most probable answer with a Laplace prior, a pointed peak at 0 with heavier tails. The peak puts real weight on "exactly 0", the tails allow a few large weights. That is the shape of the result: mostly zeros, a few strong features.</p>
+</div></details>
+</div>
+
+<h2>4 · Derivation, step by <em>step</em></h2>
+<p>Eight steps from the loss (formula 1) through the corner (2) to the soft threshold (3, 4), coordinate descent (5), the zero conditions (6, 7) and the diamond (8). Each step has its own picture, with its own α slider, and the step's equation, code and reasoning beside it. Press › or tap a step number.</p>
+<div class="card slope dcard">
+  <p class="sentence" id="cSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="der" viewBox="0 0 400 300" role="img" aria-label="A picture of the current derivation step"></svg>
+  <div class="dpills" id="dpills" role="group" aria-label="Go to a step"></div>
+  <div class="dstep" id="dstep" aria-live="polite"></div>
+  <div class="sliders two" id="sliders2"></div>
+  <div class="vplay-row"><button class="primary vplay" id="cPlay">▶ Play: derive it</button><button class="vstep" data-for="cPlay" data-dir="-1" aria-label="Step back">‹</button><button class="vstep" data-for="cPlay" data-dir="1" aria-label="Step forward">›</button><button class="ghost reset2" aria-label="Reset to the starting values">↺ Reset</button></div>
+</div>
+
+<h2>5 · A worked example, by <em>hand</em></h2>
+<p>The three points of 9.1 again, one feature, centred: x = (−1, 0, 1), y − ȳ = (−4/3, −1/3, 5/3), n = 3. The feature is not standardised here, so the update divides by (1/n)Σx² as well.</p>
+<div class="wex">
+<ol class="wsteps">
+  <li><b>The signal (formula 3).</b> With one feature there is nothing else to remove: ρ = (1/n)xᵀ(y − ȳ) = (4/3 + 0 + 5/3)/3 = <b>1</b>. And (1/n)Σx² = 2/3.</li>
+  <li><b>No penalty.</b> w = ρ / (2/3) = <b>1.5</b>, least squares again.</li>
+  <li><b>α = 0.4 (formula 4).</b> S(1, 0.4) = 1 − 0.4 = 0.6, so w = 0.6 / (2/3) = <b>0.9</b>.</li>
+  <li><b>Check it (formula 6).</b> The residual is y − ȳ − 0.9x = (−0.433, −0.333, 0.767), and (1/n)xᵀr = (0.433 + 0.767)/3 = 0.4 = α. Exactly what the condition demands for a weight that is not 0.</li>
+  <li><b>α_max (formula 7).</b> α_max = |ρ| at w = 0 = 1. For α = 1.2, S(1, 1.2) = max(1 − 1.2, 0) = <b>0</b>: the feature is out, and the model predicts ȳ = 3.333 everywhere.</li>
+  <li><b>Between them.</b> For any α under 1 the weight is (1 − α) × 1.5: a straight line from 1.5 down to 0, the one-feature lasso path. Ridge in the same scaling, with the penalty (α/2)w² of formula 9, would give 3 / (2 + 3α): small, but never 0.</li>
+</ol>
+<div class="card wex-fig"><svg class="plot" id="wexfig" viewBox="0 0 360 300" role="img" aria-label="The lasso weight and the ridge weight against alpha for the three points"></svg></div>
+</div>
+<p class="muted">The same in code: <code>Lasso(alpha=0.4).fit([[-1], [0], [1]], [2, 3, 5]).coef_</code> gives <code>[0.9]</code>, and with <code>alpha=1.2</code> it gives <code>[0.]</code>.</p>
+
+<h2>6 · The <em>lab</em></h2>
+<p class="muted">Eight houses, three standardised features: size, rooms (nearly a copy of size) and age. Left: the lasso path, every weight against α, with α_max marked; the dots are the current answer. Right: coordinate descent at work, each weight after every single update. Change α, one price and the number of sweeps. The toggle on the code switches between coordinate descent by hand in NumPy and scikit-learn's Lasso, which sweeps until it has converged.</p>
+
+<div class="lab lab2">
+  <div class="left card">
+    <p class="sentence" id="sentence" aria-live="polite"></p>
+    <div class="stage"><svg class="plot plane viz big" id="viz" style="--voff:470px;--vasp:2.05" viewBox="0 0 820 400" role="img" aria-label="The lasso path of the three weights against alpha, and coordinate descent update by update"></svg></div>
+    <div class="lossro mini">
+      <div class="mae"><span>weight on size</span><b id="ro1"></b></div>
+      <div class="mae"><span>weights at 0</span><b id="ro2"></b></div>
+      <div class="mse"><span>train mse</span><b id="ro3"></b><i id="ro3G"></i></div>
+    </div>
+    <div class="ctrl" style="margin-top:12px">
+      <button class="primary" id="play">Play</button>
+      <button id="prev" aria-label="Previous step">‹</button>
+      <button id="next" aria-label="Next step">›</button>
+      <button id="reset" class="ghost" aria-label="Reset to the starting values">↺ Reset</button>
+      <div class="dots" id="dots"></div>
+    </div>
+    <div class="sliders two" id="sliders" style="margin-top:12px"></div>
+  </div>
+
+  <div class="right"><div class="rin">
+    <div class="math" id="math" aria-label="The soft threshold with the current numbers"></div>
+    <div class="stepcard" id="stepCard" aria-live="polite"><div class="sc-h" id="stepHead"></div><div class="sc-b" id="stepBody"></div></div>
+    <details class="allsteps" id="allSteps"><summary>All 8 steps</summary><ol class="steps" id="steps" aria-label="Every step and what it gives"></ol></details>
+    <div class="tools">
+      <div class="tabs" role="tablist">
+        <button role="tab" class="tab-b" data-tab="t-pred" aria-selected="true">Predict</button>
+        <button role="tab" class="tab-b" data-tab="t-nudge" aria-selected="false">Nudge</button>
+        <button role="tab" class="tab-b" data-tab="t-break" aria-selected="false">Break it</button>
+        <button class="i-btn" data-note="n-tools" aria-label="What these tools are for">i</button>
+      </div>
+      <div class="i-note" id="n-tools" hidden>
+        <span class="t">How to use the lab</span>
+        <ul>
+          <li><b>Predict, then reveal:</b> press "Hide the fit and guess", estimate the weight on size at this α, then press Reveal.</li>
+          <li><b>Tap to follow:</b> tap a feature in the math or a row of the table to light up its curve.</li>
+          <li><b>Nudge:</b> raise the chosen house's price by 0.1 and see how much the weight on size moves.</li>
+          <li><b>Break it:</b> "Tiny α", "Past α_max" and "One sweep" go to the ends of the path or stop coordinate descent early.</li>
+          <li><b>Ghost trail:</b> while you slide, the old answer stays faintly, and "was …" shows the old error.</li>
+        </ul>
+      </div>
+      <div class="tab-p" id="t-pred" role="tabpanel">
+        <p class="muted">Set α, then hide the fit and estimate the weight on size.</p>
+        <div class="tool-row" id="predIdle"><button class="ghost" id="predStart">Hide the fit and guess</button></div>
+        <div class="tool-row" id="predAsk" hidden>
+          <label for="guess" class="muted">weight on size</label>
+          <input class="numin wide" id="guess" type="number" step="0.01" placeholder="0.00">
+          <button class="primary" id="predReveal">Reveal</button>
+        </div>
+        <p class="live" id="predOut" aria-live="polite"></p>
+      </div>
+      <div class="tab-p" id="t-nudge" role="tabpanel" hidden>
+        <p class="muted">Add 0.1 to the chosen house's price and measure the change in the weight on size.</p>
+        <div class="tool-row"><button class="primary" id="nudgeGo">Nudge price +0.1</button><button class="ghost" id="nudgeUndo" hidden>↺ Undo nudge</button></div>
+        <div class="nudge-out" id="nudgeOut" aria-live="polite"></div>
+      </div>
+      <div class="tab-p" id="t-break" role="tabpanel" hidden>
+        <p class="muted">Push the penalty or the solver to an extreme.</p>
+        <div class="tool-row">
+          <button class="ghost brk" id="brkTiny">Tiny α</button>
+          <button class="ghost brk" id="brkMax">Past α_max</button>
+          <button class="ghost brk" id="brkOne">One sweep</button>
+          <button class="ghost" id="brkUndo" hidden>Undo</button>
+        </div>
+        <p class="live" id="brkOut" aria-live="polite"></p>
+      </div>
+    </div>
+    <div class="editor" id="editor">
+      <div class="bar"><span class="tab" id="codetab">lasso_cd.py</span><span class="impl" id="fpick" role="group" aria-label="Write it with"></span><span class="sp"></span><button id="edit">Edit</button><button class="i-btn" data-note="n-code" aria-label="About this code">i</button></div>
+      <div class="i-note" id="n-code" hidden>
+        <span class="t">Reading this code</span>
+        <p>Every line is explained in section 7, next to the formula it computes. <code>w + 0.0</code> turns −0.0, which the soft threshold can produce, into 0.0 for printing.</p>
+      </div>
+      <pre id="code"></pre>
+      <textarea id="area" hidden spellcheck="false" autocapitalize="off" aria-label="Edit the Python code"></textarea>
+    </div>
+    <div class="term">
+      <div class="bar"><span>Terminal</span><span class="sp"></span><button id="runpy">Run in real Python</button><button class="i-btn" data-note="n-py" aria-label="How the real Python works">i</button></div>
+      <div class="i-note" id="n-py" hidden>
+        <span class="t">How "Run in real Python" works</span>
+        <ul>
+          <li><b>Pyodide is Python compiled to WebAssembly</b>, running inside the page with NumPy, and with scikit-learn when the code imports it (about 10 MB more the first time).</li>
+          <li><b>It runs the exact code in the editor</b> and compares the output with the terminal line by line.</li>
+        </ul>
+        <p><b>Checked before publishing too:</b> the build runs both versions for the starting values and 30 random settings.</p>
+      </div>
+      <pre id="term"></pre>
+      <div class="check" id="check">Numbers above are computed live. Press "Run in real Python" to check them yourself.</div>
+    </div>
+    <div class="card">
+      <h3 style="display:flex;justify-content:space-between;align-items:center">Every feature, against α <button class="i-btn" data-note="n-tbl" aria-label="About the table">i</button></h3>
+      <div class="i-note" id="n-tbl" hidden>
+        <span class="t">Why a table?</span>
+        <p>For each feature, its pull on the residual at the answer, (1/n)zⱼᵀr, against α, and its weight. A feature is out exactly when its pull is within ±α (formula 6).</p>
+      </div>
+      <div class="tblwrap"><table id="tbl"></table></div>
+    </div>
+  </div></div>
+</div>
+
+<h2>7 · The code, <em>line by line</em></h2>
+<p class="muted">Both versions of the lab's code, each line with what it does and the formula it computes.</p>
+<div class="codex">
+  <div class="card"><h3>NumPy, by hand</h3><table class="cx" id="cxNumpy"></table></div>
+  <div class="card"><h3>scikit-learn</h3><table class="cx" id="cxSklearn"></table></div>
+</div>
+
+<h2>8 · Interview <em>questions</em></h2>
+<details><summary>Why does the L1 penalty produce exact zeros and the L2 penalty does not?</summary><div class="ans">Geometrically, the constraint ‖w‖₁ ≤ t is a diamond (a cross-polytope in higher dimensions) whose corners lie on the axes, and the elliptical contours of the squared error usually first touch it at a corner or an edge, where some coordinates are 0. The L2 ball is round, so the touching point is almost never on an axis. Analytically, the derivative of αw² is 2αw, which vanishes near 0, so the pull towards 0 fades; the subgradient of α|w| is ±α however small w is, and at 0 it is the whole interval [−α, α]. Setting a coordinate's subgradient condition to zero gives the soft threshold: w = 0 whenever the coordinate's correlation with the residual is at most α.</div></details>
+<details><summary>Derive the coordinate descent update for the lasso.</summary><div class="ans">Fix all weights except wⱼ. With standardised features, Σᵢzᵢⱼ² = n, and the loss in wⱼ is (1/2n)Σᵢ(rᵢ⁽ʲ⁾ − zᵢⱼwⱼ)² + α|wⱼ| + const, where r⁽ʲ⁾ is the residual without feature j. Expanding gives (1/2)wⱼ² − ρⱼwⱼ + α|wⱼ| + const with ρⱼ = (1/n)zⱼᵀr⁽ʲ⁾. Its subgradient is wⱼ − ρⱼ + α·∂|wⱼ|. Zero is in it at wⱼ = ρⱼ − α if ρⱼ &gt; α, at wⱼ = ρⱼ + α if ρⱼ &lt; −α, and at wⱼ = 0 if |ρⱼ| ≤ α. That is the soft threshold S(ρⱼ, α) = sign(ρⱼ)max(|ρⱼ| − α, 0). Cycle through j until the weights stop changing; for unstandardised features divide by (1/n)Σzᵢⱼ².</div></details>
+<details><summary>What is α_max, and how would you choose α in practice?</summary><div class="ans">At w = 0 the optimality condition for every weight is |(1/n)zⱼᵀ(y − ȳ)| ≤ α, so the smallest α with an all-zero solution is α_max = maxⱼ |(1/n)zⱼᵀ(y − ȳ)|. Paths are computed on a log-spaced grid from α_max down to about α_max/1000, warm-starting each fit from the previous one. α is then chosen by cross-validation (LassoCV), either at the best score or, for a sparser model, the largest α whose score is within one standard error of the best. Standardise the features first and remember that correlated features make the selected set unstable; checking selection across bootstrap samples shows how much to trust it.</div></details>
+
+<h2>9 · <em>Recap</em></h2>
+<ul class="tight">
+  <li>Lasso minimises (1/2n)‖y − ȳ − Zw‖² + α‖w‖₁ (1). |w| has a corner at 0 whose subgradient is [−1, 1] (2).</li>
+  <li>One weight at a time, the answer is the soft threshold S(ρⱼ, α) (3, 4), and sweeping through the weights is coordinate descent (5). A weight is 0 exactly when its pull |ρ| is at most α (6), and above α_max all are (7).</li>
+  <li>The budget is a diamond whose corners make zeros (8); elastic net mixes in ridge (9). Next: logistic regression, the first model for yes/no answers.</li>
+</ul>
+
+<nav class="lnav" id="lnav" aria-label="Lesson navigation"></nav>
+</div>
+
+<script src="../roadmap.js"></script>
+<script src="../assets/lab.js"></script>
+<script>
+const { py, show, tok: T } = GA;
+const SZ = [0.62, 0.81, 1.03, 1.12, 1.29, 1.51, 1.78, 2.04], RM = [2, 3, 3, 3, 4, 4, 5, 6], AG = [2, 5, 1, 4, 3, 6, 2, 5], Y0 = [1.9, 2.4, 2.6, 3.1, 3.4, 3.9, 4.6, 5.0], N = 8, P = 3;
+const NAMES = ['size', 'rooms', 'age'];
+const START = { k: 2, impl: 'numpy', la: -2, sw: 10 };
+const S = { ...START, ys: [...Y0] };
+const KEYS = ['k', 'impl', 'la', 'sw'];
+const CA = '#ffc53d', CB = '#70b8ff', CC = '#d19dff', CW = '#edeef0', CR = '#e5484d', CG = '#71d083', COL = [CB, CC, CG];
+const sh = dg => v => (Number.isFinite(v) ? show(v, dg) : 'nan'), d2 = sh(2), d3 = sh(3), d4 = sh(4);
+const pf = (v, dg) => (Number.isNaN(v) ? 'nan' : py(v, dg));
+const f1 = v => v.toFixed(1);
+function npsum(a) {
+  const n = a.length;
+  if (n < 8) { let r = 0; for (const v of a) r += v; return r; }
+  const r = a.slice(0, 8); let i = 8; for (; i < n - (n % 8); i += 8) for (let j = 0; j < 8; j++) r[j] += a[i + j];
+  let res = ((r[0] + r[1]) + (r[2] + r[3])) + ((r[4] + r[5]) + (r[6] + r[7])); for (; i < n; i++) res += a[i]; return res;
+}
+const alphaOf = la => +(10 ** la).toPrecision(3);
+function stdz(cols) { return cols.map(c => { const m = npsum(c) / N, d = c.map(v => v - m), s = Math.sqrt(npsum(d.map(v => v * v)) / N); return c.map(v => (v - m) / s); }); }
+const ZC = stdz([SZ, RM, AG]);   // columns
+const Zrow = i => [ZC[0][i], ZC[1][i], ZC[2][i]];
+const dotZ = (j, r) => { let s = 0; for (let i = 0; i < N; i++) s += ZC[j][i] * r[i]; return s; };
+const zw = (i, w) => ((0 + ZC[0][i] * w[0]) + ZC[1][i] * w[1]) + ZC[2][i] * w[2];
+// coordinate descent exactly as the NumPy code does it; hist has the weights after every single update
+function cd(ys, alpha, sweeps, keep = true, init = null) {
+  const b = npsum(ys) / N, w = init ? [...init] : [0, 0, 0], hist = keep ? [[0, 0, 0]] : null, after = [];
+  for (let s = 0; s < sweeps; s++) {
+    for (let j = 0; j < P; j++) {
+      const r = ys.map((y, i) => ((y - b) - zw(i, w)) + ZC[j][i] * w[j]), rho = dotZ(j, r) / N;
+      w[j] = Math.sign(rho) * Math.max(Math.abs(rho) - alpha, 0);
+      if (keep) hist.push([...w]);
+    }
+    after.push([...w]);
+  }
+  return { b, w, hist, after };
+}
+const conv = (ys, alpha) => cd(ys, alpha, 3000, false).w;
+const PATH = { key: '', pts: [] };
+function pathOf(ys) {
+  const key = ys.join(',');
+  if (PATH.key !== key) {   // from the top down, each fit starting from the last one
+    PATH.key = key; PATH.pts = []; let w = [0, 0, 0];
+    for (let i = 110; i >= 0; i--) { const la = -3 + i * 0.03; w = cd(ys, 10 ** la, 300, false, w).w; PATH.pts.unshift([la, [...w]]); }
+  }
+  return PATH.pts;
+}
+function fit(o = {}) {
+  const ys = o.ys || S.ys, la = o.la ?? S.la, sw = o.sw ?? S.sw, impl = o.impl || S.impl, alpha = alphaOf(la), C = cd(ys, alpha, sw);
+  const w = impl === 'sklearn' ? conv(ys, alpha) : C.w, b = C.b, yc = ys.map(v => v - b);
+  const amaxs = [0, 1, 2].map(j => dotZ(j, yc)), amax = Math.max(...amaxs.map(Math.abs)) / N;
+  const r = ys.map((y, i) => (y - b) - zw(i, w)), pull = [0, 1, 2].map(j => dotZ(j, r) / N), mse = npsum(r.map(v => v * v)) / N;
+  const wz = w.map(v => v + 0), zeros = wz.filter(v => v === 0).length;
+  return { ys, la, alpha, sw, impl, C, w: wz, b, amax, pull, mse, zeros, l1: wz.reduce((a, v) => a + Math.abs(v), 0), rho0: amaxs.map(v => v / N) };
+}
+const compute = () => fit();
+const LAST = 7;
+const kNow = () => (K.live() ? S.step : LAST);
+
+// ---------- pictures ----------
+function lassoPath(R, [l, r, t, b], o = {}) {
+  const L0 = -3, L1 = 0.3, lo = -0.15, hi = 1.12, X = v => l + (v - L0) / (L1 - L0) * (r - l), Y = v => b - (Math.min(Math.max(v, lo), hi) - lo) / (hi - lo) * (b - t), pts = pathOf(R.ys), F = o.focus;
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/><line x1="${l}" x2="${r}" y1="${f1(Y(0))}" y2="${f1(Y(0))}" stroke="#5a6169"/>`;
+  if (!o.mini) { for (let v = -3; v <= 0; v++) h += `<text class="tk" x="${f1(X(v))}" y="${b + 14}" text-anchor="${v === -3 ? 'start' : 'middle'}">${10 ** v >= 1 ? 1 : (10 ** v).toFixed(-v)}</text>`; for (const v of [0, 0.5, 1]) h += `<text class="tk" x="${l - 5}" y="${f1(Y(v) + 4)}" text-anchor="end">${v}</text>`; }
+  if (o.amax) { const xa = X(Math.log10(R.amax)); h += `<line x1="${f1(xa)}" x2="${f1(xa)}" y1="${t}" y2="${b}" stroke="${CR}" stroke-dasharray="5 4"/>`; if (!o.mini) h += `<text class="tk" x="${f1(xa - 4)}" y="${t + 14}" text-anchor="end" style="fill:${CR}">α_max ${d3(R.amax)}</text>`; }
+  for (let j = 0; j < P; j++) {
+    h += `<polyline points="${pts.map(([la, w]) => `${f1(X(la))},${f1(Y(w[j]))}`).join(' ')}" fill="none" stroke="${COL[j]}" stroke-width="${F === j ? 3.6 : 2.2}" opacity="${F === null || F === undefined || F === j ? 1 : 0.35}"/>`;
+    if (!o.mini) h += `<text class="tk" x="${l + 6}" y="${f1(Y(pts[0][1][j]) + (j === 1 ? 14 : j === 2 ? -6 : -6))}" style="fill:${COL[j]}">${NAMES[j]}</text>`;
+  }
+  if (o.mark) { h += `<line x1="${f1(X(R.la))}" x2="${f1(X(R.la))}" y1="${t}" y2="${b}" stroke="${CW}" stroke-width="1.5" opacity=".7"/>`; if (o.dots) R.w.forEach((v, j) => { h += `<circle cx="${f1(X(R.la))}" cy="${f1(Y(v))}" r="5.5" fill="${COL[j]}" stroke="#0d1520" stroke-width="1.5"/>`; }); }
+  if (o.ghost) o.ghost.w.forEach((v, j) => { h += `<circle cx="${f1(X(o.ghost.la))}" cy="${f1(Y(v))}" r="6" fill="none" stroke="${CW}" stroke-dasharray="3 3" opacity=".5"/>`; });
+  return h + (o.mini ? '' : `<text class="tk" x="${(l + r) / 2}" y="${b + 30}" text-anchor="middle" style="fill:#b0b4ba">α, log scale →</text>`);
+}
+function sweepPlot(R, [l, r, t, b], upto) {
+  const H = R.C.hist, n = Math.min(upto, H.length - 1), tot = Math.max(H.length - 1, 1), lo = -0.15, hi = 1.12, X = i => l + i / tot * (r - l), Y = v => b - (Math.min(Math.max(v, lo), hi) - lo) / (hi - lo) * (b - t);
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/><line x1="${l}" x2="${r}" y1="${f1(Y(0))}" y2="${f1(Y(0))}" stroke="#5a6169"/>`;
+  for (let s = 1; s < R.sw; s++) h += `<line x1="${f1(X(s * P))}" x2="${f1(X(s * P))}" y1="${t}" y2="${b}" stroke="#1a2130"/>`;
+  for (let j = 0; j < P; j++) { let d = `M${f1(X(0))} ${f1(Y(H[0][j]))}`; for (let i = 1; i <= n; i++) d += `H${f1(X(i))}V${f1(Y(H[i][j]))}`; h += `<path d="${d}" fill="none" stroke="${COL[j]}" stroke-width="2"/>`; }
+  for (let i = 1; i <= n; i++) { const j = (i - 1) % P; h += `<circle cx="${f1(X(i))}" cy="${f1(Y(H[i][j]))}" r="${tot > 30 ? 2 : 3}" fill="${COL[j]}"/>`; }
+  return h + `<text class="tk" x="${l}" y="${b + 14}">0</text><text class="tk" x="${r}" y="${b + 14}" text-anchor="end">${R.sw} sweeps</text><text class="tk" x="${(l + r) / 2}" y="${b + 14}" text-anchor="middle" style="fill:#b0b4ba">update →</text>`;
+}
+function softPlot([l, r, t, b], alpha, rho, o = {}) {
+  const R0 = 1.6, X = v => l + (v + R0) / (2 * R0) * (r - l), Y = v => b - (v + R0) / (2 * R0) * (b - t), st = v => Math.sign(v) * Math.max(Math.abs(v) - alpha, 0);
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/><rect x="${f1(X(-alpha))}" y="${t}" width="${f1(X(alpha) - X(-alpha))}" height="${b - t}" fill="${CR}" opacity=".1"/>`;
+  h += `<line x1="${f1(X(0))}" x2="${f1(X(0))}" y1="${t}" y2="${b}" stroke="#26292e"/><line x1="${l}" x2="${r}" y1="${f1(Y(0))}" y2="${f1(Y(0))}" stroke="#26292e"/>`;
+  h += `<line x1="${f1(X(-R0))}" y1="${f1(Y(-R0))}" x2="${f1(X(R0))}" y2="${f1(Y(R0))}" stroke="${CW}" stroke-dasharray="4 4" opacity=".45"/>`;
+  h += `<polyline points="${[-R0, -alpha, alpha, R0].map(v => `${f1(X(v))},${f1(Y(st(v)))}`).join(' ')}" fill="none" stroke="${CA}" stroke-width="3"/>`;
+  if (rho !== null) h += `<line x1="${f1(X(rho))}" x2="${f1(X(rho))}" y1="${f1(Y(0))}" y2="${f1(Y(st(rho)))}" stroke="${CB}" stroke-dasharray="3 3"/><circle cx="${f1(X(rho))}" cy="${f1(Y(st(rho)))}" r="6" fill="${CB}" stroke="#0d1520" stroke-width="1.5"/>`;
+  if (!o.mini) h += `<text class="tk" x="${(l + r) / 2}" y="${b + 16}" text-anchor="middle" style="fill:#b0b4ba">signal ρ →</text><text class="tk" x="${l + 6}" y="${t + 14}" style="fill:${CA}">S(ρ, α)</text><text class="tk" x="${f1(X(0))}" y="${b - 8}" text-anchor="middle" style="fill:${CR}">dead zone ±α</text><text class="tk" x="${r - 6}" y="${t + 14}" text-anchor="end" style="fill:#b0b4ba">dashed: no penalty</text>`;
+  return h;
+}
+
+// two features, for the diamond pictures: size and rooms only
+function two(ys, alpha, extra = 0) {
+  const z1 = ZC[0], z2 = ZC[1], b = npsum(ys) / N, yc = ys.map((v, i) => v - b + extra * z2[i]);
+  let a00 = 0, a01 = 0, a11 = 0, c0 = 0, c1 = 0;
+  for (let i = 0; i < N; i++) { a00 += z1[i] * z1[i]; a01 += z1[i] * z2[i]; a11 += z2[i] * z2[i]; c0 += z1[i] * yc[i]; c1 += z2[i] * yc[i]; }
+  const G = [[a00 / N, a01 / N], [a01 / N, a11 / N]], c = [c0 / N, c1 / N], det = G[0][0] * G[1][1] - G[0][1] * G[0][1];
+  const ols = [(G[1][1] * c[0] - G[0][1] * c[1]) / det, (G[0][0] * c[1] - G[0][1] * c[0]) / det];
+  const w = [0, 0]; for (let s = 0; s < 4000; s++) for (let j = 0; j < 2; j++) { const rho = c[j] - G[j][1 - j] * w[1 - j]; w[j] = Math.sign(rho) * Math.max(Math.abs(rho) - alpha, 0) / G[j][j]; }
+  const M = [[G[0][0] + alpha, G[0][1]], [G[0][1], G[1][1] + alpha]], dr = M[0][0] * M[1][1] - M[0][1] * M[0][1], rid = [(M[1][1] * c[0] - M[0][1] * c[1]) / dr, (M[0][0] * c[1] - M[0][1] * c[0]) / dr];
+  const q = v => { const d = [v[0] - ols[0], v[1] - ols[1]]; return d[0] * (G[0][0] * d[0] + G[0][1] * d[1]) + d[1] * (G[0][1] * d[0] + G[1][1] * d[1]); };
+  return { G, c, ols, w, rid, q, cdPath: (() => { const p = [[0, 0]], v = [0, 0]; for (let s = 0; s < 6; s++) for (let j = 0; j < 2; j++) { const rho = c[j] - G[j][1 - j] * v[1 - j]; v[j] = Math.sign(rho) * Math.max(Math.abs(rho) - alpha, 0) / G[j][j]; p.push([...v]); } return p; })() };
+}
+function eig2(M) { const [[a, b], [, c]] = M, tr = a + c, dt = a * c - b * b, l1 = tr / 2 + Math.sqrt(Math.max(0, tr * tr / 4 - dt)), l2 = Math.max(1e-12, dt / l1), th = Math.atan2(l1 - a, b); return { l1, l2, v1: [Math.cos(th), Math.sin(th)], v2: [-Math.sin(th), Math.cos(th)] }; }
+function ell(c, M, d, X, Y) { const E = eig2(M), r1 = Math.sqrt(d / E.l1), r2 = Math.min(Math.sqrt(d / E.l2), 60); return Array.from({ length: 73 }, (_, i) => { const a = i / 72 * 2 * Math.PI, p = [c[0] + r1 * Math.cos(a) * E.v1[0] + r2 * Math.sin(a) * E.v2[0], c[1] + r1 * Math.cos(a) * E.v1[1] + r2 * Math.sin(a) * E.v2[1]]; return `${i ? 'L' : 'M'}${f1(X(p[0]))} ${f1(Y(p[1]))}`; }).join('') + 'Z'; }
+function plane2(D, [l, r, t, b], o = {}) {
+  const lo = -0.4, hi = 1.3, u = Math.max((hi - lo) / (r - l), (hi - lo) / (b - t)), cx = (lo + hi) / 2, A0 = cx - u * (r - l) / 2, B0 = cx - u * (b - t) / 2;
+  const cl = v => Math.max(-3000, Math.min(3000, v)), X = a => cl(l + (a - A0) / u), Y = c => cl(b - (c - B0) / u), id = 'q' + Math.random().toString(36).slice(2, 8);
+  const sol = o.shape === 'l2' ? D.rid : D.w, dr = Math.max(D.q(sol), 0.0004);
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/><clipPath id="${id}"><rect x="${l}" y="${t}" width="${r - l}" height="${b - t}"/></clipPath><g clip-path="url(#${id})">`;
+  h += `<line x1="${f1(X(0))}" x2="${f1(X(0))}" y1="${t}" y2="${b}" stroke="#5a6169"/><line x1="${l}" x2="${r}" y1="${f1(Y(0))}" y2="${f1(Y(0))}" stroke="#5a6169"/>`;
+  [4, 2.25, 1, 0.25].forEach((q, j) => { h += `<path d="${ell(D.ols, D.G, q * dr, X, Y)}" fill="${CC}" fill-opacity="${(0.05 + 0.05 * j).toFixed(2)}" stroke="${CC}" stroke-opacity="${j === 2 ? 0.95 : 0.45}" stroke-width="${j === 2 ? 1.8 : 1}"/>`; });
+  if (o.levels) [0.25, 0.5, 0.75, 1, 1.25].forEach(t1 => { h += o.shape === 'l2' ? `<circle cx="${f1(X(0))}" cy="${f1(Y(0))}" r="${f1(t1 / u)}" fill="none" stroke="${CB}" stroke-opacity=".35" stroke-dasharray="3 4"/>` : `<path d="M${f1(X(t1))} ${f1(Y(0))}L${f1(X(0))} ${f1(Y(t1))}L${f1(X(-t1))} ${f1(Y(0))}L${f1(X(0))} ${f1(Y(-t1))}Z" fill="none" stroke="${CA}" stroke-opacity=".4" stroke-dasharray="3 4"/>`; });
+  if (o.shape !== 'none') {
+    if (o.shape === 'l2') { const rr = Math.hypot(sol[0], sol[1]); h += `<circle cx="${f1(X(0))}" cy="${f1(Y(0))}" r="${f1(rr / u)}" fill="${CB}" fill-opacity=".08" stroke="${CB}" stroke-width="2" stroke-dasharray="6 4"/>`; }
+    else { const t1 = Math.abs(sol[0]) + Math.abs(sol[1]); h += `<path d="M${f1(X(t1))} ${f1(Y(0))}L${f1(X(0))} ${f1(Y(t1))}L${f1(X(-t1))} ${f1(Y(0))}L${f1(X(0))} ${f1(Y(-t1))}Z" fill="${CA}" fill-opacity=".1" stroke="${CA}" stroke-width="2"/>`; }
+  }
+  if (o.cd) h += `<polyline points="${D.cdPath.map(p => `${f1(X(p[0]))},${f1(Y(p[1]))}`).join(' ')}" fill="none" stroke="${CB}" stroke-width="2"/>` + D.cdPath.slice(1).map(p => `<circle cx="${f1(X(p[0]))}" cy="${f1(Y(p[1]))}" r="3" fill="${CB}"/>`).join('');
+  h += `<circle cx="${f1(X(D.ols[0]))}" cy="${f1(Y(D.ols[1]))}" r="${o.mini ? 3 : 5}" fill="${CC}" stroke="#0d1520" stroke-width="1.5"/>`;
+  if (o.shape !== 'none') h += `<circle cx="${f1(X(sol[0]))}" cy="${f1(Y(sol[1]))}" r="${o.mini ? 3.5 : 6}" fill="${o.shape === 'l2' ? CB : CA}" stroke="#0d1520" stroke-width="1.5"/>`;
+  h += '</g>';
+  if (!o.mini) { for (const v of [0, 0.5, 1]) h += `<text class="tk" x="${f1(X(v))}" y="${b + 13}" text-anchor="middle">${v}</text><text class="tk" x="${l - 4}" y="${f1(Y(v) + 4)}" text-anchor="end">${v}</text>`; h += `<text class="tk" x="${(l + r) / 2}" y="${b + 27}" text-anchor="middle" style="fill:#b0b4ba">weight on size →</text><text class="tk" x="${l - 30}" y="${(t + b) / 2}" text-anchor="middle" style="fill:#b0b4ba" transform="rotate(-90 ${l - 30} ${(t + b) / 2})">weight on rooms →</text>`; }
+  return h;
+}
+
+// ---------- the lab picture ----------
+const svg = document.getElementById('viz');
+function draw(R) {
+  const H = S.predicting, s = kNow(), sk = S.impl === 'sklearn', F = S.focus === null ? null : +S.focus;
+  const g = S.ghost && !H && !K.live() && S.ghost.mse !== R.mse ? S.ghost : null;
+  let h = `<text class="lab-t" x="64" y="20">the lasso path: every weight against α</text>`;
+  h += lassoPath(R, [64, 424, 30, 316], { amax: s >= 2, mark: s >= 3, dots: !H && s >= 6, focus: F, ghost: g });
+  const RX = 474, tx = (y, txt, col = '#b0b4ba') => `<text class="tk" x="${RX}" y="${y}" style="fill:${col}">${txt}</text>`;
+  h += `<text class="lab-t" x="${RX}" y="20">${sk ? 'NumPy coordinate descent, for reference' : 'coordinate descent, update by update'}</text>`;
+  h += sweepPlot(R, [RX + 30, 806, 32, 176], H ? 0 : s >= 6 ? 1e9 : s >= 3 ? s - 2 : 0);
+  if (s >= 1) h += tx(222, 'features standardised: size, rooms, age', CW);
+  if (s >= 2) h += tx(244, `α_max = ${d3(R.amax)}; α = ${R.alpha}`, CR);
+  if (s >= 3 && s <= 5) { const st = s - 3; h += tx(266, `update ${NAMES[st]}: ρ → S(ρ, α), formula 4`, COL[st]); }
+  if (s >= 6 && !H) h += tx(290, `${sk ? 'Lasso, converged' : `after ${R.sw} sweeps`}:`, CA) + R.w.map((v, j) => tx(310 + j * 20, `${NAMES[j]} ${d4(v)}${v === 0 ? '  (exactly 0)' : ''}`, COL[j])).join('');
+  if (H) h += tx(310, 'what weight does lasso give size?', CA);
+  svg.innerHTML = h;
+  document.getElementById('ro1').textContent = K.hide(6) ? '?' : d4(R.w[0]);
+  document.getElementById('ro2').textContent = K.hide(6) ? '?' : `${R.zeros} of 3`;
+  document.getElementById('ro3').textContent = K.hide(7) ? '?' : d4(R.mse);
+  const gEl = document.getElementById('ro3G'), gt = g ? 'was ' + d4(g.mse) : '';
+  gEl.textContent = gt; gEl.classList.remove('ghost-t'); void gEl.offsetWidth; if (gt) gEl.classList.add('ghost-t');
+  for (const b of document.querySelectorAll('#fpick [data-pick]')) b.setAttribute('aria-pressed', String(b.dataset.pick === S.impl));
+  document.getElementById('codetab').textContent = sk ? 'with_sklearn.py' : 'lasso_cd.py';
+  renderMath(R); renderTable(R); renderSheet(R); renderThumbs(R); renderDM(); renderDer(); renderTheory(R);
+  for (const sl of sliders) sl.sync();
+}
+function renderMath(R) {
+  const q = (st, v) => (K.hide(st) ? '?' : v), tap = j => `<span class="tm tap" data-f="${j}" role="button" tabindex="0">${NAMES[j]}</span>`;
+  document.getElementById('math').innerHTML = `<div class="cap"><span>The math · step ${kNow() + 1} of 8</span><span>wⱼ = S(ρⱼ, α) (4)</span></div>` +
+    `<div class="row">features: ${[0, 1, 2].map(tap).join(' · ')}</div>` +
+    `<div class="row">α = ${R.alpha} · α_max (7) = ${q(2, d4(R.amax))} · ${R.impl === 'sklearn' ? 'converged' : `${R.sw} sweeps`}</div>` +
+    `<div class="row">rooms ${q(6, d4(R.w[1]))} · age ${q(6, d4(R.w[2]))} · zeros ${q(6, R.zeros)}</div>` +
+    `<div class="row res">weight on size = <span class="tm hl" id="mathz">${q(6, d4(R.w[0]))}</span></div>`;
+}
+function sentence(R) {
+  const n = v => `<span class="n">${v}</span>`, F = S.focus;
+  if (S.predicting) return `Your turn: with α = ${n(R.alpha)}, what <mark>weight on size</mark> does lasso give?`;
+  if (F !== null) { const j = +F; return `${NAMES[j][0].toUpperCase() + NAMES[j].slice(1)}: pull on the residual ${n(d4(R.pull[j]))} against α = ${n(R.alpha)}, weight ${n(d4(R.w[j]))}${R.w[j] === 0 ? ', <mark>out</mark>' : ', <mark>in</mark>'}.`; }
+  if (K.live()) {
+    const st = S.step;
+    const m = [`Three features: <mark>size</mark>, <mark>rooms</mark> and <mark>age</mark>. The curves are the lasso answer for every α.`, `All three <mark>standardised</mark>, so the penalty treats them alike (9.3).`,
+      `<mark>α_max</mark> = ${n(d3(R.amax))}: from there up every weight is 0 (formula 7).`, `Start at w = 0 and <mark>update size</mark> with the soft threshold (formula 4).`, `Then <mark>rooms</mark>, with size's new weight already in place.`, `Then <mark>age</mark>: one full sweep done.`,
+      `<mark>${R.impl === 'sklearn' ? 'Lasso sweeps until it converges' : `${R.sw} sweeps`}</mark>: ${n(R.zeros)} of 3 weights are exactly 0.`];
+    if (st <= 6) return m[st];
+  }
+  const outs = NAMES.filter((_, j) => R.w[j] === 0);
+  return `At α = ${n(R.alpha)} lasso keeps ${n(3 - R.zeros)} feature${R.zeros === 2 ? '' : 's'}${outs.length ? ` and sets <mark>${outs.join(' and ')}</mark> to exactly 0` : ''}: size ${n(d3(R.w[0]))}, training error ${n(d4(R.mse))}.`;
+}
+const STEPS = [
+  ['The data', 'Size, rooms, age and price.', R => [['3 features', '']]],
+  ['Standardise', 'z = (x − μ)/σ, as in 9.3.', R => [['mean 0, spread 1', '']]],
+  ['α_max', 'Formula 7.', R => [[`α_max ${d3(R.amax)}`, 'pos']]],
+  ['Update size', 'ρ, then the soft threshold, formulas 3 and 4.', R => [[`size ${d3(R.C.hist[1][0])}`, 'blue']]],
+  ['Update rooms', 'The same for rooms.', R => [[`rooms ${d3(R.C.hist[2][1])}`, '']]],
+  ['Update age', 'And for age: one sweep.', R => [[`age ${d3(R.C.hist[3][2])}`, '']]],
+  ['All sweeps', () => (S.impl === 'sklearn' ? 'Lasso().fit sweeps until converged.' : 'Repeat, formula 5.'), R => [[`size ${d4(R.w[0])}`, 'big']]],
+  ['Check', 'Zeros and the training error.', R => [[`${R.zeros} zeros`, 'mse']]],
+];
+
+// ---------- code + terminal ----------
+const K_ = w => T('k', w), fs = s => T('s', s);
+const arr = (a, dg = 2) => `np.array([${a.map(v => v.toFixed(dg)).join(', ')}])`;
+function code() {
+  const sk = S.impl === 'sklearn', L = [], add = (tags, ...tk) => L.push([tk, tags]), al = alphaOf(S.la);
+  add([], K_('import'), T('', ' numpy '), K_('as'), T('', ' np'));
+  if (sk) { add([], K_('from'), T('', ' sklearn.linear_model '), K_('import'), T('', ' Lasso')); add([], K_('from'), T('', ' sklearn.pipeline '), K_('import'), T('', ' make_pipeline')); add([], K_('from'), T('', ' sklearn.preprocessing '), K_('import'), T('', ' StandardScaler')); }
+  add([]);
+  add([0], T('', `size = ${arr(SZ)}`), T('c', '  # 100 m²')); add([0], T('', `rooms = ${arr(RM, 0)}`)); add([0], T('', `age = ${arr(AG, 0)}`), T('c', '  # decades')); add([0], T('', `y = ${arr(S.ys)}`), T('c', '  # price, 100k'));
+  add([2], T('', sk ? `alpha = ${al}` : `alpha, sweeps = ${al}, ${S.sw}`), T('c', sk ? '  # formula 1' : '  # formula 1, and how many passes'));
+  add([0], T('', 'X = np.column_stack([size, rooms, age])'));
+  add([]);
+  if (sk) {
+    add([1, 6], T('', 'model = make_pipeline(StandardScaler(), Lasso(alpha=alpha, tol=1e-10, max_iter=100000)).fit(X, y)'));
+    add([6], T('', 'w = model[-1].coef_ + 0.0'), T('c', '  # -0.0 prints as 0.0'));
+    add([6], T('', 'print(f'), fs('"weights: size {w[0]:.4f}  rooms {w[1]:.4f}  age {w[2]:.4f}"'), T('', ')'));
+    add([7], T('', 'print(f'), fs('"zero weights: {np.sum(w == 0)} of 3  train mse {np.mean((y - model.predict(X)) ** 2):.4f}"'), T('', ')'));
+    return L;
+  }
+  add([1], T('', 'Z = (X - X.mean(axis=0)) / X.std(axis=0)'), T('c', '  # standardise, as in 9.3'));
+  add([1], T('', 'n, p = Z.shape'));
+  add([1], T('', 'b = y.mean()'), T('c', '  # the intercept'));
+  add([2], T('', 'print(f'), fs('"alpha_max {np.max(np.abs(Z.T @ (y - b))) / n:.4f}"'), T('', ')'), T('c', '  # formula 7'));
+  add([]);
+  add([3], T('', 'w = np.zeros(p)'));
+  add([6], K_('for'), T('', ' sweep '), K_('in'), T('', ' range(sweeps):'), T('c', '  # formula 5'));
+  add([3, 4, 5], T('', '    '), K_('for'), T('', ' j '), K_('in'), T('', ' range(p):'));
+  add([3, 4, 5], T('', '        r = y - b - Z @ w + Z[:, j] * w[j]'), T('c', '  # residual without feature j'));
+  add([3, 4, 5], T('', '        rho = Z[:, j] @ r / n'), T('c', '  # formula 3'));
+  add([3, 4, 5], T('', '        w[j] = np.sign(rho) * '), K_('max'), T('', '(abs(rho) - alpha, '), T('nu', '0.0'), T('', ')'), T('c', '  # formula 4'));
+  add([6], T('', '    '), K_('if'), T('', ' sweep < '), T('nu', '3'), T('', ' '), K_('or'), T('', ' (sweep + 1) % '), T('nu', '5'), T('', ' == '), T('nu', '0'), T('', ' '), K_('or'), T('', ' sweep == sweeps - 1:'));
+  add([6], T('', '        print(f'), fs('"sweep {sweep + 1:2d}  size {w[0] + 0.0:7.4f}  rooms {w[1] + 0.0:7.4f}  age {w[2] + 0.0:7.4f}"'), T('', ')'));
+  add([]);
+  add([7], T('', 'w = w + 0.0'), T('c', '  # -0.0 prints as 0.0'));
+  add([7], T('', 'print(f'), fs('"weights: size {w[0]:.4f}  rooms {w[1]:.4f}  age {w[2]:.4f}"'), T('', ')'));
+  add([7], T('', 'print(f'), fs('"zero weights: {np.sum(w == 0)} of {p}  train mse {np.mean((y - b - Z @ w) ** 2):.4f}"'), T('', ')'));
+  return L;
+}
+const codeLines = () => code().map(l => l[0]);
+const tagged = st => code().map((l, i) => (l[1].includes(+st) ? i : -1)).filter(i => i >= 0);
+function output(R) {
+  const fin = [`weights: size ${pf(R.w[0], 4)}  rooms ${pf(R.w[1], 4)}  age ${pf(R.w[2], 4)}`, `zero weights: ${R.zeros} of 3  train mse ${pf(R.mse, 4)}`];
+  if (S.impl === 'sklearn') return fin;
+  const lines = [`alpha_max ${pf(R.amax, 4)}`];
+  R.C.after.forEach((w, s) => { if (s < 3 || (s + 1) % 5 === 0 || s === R.sw - 1) lines.push(`sweep ${String(s + 1).padStart(2)}  size ${pf(w[0] + 0, 4).padStart(7)}  rooms ${pf(w[1] + 0, 4).padStart(7)}  age ${pf(w[2] + 0, 4).padStart(7)}`); });
+  return [...lines, ...fin];
+}
+const CX = {
+  numpy: [
+    ['Z = (X - X.mean(axis=0)) / X.std(axis=0)', 'Standardise every column, so Σzⱼ² = n and formula 4 needs no division.', ''],
+    ['b = y.mean()', 'The intercept, not penalised.', '1'],
+    ['np.max(np.abs(Z.T @ (y - b))) / n', 'The largest pull of any feature at w = 0.', '7'],
+    ['for sweep in range(sweeps): for j in range(p):', 'Coordinate descent: one weight at a time, several passes.', '5'],
+    ['r = y - b - Z @ w + Z[:, j] * w[j]', 'The residual with feature j\'s own part added back: what is left for j to explain.', '3'],
+    ['rho = Z[:, j] @ r / n', 'Feature j\'s signal.', '3'],
+    ['np.sign(rho) * max(abs(rho) - alpha, 0.0)', 'The soft threshold: shrink by α, or to 0 if the signal is weaker than α.', '4'],
+    ['w + 0.0', 'The soft threshold can give −0.0 (a negative sign times 0); adding 0.0 makes it 0.0.', ''],
+    ['np.sum(w == 0)', 'How many weights are exactly 0: True counts as 1.', '6'],
+  ],
+  sklearn: [
+    ['from sklearn.linear_model import Lasso', 'Least squares with the L1 penalty, in the scaling of formula 1.', '1'],
+    ['make_pipeline(StandardScaler(), Lasso(...))', 'Standardise, then fit the lasso.', ''],
+    ['Lasso(alpha=alpha, tol=1e-10, max_iter=100000)', 'Coordinate descent until the duality gap is below tol; a tiny tol makes it exact to many decimals.', '5'],
+    ['model[-1].coef_', 'The weights on the standardised scale, with exact zeros.', '4, 6'],
+    ['model.predict(X)', 'Standardise X, then ȳ + Zw.', ''],
+  ],
+};
+function renderCodex() {
+  const esc = GA.esc, row = ([c, w, f]) => `<tr><td><code>${esc(c)}</code></td><td>${w}</td><td class="cf">${f ? `(${f})` : ''}</td></tr>`;
+  document.getElementById('cxNumpy').innerHTML = '<tr><th>line</th><th>what it does</th><th>formula</th></tr>' + CX.numpy.map(row).join('');
+  document.getElementById('cxSklearn').innerHTML = '<tr><th>line</th><th>what it does</th><th>formula</th></tr>' + CX.sklearn.map(row).join('');
+}
+function renderTable(R) {
+  const F = S.focus, q = (st, v) => (K.hide(st) ? '?' : v);
+  document.getElementById('tbl').innerHTML = `<tr><th>feature</th><th>pull (1/n)zᵀr</th><th>±α</th><th>weight</th></tr>` +
+    NAMES.map((nm, j) => `<tr data-f="${j}"${F === String(j) ? ' class="focus"' : ''} style="cursor:pointer"><td>${nm}</td><td>${q(6, d4(R.pull[j]))}</td><td>${R.alpha}</td><td>${q(6, R.w[j] === 0 ? '0 (out)' : d4(R.w[j]))}</td></tr>`).join('') +
+    `<tr><td>size w</td><td></td><td></td><td id="tblz">${q(6, d4(R.w[0]))}</td></tr>`;
+}
+
+// ---------- section 1 ----------
+function renderSheet(R) {
+  const set = (id, v) => { document.getElementById(id).innerHTML = `with the lab's settings: ${v}`; }, rss = R.mse / 2;
+  set('fv1', `α = ${R.alpha}: error ${d4(rss)} + penalty ${d4(R.alpha * R.l1)} = ${d4(rss + R.alpha * R.l1)}`);
+  set('fv2', `signs of the weights: ${R.w.map((v, j) => `${NAMES[j]} ${v === 0 ? 'any in [−1, 1]' : v > 0 ? '+1' : '−1'}`).join(', ')}`);
+  const H = R.C.hist; set('fv3', `first update: ρ for size at w = 0 is ${d4(R.rho0[0])}`);
+  set('fv4', `S(${d3(R.rho0[0])}, ${R.alpha}) = ${d4(Math.sign(R.rho0[0]) * Math.max(Math.abs(R.rho0[0]) - R.alpha, 0))}`);
+  set('fv5', `after 1 sweep (${d3(H[3][0])}, ${d3(H[3][1])}, ${d3(H[3][2])}), after ${R.sw}: (${d3(R.C.w[0] + 0)}, ${d3(R.C.w[1] + 0)}, ${d3(R.C.w[2] + 0)})`);
+  set('fv6', R.pull.map((p, j) => `${NAMES[j]} |${d3(p)}| ${R.w[j] === 0 ? '≤' : '='} ${R.alpha}`).join(', '));
+  set('fv7', `α_max = ${d4(R.amax)}, from ${NAMES[R.rho0.map(Math.abs).indexOf(Math.max(...R.rho0.map(Math.abs)))]}`);
+  set('fv8', `t = Σ|w| = ${d4(R.l1)}`);
+  const en = (() => { const w = [0, 0, 0], b = R.b; for (let s = 0; s < 400; s++) for (let j = 0; j < P; j++) { const r = R.ys.map((y, i) => ((y - b) - zw(i, w)) + ZC[j][i] * w[j]), rho = dotZ(j, r) / N; w[j] = Math.sign(rho) * Math.max(Math.abs(rho) - R.alpha * 0.5, 0) / (1 + R.alpha * 0.5); } return w; })();
+  set('fv9', `l1_ratio 0.5: size ${d3(en[0])}, rooms ${d3(en[1] + 0)}, age ${d3(en[2] + 0)}`);
+}
+
+// ---------- section 3: diamond or circle ----------
+const dmv = document.getElementById('dm');
+const S3 = { la: -0.8, rb: 0, shape: 'l1' };
+function renderDM() {
+  const D = two(S.ys, alphaOf(S3.la), S3.rb), sol = S3.shape === 'l2' ? D.rid : D.w;
+  dmv.innerHTML = plane2(D, [56, 392, 12, 252], { shape: S3.shape }) + `<text class="tk" x="64" y="28" style="fill:${S3.shape === 'l2' ? CB : CA}">${S3.shape === 'l2' ? 'ridge' : 'lasso'}: (${d3(sol[0])}, ${d3(sol[1] + 0)})</text><text class="tk" x="64" y="44" style="fill:${CC}">least squares: (${d3(D.ols[0])}, ${d3(D.ols[1])})</text>`;
+  for (const [id, sh0] of [['dmL1', 'l1'], ['dmL2', 'l2']]) { const b = document.getElementById(id); b.className = S3.shape === sh0 ? 'primary' : 'ghost'; }
+  const n = v => `<span class="n">${v}</span>`, zero = Math.abs(sol[1]) < 1e-12 || Math.abs(sol[0]) < 1e-12;
+  document.getElementById('dmSentence').innerHTML = S3.shape === 'l2' ? `The circle has no corners: both weights stay in, rooms ${n(d3(sol[1]))}. Ridge <mark>shrinks</mark> but never zeroes.` :
+    zero ? `The ellipse touches the diamond at a <mark>corner</mark>: rooms is exactly ${n('0')}, size ${n(d3(sol[0]))}.` : `Now the ellipse touches an <mark>edge</mark>: both weights are in, size ${n(d3(sol[0]))}, rooms ${n(d3(sol[1]))}.`;
+}
+document.getElementById('dmL1').addEventListener('click', () => { S3.shape = 'l1'; K.render(); });
+document.getElementById('dmL2').addEventListener('click', () => { S3.shape = 'l2'; K.render(); });
+
+// ---------- section 4 ----------
+const dv = document.getElementById('der');
+const S2 = { k: 0, rho: 0.6, la: -0.5 };
+const DER = [
+  ['Write the loss', '1', 'L(w) = (1/2n)‖y − ȳ − Zw‖² + α Σⱼ|wⱼ|', 'np.sum((y - b - Z @ w) ** 2) / (2 * n) + alpha * np.sum(np.abs(w))', 'Squared error plus α times the absolute weights. For size and rooms alone, the purple ellipses are the squared error and the dashed diamonds are the penalty: lines of equal |w₁| + |w₂|, with corners on the axes.'],
+  ['Meet the corner', '2', '∂|w| = {−1} for w < 0,  [−1, 1] at w = 0,  {+1} for w > 0', 'np.sign(w)', '|w| is a V. Away from 0 its slope is −1 or +1. At 0 it has no slope, but every line through the corner with a slope between −1 and 1 stays below the V: that set is the subgradient. The minimum of a convex function is where 0 is in its subgradient.'],
+  ['Fix all weights but one', '3', 'L(wⱼ) = (1/2)wⱼ² − ρⱼwⱼ + α|wⱼ| + const,  ρⱼ = (1/n)zⱼᵀ(y − ȳ − Σₖ≠ⱼ zₖwₖ)', 'rho = Z[:, j] @ r / n', 'Expand the square, using Σzⱼ² = n for a standardised feature. Along one weight the loss is a parabola (centred at ρⱼ) plus a V (at 0). The picture shows the parabola, the V and their sum for the signal ρ of the slider: the sum has its lowest point either at ρ − α, at ρ + α, or stuck at the kink 0.'],
+  ['Solve it: the soft threshold', '4', '0 ∈ wⱼ − ρⱼ + α∂|wⱼ|  ⇒  wⱼ = sign(ρⱼ) max(|ρⱼ| − α, 0)', 'np.sign(rho) * max(abs(rho) - alpha, 0.0)', 'Set the subgradient of step 3 to contain 0. If ρ > α the answer is ρ − α; if ρ < −α it is ρ + α; in between, 0 works because the subgradient at 0 covers [−α, α]. The orange line is S(ρ, α): flat at 0 in the red dead zone, parallel to the dashed no-penalty line outside it.'],
+  ['Sweep through the weights', '5', 'for j = 1 … p:  wⱼ ← S(ρⱼ, α), repeat', 'for sweep in range(sweeps): for j in range(p): ...', 'Coordinate descent. For size and rooms alone, each update moves along one axis only, so the path is a staircase of moves parallel to the axes; while rooms is held at 0 it simply runs along the size axis. Each step lowers the loss, and with the corner handled exactly the staircase ends on the true lasso answer.'],
+  ['Read off the zeros', '6', 'wⱼ = 0  ⇔  |(1/n)zⱼᵀr| ≤ α', 'np.abs(Z.T @ (y - b - Z @ w)) / n <= alpha', 'At the answer, step 4 holds for every weight at once. A weight is 0 exactly when its pull on the final residual is within ±α; for a weight that is in, the pull equals α exactly. The bars are each feature\'s pull, the dashed line is α.'],
+  ['Find α_max', '7', 'w = 0 is the answer  ⇔  α ≥ maxⱼ |(1/n)zⱼᵀ(y − ȳ)|', 'np.max(np.abs(Z.T @ (y - b))) / n', 'Put w = 0 into step 6: the residual is y − ȳ. Every weight stays 0 as long as α is above every pull, so the path starts at α_max (red) and features enter as α drops below their pull.'],
+  ['See it as a diamond', '8', 'min ‖y − ȳ − Zw‖²  subject to  Σⱼ|wⱼ| ≤ t', 't = np.sum(np.abs(w))', 'The Lagrange form of step 1. The budget is a diamond with corners on the axes; the answer is where the smallest error ellipse touches it. A pointed corner is usually hit first, and at a corner the other weight is exactly 0.'],
+];
+function renderDer() {
+  const R = fit({ la: S2.la, impl: 'sklearn' }), k = S2.k, al = R.alpha, D = two(S.ys, al), box = [56, 392, 12, 248];
+  let h = '';
+  if (k === 0) h = plane2(D, box, { shape: 'none', levels: true });
+  else if (k === 1) {
+    const l = 52, r = 392, t = 14, b = 248, X = v => l + (v + 1.5) / 3 * (r - l), Y = v => b - (v + 0.2) / 1.9 * (b - t);
+    h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/><line x1="${f1(X(0))}" x2="${f1(X(0))}" y1="${t}" y2="${b}" stroke="#26292e"/><line x1="${l}" x2="${r}" y1="${f1(Y(0))}" y2="${f1(Y(0))}" stroke="#26292e"/>`;
+    for (const s of [-1, -0.6, -0.2, 0.2, 0.6, 1]) h += `<line x1="${f1(X(-1.5))}" y1="${f1(Y(-1.5 * s))}" x2="${f1(X(1.5))}" y2="${f1(Y(1.5 * s))}" stroke="${CB}" opacity=".45"/>`;
+    h += `<polyline points="${f1(X(-1.5))},${f1(Y(1.5))} ${f1(X(0))},${f1(Y(0))} ${f1(X(1.5))},${f1(Y(1.5))}" fill="none" stroke="${CA}" stroke-width="3"/><text class="tk" x="60" y="30" style="fill:${CA}">|w|</text><text class="tk" x="60" y="46" style="fill:${CB}">lines with slopes in [−1, 1] through the corner</text><text class="tk" x="222" y="${b + 16}" text-anchor="middle" style="fill:#b0b4ba">w →</text>`;
+  } else if (k === 2) {
+    const rho = S2.rho, l = 52, r = 392, t = 14, b = 248, X = v => l + (v + 1.6) / 3.2 * (r - l), f = v => 0.5 * v * v - rho * v + al * Math.abs(v), top = 2.2, lo = Math.min(...Array.from({ length: 65 }, (_, i) => f(-1.6 + i * 0.05))) - 0.1, Y = v => b - (Math.min(v, top) - lo) / (top - lo) * (b - t), ws = Array.from({ length: 129 }, (_, i) => -1.6 + i * 0.025);
+    const best = Math.sign(rho) * Math.max(Math.abs(rho) - al, 0);
+    h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/><line x1="${f1(X(0))}" x2="${f1(X(0))}" y1="${t}" y2="${b}" stroke="#26292e"/>`;
+    h += `<polyline points="${ws.map(v => `${f1(X(v))},${f1(Y(0.5 * v * v - rho * v))}`).join(' ')}" fill="none" stroke="${CC}" stroke-width="2" opacity=".8"/><polyline points="${ws.map(v => `${f1(X(v))},${f1(Y(al * Math.abs(v) + lo + 0.1))}`).join(' ')}" fill="none" stroke="${CB}" stroke-width="2" opacity=".8"/><polyline points="${ws.map(v => `${f1(X(v))},${f1(Y(f(v)))}`).join(' ')}" fill="none" stroke="${CA}" stroke-width="3"/>`;
+    h += `<circle cx="${f1(X(best))}" cy="${f1(Y(f(best)))}" r="6" fill="${CA}" stroke="#0d1520" stroke-width="1.5"/><text class="tk" x="60" y="30" style="fill:${CC}">parabola, lowest at ρ = ${d2(rho)}</text><text class="tk" x="60" y="46" style="fill:${CB}">α|w|, α = ${al}</text><text class="tk" x="60" y="62" style="fill:${CA}">sum: lowest at w = ${d3(best + 0)}</text><text class="tk" x="222" y="${b + 16}" text-anchor="middle" style="fill:#b0b4ba">one weight wⱼ →</text>`;
+  } else if (k === 3) h = softPlot([52, 392, 14, 248], Math.min(al, 1.5), S2.rho);
+  else if (k === 4) h = plane2(D, box, { cd: true }) + `<text class="tk" x="64" y="28" style="fill:${CB}">coordinate descent: one axis at a time</text>`;
+  else if (k === 5 || k === 6) {
+    const l = 62, r = 392, t = 20, b = 236, vals = k === 5 ? R.pull : R.rho0, mx = Math.max(1.1, ...vals.map(Math.abs), al) * 1.05, Y = v => b - Math.abs(v) / mx * (b - t), bw = 64;
+    h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+    vals.forEach((v, j) => { const x = l + 30 + j * (bw + 34); h += `<rect x="${x}" y="${f1(Y(v))}" width="${bw}" height="${f1(b - Y(v))}" rx="3" fill="${COL[j]}" opacity="${k === 5 && R.w[j] === 0 ? 0.4 : 1}"/><text class="tk" x="${x + bw / 2}" y="${b + 14}" text-anchor="middle">${NAMES[j]}</text><text class="tk" x="${x + bw / 2}" y="${f1(Y(v) - 5)}" text-anchor="middle" style="fill:${CW}">${d3(Math.abs(v))}</text>`; });
+    const ya = k === 5 ? Y(al) : Y(R.amax);
+    h += `<line x1="${l}" x2="${r}" y1="${f1(ya)}" y2="${f1(ya)}" stroke="${k === 5 ? CA : CR}" stroke-width="2" stroke-dasharray="6 4"/><text class="tk" x="${r - 6}" y="${f1(ya - 6)}" text-anchor="end" style="fill:${k === 5 ? CA : CR}">${k === 5 ? `α = ${al}` : `α_max = ${d3(R.amax)}`}</text><text class="tk" x="${l + 6}" y="${t + 14}" style="fill:#b0b4ba">${k === 5 ? '|pull on the final residual|' : '|pull at w = 0|'}</text>`;
+  } else h = plane2(D, box, { shape: 'l1', levels: false }) + `<text class="tk" x="64" y="28" style="fill:${CA}">budget t = ${d3(Math.abs(D.w[0]) + Math.abs(D.w[1]))}</text>`;
+  dv.innerHTML = h;
+  const [name, f, eq, cd0, why] = DER[k], n = v => `<span class="n">${v}</span>`;
+  document.getElementById('cSentence').innerHTML = `Step ${n(k + 1)} of 8: <mark>${name.toLowerCase()}</mark>, formula ${n(f)}.`;
+  document.getElementById('dstep').innerHTML = `<p class="feq">${eq}</p><code>${GA.esc(cd0)}</code><p>${why}</p>`;
+  document.getElementById('dpills').innerHTML = DER.map((d, i) => `<button class="chip-b" data-ds="${i}" aria-pressed="${i === k}" title="${d[0]}">${i + 1}</button>`).join('');
+}
+document.getElementById('dpills').addEventListener('click', e => { const b = e.target.closest('[data-ds]'); if (b) { S2.k = +b.dataset.ds; renderDer(); } });
+GA.stepper('cPlay', { ms: 16000, steps: 7, frame: t => { S2.k = Math.round(t * 7); renderDer(); }, end: () => {}, note: () => {
+  const R = fit({ la: S2.la, impl: 'sklearn' }), i = S2.k, st = v => Math.sign(v) * Math.max(Math.abs(v) - R.alpha, 0) + 0;
+  const rows = [
+    [['error', R.mse / 2, 4], ['penalty', R.alpha * R.l1, 4, 'mse']],
+    [['slope left of 0', -1, 0], ['slope right of 0', 1, 0, 'mse']],
+    [['ρ', S2.rho, 2], ['α', R.alpha, 3, 'mse']],
+    [['S(ρ, α)', st(S2.rho), 3, 'mse']],
+    [['size', R.w[0], 4], ['rooms', R.w[1], 4, 'mse']],
+    [['zeros', R.zeros, 0, 'mse']],
+    [['α_max', R.amax, 4, 'mse']],
+    [['Σ|w|', R.l1, 4, 'mse']],
+  ][i];
+  return { title: DER[i][0], rows, text: 'The numbers for this step, with the lab\'s houses.' };
+} });
+
+// ---------- small pictures ----------
+function renderThumbs(R) {
+  const D = two(S.ys, R.alpha), box = [8, 160, 6, 94], m = { mini: true };
+  const vee = `<polyline points="10,10 83,90 156,10" fill="none" stroke="${CA}" stroke-width="2.5"/>` + [-0.6, 0, 0.6].map(s => `<line x1="10" y1="${f1(90 + 73 * s)}" x2="156" y2="${f1(90 - 73 * s)}" stroke="${CB}" opacity=".5"/>`).join('');
+  const bars = (vals, line) => { const mx = Math.max(1.1, ...vals.map(Math.abs)); return vals.map((v, j) => `<rect x="${20 + j * 46}" y="${f1(92 - Math.abs(v) / mx * 84)}" width="32" height="${f1(Math.abs(v) / mx * 84)}" rx="2" fill="${COL[j]}"/>`).join('') + `<line x1="10" x2="156" y1="${f1(92 - line / mx * 84)}" y2="${f1(92 - line / mx * 84)}" stroke="${CA}" stroke-width="1.5" stroke-dasharray="4 3"/>`; };
+  const pic = [
+    plane2(D, box, { ...m, shape: 'none', levels: true }), vee,
+    bars(R.rho0, 0), softPlot([8, 160, 6, 94], Math.min(R.alpha, 1.5), null, m),
+    plane2(D, box, { ...m, cd: true }), bars(R.pull, R.alpha), lassoPath(R, [8, 160, 6, 94], { ...m, amax: true }),
+    plane2(D, box, { ...m, shape: 'l1' }),
+    lassoPath(R, [8, 160, 6, 94], { ...m }),
+  ];
+  document.querySelectorAll('#fsheet .fcard').forEach((c, i) => {
+    let s = c.querySelector('svg.fthumb');
+    if (!s) { s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('class', 'plot fthumb'); s.setAttribute('viewBox', '0 0 166 100'); s.setAttribute('aria-hidden', 'true'); c.appendChild(s); }
+    s.innerHTML = pic[i] || '';
+  });
+}
+function renderWex() {
+  const L0 = 44, R0 = 344, T0 = 16, B0 = 236, X = a => L0 + a / 1.5 * (R0 - L0), Y = w => B0 - w / 1.6 * (B0 - T0), as = Array.from({ length: 151 }, (_, i) => i / 100);
+  let h = `<rect x="${L0}" y="${T0}" width="${R0 - L0}" height="${B0 - T0}" fill="#0d1520" stroke="#26292e"/>`;
+  for (const v of [0, 0.5, 1, 1.5]) h += `<text class="tk" x="${f1(X(v))}" y="${B0 + 15}" text-anchor="middle">${v}</text><text class="tk" x="${L0 - 6}" y="${f1(Y(v) + 4)}" text-anchor="end">${v}</text>`;
+  h += `<polyline points="${as.map(a => `${f1(X(a))},${f1(Y(3 / (2 + 3 * a)))}`).join(' ')}" fill="none" stroke="${CB}" stroke-width="2.4" stroke-dasharray="6 4"/><polyline points="${as.map(a => `${f1(X(a))},${f1(Y(Math.max(1 - a, 0) * 1.5))}`).join(' ')}" fill="none" stroke="${CA}" stroke-width="3"/>`;
+  h += `<line x1="${f1(X(1))}" x2="${f1(X(1))}" y1="${T0}" y2="${B0}" stroke="${CR}" stroke-dasharray="4 4"/><text class="tk" x="${f1(X(1) + 4)}" y="${T0 + 14}" style="fill:${CR}">α_max = 1</text>`;
+  h += `<circle cx="${f1(X(0.4))}" cy="${f1(Y(0.9))}" r="6" fill="${CA}" stroke="#0d1520" stroke-width="1.5"/><text class="tk" x="${f1(X(0.4) + 10)}" y="${f1(Y(0.9) - 8)}" style="fill:${CA}">α = 0.4: w = 0.9</text><circle cx="${f1(X(1.2))}" cy="${f1(Y(0))}" r="6" fill="${CA}" stroke="#0d1520" stroke-width="1.5"/><text class="tk" x="${f1(X(1.2))}" y="${f1(Y(0) - 12)}" text-anchor="middle" style="fill:${CA}">α = 1.2: w = 0</text>`;
+  h += `<text class="tk" x="${L0 + 8}" y="${T0 + 16}" style="fill:${CA}">lasso: (1 − α) × 1.5</text><text class="tk" x="${L0 + 8}" y="${T0 + 32}" style="fill:${CB}">ridge: 3 / (2 + 3α)</text><text class="tk" x="${(L0 + R0) / 2}" y="${B0 + 32}" text-anchor="middle" style="fill:#b0b4ba">α →</text>`;
+  document.getElementById('wexfig').innerHTML = h;
+}
+function renderTheory(R) {
+  const set = (id, v) => { document.getElementById(id).textContent = v; };
+  set('th-rho', R.rho0.map((v, j) => `${NAMES[j]} ${d3(v)}`).join(', ') + ` at w = 0, against α = ${R.alpha}`);
+  const ex = conv(R.ys, R.alpha); let k = 1; while (k < 200 && cd(R.ys, R.alpha, k, false).w.some((v, j) => Math.abs(v - ex[j]) > 5e-5)) k++;
+  set('th-sweeps', `${k} sweep${k === 1 ? '' : 's'} at α = ${R.alpha}`);
+  const pts = pathOf(R.ys);
+  const outAt = [0, 1, 2].map(j => { let la = null; for (let i = pts.length - 1; i >= 0; i--) { if (pts[i][1][j] !== 0) break; la = pts[i][0]; } return [j, la]; }).sort((a, b) => (a[1] ?? 9) - (b[1] ?? 9));
+  set('th-order', outAt.map(([j, la]) => `${NAMES[j]}${la === null ? '' : ` (gone by α ≈ ${(10 ** la).toPrecision(2)})`}`).join(', then '));
+}
+
+// ---------- sliders + kit ----------
+const sliders = [];
+const box1 = document.getElementById('sliders'), box2 = document.getElementById('sliders2'), box3 = document.getElementById('sliders3');
+const K = GA.labKit({
+  S, id: '9.4', get file() { return S.impl === 'sklearn' ? 'with_sklearn.py' : 'lasso_cd.py'; }, nsteps: 8, compute, draw, sentence, steps: STEPS, stepMs: 1500,
+  summary: R => [[`size ${d4(R.w[0])}`, 'big']],
+  codeLines, codeHL: new Proxy({}, { get: (_, k) => tagged(k) }),
+  focusHL: () => tagged(4),
+  output, get shown() { const n = output(compute()).length; return S.impl === 'sklearn' ? [0, 0, 0, 0, 0, 0, 1, 99] : [0, 0, 1, 1, 1, 2, n - 2, 99]; },
+  reset: () => { Object.assign(S, START, { ys: [...Y0] }); S2.k = 0; S2.rho = 0.6; S2.la = -0.5; S3.la = -0.8; S3.rb = 0; S3.shape = 'l1'; },
+  atStart: () => KEYS.every(k => S[k] === START[k]) && S.ys.every((v, i) => v === Y0[i]) && S2.rho === 0.6 && S2.la === -0.5 && S3.la === -0.8 && S3.rb === 0 && S3.shape === 'l1',
+  ghost: () => { const R = compute(); return { mse: R.mse, w: R.w, la: R.la }; },
+  snap: () => ({ k: S.k, impl: S.impl, la: S.la, sw: S.sw, ys: [...S.ys] }), restore: s => { Object.assign(S, s, { ys: [...s.ys] }); },
+  score: () => { const R = compute(); return [R.w[0], 2, 'weight on size', 'Size keeps its least-squares signal minus α, roughly: formula 4.']; },
+  tol: [0.005, 0.03, 0.1], focusKey: f => f,
+  compare(out) {
+    const m = out.match(/weights: size (\S+)/), v = m ? m[1] : '?', bad = [];
+    for (const [k, id] of Object.entries({ formula: 'mathz', table: 'tblz', 'read-out': 'ro1' })) { const t = document.getElementById(id).textContent.replace('−', '-'); if (t !== '?' && t !== v) bad.push(`${k} shows ${t}, Python says ${v}`); }
+    return bad;
+  },
+});
+sliders.push(GA.slider({ box: box1, id: 's-y', label: 'price of the chosen house', min: 0, max: 8, step: 0.1, get: () => S.ys[S.k], set: v => { S.ys[S.k] = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: box1, id: 's-k', label: 'chosen house', min: 0, max: 7, step: 1, get: () => S.k, set: v => { S.k = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: box1, id: 's-la', label: 'log₁₀ α', min: -3, max: 0.2, step: 0.1, get: () => S.la, set: v => { S.la = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: box1, id: 's-sw', label: 'NumPy sweeps', min: 1, max: 20, step: 1, get: () => S.sw, set: v => { S.sw = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: box2, id: 's-rho', label: 'signal ρ (steps 3, 4)', min: -1.5, max: 1.5, step: 0.1, get: () => S2.rho, set: v => { S2.rho = v; K.render(); } }));
+sliders.push(GA.slider({ box: box2, id: 's-la-2', label: 'log₁₀ α for these pictures', min: -3, max: 0.2, step: 0.1, get: () => S2.la, set: v => { S2.la = v; K.render(); } }));
+sliders.push(GA.slider({ box: box3, id: 's-la3', label: 'log₁₀ α', min: -3, max: 0.2, step: 0.1, get: () => S3.la, set: v => { S3.la = v; K.render(); } }));
+sliders.push(GA.slider({ box: box3, id: 's-rb', label: 'how much rooms matters', min: 0, max: 1, step: 0.1, get: () => S3.rb, set: v => { S3.rb = v; K.render(); } }));
+const fpick = document.getElementById('fpick');
+fpick.innerHTML = [['numpy', 'NumPy'], ['sklearn', 'scikit-learn']].map(([k, t]) => `<button class="chip-b" data-pick="${k}" aria-pressed="false">${t}</button>`).join('');
+fpick.addEventListener('click', e => { const b = e.target.closest('[data-pick]'); if (!b || b.dataset.pick === S.impl) return; S.impl = b.dataset.pick; K.changed(); });
+K.nudge(() => {
+  const R = compute(), ys2 = [...S.ys]; ys2[S.k] += 0.1;
+  const R2 = fit({ ys: ys2 });
+  return `<div class="nrow"><span>weight on size now</span><b>${d4(R.w[0])}</b></div>
+    <div class="nrow"><span>with house ${S.k + 1}'s price + 0.1</span><b>${d4(R2.w[0])}</b></div>
+    <div class="nrow hl"><span>change ÷ 0.1</span><b>${show((R2.w[0] - R.w[0]) / 0.1, 4)}</b></div>
+    <p>The <b>derivative</b> of the weight on size with respect to one price. While the same features stay in, lasso is a least-squares fit on them minus a fixed shift, so this is close to the least-squares rate. A weight held at 0 has derivative 0 until the nudge pushes its pull past α.</p>`;
+});
+K.breakIt('brkTiny', () => { S.la = -3; S.sw = 20; }, (A, B) =>
+  `<b>Tiny α.</b> α = 0.001 is nearly least squares: size ${d4(B.w[0])}, rooms ${d4(B.w[1])}, age ${d4(B.w[2])}. ${B.zeros ? `Still ${B.zeros} exact zero${B.zeros > 1 ? 's' : ''}: rooms adds so little once size is in that even this α holds it out.` : 'Every feature is in.'}`);
+K.breakIt('brkMax', () => { S.la = 0.1; }, (A, B) =>
+  `<b>Past α_max.</b> α = ${B.alpha} is above α_max = ${d3(B.amax)}, so every weight is exactly 0 (formula 7) and the model predicts the average price ${d3(B.b)} for every house. Training error ${d4(B.mse)}.`);
+K.breakIt('brkOne', () => { S.sw = 1; S.impl = 'numpy'; }, (A, B) =>
+  `<b>One sweep.</b> One pass of coordinate descent gives size ${d4(B.w[0])}, rooms ${d4(B.w[1])}, age ${d4(B.w[2])}. Size took most of the signal in its first update, so rooms and age saw little left. More sweeps let the weights settle; Lasso() keeps sweeping until nothing changes.`);
+renderCodex(); renderWex();
+K.start();
+</script>
+</body>
+</html>
