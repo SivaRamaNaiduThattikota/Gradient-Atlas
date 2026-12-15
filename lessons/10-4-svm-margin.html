@@ -295,7 +295,7 @@ function code() {
   if (sk) {
     add([2, 3], T('', 'model = SVC(kernel='), fs('"linear"'), T('', ', C=C, tol=1e-8).fit(X, y)'), T('c', '  # formula 7, by libsvm'));
     add([4], T('', 'w, b = model.coef_[0], model.intercept_[0]'), T('c', '  # formula 8'));
-    add([5, 7], T('', 'print(f'), fs('"on or inside the street {np.sum(y * (X @ w + b) <= 1.001)}  w ({w[0]:.4f}, {w[1]:.4f})  b {b:.4f}  width {2 / np.linalg.norm(w):.4f}"'), T('', ')'));
+    add([5, 7], T('', 'print(f'), fs('"on or inside the street {np.sum(y * (X @ w + b) <= 1.001)}  w ({w[0]:.4f}, {w[1]:.4f})  width {2 / np.linalg.norm(w):.4f}"'), T('', ')'));
     return L;
   }
   add([2], T('', `n, steps = len(y), ${S.steps}`));
@@ -329,12 +329,12 @@ function code() {
   add([4], T('', '    lower = ((y > 0) & (a == C)) | ((y < 0) & (a == 0))'));
   add([4], T('', '    b = -(np.min(yG[upper]) + np.max(yG[lower])) / 2'));
   add([2], T('', 'print(f'), fs('"pair updates {done}  converged {gap < 1e-8}"'), T('', ')'));
-  add([5, 7], T('', 'print(f'), fs('"on or inside the street {np.sum(y * (X @ w + b) <= 1.001)}  w ({w[0]:.4f}, {w[1]:.4f})  b {b:.4f}  width {2 / np.linalg.norm(w):.4f}"'), T('', ')'));
+  add([5, 7], T('', 'print(f'), fs('"on or inside the street {np.sum(y * (X @ w + b) <= 1.001)}  w ({w[0]:.4f}, {w[1]:.4f})  width {2 / np.linalg.norm(w):.4f}"'), T('', ')'));
   return L;
 }
 const tagged = st => code().map((l, i) => (l[1].includes(+st) ? i : -1)).filter(i => i >= 0);
 function output(R) {
-  const fin = `on or inside the street ${R.onst}  w (${pf(R.w[0], 4)}, ${pf(R.w[1], 4)})  b ${pf(R.b, 4)}  width ${pf(R.width, 4)}`;
+  const fin = `on or inside the street ${R.onst}  w (${pf(R.w[0], 4)}, ${pf(R.w[1], 4)})  width ${pf(R.width, 4)}`;
   return S.impl === 'sklearn' ? [fin] : [`pair updates ${R.done}  converged ${R.conv ? 'True' : 'False'}`, fin];
 }
 const CX = {

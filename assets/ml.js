@@ -134,7 +134,7 @@ window.ML = (() => {
       t = Math.min(t, ...hi); void lo;
       const di = y[i] * t, dj = -y[j] * t;
       a[i] += di; a[j] += dj;
-      for (const [k, v] of [[i, a[i]], [j, a[j]]]) { if (v < 1e-14 * C) a[k] = 0; else if (v > C * (1 - 1e-14)) a[k] = C; }
+      for (const [k, v] of [[i, a[i]], [j, a[j]]]) { if (v < 1e-10 * C) a[k] = 0; else if (v > C * (1 - 1e-10)) a[k] = C; }
       for (let k = 0; k < n; k++) G[k] += Q(k, i) * di + Q(k, j) * dj;
     }
     let ub = Infinity, lb = -Infinity, sum = 0, nf = 0;
