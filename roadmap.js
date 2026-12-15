@@ -142,7 +142,7 @@ window.ROADMAP = [
     ['13.1', 'PCA', 'The directions of greatest variance.', 'lessons/13-1-pca.html', 'The point cloud, its covariance ellipse and the eigenvectors along its axes.'],
     ['13.2', 'SVD', 'Any matrix as rotate, stretch, rotate.', 'lessons/13-2-svd.html', 'A unit circle rotated, stretched and rotated into an ellipse by the three factors.'],
     ['13.3', 'The idea behind t-SNE', 'Keeping neighbours close in 2D.', 'lessons/13-3-tsne.html', 'Points pulled and pushed in 2D until their neighbour probabilities match.'],
-    ['13.4', 'Matrix factorisation', 'Recommendations from two thin matrices.', null, 'A ratings table filled in by user and item vectors learned by gradient descent.'],
+    ['13.4', 'Matrix factorisation', 'Recommendations from two thin matrices.', 'lessons/13-4-matrix-factorisation.html', 'A ratings table filled in by user and item vectors learned by gradient descent.'],
   ]},
   { part: 14, title: 'Anomalies and', accent: 'evaluation', blurb: 'Spotting the unusual, and measuring honestly.', lessons: [
     ['14.1', 'Gaussian anomaly detection', 'Low density means unusual.', null, 'Density contours with a threshold, and the points that fall outside it.'],

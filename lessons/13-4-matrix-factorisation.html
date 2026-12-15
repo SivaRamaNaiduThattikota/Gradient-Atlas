@@ -1,0 +1,443 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>13.4 Matrix factorisation · Gradient Atlas</title>
+<meta name="description" content="Matrix factorisation for recommendations: ratings as dot products of user and item vectors, the loss on observed entries, regularisation, the gradients, gradient descent and alternating least squares, biases, and the SVD baseline, in NumPy and scikit-learn.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+<script src="../assets/boot.js"></script>
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <a class="brand" href="../index.html">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 5 Q13 34 24 5" fill="none" stroke="#ffc53d" stroke-width="2.2" stroke-linecap="round"/><circle cx="13" cy="15.6" r="3.4" fill="#edeef0"/></svg>
+    Gradient <em>Atlas</em>
+  </a>
+  <a class="crumb" href="../index.html#map">All lessons ›</a>
+</header>
+
+<section class="hero">
+  <div class="kicker">Part 13 · Reducing dimensions</div>
+  <h1>Matrix <em>factorisation</em></h1>
+  <p class="lede">A ratings table is mostly blank: each user has rated a handful of the items. To recommend, we must fill the blanks. Matrix factorisation assumes a few hidden tastes explain everything: every user is a short vector of how much they like each taste, every item a vector of how much it has of each, and a rating is their dot product. Learn the vectors from the ratings that exist, and the blanks fill themselves. This lesson derives the loss and its gradients, trains it by gradient descent in NumPy, and compares it with the classic baseline built from scikit-learn's TruncatedSVD.</p>
+  <div class="meta">
+    <div><b>Time</b><span>40 min</span></div>
+    <div><b>Level</b><span>After 13.2 and 9.3</span></div>
+    <div class="wide"><b>You will be able to</b><span>write a rating as a dot product of factors, set up the loss on observed entries with regularisation, derive both gradients, run gradient descent or alternating least squares, and explain biases, cold start and the SVD baseline</span></div>
+  </div>
+</section>
+
+<h2>1 · The <em>formulas</em></h2>
+<p class="muted">Every formula of matrix factorisation, numbered. R is the users × items ratings table, Ω the set of (user, item) pairs that have a rating, uᵢ the k-number vector of user i (row of U), vⱼ the vector of item j (row of V), λ (lambda) the regularisation and η (eta) the learning rate. The last line of each card is its value for the lab's current settings, live.</p>
+<div class="fsheet" id="fsheet">
+  <div class="fcard"><div class="fn">1</div><div><h3>A rating is a dot product</h3><p class="feq">r̂ᵢⱼ = uᵢ · vⱼ = Σₗ uᵢₗ vⱼₗ, &nbsp;R̂ = U Vᵀ</p><p class="fw">Each of the k numbers is a hidden taste. A user who likes a taste and an item that has it make a high rating together.</p><div class="fcode"><span>NumPy</span><code>U @ V.T</code><span>scikit-learn</span><code>svd.inverse_transform(svd.transform(R))</code></div><p class="fv" id="fv1"></p></div></div>
+  <div class="fcard"><div class="fn">2</div><div><h3>Loss on observed entries only</h3><p class="feq">L = ½ Σ_{(i,j)∈Ω} (rᵢⱼ − uᵢ · vⱼ)²</p><p class="fw">Blanks are unknown, not zero: they must not count. A mask M with 1 for observed entries does this in one line.</p><div class="fcode"><span>NumPy</span><code>E = M * (R - U @ V.T)</code><span>scikit-learn</span><code>—  (no masked loss)</code></div><p class="fv" id="fv2"></p></div></div>
+  <div class="fcard"><div class="fn">3</div><div><h3>Regularisation</h3><p class="feq">+ ½ λ (‖U‖²_F + ‖V‖²_F)</p><p class="fw">A ridge penalty (9.3) on every factor. With few ratings per user, unregularised factors fit them exactly and predict the blanks badly.</p><div class="fcode"><span>NumPy</span><code>lam * U</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv3"></p></div></div>
+  <div class="fcard"><div class="fn">4</div><div><h3>Gradient for a user</h3><p class="feq">∂L/∂uᵢ = −Σ_{j:(i,j)∈Ω} eᵢⱼ vⱼ + λ uᵢ, &nbsp;eᵢⱼ = rᵢⱼ − uᵢ · vⱼ</p><p class="fw">Move the user towards the items they rated above the prediction and away from those below. For all users at once: −E V + λU.</p><div class="fcode"><span>NumPy</span><code>E @ V - lam * U</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv4"></p></div></div>
+  <div class="fcard"><div class="fn">5</div><div><h3>Gradient for an item</h3><p class="feq">∂L/∂vⱼ = −Σ_{i:(i,j)∈Ω} eᵢⱼ uᵢ + λ vⱼ</p><p class="fw">The same from the item's side: pulled towards the users who liked it more than predicted. For all items: −Eᵀ U + λV.</p><div class="fcode"><span>NumPy</span><code>E.T @ U - lam * V</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv5"></p></div></div>
+  <div class="fcard"><div class="fn">6</div><div><h3>Gradient descent</h3><p class="feq">U ← U + η(EV − λU), &nbsp;V ← V + η(EᵀU − λV)</p><p class="fw">Both updated together from the same E. Stochastic versions take one rating at a time, which is how Netflix-prize models were trained.</p><div class="fcode"><span>NumPy</span><code>U, V = U + lr * (...), V + lr * (...)</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv6"></p></div></div>
+  <div class="fcard"><div class="fn">7</div><div><h3>Alternating least squares</h3><p class="feq">uᵢ = (V_Ωᵢᵀ V_Ωᵢ + λI)⁻¹ V_Ωᵢᵀ rᵢ,Ω</p><p class="fw">Fix V and each user's vector is a small ridge regression on the items they rated; then fix U and solve for items. Each half-step is exact.</p><div class="fcode"><span>NumPy</span><code>np.linalg.solve(Vo.T @ Vo + lam * np.eye(k), Vo.T @ r)</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv7"></p></div></div>
+  <div class="fcard"><div class="fn">8</div><div><h3>Biases</h3><p class="feq">r̂ᵢⱼ = μ + bᵢ + bⱼ + uᵢ · vⱼ</p><p class="fw">A global mean, a "this user rates high" offset and a "this item is popular" offset take out what is not taste, so the factors only model interaction.</p><div class="fcode"><span>NumPy</span><code>mu + bu[:, None] + bi[None, :] + U @ V.T</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv8"></p></div></div>
+  <div class="fcard"><div class="fn">9</div><div><h3>The SVD baseline</h3><p class="feq">fill blanks with item means, R̂ = best rank-k approximation (13.2)</p><p class="fw">Quick and exact, but the filled-in means are treated as if they were real ratings. Learning on Ω only usually predicts better.</p><div class="fcode"><span>NumPy</span><code>np.linalg.svd(Rf)</code><span>scikit-learn</span><code>TruncatedSVD(n_components=k)</code></div><p class="fv" id="fv9"></p></div></div>
+</div>
+
+<h2>2 · Where it is <em>used</em></h2>
+<div class="uses">
+  <div class="card"><h3>Used for</h3><ul class="tight">
+    <li><b>Recommenders</b>: films, products, songs and articles from ratings, clicks or purchases.</li>
+    <li><b>Embeddings</b>: the user and item vectors are learned embeddings, the same idea as word vectors, and are reused for similarity search and as features.</li>
+    <li><b>Implicit feedback</b>: weighted versions (implicit ALS) learn from views and plays, where a blank is weak evidence of dislike.</li>
+    <li><b>Filling any low-rank table</b>: sensor grids, survey answers, drug-target interactions.</li>
+  </ul></div>
+  <div class="card"><h3>Not for</h3><ul class="tight">
+    <li><b>Cold start</b>: a new user or item has no ratings and so no vector; content features or popularity must stand in.</li>
+    <li><b>Rich context</b> such as time, device or sequence, which two-tower networks and sequence models handle.</li>
+    <li><b>Non-linear tastes</b> that a dot product cannot express.</li>
+    <li><b>Treating blanks as zeros</b>: that teaches the model that unrated means disliked.</li>
+  </ul></div>
+</div>
+
+<h2>3 · The theory, <em>visually</em></h2>
+<p>Taste space. With k = 2, every user and every item is a point on a plane: users as circles, items as squares, from the lab's trained factors. A predicted rating is a dot product, so it is the length of the item's shadow on the user's direction, times the length of the user's vector. Pick a user: the dashed line is their direction, and items far along it are the ones the model will recommend. Users who like the same kind of film point the same way; the two groups of items, the action films and the romances, sit on opposite sides.</p>
+<div class="card slope">
+  <p class="sentence" id="tsSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="tsv" viewBox="0 0 400 300" role="img" aria-label="Users and items as points in a two-dimensional taste space"></svg>
+  <div class="sliders two" id="sliders3"></div>
+  <div class="vplay-row"><button class="primary" id="tsA">An action fan</button><button class="ghost" id="tsR">A romance fan</button></div>
+</div>
+<div class="th-bar" style="margin-top:18px"><button class="ghost xall" data-scope="th134">Expand all</button></div>
+<div class="theory" id="th134">
+<details class="th"><summary><b>Why low rank works</b><span>Few tastes, many ratings</span></summary>
+<div class="thb">
+<p>If people's preferences come from a few underlying factors (how much they like action, romance, humour, a certain actor), the full ratings table has low rank: every column is a mix of a few patterns. Then (users + items) × k numbers describe it, and every observed rating constrains them. The lab's table has <span class="mono" id="th-obs"></span> ratings for <span class="mono" id="th-par"></span> factor numbers.</p>
+</div></details>
+<details class="th"><summary><b>Not convex, but well behaved</b><span>Gradient descent and ALS</span></summary>
+<div class="thb">
+<p>The loss is not convex in U and V together (swap two tastes, or flip a sign, and nothing changes), but it is convex in U for fixed V and in V for fixed U. That is what ALS uses: each half-step is a ridge regression with a closed-form answer, and it parallelises across users and items. Gradient descent updates both a little at a time. In the lab the loss went from <span class="mono" id="th-l0"></span> to <span class="mono" id="th-l1"></span>.</p>
+</div></details>
+<details class="th"><summary><b>Regularisation and the blanks</b><span>Fitting versus predicting</span></summary>
+<div class="thb">
+<p>With k large enough, the factors can fit every observed rating exactly while the blanks come out anywhere. λ keeps the vectors short, so a user with few ratings stays near the origin and gets cautious, average-ish predictions. Choosing k and λ is done on held-out ratings, never on the training ones. With the lab's λ, the longest user vector has length <span class="mono" id="th-norm"></span>.</p>
+</div></details>
+<details class="th"><summary><b>From here to modern recommenders</b><span>Two towers</span></summary>
+<div class="thb">
+<p>Replace "look up the user's vector" by "compute it with a network from the user's history and features", and the same for items, and keep the dot product: that is a two-tower model, the standard retrieval stage of large recommenders. The dot product also means retrieval is a nearest-neighbour search over item vectors, the same machinery as vector search in RAG. The lab's item vectors have <span class="mono" id="th-k"></span> numbers each.</p>
+</div></details>
+</div>
+
+<h2>4 · Derivation, step by <em>step</em></h2>
+<p>Eight steps from the model (formula 1) and its loss (2, 3) to the two gradients (4, 5), the update (6), the alternative closed form (7), and the filled-in table. Each step has its own picture from the lab's data. The slider picks a user.</p>
+<div class="card slope dcard">
+  <p class="sentence" id="cSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="der" viewBox="0 0 400 300" role="img" aria-label="A picture of the current derivation step"></svg>
+  <div class="dpills" id="dpills" role="group" aria-label="Go to a step"></div>
+  <div class="dstep" id="dstep" aria-live="polite"></div>
+  <div class="sliders two" id="sliders2"></div>
+  <div class="vplay-row"><button class="primary vplay" id="cPlay">▶ Play: derive it</button><button class="vstep" data-for="cPlay" data-dir="-1" aria-label="Step back">‹</button><button class="vstep" data-for="cPlay" data-dir="1" aria-label="Step forward">›</button><button class="ghost reset2" aria-label="Reset to the starting values">↺ Reset</button></div>
+</div>
+
+<h2>5 · A worked example, by <em>hand</em></h2>
+<p>Two users, two items, three ratings: r₁₁ = 5, r₁₂ = 1, r₂₁ = 4, and r₂₂ is blank. k = 1, λ = 0.</p>
+<div class="wex">
+<ol class="wsteps">
+  <li><b>An exact answer.</b> With one taste, u₁v₁ = 5, u₁v₂ = 1 and u₂v₁ = 4. Then r̂₂₂ = u₂v₂ = (4/v₁)(1/u₁) = 4 × 1/5 = <b>0.8</b>: user 2 is like user 1 at 80% strength, so they rate item 2 at 80% of 1.</li>
+  <li><b>Start gradient descent</b> at u = (1, 1), v = (1, 1), η = 0.1. Every prediction is 1, errors e₁₁ = 4, e₁₂ = 0, e₂₁ = 3. Loss (formula 2): ½(16 + 0 + 9) = <b>12.5</b>.</li>
+  <li><b>User gradients (formula 4).</b> u₁: −(4 × 1 + 0 × 1) = −4; u₂: −(3 × 1) = −3 (item 2's rating of user 2 is blank, so it does not count).</li>
+  <li><b>Item gradients (formula 5).</b> v₁: −(4 × 1 + 3 × 1) = −7; v₂: −(0 × 1) = 0.</li>
+  <li><b>Update (formula 6).</b> u = (1.4, 1.3), v = (1.7, 1.0). Predictions 2.38, 1.4, 2.21; loss ½(6.864 + 0.16 + 3.204) = <b>5.11</b>.</li>
+  <li><b>What happened.</b> Both users and the item they rated highly grew; item 2, with nothing to learn from user 2, only moved through user 1. The blank's prediction is 1.3 now and heads towards 0.8 as training goes on.</li>
+</ol>
+<div class="card wex-fig"><svg class="plot" id="wexfig" viewBox="0 0 360 300" role="img" aria-label="The two by two table before and after one step"></svg></div>
+</div>
+<p class="muted">The same in code: <code>E = M * (R - np.outer(u, v)); u, v = u + 0.1 * E @ v, v + 0.1 * E.T @ u</code> with <code>u = v = np.ones(2)</code> gives <code>u = [1.4, 1.3]</code>, <code>v = [1.7, 1.0]</code>.</p>
+
+<h2>6 · The <em>lab</em></h2>
+<p class="muted">Six users rate five films: two action (A1, A2), two romance (R1, R2) and a comedy (C). Seven cells are blank. Left: the table, with each blank filled by the model's prediction (in italics) and the chosen blank ringed. Right: the training loss by step. Change λ, the number of tastes k, the number of steps and which blank to read. The toggle switches between gradient descent on the observed ratings in NumPy and the SVD baseline with scikit-learn's TruncatedSVD.</p>
+<div id="labmount"></div>
+
+<h2>7 · The code, <em>line by line</em></h2>
+<p class="muted">Both versions of the lab's code, each line with what it does and the formula it computes.</p>
+<div class="codex">
+  <div class="card"><h3>NumPy, by hand</h3><table class="cx" id="cxNumpy"></table></div>
+  <div class="card"><h3>scikit-learn</h3><table class="cx" id="cxSklearn"></table></div>
+</div>
+
+<h2>8 · Interview <em>questions</em></h2>
+<details><summary>Explain matrix factorisation for collaborative filtering.</summary><div class="ans">Collaborative filtering predicts a user's rating of an item from other users' ratings. Matrix factorisation models the ratings matrix as approximately UVᵀ, with a k-dimensional vector per user and per item, so a predicted rating is the dot product uᵢ · vⱼ, usually plus a global mean and user and item biases. The vectors are learned by minimising the squared error over the observed ratings only, plus an L2 penalty on the factors, with stochastic gradient descent or alternating least squares. The latent dimensions act as tastes; similar users and items end up with similar vectors, and missing ratings are filled by the dot products.</div></details>
+<details><summary>Compare SGD and ALS for training it.</summary><div class="ans">SGD loops over observed ratings, computes the error and nudges the two vectors involved; it is simple, handles biases and other loss terms easily, and works well for explicit ratings, but needs a learning rate and several passes. ALS fixes the item factors and solves a small ridge regression for every user in closed form, then swaps; each step decreases the loss, it needs no learning rate, it parallelises perfectly across users and items, and it handles implicit feedback with a dense weight matrix efficiently, which is why Spark MLlib uses it. ALS costs a k × k solve per user and item per sweep.</div></details>
+<details><summary>How do you deal with cold start and evaluate a recommender?</summary><div class="ans">Cold start: a new user or item has no ratings and so no learned vector. Options are popularity or content-based recommendations, hybrid models that compute the vector from features (side information, two-tower networks), asking new users for a few ratings, and bandit-style exploration. Evaluation: hold out ratings per user, ideally by time, and measure RMSE for rating prediction, but more importantly ranking metrics such as precision and recall at k, NDCG and hit rate, plus coverage and diversity; then confirm with an online A/B test, because offline metrics do not capture feedback loops.</div></details>
+
+<h2>9 · <em>Recap</em></h2>
+<ul class="tight">
+  <li>A rating is a dot product of a user and an item vector (1), fitted on observed entries only (2) with a ridge penalty (3).</li>
+  <li>The gradients pull users towards items they rated above prediction and vice versa (4, 5); train by gradient descent (6) or alternating ridge solves (7); add biases (8).</li>
+  <li>The SVD of a mean-filled table is the quick baseline (9). Next: Part 14, finding the unusual: anomalies and evaluation.</li>
+</ul>
+
+<nav class="lnav" id="lnav" aria-label="Lesson navigation"></nav>
+</div>
+
+<script src="../roadmap.js"></script>
+<script src="../assets/lab.js"></script>
+<script src="../assets/ml.js"></script>
+<script>
+const { tok: T, show } = GA, { f1, sh, pf, C: Co, npsum } = ML;
+const d2 = sh(2), d3 = sh(3), d4 = sh(4);
+const R0 = [[5, 4, 1, 0, 3], [4, 0, 1, 1, 3], [0, 5, 2, 1, 0], [1, 1, 5, 4, 3], [2, 0, 4, 5, 0], [1, 2, 0, 5, 4]];
+const ZU = [[1.06, -0.04, 0.42], [-0.44, -0.55, -0.99], [0.01, -0.2, -0.94], [0.55, -1.47, -1.22], [-0.98, 0.34, 0.15], [0.73, -0.48, -1.09]];
+const ZV = [[1.55, -0.97, 0.2], [1.17, 1.4, -0.75], [-1.66, -0.1, 0.43], [-0.75, -1.74, -0.52], [-2.1, 0.62, 1.97]];
+const NU = 6, NI = 5, ITEMS = ['A1', 'A2', 'R1', 'R2', 'C'], LRATE = 0.05;
+const BLANKS = []; R0.forEach((r, i) => r.forEach((v, j) => { if (!v) BLANKS.push([i, j]); }));
+const START = { lam: 0.1, k: 2, steps: 300, blank: 0, impl: 'numpy' };
+const S = { ...START };
+const KEYS = Object.keys(START);
+const M0 = R0.map(r => r.map(v => (v > 0 ? 1 : 0))), NOBS = npsum(M0.flat());
+const mm = (A, B) => A.map(a => B[0].map((_, c) => { let s = 0; for (let q = 0; q < B.length; q++) s += a[q] * B[q][c]; return s; }));
+const tr = A => A[0].map((_, c) => A.map(r => r[c]));
+// the NumPy loop, exactly: E on observed cells, both factor matrices updated from the same E
+function npMF(lam, k, steps) {
+  let U = ZU.map(r => r.slice(0, k).map(v => 0.5 * v)), V = ZV.map(r => r.slice(0, k).map(v => 0.5 * v));
+  const loss = [], snaps = [{ U, V }];
+  const Eof = (U, V) => { const P = mm(U, tr(V)); return R0.map((r, i) => r.map((v, j) => M0[i][j] * (v - P[i][j]))); };
+  for (let t = 0; t < steps; t++) {
+    const E = Eof(U, V); if (t % 10 === 0) loss.push([t, 0.5 * npsum(E.flat().map(e => e * e))]);
+    const EV = mm(E, V), EtU = mm(tr(E), U);
+    const U2 = U.map((u, i) => u.map((x, c) => x + LRATE * (EV[i][c] - lam * x))), V2 = V.map((v, j) => v.map((x, c) => x + LRATE * (EtU[j][c] - lam * x)));
+    U = U2; V = V2; if (t === 0 || t === 9) snaps.push({ U, V });
+  }
+  const E = Eof(U, V), sse = npsum(E.flat().map(e => e * e)); loss.push([steps, 0.5 * sse]);
+  return { U, V, Rh: mm(U, tr(V)), rmse: Math.sqrt(sse / NOBS), loss, snaps, E };
+}
+// the rank-k approximation of the item-mean-filled table, from the eigenvectors of RfᵀRf
+function jacobi(M) { const n = M.length, A = M.map(r => r.slice()), V = A.map((_, i) => A.map((_, j) => (i === j ? 1 : 0))); for (let sw = 0; sw < 80; sw++) { let off = 0; for (let p = 0; p < n; p++) for (let q = p + 1; q < n; q++) off += A[p][q] ** 2; if (off < 1e-30) break; for (let p = 0; p < n; p++) for (let q = p + 1; q < n; q++) { if (Math.abs(A[p][q]) < 1e-300) continue; const th = (A[q][q] - A[p][p]) / (2 * A[p][q]), t = Math.sign(th || 1) / (Math.abs(th) + Math.sqrt(th * th + 1)), c = 1 / Math.sqrt(t * t + 1), s = t * c; for (let x = 0; x < n; x++) { const a = A[x][p], b = A[x][q]; A[x][p] = c * a - s * b; A[x][q] = s * a + c * b; } for (let x = 0; x < n; x++) { const a = A[p][x], b = A[q][x]; A[p][x] = c * a - s * b; A[q][x] = s * a + c * b; } for (let x = 0; x < n; x++) { const a = V[x][p], b = V[x][q]; V[x][p] = c * a - s * b; V[x][q] = s * a + c * b; } } } const ev = A.map((r, i) => r[i]), ord = ev.map((_, i) => i).sort((a, b) => ev[b] - ev[a]); return { vals: ord.map(i => ev[i]), vecs: ord.map(i => V.map(r => r[i])) }; }
+function svdBase(k) {
+  const means = R0[0].map((_, j) => { let s = 0, c = 0; R0.forEach(r => { if (r[j]) { s += r[j]; c++; } }); return s / c; }), Rf = R0.map(r => r.map((v, j) => (v ? v : means[j])));
+  const E = jacobi(mm(tr(Rf), Rf)), Vk = E.vecs.slice(0, k), Rh = Rf.map(r => { const z = Vk.map(v => r.reduce((a, x, j) => a + x * v[j], 0)); return r.map((_, j) => z.reduce((a, zz, q) => a + zz * Vk[q][j], 0)); });
+  const err = R0.flat().map((v, q) => (v ? v - Rh[Math.floor(q / NI)][q % NI] : 0)), sse = npsum(err.map(e => e * e));
+  return { Rh, rmse: Math.sqrt(sse / NOBS), means, Rf, sv: E.vals.map(v => Math.sqrt(Math.max(v, 0))) };
+}
+const CACHE = new Map();
+function fit(o = {}) {
+  const st = { ...S, ...o }, key = JSON.stringify(st); if (CACHE.has(key)) return CACHE.get(key);
+  const np_ = npMF(st.lam, st.k, st.steps), sk = svdBase(st.k), use = st.impl === 'sklearn' ? sk : np_, [bi, bj] = BLANKS[st.blank];
+  const res = { st, np: np_, sk, Rh: use.Rh, rmse: use.rmse, pred: use.Rh[bi][bj], bi, bj };
+  if (CACHE.size > 80) CACHE.clear(); CACHE.set(key, res); return res;
+}
+const compute = () => fit();
+const LAST = 7, kNow = () => (K.live() ? S.step : LAST);
+
+// ---------- pictures ----------
+function table(R, Rh, [l, r, t, b], o = {}) {
+  const cw = (r - l) / (NI + 1), ch = (b - t) / (NU + 1);
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  ITEMS.forEach((nm, j) => { h += `<text class="tk" x="${f1(l + (j + 1.5) * cw)}" y="${f1(t + ch * 0.65)}" text-anchor="middle" style="fill:${j < 2 ? Co.A : j < 4 ? Co.B : Co.G}">${nm}</text>`; });
+  R0.forEach((row, i) => { const dim = o.focus != null && o.focus !== i; h += `<text class="tk" x="${f1(l + cw * 0.5)}" y="${f1(t + (i + 1.65) * ch)}" text-anchor="middle" style="fill:${Co.W}" opacity="${dim ? 0.3 : 1}">user ${i}</text>`; row.forEach((v, j) => {
+    const x = l + (j + 1) * cw, y = t + (i + 1) * ch, val = v || (Rh ? Rh[i][j] : null), sh_ = o.err && v && Rh ? Math.min(1, Math.abs(v - Rh[i][j]) / 2) : null;
+    h += `<rect x="${f1(x + 2)}" y="${f1(y + 2)}" width="${f1(cw - 4)}" height="${f1(ch - 4)}" rx="4" fill="${sh_ != null ? Co.R : v ? Co.B : Co.A}" opacity="${dim ? 0.08 : sh_ != null ? f1(0.08 + 0.8 * sh_) : v ? f1(0.1 + 0.15 * v) : (val != null ? 0.18 : 0.05)}"/>`;
+    if (val != null && !(o.hideBlank && !v)) h += `<text class="tk" x="${f1(x + cw / 2)}" y="${f1(y + ch * 0.65)}" text-anchor="middle" style="fill:${Co.W};${v ? '' : 'font-style:italic'}" opacity="${dim ? 0.3 : 1}">${v ? v : d2(val)}</text>`;
+    else if (!v) h += `<text class="tk" x="${f1(x + cw / 2)}" y="${f1(y + ch * 0.65)}" text-anchor="middle" style="fill:#5a6169">?</text>`;
+    if (o.ring && o.ring[0] === i && o.ring[1] === j) h += `<rect x="${f1(x + 1)}" y="${f1(y + 1)}" width="${f1(cw - 2)}" height="${f1(ch - 2)}" rx="5" fill="none" stroke="${Co.C}" stroke-width="2.5"/>`;
+  }); });
+  return h;
+}
+function lossPlot(R, [l, r, t, b], o = {}) {
+  const L = R.np.loss, top = Math.max(...L.map(x => x[1])) * 1.05, M = Math.max(R.st.steps, 1), X0 = s => l + s / M * (r - l), Y0 = v => b - v / top * (b - t);
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/><polyline points="${L.map(([s, v]) => `${f1(X0(s))},${f1(Y0(v))}`).join(' ')}" fill="none" stroke="${Co.A}" stroke-width="2.2"/>`;
+  if (!o.mini) h += `<text class="tk" x="${l}" y="${b + 13}">0</text><text class="tk" x="${r}" y="${b + 13}" text-anchor="end">${M} steps</text><text class="tk" x="${r - 4}" y="${t + 12}" text-anchor="end">loss ${d3(L.at(-1)[1])}</text>`;
+  return h;
+}
+function taste(R, [l, r, t, b], user, o = {}) {
+  const Rk = R.st.k === 2 ? R : fit({ k: 2, impl: 'numpy' }), U = Rk.np.U, V = Rk.np.V, all = [...U, ...V, [0, 0]], xs = all.map(p => p[0]), ys = all.map(p => p[1]), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), span = Math.max(x1 - x0, y1 - y0) * 1.2 || 1, sc = Math.min(r - l, b - t) / span, mx = (x0 + x1) / 2, my = (y0 + y1) / 2, X0 = v => (l + r) / 2 + (v - mx) * sc, Y0 = v => (t + b) / 2 - (v - my) * sc, cx = X0(0), cy = Y0(0);
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/><line x1="${l}" x2="${r}" y1="${cy}" y2="${cy}" stroke="#26292e"/><line x1="${cx}" x2="${cx}" y1="${t}" y2="${b}" stroke="#26292e"/>`;
+  if (user != null) { const u = U[user], nu = Math.hypot(...u) || 1, d = [u[0] / nu, u[1] / nu]; h += `<line x1="${f1(X0(-d[0] * span * 2))}" y1="${f1(Y0(-d[1] * span * 2))}" x2="${f1(X0(d[0] * span * 2))}" y2="${f1(Y0(d[1] * span * 2))}" stroke="${Co.C}" stroke-dasharray="5 4"/>`; V.forEach(v => { const p = v[0] * d[0] + v[1] * d[1]; h += `<line x1="${f1(X0(v[0]))}" y1="${f1(Y0(v[1]))}" x2="${f1(X0(p * d[0]))}" y2="${f1(Y0(p * d[1]))}" stroke="${Co.C}" opacity=".35"/>`; }); }
+  V.forEach((v, j) => { const col = j < 2 ? Co.A : j < 4 ? Co.B : Co.G, s = o.mini ? 3 : 6; h += `<rect x="${f1(X0(v[0]) - s)}" y="${f1(Y0(v[1]) - s)}" width="${2 * s}" height="${2 * s}" fill="${col}" stroke="#0d1520"/>`; if (!o.mini) h += `<text class="tk" x="${f1(X0(v[0]) + 9)}" y="${f1(Y0(v[1]) + 4)}" style="fill:${col}">${ITEMS[j]}</text>`; });
+  U.forEach((u, i) => { h += `<circle cx="${f1(X0(u[0]))}" cy="${f1(Y0(u[1]))}" r="${o.mini ? 2.6 : i === user ? 7 : 5}" fill="${Co.W}" stroke="${i === user ? Co.C : '#0d1520'}" stroke-width="${i === user ? 3 : 1}"/>`; if (!o.mini) h += `<text class="tk" x="${f1(X0(u[0]) + 8)}" y="${f1(Y0(u[1]) - 6)}" style="fill:${Co.W};font-size:9px">u${i}</text>`; });
+  return `<clipPath id="tp${l}_${t}"><rect x="${l}" y="${t}" width="${r - l}" height="${b - t}"/></clipPath><g clip-path="url(#tp${l}_${t})">${h}</g>`;
+}
+function vecBars(R, user, [l, r, t, b], o = {}) {
+  const U = R.np.U, V = R.np.V, k = R.st.k, rows = [['user ' + user, U[user], Co.W], ...V.map((v, j) => [ITEMS[j], v, j < 2 ? Co.A : j < 4 ? Co.B : Co.G])], top = Math.max(...rows.flatMap(x => x[1].map(Math.abs))) * 1.1 || 1, rh = (b - t) / rows.length, mid = l + 70 + (r - l - 70) / 2, W = (r - l - 70) / 2;
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/><line x1="${f1(mid)}" x2="${f1(mid)}" y1="${t}" y2="${b}" stroke="#5a6169"/>`;
+  rows.forEach(([nm, v, col], q) => { const y = t + q * rh; h += `<text class="tk" x="${l + 6}" y="${f1(y + rh * 0.62)}" style="fill:${col}">${nm}</text>`; v.forEach((x, c) => { const bh = rh * 0.7 / k; h += `<rect x="${f1(mid + Math.min(0, x) / top * W)}" y="${f1(y + rh * 0.15 + c * bh)}" width="${f1(Math.abs(x) / top * W)}" height="${f1(bh - 1)}" fill="${col}" opacity="${0.5 + 0.5 / (c + 1)}"/>`; }); if (q > 0 && !o.mini) h += `<text class="tk" x="${r - 4}" y="${f1(y + rh * 0.62)}" text-anchor="end" style="fill:#b0b4ba">${d2(U[user].reduce((a, x, c) => a + x * v[c], 0))}</text>`; });
+  return h;
+}
+document.getElementById('labmount').outerHTML = ML.labHTML({
+  vizLabel: 'The ratings table with blanks filled by the model, and the training loss by step', mathLabel: 'The prediction for the chosen blank with the current numbers',
+  readouts: [['train RMSE', 'ro2'], ['k', 'ro3'], ['prediction', 'ro1']],
+  tools: ['<b>Predict, then reveal:</b> press "Hide the result and guess", estimate the rating the model gives the ringed blank, then press Reveal.', '<b>Tap to follow:</b> tap a user in the math or a row of the table to light up their row.', '<b>Nudge:</b> add 0.1 to λ and see how the prediction moves.', '<b>Break it:</b> "No λ", "k = 3" and "Huge λ" overfit, add a taste the data cannot support, or shrink everything to zero.', '<b>Ghost trail:</b> while you slide, "was …" shows the old prediction.'],
+  pred: { hint: 'Look at what similar users gave this film, then hide the result and guess the predicted rating.', btn: 'Hide the result and guess', label: 'rating' },
+  nudge: { hint: 'Add 0.1 to λ and measure the change in the prediction.', btn: 'Add 0.1 to λ' },
+  breakHint: 'Push the model to an extreme.', breaks: [['brkZero', 'No λ'], ['brkThree', 'k = 3'], ['brkHuge', 'Huge λ']],
+  file: 'factorise.py', tblTitle: 'Every user', tblNote: 'Each user\'s observed ratings and the model\'s predictions for their blanks. The last row is the prediction for the ringed blank.',
+});
+const viz = document.getElementById('viz');
+function draw(R) {
+  const H = S.predicting, s = kNow(), sk = S.impl === 'sklearn', g = S.ghost && !H && !K.live() && S.ghost.p !== R.pred ? S.ghost : null, Fo = S.focus === null ? null : +S.focus;
+  const Rh = H || s <= 1 ? null : s === 2 ? mm(R.np.snaps[0].U, tr(R.np.snaps[0].V)) : s === 3 ? mm(R.np.snaps[1].U, tr(R.np.snaps[1].V)) : s === 4 ? mm(R.np.snaps[2].U, tr(R.np.snaps[2].V)) : R.Rh;
+  let h = `<text class="lab-t" x="64" y="20">${H || s === 0 ? 'the ratings' : s === 1 ? 'observed cells only' : s === 2 ? 'random start: U Vᵀ' : s === 3 ? 'after 1 step' : s === 4 ? 'after 10 steps' : sk ? `rank-${R.st.k} SVD of the filled table` : `after ${R.st.steps} steps`}</text>`;
+  h += table(R, Rh, [64, 424, 30, 340], { ring: BLANKS[R.st.blank], focus: Fo, err: s >= 2 && s <= 4 && !H });
+  const RX = 474, tx = (y, t, c = '#b0b4ba') => `<text class="tk" x="${RX}" y="${y}" style="fill:${c}">${t}</text>`;
+  h += `<text class="lab-t" x="${RX}" y="20">training loss (NumPy)</text>`;
+  if (s >= 5 && !H) h += lossPlot(R, [RX + 4, 806, 32, 150]);
+  h += tx(176, `λ = ${R.st.lam.toFixed(1)}, k = ${R.st.k}, ${R.st.steps} steps, η = ${LRATE}`, Co.W);
+  if (s >= 1 && !H) h += tx(196, `${NOBS} ratings observed, ${BLANKS.length} blank`);
+  if (s >= 5 && !H) h += tx(216, `train RMSE ${d4(R.rmse)}`, Co.A);
+  if (s >= 6 && !H) h += tx(236, `user ${R.bi}, ${ITEMS[R.bj]}: predicted ${d3(R.pred)}`, Co.C);
+  if (s >= 7 && !H) h += tx(256, sk ? 'TruncatedSVD on the mean-filled table' : 'gradient descent on observed ratings', sk ? Co.A : '#b0b4ba');
+  if (s >= 7 && !H) h += tx(276, `the other one predicts ${d3(sk ? R.np.Rh[R.bi][R.bj] : R.sk.Rh[R.bi][R.bj])} here`);
+  if (H) h += tx(236, `what will user ${R.bi} give ${ITEMS[R.bj]}?`, Co.A);
+  viz.innerHTML = h;
+  document.getElementById('ro1').textContent = K.hide(6) ? '?' : d3(R.pred);
+  document.getElementById('ro2').textContent = K.hide(5) ? '?' : d4(R.rmse);
+  document.getElementById('ro3').textContent = R.st.k;
+  ML.ghostLabel('ro1G', g ? 'was ' + d3(g.p) : '');
+  syncPick();
+  document.getElementById('codetab').textContent = sk ? 'with_sklearn.py' : 'factorise.py';
+  renderMath(R); renderTable(R); renderSheet(R); renderThumbs(R); renderTaste(); D.render(); renderTheory(R);
+  for (const sl of sliders) sl.sync();
+}
+function renderMath(R) {
+  const q = (st, v) => (K.hide(st) ? '?' : v), tap = i => `<span class="tm tap" data-f="${i}" role="button" tabindex="0">u${i}</span>`, sk = S.impl === 'sklearn', u = R.np.U[R.bi], v = R.np.V[R.bj];
+  document.getElementById('math').innerHTML = `<div class="cap"><span>The math · step ${kNow() + 1} of 8</span><span>r̂ = u · v (1)</span></div>` +
+    `<div class="row">users: ${[0, 1, 2, 3, 4, 5].map(tap).join(' ')}</div>` +
+    `<div class="row">${sk ? `rank-${R.st.k} SVD, item means ${R.sk.means.map(d2).join(', ')}` : `u${R.bi} · v_${ITEMS[R.bj]} = ${q(6, u.map((x, c) => `${d2(x)}×${d2(v[c])}`).join(' + '))}`}</div>` +
+    `<div class="row">train RMSE ${q(5, d4(R.rmse))}</div>` +
+    `<div class="row res">r̂(${R.bi}, ${ITEMS[R.bj]}) = <span class="tm hl" id="mathz">${q(6, d3(R.pred))}</span></div>`;
+}
+function sentence(R) {
+  const n = v => `<span class="n">${v}</span>`, Fo = S.focus;
+  if (S.predicting) return `Your turn: what rating will the model give <mark>user ${R.bi}</mark> for ${n(ITEMS[R.bj])}?`;
+  if (Fo !== null && Fo >= 0 && Fo < NU) { const bl = BLANKS.filter(([i]) => i === Fo); return `User ${n(Fo)} rated ${n(R0[Fo].filter(Boolean).length)} films${bl.length ? `; the model fills ${bl.map(([i, j]) => `${ITEMS[j]} with ${n(d2(R.Rh[i][j]))}`).join(' and ')}` : ''}.`; }
+  if (K.live()) { const m = [`Six users, five films, ${n(BLANKS.length)} blanks.`, `Only the ${n(NOBS)} observed cells enter the loss (formula 2).`, `A random start: U Vᵀ is far off (red: error on observed cells).`, `One gradient step pulls each factor towards its errors (formulas 4 to 6).`, `After 10 steps the action and romance <mark>patterns</mark> start to show.`, `Trained: train RMSE ${n(d3(R.rmse))}.`, `The blanks are <mark>dot products</mark> too: user ${n(R.bi)}, ${n(ITEMS[R.bj])} → ${n(d2(R.pred))}.`]; if (S.step <= 6) return m[S.step]; }
+  return `With k = ${n(R.st.k)}${S.impl === 'sklearn' ? ', the SVD baseline' : ` and λ = ${n(R.st.lam.toFixed(1))}`} gives user ${n(R.bi)} a predicted ${n(d2(R.pred))} for ${n(ITEMS[R.bj])}, with train RMSE ${n(d3(R.rmse))}.`;
+}
+const STEPS = [
+  ['The table', '30 cells.', R => [[`${BLANKS.length} blanks`, '']]],
+  ['Mask', 'Formula 2.', R => [[`${NOBS} observed`, '']]],
+  ['Start', 'Random factors.', R => [[`loss ${d2(R.np.loss[0][1])}`, 'blue']]],
+  ['One step', 'Formulas 4-6.', R => [['update', 'pos']]],
+  ['10 steps', 'Patterns form.', R => [[R.np.loss[1] ? `loss ${d2(R.np.loss[1][1])}` : '–', '']]],
+  ['Trained', 'Formula 6.', R => [[`RMSE ${d4(R.rmse)}`, 'big']]],
+  ['Fill', 'Formula 1.', R => [[`r̂ ${d3(R.pred)}`, '']]],
+  ['Compare', 'Formula 9.', R => [[`SVD ${d3(R.sk.Rh[R.bi][R.bj])}`, 'mse']]],
+];
+
+// ---------- code ----------
+const K_ = w => T('k', w), fs = s => T('s', s);
+function code() {
+  const sk = S.impl === 'sklearn', L = [], add = (tags, ...tk) => L.push([tk, tags]), [bi, bj] = BLANKS[S.blank];
+  add([], K_('import'), T('', ' numpy '), K_('as'), T('', ' np'));
+  if (sk) add([], K_('from'), T('', ' sklearn.decomposition '), K_('import'), T('', ' TruncatedSVD'));
+  add([]);
+  add([0], T('', `R = np.array([${R0.map(r => `[${r.join(', ')}]`).join(', ')}], dtype=float)`), T('c', '  # 0 = blank'));
+  add([1], T('', 'M = R > 0'));
+  add([0], T('', `lam, k, steps, u, i = ${S.lam.toFixed(1)}, ${S.k}, ${S.steps}, ${bi}, ${bj}`));
+  if (sk) {
+    add([2, 3, 4, 5], T('', 'means = R.sum(axis=0) / M.sum(axis=0)'), T('c', '  # item means over observed ratings'));
+    add([2, 3, 4, 5], T('', 'Rf = np.where(M, R, means)'), T('c', '  # formula 9: fill the blanks'));
+    add([5], T('', 'svd = TruncatedSVD(n_components=k, random_state=0).fit(Rf)'));
+    add([5, 6], T('', 'Rh = svd.inverse_transform(svd.transform(Rf))'), T('c', '  # the best rank-k table'));
+    add([5], T('', 'print(f'), fs('"rank-{k} SVD of the mean-filled table: train RMSE {np.sqrt(np.sum((M * (R - Rh)) ** 2) / M.sum()):.4f}"'), T('', ')'));
+    add([6, 7], T('', 'print(f'), fs('"prediction for user {u}, item {i}: {Rh[u, i]:.3f}"'), T('', ')'));
+    return L;
+  }
+  add([2], T('', `U = 0.5 * np.array([${ZU.map(r => `[${r.join(', ')}]`).join(', ')}])[:, :k]`), T('c', '  # random start'));
+  add([2], T('', `V = 0.5 * np.array([${ZV.map(r => `[${r.join(', ')}]`).join(', ')}])[:, :k]`));
+  add([3, 5], K_('for'), T('', ' t '), K_('in'), T('', ' range(steps):'));
+  add([3], T('', '    E = M * (R - U @ V.T)'), T('c', '  # formula 2: errors on observed cells'));
+  add([3], T('', `    U, V = U + ${LRATE} * (E @ V - lam * U), V + ${LRATE} * (E.T @ U - lam * V)`), T('c', '  # formulas 4, 5, 6'));
+  add([5], T('', 'E = M * (R - U @ V.T)'));
+  add([5], T('', 'print(f'), fs('"after {steps} steps: train RMSE {np.sqrt(np.sum(E ** 2) / M.sum()):.4f}"'), T('', ')'));
+  add([6, 7], T('', 'print(f'), fs('"prediction for user {u}, item {i}: {U[u] @ V[i]:.3f}"'), T('', ')'), T('c', '  # formula 1'));
+  return L;
+}
+const tagged = st => code().map((l, i) => (l[1].includes(+st) ? i : -1)).filter(i => i >= 0);
+const output = R => [R.st.impl === 'sklearn' ? `rank-${R.st.k} SVD of the mean-filled table: train RMSE ${pf(R.rmse, 4)}` : `after ${R.st.steps} steps: train RMSE ${pf(R.rmse, 4)}`, `prediction for user ${R.bi}, item ${R.bj}: ${pf(R.pred, 3)}`];
+const CX = {
+  numpy: [
+    ['M = R > 0', 'The mask: True where a rating exists.', '2'],
+    ['U = 0.5 * np.array([...])[:, :k]', 'A fixed random start for the user factors, k columns kept; V the same for items.', ''],
+    ['E = M * (R - U @ V.T)', 'Every prediction at once, and the errors on observed cells; blanks give 0.', '1, 2'],
+    ['E @ V - lam * U', 'Minus the gradient for every user: error-weighted item vectors, minus the ridge term.', '4'],
+    ['E.T @ U - lam * V', 'Minus the gradient for every item.', '5'],
+    ['U, V = U + 0.05 * (...), V + 0.05 * (...)', 'Both updated from the same E: simultaneous gradient descent with η = 0.05.', '6'],
+    ['U[u] @ V[i]', 'The prediction for a blank: a dot product.', '1'],
+  ],
+  sklearn: [
+    ['np.where(M, R, means)', 'Fill each blank with its item\'s mean rating: TruncatedSVD needs a full table.', '9'],
+    ['TruncatedSVD(n_components=k)', 'The top k singular vectors of the filled table (13.2).', '9'],
+    ['svd.transform(Rf)', 'Each user as k numbers: U Σ, the user factors.', '1'],
+    ['svd.inverse_transform(...)', 'Back to a table: the best rank-k approximation, blanks included.', '1, 9'],
+    ['no λ, no steps', 'The baseline has no regularisation or training loop; those sliders only change the NumPy model.', ''],
+  ],
+};
+function renderTable(R) {
+  const Fo = S.focus, q = (st, v) => (K.hide(st) ? '?' : v);
+  document.getElementById('tbl').innerHTML = `<tr><th>user</th><th>rated</th><th>filled blanks</th></tr>` +
+    R0.map((row, i) => `<tr data-f="${i}"${Fo === String(i) ? ' class="focus"' : ''} style="cursor:pointer"><td>${i}</td><td>${row.filter(Boolean).length}</td><td>${q(6, BLANKS.filter(([a]) => a === i).map(([a, j]) => `${ITEMS[j]} ${d2(R.Rh[a][j])}`).join(', ') || '–')}</td></tr>`).join('') +
+    `<tr><td>r̂(${R.bi}, ${ITEMS[R.bj]})</td><td></td><td id="tblz">${q(6, d3(R.pred))}</td></tr>`;
+}
+function renderSheet(R) {
+  const set = (id, v) => { document.getElementById(id).innerHTML = `with the lab's settings: ${v}`; }, N_ = R.np, u = N_.U[0], v = N_.V[0], E = N_.E;
+  set('fv1', `user 0 · A1 = ${u.map((x, c) => `${d2(x)}×${d2(v[c])}`).join(' + ')} = ${d3(N_.Rh[0][0])} (rated 5)`);
+  set('fv2', `loss ½Σe² = ${d3(N_.loss.at(-1)[1])} over ${NOBS} cells`);
+  const pen = 0.5 * R.st.lam * (npsum(N_.U.flat().map(x => x * x)) + npsum(N_.V.flat().map(x => x * x)));
+  set('fv3', `½λ(‖U‖² + ‖V‖²) = ${d3(pen)}`);
+  const g0 = u.map((x, c) => -E[0].reduce((a, e, j) => a + e * N_.V[j][c], 0) + R.st.lam * x);
+  set('fv4', `user 0's final gradient (${g0.map(x => d3(Math.abs(x) < 5e-4 ? 0 : x)).join(', ')})`);
+  const gv = v.map((x, c) => -E.reduce((a, row, i) => a + row[0] * N_.U[i][c], 0) + R.st.lam * x);
+  set('fv5', `A1's final gradient (${gv.map(x => d3(Math.abs(x) < 5e-4 ? 0 : x)).join(', ')})`);
+  set('fv6', `loss ${d2(N_.loss[0][1])} → ${d2(N_.loss.at(-1)[1])} in ${R.st.steps} steps`);
+  set('fv7', `user 0 rated ${R0[0].filter(Boolean).length} items: a ${R.st.k} × ${R.st.k} ridge solve`);
+  const mu = npsum(R0.flat().filter(Boolean)) / NOBS; set('fv8', `global mean μ = ${d3(mu)}`);
+  set('fv9', `SVD baseline: train RMSE ${d4(R.sk.rmse)}, singular values ${R.sk.sv.slice(0, 3).map(d2).join(', ')}`);
+}
+
+// ---------- section 3 ----------
+const tsv = document.getElementById('tsv'), S3 = { user: 0 };
+function renderTaste() {
+  const R = fit({ k: 2, impl: 'numpy' });
+  tsv.innerHTML = taste(R, [40, 360, 8, 288], S3.user);
+  const u = R.np.U[S3.user], sc = R.np.V.map(v => u[0] * v[0] + u[1] * v[1]), best = sc.indexOf(Math.max(...sc.filter((_, j) => !R0[S3.user][j]).concat(-Infinity))), n = v => `<span class="n">${v}</span>`;
+  const top = sc.map((v, j) => [v, j]).sort((a, b) => b[0] - a[0])[0][1];
+  document.getElementById('tsSentence').innerHTML = `User ${n(S3.user)}'s direction ranks ${n(ITEMS[top])} highest${best >= 0 ? `; of the films they have not rated, ${n(ITEMS[best])} scores ${n(d2(sc[best]))}` : ''}.`;
+}
+document.getElementById('tsA').addEventListener('click', () => { S3.user = 0; K.render(); });
+document.getElementById('tsR').addEventListener('click', () => { S3.user = 3; K.render(); });
+
+// ---------- section 4 ----------
+const D2 = { u: 0 };
+const DER = [
+  ['Model a rating as a dot product', '1', 'r̂ᵢⱼ = Σₗ uᵢₗ vⱼₗ  ⇔  R̂ = U Vᵀ', 'U @ V.T', 'User u\'s vector (top) and every film\'s vector, one bar per taste, with the dot product on the right: same-sign tastes add up to a high rating.'],
+  ['Count only what was observed', '2', 'L = ½ Σ_{(i,j)∈Ω} (rᵢⱼ − uᵢ·vⱼ)²', 'E = M * (R - U @ V.T)', 'The table at the random start, observed cells shaded by their error. Blanks (?) contribute nothing, however wrong the start is there.'],
+  ['Keep the vectors short', '3', 'L_λ = L + ½λ Σᵢ ‖uᵢ‖² + ½λ Σⱼ ‖vⱼ‖²', 'lam * U', 'The training loss by step. The penalty stops users with few ratings from getting long vectors that fit those few ratings exactly.'],
+  ['Differentiate in a user', '4', '∂L_λ/∂uᵢ = −Σ_{j∈Ωᵢ} (rᵢⱼ − uᵢ·vⱼ) vⱼ + λuᵢ', 'E @ V - lam * U', 'User u\'s row at the start, shaded by error. Only the films they rated appear in the sum: each pulls uᵢ along its own vector, weighted by how much the prediction was too low.'],
+  ['Differentiate in an item', '5', '∂L_λ/∂vⱼ = −Σ_{i∈Ωⱼ} (rᵢⱼ − uᵢ·vⱼ) uᵢ + λvⱼ', 'E.T @ U - lam * V', 'The same with roles swapped: the table after one step, errors already smaller where users and films agreed.'],
+  ['Step downhill', '6', 'U ← U − η∂L/∂U,  V ← V − η∂L/∂V', 'U, V = U + lr * (...), V + lr * (...)', 'Taste space for k = 2 after training: users (circles) and films (squares). Action and romance films sit on opposite sides; users point towards what they like.'],
+  ['Or solve it exactly', '7', 'set ∂/∂uᵢ = 0:  uᵢ = (Σ_{j∈Ωᵢ} vⱼvⱼᵀ + λI)⁻¹ Σ_{j∈Ωᵢ} rᵢⱼ vⱼ', 'np.linalg.solve(Vo.T @ Vo + lam * np.eye(k), Vo.T @ r)', 'With V fixed the loss is a ridge regression in uᵢ (9.3): its zero-gradient point is a k × k solve. ALS alternates such solves for users and items. The picture: user u\'s ratings against the fitted ones.'],
+  ['Read the blanks', '1, 9', 'r̂ᵢⱼ = uᵢ · vⱼ for (i, j) ∉ Ω', 'U[u] @ V[i]', 'The filled table: every blank is a dot product of vectors learned elsewhere. User 0, an action fan, is predicted low for R2; user 4, a romance fan, low for A2.'],
+];
+const D = ML.derCard({ der: DER, words: 'lab', draw: k => {
+  const R = fit({ impl: 'numpy' }), u = Math.min(D2.u, NU - 1), bx = [40, 380, 14, 266];
+  if (k === 0) return vecBars(R, u, [40, 380, 14, 266]);
+  if (k === 1) return table(R, mm(R.np.snaps[0].U, tr(R.np.snaps[0].V)), bx, { err: true, hideBlank: true });
+  if (k === 2) return lossPlot(R, [62, 380, 20, 236]);
+  if (k === 3) return table(R, mm(R.np.snaps[0].U, tr(R.np.snaps[0].V)), bx, { err: true, hideBlank: true, focus: u });
+  if (k === 4) return table(R, mm(R.np.snaps[1].U, tr(R.np.snaps[1].V)), bx, { err: true, hideBlank: true });
+  if (k === 5) return taste(R, [60, 360, 10, 270], u);
+  if (k === 6) { const l = 60, r = 360, t = 20, b = 236, X0 = j => l + (j + 0.5) / NI * (r - l), Y0 = v => b - v / 5.5 * (b - t); let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`; R0[u].forEach((v, j) => { const p = R.np.Rh[u][j]; if (v) h += `<rect x="${f1(X0(j) - 12)}" y="${f1(Y0(v))}" width="12" height="${f1(b - Y0(v))}" fill="${Co.B}"/>`; h += `<rect x="${f1(X0(j))}" y="${f1(Y0(Math.max(p, 0)))}" width="12" height="${f1(b - Y0(Math.max(p, 0)))}" fill="${Co.A}" opacity="${v ? 1 : 0.5}"/><text class="tk" x="${f1(X0(j))}" y="${b + 13}" text-anchor="middle">${ITEMS[j]}</text>`; }); return h + `<text class="tk" x="${l + 6}" y="${t + 14}" style="fill:${Co.B}">user ${u}: rated</text><text class="tk" x="${l + 6}" y="${t + 30}" style="fill:${Co.A}">fitted (faint: blanks)</text>`; }
+  return table(R, R.np.Rh, bx, { ring: BLANKS[S.blank] });
+}, rows: k => { const R = fit({ impl: 'numpy' }), u = Math.min(D2.u, NU - 1); return [[['‖u‖', Math.hypot(...R.np.U[u]), 3, 'mse']], [['start loss', R.np.loss[0][1], 2, 'mse']], [['final loss', R.np.loss.at(-1)[1], 3, 'mse']], [['user rated', R0[u].filter(Boolean).length, 0, 'mse']], [['loss at 10', (R.np.loss[1] || R.np.loss[0])[1], 2, 'mse']], [['k', R.st.k, 0, 'mse']], [['λ', R.st.lam, 1, 'mse']], [['RMSE', R.np.rmse, 4, 'mse']]][k]; } });
+
+function renderThumbs(R) {
+  const bx = [8, 160, 6, 94], m = { mini: true }, Rn = fit({ impl: 'numpy' });
+  ML.thumbs([ML.noText(vecBars(Rn, 0, bx, m)), ML.noText(table(Rn, mm(Rn.np.snaps[0].U, tr(Rn.np.snaps[0].V)), bx, { err: true, hideBlank: true })), ML.noText(vecBars(Rn, 0, bx, m)), ML.noText(vecBars(Rn, 3, bx, m)), ML.noText(vecBars(Rn, 4, bx, m)), lossPlot(Rn, bx, m), ML.noText(table(Rn, Rn.np.Rh, bx, {})), ML.noText(taste(Rn, bx, 0, m)), ML.noText(table(Rn, Rn.sk.Rh, bx, {}))]);
+}
+function renderWex() {
+  const cells = (x0, y0, vals, ttl, col) => { let h = `<text class="tk" x="${x0}" y="${y0 - 10}" style="fill:${Co.W}">${ttl}</text>`; vals.forEach((row, i) => row.forEach((v, j) => { h += `<rect x="${x0 + j * 64}" y="${y0 + i * 44}" width="60" height="40" rx="5" fill="${v[1] ? Co.B : Co.A}" opacity="${v[1] ? 0.35 : 0.15}"/><text class="tk" x="${x0 + j * 64 + 30}" y="${y0 + i * 44 + 25}" text-anchor="middle" style="fill:${col};${v[1] ? '' : 'font-style:italic'}">${v[0]}</text>`; })); return h; };
+  document.getElementById('wexfig').innerHTML = cells(20, 40, [[['5', 1], ['1', 1]], [['4', 1], ['?', 0]]], 'ratings', Co.W) + cells(190, 40, [[['1', 1], ['1', 1]], [['1', 1], ['1', 0]]], 'start: u = v = (1, 1)', Co.W) + cells(20, 180, [[['2.38', 1], ['1.4', 1]], [['2.21', 1], ['1.3', 0]]], 'after one step', Co.W) + cells(190, 180, [[['5', 1], ['1', 1]], [['4', 1], ['0.8', 0]]], 'exact rank 1', Co.W) + `<text class="tk" x="20" y="290" style="fill:#b0b4ba">loss 12.5 → 5.11; the blank heads for 0.8</text>`;
+}
+function renderTheory(R) {
+  const set = (id, v) => { document.getElementById(id).textContent = v; };
+  set('th-obs', NOBS); set('th-par', (NU + NI) * R.st.k); set('th-l0', d2(R.np.loss[0][1])); set('th-l1', d3(R.np.loss.at(-1)[1])); set('th-norm', d3(Math.max(...R.np.U.map(u => Math.hypot(...u))))); set('th-k', R.st.k);
+}
+
+// ---------- kit ----------
+const sliders = [], b1 = document.getElementById('sliders'), b2 = document.getElementById('sliders2'), b3 = document.getElementById('sliders3');
+const K = GA.labKit({
+  S, id: '13.4', get file() { return S.impl === 'sklearn' ? 'with_sklearn.py' : 'factorise.py'; }, nsteps: 8, compute, draw, sentence, steps: STEPS, stepMs: 1500,
+  summary: R => [[`r̂ ${d3(R.pred)}`, 'big']], codeLines: () => code().map(l => l[0]), codeHL: new Proxy({}, { get: (_, k) => tagged(k) }), focusHL: () => tagged(6),
+  output, get shown() { return [0, 0, 0, 0, 0, 1, 2, 99]; },
+  reset: () => { Object.assign(S, START); D.st.k = 0; D2.u = 0; S3.user = 0; },
+  atStart: () => KEYS.every(k => S[k] === START[k]) && D2.u === 0 && S3.user === 0,
+  ghost: () => { const R = compute(); return { p: R.pred }; },
+  snap: () => Object.fromEntries(KEYS.map(k => [k, S[k]])), restore: s => Object.assign(S, s),
+  score: () => { const R = compute(); return [R.pred, 2, 'rating', 'The dot product of the user\'s and the film\'s vectors: formula 1.']; },
+  tol: [0.1, 0.4, 0.9], focusKey: f => f,
+  compare(out) { const m = out.match(/prediction for user \d+, item \d+: (\S+)/), v = m ? m[1] : '?', bad = []; for (const [k, id] of Object.entries({ formula: 'mathz', table: 'tblz', 'read-out': 'ro1' })) { const t = document.getElementById(id).textContent.replace('−', '-'); if (t !== '?' && t !== v) bad.push(`${k} shows ${t}, Python says ${v}`); } return bad; },
+});
+sliders.push(GA.slider({ box: b1, id: 's-lam', label: 'regularisation λ', min: 0, max: 2, step: 0.1, get: () => S.lam, set: v => { S.lam = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-k', label: 'tastes k', min: 1, max: 3, step: 1, get: () => S.k, set: v => { S.k = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-n', label: 'steps', min: 10, max: 1000, step: 10, get: () => S.steps, set: v => { S.steps = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-b', label: 'blank to read', min: 0, max: BLANKS.length - 1, step: 1, get: () => S.blank, set: v => { S.blank = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b2, id: 's-u2', label: 'user u', min: 0, max: 5, step: 1, get: () => D2.u, set: v => { D2.u = v; K.render(); } }));
+sliders.push(GA.slider({ box: b3, id: 's-u3', label: 'user', min: 0, max: 5, step: 1, get: () => S3.user, set: v => { S3.user = v; K.render(); } }));
+const syncPick = ML.implPick(S, K);
+K.nudge(() => {
+  const R = compute(), R2 = fit({ lam: Math.min(2, +(S.lam + 0.1).toFixed(1)) });
+  return `<div class="nrow"><span>prediction at λ = ${R.st.lam.toFixed(1)}</span><b>${d3(R.pred)}</b></div><div class="nrow"><span>at λ = ${R2.st.lam.toFixed(1)}</span><b>${d3(R2.pred)}</b></div><div class="nrow hl"><span>change</span><b>${show(R2.pred - R.pred, 3)}</b></div>
+    <p>A discrete <b>derivative</b> of the prediction with respect to λ. More regularisation shortens every vector, so dot products, and with them predictions, shrink towards 0${S.impl === 'sklearn' ? '; the SVD baseline ignores λ, so here the change is 0' : ''}.</p>`;
+});
+K.breakIt('brkZero', () => { S.lam = 0; S.k = 3; S.steps = 1000; }, (A, B) => `<b>No λ.</b> Three tastes, no penalty, 1000 steps: train RMSE ${d4(B.np.rmse)}, close to a perfect fit of ${NOBS} ratings with ${(NU + NI) * 3} numbers. The blank becomes ${d3(B.np.Rh[B.bi][B.bj])} against ${d3(fit({ lam: 1.0, k: 3, steps: 1000, impl: 'numpy' }).np.Rh[B.bi][B.bj])} with λ = 1: a perfect fit leaves the blanks poorly pinned down.`);
+K.breakIt('brkThree', () => { S.k = 3; }, (A, B) => `<b>k = 3.</b> A third taste lowers the train RMSE to ${d4(B.rmse)} from ${d4(A.rmse)}. The data has two clear tastes (action and romance) plus the comedy; whether the third helps the blanks can only be told on held-out ratings.`);
+K.breakIt('brkHuge', () => { S.lam = 2.0; }, (A, B) => `<b>Huge λ.</b> With λ = 2 every vector is pulled hard towards 0: train RMSE ${d4(B.np.rmse)}, and the blank is predicted ${d3(B.np.Rh[B.bi][B.bj])}. Without biases (formula 8), shrinking the factors also shrinks every rating towards 0, not towards the average.`);
+ML.codex(CX); renderWex();
+K.start();
+</script>
+</body>
+</html>
