@@ -103,7 +103,16 @@ window.GENAI = (() => {
     const project = (sp, d) => Array.from({ length: d }, (_, k) => { let s = 0; for (const [j, x] of sp) s += x * Vr[k][j]; return s; });
     return { T, sv, Vr, embed: (s, d) => project(T.vec(s), d), embedRow: (i, d) => project(T.rows[i], d) };
   }
+  // BM25 over docs, in the same order as the lessons' Python: sorted distinct question words.
+  function bm25Index(docs) {
+    const tok = docs.map(words), n = docs.length, vocab = [...new Set(tok.flat())].sort(), col = new Map(vocab.map((w, j) => [w, j]));
+    const cnt = tok.map(t => { const c = new Map(); t.forEach(w => c.set(w, (c.get(w) || 0) + 1)); return c; }), dl = tok.map(t => t.length);
+    let tot = 0; for (const v of dl) tot += v; const avg = tot / n;
+    const df = vocab.map(w => cnt.filter(c => c.has(w)).length), idf = df.map(d => Math.log(1 + (n - d + 0.5) / (d + 0.5)));
+    const score = (q, k1 = 1.2, b = 0.75) => { const s = Array(n).fill(0); for (const w of [...new Set(words(q))].sort()) { if (!col.has(w)) continue; const j = col.get(w); for (let i = 0; i < n; i++) { const tf = cnt[i].get(w) || 0; s[i] += idf[j] * tf * (k1 + 1) / (tf + k1 * (1 - b + b * dl[i] / avg)); } } return s; };
+    return { vocab, col, cnt, dl, avg, df, idf, score };
+  }
   const pyList = a => JSON.stringify(a).replace(/,/g, ', ');
   const pyStr = s => JSON.stringify(s);
-  return { GUIDE, QS, BACKGROUND, text, words, tfidf, eigSym, lsa, dotSparse, cosine, rank, pyList, pyStr };
+  return { GUIDE, QS, BACKGROUND, text, words, tfidf, eigSym, lsa, bm25Index, dotSparse, cosine, rank, pyList, pyStr };
 })();

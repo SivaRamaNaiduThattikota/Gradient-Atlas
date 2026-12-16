@@ -1,0 +1,455 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>16.3 Hybrid search and RRF · Gradient Atlas</title>
+<meta name="description" content="Hybrid search: combining BM25 keyword ranks and embedding ranks with reciprocal rank fusion, the k constant, weighted score fusion with min-max normalisation, and measuring which wins, in NumPy and scikit-learn.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+<script src="../assets/boot.js"></script>
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <a class="brand" href="../index.html">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 5 Q13 34 24 5" fill="none" stroke="#ffc53d" stroke-width="2.2" stroke-linecap="round"/><circle cx="13" cy="15.6" r="3.4" fill="#edeef0"/></svg>
+    Gradient <em>Atlas</em>
+  </a>
+  <a class="crumb" href="../index.html#map">All lessons ›</a>
+</header>
+
+<section class="hero">
+  <div class="kicker">Part 16 · Finding the right text</div>
+  <h1>Hybrid search and <em>RRF</em></h1>
+  <p class="lede">BM25 (16.2) matches exact words; embeddings (16.1) match meaning. They fail on different questions, so a search that uses both often beats either, but not always, and this lesson measures when. The difficulty is combining them: a BM25 score of 4.2 and a cosine of 0.71 are on unrelated scales. Reciprocal rank fusion sidesteps the problem by throwing the scores away and adding up 1/(k + rank) from each list. This lesson builds RRF and the alternative, weighted fusion of normalised scores, and measures them on the guide's 16 questions. The result is a useful warning: in the user wording, where BM25 is weak and the embeddings are strong, RRF with k = 60 lands much nearer the weak list.</p>
+  <div class="meta">
+    <div><b>Time</b><span>40 min</span></div>
+    <div><b>Level</b><span>After 16.1 and 16.2</span></div>
+    <div class="wide"><b>You will be able to</b><span>compute an RRF score by hand, explain what k does, normalise and blend two score lists, and decide between rank fusion and score fusion</span></div>
+  </div>
+</section>
+
+<h2>1 · The <em>formulas</em></h2>
+<p class="muted">Every formula of hybrid search, numbered. Each retriever r ranks all sections; rank_r(d) = 1 for its best. b(d) is the BM25 score, e(d) the embedding cosine. The last line of each card is its value for the lab's current settings, live.</p>
+<div class="fsheet" id="fsheet">
+  <div class="fcard"><div class="fn">1</div><div><h3>Reciprocal rank fusion</h3><p class="feq">RRF(d) = Σ_r 1 / (k + rank_r(d))</p><p class="fw">Each list gives a section 1/(k + its position); a section near the top of both lists collects the most. Only positions matter, not scores.</p><div class="fcode"><span>NumPy</span><code>1 / (k + rb) + 1 / (k + re)</code><span>scikit-learn</span><code>the same</code></div><p class="fv" id="fv1"></p></div></div>
+  <div class="fcard"><div class="fn">2</div><div><h3>Ranks from scores</h3><p class="feq">rank_r(d) = 1 + #{d′ ranked above d}</p><p class="fw">Sort by score, best first, ties by section order; a section's rank is its position. 1 is best, n worst.</p><div class="fcode"><span>NumPy</span><code>r[np.argsort(-s, kind="stable")] = np.arange(1, n + 1)</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv2"></p></div></div>
+  <div class="fcard"><div class="fn">3</div><div><h3>The constant k</h3><p class="feq">1/(k + 1) − 1/(k + 2) shrinks as k grows</p><p class="fw">Small k makes first place worth far more than second; large k flattens the curve so agreement between lists matters more than any one list's winner. The original paper's k = 60 is the usual default.</p><div class="fcode"><span>NumPy</span><code>k = 60</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv3"></p></div></div>
+  <div class="fcard"><div class="fn">4</div><div><h3>Min-max normalisation</h3><p class="feq">x̂ = (x − min x) / (max x − min x)</p><p class="fw">Puts each list's scores on [0, 1] so they can be added. The best section of each list gets 1, the worst 0.</p><div class="fcode"><span>NumPy</span><code>(x - x.min()) / (x.max() - x.min() or 1)</code><span>scikit-learn</span><code>MinMaxScaler()</code></div><p class="fv" id="fv4"></p></div></div>
+  <div class="fcard"><div class="fn">5</div><div><h3>Weighted score fusion</h3><p class="feq">F(d) = α · ê(d) + (1 − α) · b̂(d)</p><p class="fw">A blend of the normalised scores: α = 0 is pure BM25, α = 1 pure embeddings. Keeps the size of the gaps between sections, which RRF discards.</p><div class="fcode"><span>NumPy</span><code>a * ne + (1 - a) * nb</code><span>scikit-learn</span><code>the same</code></div><p class="fv" id="fv5"></p></div></div>
+  <div class="fcard"><div class="fn">6</div><div><h3>Why ranks are safer</h3><p class="feq">RRF is unchanged by any increasing f(score)</p><p class="fw">Rescale, square or log one retriever's scores and RRF gives the same result; min-max fusion would not. One outlier score cannot dominate.</p><div class="fcode"><span>NumPy</span><code>argsort is invariant</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv6"></p></div></div>
+  <div class="fcard"><div class="fn">7</div><div><h3>The fused list</h3><p class="feq">top-K = argsort(−fused)[:K]</p><p class="fw">The fused ranking feeds the prompt exactly like a single retriever's: the rest of the pipeline does not change.</p><div class="fcode"><span>NumPy</span><code>np.argsort(-fused, kind="stable")[:3]</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv7"></p></div></div>
+  <div class="fcard"><div class="fn">8</div><div><h3>Any number of lists</h3><p class="feq">RRF over R = {BM25, dense, headings, …}</p><p class="fw">RRF adds retrievers trivially: heading search (16.4), several query rewrites (16.6), or several embedding models, each one more term in the sum.</p><div class="fcode"><span>NumPy</span><code>sum(1 / (k + r) for r in ranks)</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv8"></p></div></div>
+  <div class="fcard"><div class="fn">9</div><div><h3>Measure, don't assume</h3><p class="feq">hit@3(fused) vs max(hit@3(b), hit@3(e))</p><p class="fw">Fusion usually helps but can also pull a good list down when the other is poor on that question. Check on an evaluation set (Part 18).</p><div class="fcode"><span>NumPy</span><code>sum(r in top3(q) for q, r in questions)</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv9"></p></div></div>
+</div>
+
+<h2>2 · Where it is <em>used</em></h2>
+<div class="uses">
+  <div class="card"><h3>Used for</h3><ul class="tight">
+    <li><b>Production RAG search</b>: Elasticsearch, OpenSearch, Weaviate, Qdrant, Azure AI Search and others ship RRF hybrid search.</li>
+    <li><b>Mixed question sets</b>: codes and names (keywords win) alongside paraphrases (embeddings win).</li>
+    <li><b>Combining query rewrites</b>: search with several rewrites and fuse the lists (16.6).</li>
+    <li><b>Meta-search</b>: merging results from engines whose scores cannot be compared.</li>
+  </ul></div>
+  <div class="card"><h3>Not for</h3><ul class="tight">
+    <li><b>Making a bad retriever good</b>: fusing with a poor list can push right answers down.</li>
+    <li><b>Calibrated scores</b>: an RRF value of 0.031 means nothing alone, so a "no answer" threshold (17.3) needs another signal.</li>
+    <li><b>Replacing a re-ranker</b>: fusion orders candidates; a cross-encoder (16.7) reads them.</li>
+    <li><b>Lists of very different length</b> without care: a section missing from one list needs a default rank.</li>
+  </ul></div>
+</div>
+
+<h2>3 · The theory, <em>visually</em></h2>
+<p>How much each position is worth. The bars show 1/(k + rank) for ranks 1 to 18 at the chosen k, scaled so first place is the full width. With small k the first few places are worth far more than the rest: a section must top one list to win. With large k all places are worth nearly the same and a section that is fourth in both lists beats one that is first in one and fifteenth in the other. Move k and watch the decay, and the sentence counts how often the fused list beats both single lists.</p>
+<div class="card slope">
+  <p class="sentence" id="stSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="stv" viewBox="0 0 400 300" role="img" aria-label="RRF weight against rank for the chosen k"></svg>
+  <div class="sliders two" id="sliders3"></div>
+  <div class="vplay-row"><button class="primary" id="stLow">k = 1</button><button class="ghost" id="stHigh">k = 60</button></div>
+</div>
+<div class="th-bar" style="margin-top:18px"><button class="ghost xall" data-scope="th163">Expand all</button></div>
+<div class="theory" id="th163">
+<details class="th"><summary><b>Why fusion helps</b><span>Different mistakes</span></summary>
+<div class="thb">
+<p>Two retrievers help each other only when they fail on different questions. On this guide in the lab's wording, BM25 misses the top 3 on <span class="mono" id="th-bmiss"></span> questions and the embeddings on <span class="mono" id="th-emiss"></span>; both miss on <span class="mono" id="th-both"></span>. Fusion can rescue a question when one list has the right section high and the other does not bury it.</p>
+</div></details>
+<details class="th"><summary><b>Where k = 60 comes from</b><span>Cormack, Clarke and Büttcher, 2009</span></summary>
+<div class="thb">
+<p>The RRF paper fused many systems' runs on TREC collections and found k = 60 worked well across them, beating more elaborate fusion methods. It is a smoothing constant, not a tuned optimum for any one collection. With the lab's settings, first place is worth <span class="mono" id="th-ratio"></span> times tenth place.</p>
+</div></details>
+<details class="th"><summary><b>Score fusion's weak spot</b><span>Normalisation</span></summary>
+<div class="thb">
+<p>Min-max normalisation depends on the best and worst scores in the list, so one unusual section changes everyone's normalised value. When no word matches, BM25 scores are all 0 and its normalised list carries no information. For the lab's question the BM25 spread is <span class="mono" id="th-spread"></span>; a tuned α can still beat RRF on a collection where one retriever is reliably better.</p>
+</div></details>
+<details class="th"><summary><b>Fusion in the vector databases</b><span>What "hybrid" means there</span></summary>
+<div class="thb">
+<p>Weaviate's hybrid search blends normalised scores with an α; Elasticsearch and OpenSearch offer RRF with a rank constant (default 60) and a window of candidates from each list; Qdrant fuses with RRF or score-based methods. All of them are formula 1 or formula 5 over a shortlist. The lab's fused list puts the right section at rank <span class="mono" id="th-fr"></span>.</p>
+</div></details>
+</div>
+
+<h2>4 · Derivation, step by <em>step</em></h2>
+<p>Eight steps: BM25 scores and ranks (formula 2), embedding cosines and ranks, the reciprocal weights (formulas 1 and 3), their sum, the score-fusion alternative (formulas 4 and 5) and the comparison over all questions (formula 9). The slider picks a section to follow.</p>
+<div class="card slope dcard">
+  <p class="sentence" id="cSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="der" viewBox="0 0 400 300" role="img" aria-label="A picture of the current derivation step"></svg>
+  <div class="dpills" id="dpills" role="group" aria-label="Go to a step"></div>
+  <div class="dstep" id="dstep" aria-live="polite"></div>
+  <div class="sliders two" id="sliders2"></div>
+  <div class="vplay-row"><button class="primary vplay" id="cPlay">▶ Play: derive it</button><button class="vstep" data-for="cPlay" data-dir="-1" aria-label="Step back">‹</button><button class="vstep" data-for="cPlay" data-dir="1" aria-label="Step forward">›</button><button class="ghost reset2" aria-label="Reset to the starting values">↺ Reset</button></div>
+</div>
+
+<h2>5 · A worked example, by <em>hand</em></h2>
+<p>Four sections, k = 60. BM25 ranks them A, B, C, D; the embeddings rank them C, A, D, B.</p>
+<div class="wex">
+<ol class="wsteps">
+  <li><b>A (formula 1).</b> Rank 1 and rank 2: 1/61 + 1/62 = 0.016393 + 0.016129 = <b>0.032522</b>.</li>
+  <li><b>B.</b> Ranks 2 and 4: 1/62 + 1/64 = 0.016129 + 0.015625 = <b>0.031754</b>.</li>
+  <li><b>C.</b> Ranks 3 and 1: 1/63 + 1/61 = 0.015873 + 0.016393 = <b>0.032266</b>.</li>
+  <li><b>D.</b> Ranks 4 and 3: 1/64 + 1/63 = <b>0.031498</b>.</li>
+  <li><b>Fused order: A, C, B, D.</b> A wins by being near the top of both; C, first for the embeddings, is second.</li>
+  <li><b>With k = 1.</b> A: 1/2 + 1/3 = 0.833; C: 1/4 + 1/2 = 0.750; B: 1/3 + 1/5 = 0.533; D: 1/5 + 1/4 = 0.450. Same order here, but the gaps are ten times wider: a single first place now weighs much more.</li>
+</ol>
+<div class="card wex-fig"><svg class="plot" id="wexfig" viewBox="0 0 360 300" role="img" aria-label="Two rankings joined into the fused one"></svg></div>
+</div>
+<p class="muted">The same in code: <code>1 / (60 + rb) + 1 / (60 + re)</code> with <code>rb = [1, 2, 3, 4]</code> and <code>re = [2, 4, 1, 3]</code> gives <code>[0.032522, 0.031754, 0.032266, 0.031498]</code>.</p>
+
+<h2>6 · The <em>lab</em></h2>
+<p class="muted">BM25 (k₁ = 1.2, b = 0.75) and the LSA embeddings of 16.1 (d = 8) search the 18 sections; their lists are fused. Left: each section's rank in the BM25 list, the embedding list and the fused list, joined by a line; the right section in amber. Pick RRF or weighted fusion, its k or α, a question and its wording. The toggle switches between computing the embeddings with NumPy's SVD and with scikit-learn's TruncatedSVD.</p>
+<div id="labmount"></div>
+
+<h2>7 · The code, <em>line by line</em></h2>
+<p class="muted">Both versions of the lab's code, each line with what it does and the formula it computes.</p>
+<div class="codex">
+  <div class="card"><h3>NumPy, by hand</h3><table class="cx" id="cxNumpy"></table></div>
+  <div class="card"><h3>scikit-learn</h3><table class="cx" id="cxSklearn"></table></div>
+</div>
+
+<h2>8 · Interview <em>questions</em></h2>
+<details><summary>What is reciprocal rank fusion and why is it popular for hybrid search?</summary><div class="ans">RRF combines several ranked lists by giving each document the sum over lists of 1/(k + rank), with k usually 60, then sorting by that sum. It is popular because it needs no score calibration: BM25 scores and cosine similarities live on incompatible scales, and RRF uses only positions, so it is invariant to any monotone transformation of either retriever's scores and robust to outliers. It has a single, insensitive parameter, extends to any number of lists, and in practice is a strong default that often matches tuned score-fusion methods.</div></details>
+<details><summary>When would you prefer weighted score fusion over RRF?</summary><div class="ans">When the score gaps carry information that ranks throw away, and you have labelled data to tune the weight. If the embedding retriever is confidently better on most queries, a normalised blend with α around 0.7 can beat RRF, because a section that is far ahead in cosine stays far ahead. The costs are sensitivity to normalisation (min-max depends on the extremes, and a list of all-zero BM25 scores normalises to nothing), and the need to re-tune α whenever a model, chunking or collection changes. Without an evaluation set, RRF is the safer choice.</div></details>
+<details><summary>Hybrid search made one question worse. How?</summary><div class="ans">Fusion averages two opinions. If the embeddings had the right chunk at rank 1 but BM25 had it at rank 15 (the question uses different words), while another chunk was rank 3 in both lists, RRF puts that other chunk above: 2/(k + 3) is more than 1/(k + 1) + 1/(k + 15) for k = 60. Fixes include weighting the lists, limiting fusion to each list's top N, adding query expansion so BM25 finds the right words (16.5), or a re-ranker that reads the fused candidates (16.7). It is why fusion is evaluated on a question set rather than assumed to help.</div></details>
+
+<h2>9 · <em>Recap</em></h2>
+<ul class="tight">
+  <li>RRF adds 1/(k + rank) from each list (1); ranks come from sorting scores (2); k sets how much first place outweighs the rest (3).</li>
+  <li>Score fusion normalises (4) and blends with α (5); RRF is immune to score scales (6) and takes any number of lists (8).</li>
+  <li>The fused list feeds the prompt (7); always measure it against each list alone (9): fusion helps when the lists miss different questions and can hurt when one list is much weaker. Next: searching headings as their own vectors.</li>
+</ul>
+
+<nav class="lnav" id="lnav" aria-label="Lesson navigation"></nav>
+</div>
+
+<script src="../roadmap.js"></script>
+<script src="../assets/lab.js"></script>
+<script src="../assets/ml.js"></script>
+<script src="../assets/genai.js"></script>
+<script>
+const { tok: T, show } = GA, { f1, sh, pf, C: Co } = ML, { GUIDE, QS, BACKGROUND, text, cosine, rank, lsa, bm25Index } = GENAI;
+const d2 = sh(2), d3 = sh(3), d4 = sh(4), d6 = sh(6);
+const DOCS = GUIDE.map((_, i) => text(i)), N = DOCS.length, LS = lsa([...DOCS, ...BACKGROUND]), BM = bm25Index(DOCS), DIM = 8, E = DOCS.map((_, i) => LS.embedRow(i, DIM));
+const START = { a: 0.5, k: 60, method: 0, q: 0, wording: 1, impl: 'numpy' };
+const S = { ...START };
+const KEYS = Object.keys(START);
+const ranksOf = s => { const r = Array(N); rank(s).forEach((i, k) => { r[i] = k + 1; }); return r; };
+const norm = x => { const lo = Math.min(...x), sp = Math.max(...x) - lo || 1; return x.map(v => (v - lo) / sp); };
+// both retrievers are fixed, so each question's two lists are computed once
+const CACHE = [0, 1].map(w => QS.map(q => { const b = BM.score(q[w]), qe = LS.embed(q[w], DIM), e = E.map(v => cosine(qe, v)); return { b, e, rb: ranksOf(b), re: ranksOf(e) }; }));
+function fuse(L, st) { const k = st.k, a = +st.a.toFixed(1); if (st.method === 0) return L.rb.map((r, i) => 1 / (k + r) + 1 / (k + L.re[i])); const nb = norm(L.b), ne = norm(L.e); return ne.map((v, i) => a * v + (1 - a) * nb[i]); }
+function fit(o = {}) {
+  const st = { ...S, ...o }, L = CACHE[st.wording][st.q], fused = fuse(L, st), order = rank(fused), right = QS[st.q][2], top3 = s => rank(s).slice(0, 3);
+  const hit = f => CACHE[st.wording].filter((M, qi) => top3(f(M)).includes(QS[qi][2])).length;
+  return { st, ...L, fused, order, right, rf: order.indexOf(right) + 1, hb: hit(M => M.b), he: hit(M => M.e), hf: hit(M => fuse(M, st)), qtext: QS[st.q][st.wording], a: +st.a.toFixed(1) };
+}
+const compute = () => fit();
+const LAST = 7, kNow = () => (K.live() ? S.step : LAST);
+const short = i => GUIDE[i][1];
+
+// ---------- pictures ----------
+function slope(R, [l, r, t, b], o = {}) {
+  const cols = o.cols || ['rb', 're', 'rf'], names = { rb: 'BM25', re: 'embedding', rf: R.st.method ? 'weighted' : 'RRF' }, rf = ranksOf(R.fused), get = (c, i) => (c === 'rf' ? rf[i] : R[c][i]), xs = cols.map((_, k) => l + 20 + k * (r - l - 40) / Math.max(cols.length - 1, 1) * (o.mini ? 1 : 0.62)), Y0 = v => t + 14 + (v - 1) / (N - 1) * (b - t - 22);
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  for (let i = 0; i < N; i++) { const hl = i === R.right, fo = o.focus === i, pts = cols.map((c, k) => `${f1(xs[k])},${f1(Y0(get(c, i)))}`).join(' '); h += `<polyline points="${pts}" fill="none" stroke="${hl ? Co.A : fo ? Co.C : '#5a6169'}" stroke-width="${hl || fo ? 2.4 : 1}" opacity="${hl || fo ? 1 : 0.55}"/>`; cols.forEach((c, k) => { h += `<circle cx="${f1(xs[k])}" cy="${f1(Y0(get(c, i)))}" r="${o.mini ? 1.6 : 3}" fill="${hl ? Co.A : fo ? Co.C : Co.B}"/>`; }); }
+  if (!o.mini) { cols.forEach((c, k) => { h += `<text class="tk" x="${f1(xs[k])}" y="${t + 10}" text-anchor="middle" style="fill:#b0b4ba;font-size:9px">${names[c]}</text>`; }); const lc = cols[cols.length - 1]; for (let i = 0; i < N; i++) if (get(lc, i) <= 6) h += `<text class="tk" x="${f1(xs[cols.length - 1] + 8)}" y="${f1(Y0(get(lc, i)) + 3)}" style="font-size:9px;fill:${i === R.right ? Co.A : '#b0b4ba'}">${get(lc, i)} ${GA.esc(short(i).slice(0, 18))}</text>`; }
+  return h;
+}
+function bars(vals, [l, r, t, b], o = {}) {
+  const ord = o.order || rank(vals).slice(0, 10), mx = Math.max(...ord.map(i => Math.abs(vals[i])), 1e-9) * 1.05, rh = (b - t) / ord.length, off = o.mini ? 0 : Math.min(130, (r - l) * 0.38);
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  ord.forEach((i, k) => { const y = t + k * rh, w = Math.max(vals[i], 0) / mx * (r - l - off - 50); if (!o.mini) h += `<text class="tk" x="${l + 4}" y="${f1(y + rh * 0.65)}" style="font-size:${Math.min(10, rh * 0.6)}px;fill:${i === o.right ? Co.A : '#b0b4ba'}">${GA.esc(short(i).slice(0, 20))}</text>`; h += `<rect x="${f1(l + off)}" y="${f1(y + 2)}" width="${f1(w)}" height="${f1(Math.max(rh - 4, 0.6))}" fill="${i === o.right ? Co.A : o.c || Co.B}" opacity=".85"/>`; if (!o.mini) h += `<text class="tk" x="${f1(l + off + w + 4)}" y="${f1(y + rh * 0.65)}" style="font-size:9px">${o.fmt ? o.fmt(vals[i]) : d3(vals[i])}</text>`; });
+  return h;
+}
+function decay(k, [l, r, t, b], o = {}) {
+  const rh = (b - t) / N, X0 = v => l + (o.mini ? 0 : 30) + v * (r - l - (o.mini ? 0 : 80)); let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  for (let p = 1; p <= N; p++) { const v = (k + 1) / (k + p), y = t + (p - 1) * rh; h += `<rect x="${f1(X0(0))}" y="${f1(y + 1.5)}" width="${f1(X0(v) - X0(0))}" height="${f1(Math.max(rh - 3, 0.6))}" fill="${p === 1 ? Co.A : Co.B}" opacity=".85"/>`; if (!o.mini) h += `<text class="tk" x="${l + 4}" y="${f1(y + rh * 0.75)}" style="font-size:9px">${p}</text><text class="tk" x="${f1(X0(v) + 4)}" y="${f1(y + rh * 0.75)}" style="font-size:9px">${d2(v)}</text>`; }
+  return h;
+}
+const AC = new Map();
+function alphaCurve(R, [l, r, t, b], o = {}) {
+  const w = R.st.wording; if (!AC.has(w)) AC.set(w, Array.from({ length: 11 }, (_, k) => fit({ method: 1, a: k / 10 }).hf));
+  const H = AC.get(w), X0 = a => l + a * (r - l), Y0 = v => b - v / 16 * (b - t), rrf = fit({ method: 0 }).hf;
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/><line x1="${l}" x2="${r}" y1="${f1(Y0(rrf))}" y2="${f1(Y0(rrf))}" stroke="${Co.A}" stroke-dasharray="4 3"/><polyline points="${H.map((v, k) => `${f1(X0(k / 10))},${f1(Y0(v))}`).join(' ')}" fill="none" stroke="${Co.B}" stroke-width="2.2"/>`;
+  H.forEach((v, k) => { h += `<circle cx="${f1(X0(k / 10))}" cy="${f1(Y0(v))}" r="${o.mini ? 1.5 : 3}" fill="${Co.B}"/>`; });
+  if (!o.mini) h += `<text class="tk" x="${r - 4}" y="${f1(Y0(rrf) - 4)}" text-anchor="end" style="fill:${Co.A}">RRF k = ${R.st.k}: ${rrf}</text><text class="tk" x="${l + 4}" y="${b - 6}">α = 0: BM25 ${H[0]}</text><text class="tk" x="${r - 4}" y="${b - 6}" text-anchor="end">α = 1: embedding ${H[10]}</text><text class="tk" x="${l + 4}" y="${t + 12}" style="fill:${Co.B}">weighted fusion hit@3 against α</text>`;
+  return { h, H, rrf };
+}
+document.getElementById('labmount').outerHTML = ML.labHTML({
+  vizLabel: 'Each section\'s rank in the BM25, embedding and fused lists, joined by lines', mathLabel: 'The fused score of the best section with the current numbers',
+  readouts: [['fused rank of right', 'ro2'], ['hit@3 fused (16)', 'ro3'], ['best fused score', 'ro1']],
+  tools: ['<b>Predict, then reveal:</b> press "Hide the result and guess", estimate the best fused score, then press Reveal.', '<b>Tap to follow:</b> tap a section in the math or a row of the table to light it up.', '<b>Nudge:</b> raise α by 0.1 (weighted fusion) and watch the best score.', '<b>Break it:</b> "Only BM25", "Only embeddings" and "k = 0" show each list alone and the steepest rank weights.', '<b>Ghost trail:</b> while you slide, "was …" shows the old best score.'],
+  pred: { hint: 'With RRF and k = 60, a section first in both lists scores 2/61 ≈ 0.0328; one first and fifth, about 0.0323.', btn: 'Hide the result and guess', label: 'score' },
+  nudge: { hint: 'Raise α by 0.1 and measure the change in the best fused score.', btn: 'Raise α by 0.1' },
+  breakHint: 'Push the fusion to an extreme.', breaks: [['brkB', 'Only BM25'], ['brkE', 'Only embeddings'], ['brkK0', 'k = 0']],
+  file: 'hybrid.py', tblTitle: 'The fused ranking', tblNote: 'Every section by fused score, with its rank in each list. The last row is the best fused score.',
+});
+const viz = document.getElementById('viz');
+function draw(R) {
+  const H = S.predicting, s = kNow(), sk = S.impl === 'sklearn', g = S.ghost && !H && !K.live() && S.ghost.b !== R.fused[R.order[0]] ? S.ghost : null, Fo = S.focus === null ? null : +S.focus;
+  const cols = s <= 1 ? ['rb'] : s <= 3 ? ['rb', 're'] : ['rb', 're', 'rf'];
+  let h = `<text class="lab-t" x="64" y="20">${s <= 1 ? 'the BM25 list' : s <= 3 ? 'BM25 and embedding ranks' : 'three rankings of the same sections'}</text>`;
+  h += slope(R, [34, 424, 30, 340], { cols: H ? ['rb', 're'] : cols, focus: Fo });
+  const RX = 474, tx = (y, t, c = '#b0b4ba') => `<text class="tk" x="${RX}" y="${y}" style="fill:${c}">${GA.esc(t)}</text>`;
+  h += `<text class="lab-t" x="${RX}" y="20">${R.st.method ? 'weighted fusion' : 'reciprocal rank fusion'}</text>`;
+  if (s >= 4 && !H) h += R.st.method ? alphaCurve(R, [RX, 806, 32, 170]).h : decay(R.st.k, [RX, 806, 32, 170]);
+  h += tx(196, `"${R.qtext}"`.slice(0, 46), Co.C);
+  h += tx(216, R.st.method ? `α = ${R.a} (0 BM25, 1 embedding)` : `k = ${R.st.k}`, Co.W);
+  if (s >= 5 && !H) h += tx(236, `right section: BM25 ${R.rb[R.right]}, embedding ${R.re[R.right]}, fused ${R.rf}`, R.rf <= 3 ? Co.G : Co.R);
+  if (s >= 7 && !H) h += tx(256, `hit@3: BM25 ${R.hb}, embedding ${R.he}, fused ${R.hf}`, Co.A);
+  if (s >= 7 && !H && sk) h += tx(276, 'TruncatedSVD embeddings: the same lists', Co.A);
+  if (H) h += tx(256, 'what does the best section score after fusion?', Co.A);
+  viz.innerHTML = h;
+  document.getElementById('ro1').textContent = K.hide(6) ? '?' : d4(R.fused[R.order[0]]);
+  document.getElementById('ro2').textContent = K.hide(6) ? '?' : R.rf;
+  document.getElementById('ro3').textContent = K.hide(7) ? '?' : R.hf;
+  ML.ghostLabel('ro1G', g ? 'was ' + d4(g.b) : '');
+  syncPick();
+  document.getElementById('codetab').textContent = sk ? 'with_sklearn.py' : 'hybrid.py';
+  renderMath(R); renderTable(R); renderSheet(R); renderThumbs(R); renderDecay(); D.render(); renderTheory(R);
+  for (const sl of sliders) sl.sync();
+}
+function renderMath(R) {
+  const q = (st, v) => (K.hide(st) ? '?' : v), tap = i => `<span class="tm tap" data-f="${i}" role="button" tabindex="0" style="color:${i === R.right ? Co.A : Co.W}">${i}</span>`, b = R.order[0], k = R.st.k;
+  document.getElementById('math').innerHTML = `<div class="cap"><span>The math · step ${kNow() + 1} of 8</span><span>${R.st.method ? 'α ê + (1 − α) b̂ (5)' : 'Σ 1/(k + rank) (1)'}</span></div>` +
+    `<div class="row">top: ${R.order.slice(0, 8).map(tap).join(' ')}</div>` +
+    `<div class="row">section ${b}: BM25 rank ${R.rb[b]}, embedding rank ${R.re[b]}</div>` +
+    (R.st.method ? `<div class="row">${R.a} × ${d3(norm(R.e)[b])} + ${d2(1 - R.a)} × ${d3(norm(R.b)[b])}</div>` : `<div class="row">1/(${k} + ${R.rb[b]}) + 1/(${k} + ${R.re[b]})</div>`) +
+    `<div class="row res">best fused = <span class="tm hl" id="mathz">${q(6, d4(R.fused[b]))}</span></div>`;
+}
+function sentence(R) {
+  const n = v => `<span class="n">${v}</span>`, Fo = S.focus;
+  if (S.predicting) return `Your turn: what is the <mark>best fused score</mark> for "${GA.esc(R.qtext)}"?`;
+  if (Fo !== null && GUIDE[+Fo]) { const i = +Fo; return `"${GA.esc(short(i))}": BM25 rank ${n(R.rb[i])}, embedding rank ${n(R.re[i])}, fused score ${n(d4(R.fused[i]))}.`; }
+  if (K.live()) { const m = [`BM25 scores every section (16.2).`, `Sorting gives each section a <mark>rank</mark> (formula 2).`, `The embeddings score them by cosine (16.1).`, `A second ranking: the lines cross where the lists disagree.`, R.st.method ? `Normalise both lists to [0, 1] (formula 4).` : `Each rank is worth 1/(k + rank) (formulas 1, 3).`, R.st.method ? `Blend them with α (formula 5).` : `Add the two weights: the <mark>fused score</mark>.`, `The right section: BM25 ${n(R.rb[R.right])}, embedding ${n(R.re[R.right])}, fused ${n(R.rf)}.`]; if (S.step <= 6) return m[S.step]; }
+  return `${R.st.method ? `Weighted fusion with α = ${n(R.a)}` : `RRF with k = ${n(R.st.k)}`} puts the right section at ${n(R.rf)}; hit@3 is ${n(R.hf)} against BM25 ${n(R.hb)} and embeddings ${n(R.he)}.`;
+}
+const STEPS = [
+  ['BM25 scores', '16.2.', R => [[`best ${d2(Math.max(...R.b))}`, '']]],
+  ['BM25 ranks', 'Formula 2.', R => [[`right ${R.rb[R.right]}`, '']]],
+  ['Cosines', '16.1.', R => [[`best ${d3(Math.max(...R.e))}`, 'blue']]],
+  ['Embedding ranks', 'Formula 2.', R => [[`right ${R.re[R.right]}`, '']]],
+  ['Weights', 'Formulas 1, 3, 4.', R => [[R.st.method ? 'normalised' : `k ${R.st.k}`, '']]],
+  ['Fused score', 'Formulas 1, 5.', R => [[`best ${d4(R.fused[R.order[0]])}`, 'pos']]],
+  ['Fused rank', 'Formula 7.', R => [[`rank ${R.rf}`, 'big']]],
+  ['All questions', 'Formula 9.', R => [[`${R.hf} of 16`, 'mse']]],
+];
+
+// ---------- code ----------
+const K_ = w => T('k', w), fs = s => T('s', s);
+function code() {
+  const sk = S.impl === 'sklearn', L = [], add = (tags, ...tk) => L.push([tk, tags]);
+  add([], K_('import'), T('', ' re'));
+  add([], K_('import'), T('', ' numpy '), K_('as'), T('', ' np'));
+  add([], K_('from'), T('', ' sklearn.feature_extraction.text '), K_('import'), T('', ' TfidfVectorizer'));
+  if (sk) add([], K_('from'), T('', ' sklearn.decomposition '), K_('import'), T('', ' TruncatedSVD'));
+  add([]);
+  add([0], T('', 'guide = ['));
+  DOCS.forEach(t => add([0], T('', '    '), fs(JSON.stringify(t)), T('', ',')));
+  add([0], T('', ']'));
+  add([2], T('', 'background = ['), T('c', '  # the extra text the embeddings learn from (16.1)'));
+  BACKGROUND.forEach(t => add([2], T('', '    '), fs(JSON.stringify(t)), T('', ',')));
+  add([2], T('', ']'));
+  add([0], T('', 'questions = ['));
+  QS.forEach(q => add([0], T('', '    ('), fs(JSON.stringify(q[S.wording])), T('', `, ${q[2]}),`)));
+  add([0], T('', ']'));
+  add([4], T('', `method, k, a, qi = ${S.method}, ${S.k}, ${(+S.a.toFixed(1)).toFixed(1)}, ${S.q}`), T('c', '  # method 0 = RRF, 1 = weighted'));
+  add([]);
+  add([0], T('', 'words = '), K_('lambda'), T('', ' s: re.findall(r'), fs('"\\b\\w\\w+\\b"'), T('', ', s.lower())'));
+  add([0], T('', 'vocab = sorted({w '), K_('for'), T('', ' d '), K_('in'), T('', ' guide '), K_('for'), T('', ' w '), K_('in'), T('', ' words(d)})'));
+  add([0], T('', 'col = {w: j '), K_('for'), T('', ' j, w '), K_('in'), T('', ' enumerate(vocab)}'));
+  add([0], T('', 'C = np.zeros((len(guide), len(vocab)))'));
+  add([0], K_('for'), T('', ' i, d '), K_('in'), T('', ' enumerate(guide):'));
+  add([0], T('', '    '), K_('for'), T('', ' w '), K_('in'), T('', ' words(d):'));
+  add([0], T('', '        C[i, col[w]] += 1'));
+  add([0], T('', 'n, dl = len(guide), C.sum(axis=1)'));
+  add([0], T('', 'idf = np.log(1 + (n - (C > 0).sum(axis=0) + 0.5) / ((C > 0).sum(axis=0) + 0.5))'));
+  add([0], K_('def'), T('', ' bm25(q, k1=1.2, b=0.75):'), T('c', '  # 16.2'));
+  add([0], T('', '    s = np.zeros(n)'));
+  add([0], T('', '    '), K_('for'), T('', ' w '), K_('in'), T('', ' sorted(set(words(q))):'));
+  add([0], T('', '        '), K_('if'), T('', ' w '), K_('in'), T('', ' col:'));
+  add([0], T('', '            tf = C[:, col[w]]'));
+  add([0], T('', '            s += idf[col[w]] * tf * (k1 + 1) / (tf + k1 * (1 - b + b * dl / dl.mean()))'));
+  add([0], T('', '    '), K_('return'), T('', ' s'));
+  add([2], T('', 'vec = TfidfVectorizer().fit(guide + background)'));
+  if (sk) {
+    add([2], T('', 'svd = TruncatedSVD(n_components=8, algorithm='), fs('"arpack"'), T('', ', random_state=0).fit(vec.transform(guide + background))'));
+    add([2], T('', 'E = svd.transform(vec.transform(guide))'));
+    add([2], T('', 'embed = '), K_('lambda'), T('', ' q: svd.transform(vec.transform([q]))[0]'));
+  } else {
+    add([2], T('', 'V = np.linalg.svd(vec.transform(guide + background).toarray(), full_matrices='), K_('False'), T('', ')[2][:8].T'));
+    add([2], T('', 'E = vec.transform(guide).toarray() @ V'));
+    add([2], T('', 'embed = '), K_('lambda'), T('', ' q: vec.transform([q]).toarray()[0] @ V'));
+  }
+  add([2], K_('def'), T('', ' cosines(q):'), T('c', '  # 16.1'));
+  add([2], T('', '    e = embed(q)'));
+  add([2], T('', '    '), K_('return'), T('', ' E @ e / (np.linalg.norm(E, axis=1) * np.linalg.norm(e))'));
+  add([]);
+  add([1, 3], K_('def'), T('', ' ranks(s):'), T('c', '  # formula 2: 1 = best'));
+  add([1, 3], T('', '    r = np.empty(len(s), dtype=int)'));
+  add([1, 3], T('', '    r[np.argsort(-s, kind='), fs('"stable"'), T('', ')] = np.arange(1, len(s) + 1)'));
+  add([1, 3], T('', '    '), K_('return'), T('', ' r'));
+  add([4], T('', 'norm = '), K_('lambda'), T('', ' x: (x - x.min()) / (x.max() - x.min() '), K_('or'), T('', ' 1)'), T('c', '  # formula 4'));
+  add([4, 5], K_('def'), T('', ' fuse(q):'));
+  add([4], T('', '    b, e = bm25(q), cosines(q)'));
+  add([4, 5], T('', '    '), K_('if'), T('', ' method == 0:'));
+  add([5], T('', '        '), K_('return'), T('', ' 1 / (k + ranks(b)) + 1 / (k + ranks(e))'), T('c', '  # formula 1'));
+  add([5], T('', '    '), K_('return'), T('', ' a * norm(e) + (1 - a) * norm(b)'), T('c', '  # formula 5'));
+  add([]);
+  add([6], T('', 'q, right = questions[qi]'));
+  add([6], T('', 'f = fuse(q)'));
+  add([6], T('', 'order = np.argsort(-f, kind='), fs('"stable"'), T('', ')'), T('c', '  # formula 7'));
+  add([6], T('', 'print('), fs('"top 5:"'), T('', ', '), fs('" "'), T('', '.join(f'), fs('"{i}:{f[i]:.4f}"'), T('', ' '), K_('for'), T('', ' i '), K_('in'), T('', ' order[:5]))'));
+  add([6], T('', 'print('), fs('"right section ranks: bm25"'), T('', ', ranks(bm25(q))[right], '), fs('"embedding"'), T('', ', ranks(cosines(q))[right], '), fs('"fused"'), T('', ', ranks(f)[right])'));
+  add([7], T('', 'top3 = '), K_('lambda'), T('', ' s: np.argsort(-s, kind='), fs('"stable"'), T('', ')[:3]'));
+  add([7], T('', 'hit = '), K_('lambda'), T('', ' g: sum(r '), K_('in'), T('', ' top3(g(q)) '), K_('for'), T('', ' q, r '), K_('in'), T('', ' questions)'));
+  add([7], T('', 'print('), fs('"hit@3: bm25"'), T('', ', hit(bm25), '), fs('"embedding"'), T('', ', hit(cosines), '), fs('"fused"'), T('', ', hit(fuse))'));
+  return L;
+}
+const tagged = st => code().map((l, i) => (l[1].includes(+st) ? i : -1)).filter(i => i >= 0);
+const output = R => ['top 5: ' + R.order.slice(0, 5).map(i => `${i}:${pf(R.fused[i], 4)}`).join(' '), `right section ranks: bm25 ${R.rb[R.right]} embedding ${R.re[R.right]} fused ${R.rf}`, `hit@3: bm25 ${R.hb} embedding ${R.he} fused ${R.hf}`];
+const CX = {
+  numpy: [
+    ['def bm25(q, ...)', 'The keyword retriever of 16.2.', '—'],
+    ['np.linalg.svd(...)[2][:8].T', 'The 8 LSA directions of 16.1: the dense retriever.', '—'],
+    ['r[np.argsort(-s, kind="stable")] = np.arange(1, n + 1)', 'Turn scores into ranks: the best section gets 1, ties go to the earlier section.', '2'],
+    ['1 / (k + ranks(b)) + 1 / (k + ranks(e))', 'Reciprocal rank fusion of the two lists, for all sections at once.', '1, 3'],
+    ['(x - x.min()) / (x.max() - x.min() or 1)', 'Min-max normalisation; "or 1" avoids dividing by 0 when every score is equal.', '4'],
+    ['a * norm(e) + (1 - a) * norm(b)', 'Weighted score fusion.', '5'],
+    ['hit(bm25), hit(cosines), hit(fuse)', 'The same hit@3 count for each list and the fused one.', '9'],
+  ],
+  sklearn: [
+    ['TruncatedSVD(n_components=8, algorithm="arpack")', 'The same 8 directions without the full SVD.', '—'],
+    ['svd.transform(vec.transform([q]))[0]', 'The question\'s embedding.', '—'],
+    ['the fusion lines', 'scikit-learn has no rank fusion; the formula is a single NumPy line either way.', '1, 5'],
+    ['MinMaxScaler()', 'Would do formula 4 column by column; for one list the NumPy line is simpler.', '4'],
+    ['in a vector database', 'Elasticsearch\'s rrf retriever, Weaviate\'s hybrid(alpha=…) and Qdrant\'s fusion compute the same.', '1, 5'],
+  ],
+};
+function renderTable(R) {
+  const Fo = S.focus, q = (st, v) => (K.hide(st) ? '?' : v);
+  document.getElementById('tbl').innerHTML = `<tr><th>fused</th><th>section</th><th>BM25</th><th>emb.</th><th>score</th></tr>` +
+    R.order.map((i, k) => `<tr data-f="${i}"${Fo === String(i) ? ' class="focus"' : ''} style="cursor:pointer"><td>${k + 1}</td><td style="color:${i === R.right ? Co.A : ''}">${i} ${GA.esc(short(i).slice(0, 22))}</td><td>${R.rb[i]}</td><td>${R.re[i]}</td><td>${q(6, d4(R.fused[i]))}</td></tr>`).join('') +
+    `<tr><td>best</td><td></td><td></td><td></td><td id="tblz">${q(6, d4(R.fused[R.order[0]]))}</td></tr>`;
+}
+function renderSheet(R) {
+  const set = (id, v) => { document.getElementById(id).innerHTML = `with the lab's settings: ${v}`; }, b = R.order[0], k = R.st.k, rr = fit({ method: 0 }), nb = norm(R.b), ne = norm(R.e);
+  set('fv1', `section ${b}: 1/(${k} + ${R.rb[b]}) + 1/(${k} + ${R.re[b]}) = ${d6(1 / (k + R.rb[b]) + 1 / (k + R.re[b]))}`);
+  set('fv2', `the right section is ${R.rb[R.right]} in BM25, ${R.re[R.right]} in the embeddings`);
+  set('fv3', `1/(k + 1) = ${d4(1 / (k + 1))}, 1/(k + 2) = ${d4(1 / (k + 2))}`);
+  set('fv4', `BM25 from ${d3(Math.min(...R.b))} to ${d3(Math.max(...R.b))}; cosine from ${d3(Math.min(...R.e))} to ${d3(Math.max(...R.e))}`);
+  set('fv5', `section ${b}: ${R.a} × ${d3(ne[b])} + ${d2(1 - R.a)} × ${d3(nb[b])} = ${d3(R.a * ne[b] + (1 - R.a) * nb[b])}`);
+  set('fv6', `RRF fused rank of the right section: ${rr.rf}`);
+  set('fv7', `top 3: ${R.order.slice(0, 3).join(', ')}`);
+  set('fv8', `two lists here: BM25 and LSA (d = ${DIM})`);
+  set('fv9', `fused ${R.hf} vs BM25 ${R.hb} and embeddings ${R.he}`);
+}
+
+// ---------- section 3 ----------
+const stv = document.getElementById('stv'), S3 = { k: 60 };
+function renderDecay() {
+  stv.innerHTML = decay(S3.k, [20, 392, 16, 262]) + `<text class="tk" x="206" y="284" text-anchor="middle" style="fill:#b0b4ba">rank 1 to 18 · bar: 1/(k + rank) relative to rank 1</text>`;
+  const n = v => `<span class="n">${v}</span>`, w = S.wording, beats = CACHE[w].filter((M, qi) => { const f = M.rb.map((r, i) => 1 / (S3.k + r) + 1 / (S3.k + M.re[i])), rf = ranksOf(f)[QS[qi][2]]; return rf < Math.min(M.rb[QS[qi][2]], M.re[QS[qi][2]]); }).length, worse = CACHE[w].filter((M, qi) => { const f = M.rb.map((r, i) => 1 / (S3.k + r) + 1 / (S3.k + M.re[i])), rf = ranksOf(f)[QS[qi][2]]; return rf > Math.max(M.rb[QS[qi][2]], M.re[QS[qi][2]]); }).length;
+  document.getElementById('stSentence').innerHTML = `With k = ${n(S3.k)}, rank 1 is worth ${n(d2((S3.k + 10) / (S3.k + 1)))} times rank 10. Fusion ranks the right section above both lists on ${n(beats)} of 16 questions and below both on ${n(worse)}.`;
+}
+document.getElementById('stLow').addEventListener('click', () => { S3.k = 1; K.render(); });
+document.getElementById('stHigh').addEventListener('click', () => { S3.k = 60; K.render(); });
+
+// ---------- section 4 ----------
+const D2 = { i: 0 };
+const DER = [
+  ['Score with BM25', '—', 'b(d) = BM25(q, d)', 'b = bm25(q)', 'The BM25 scores of the top sections for the lab\'s question, the right section in amber.'],
+  ['Rank them', '2', 'rank_b(d) = position in sorted b', 'ranks(b)', 'The BM25 list as positions 1 to 18: the left column of the lab.'],
+  ['Score with embeddings', '—', 'e(d) = cos(e(q), e(d))', 'e = cosines(q)', 'The embedding cosines of the top sections. A different set of sections leads.'],
+  ['Rank them too', '2', 'rank_e(d)', 'ranks(e)', 'Both lists side by side; a line joins each section\'s two ranks. Crossing lines are disagreement.'],
+  ['Weigh each rank', '1, 3', 'w = 1/(k + rank)', '1 / (k + ranks(b))', 'How much each position is worth at the lab\'s k: the bars for ranks 1 to 18.'],
+  ['Add the weights', '1', 'RRF(d) = 1/(k + r_b) + 1/(k + r_e)', '1 / (k + rb) + 1 / (k + re)', 'The fused score of every section, best first. Section i (slider) is followed through the lists.'],
+  ['Or blend scores', '4, 5', 'F = α ê + (1 − α) b̂', 'a * norm(e) + (1 - a) * norm(b)', 'Weighted fusion\'s hit@3 for α from 0 (BM25) to 1 (embeddings), with RRF\'s as the dashed line.'],
+  ['Compare all three', '9', 'hit@3 over 16 questions', 'hit(bm25), hit(cosines), hit(fuse)', 'The three rankings with the right section in amber; the counts are in the table.'],
+];
+const D = ML.derCard({ der: DER, words: 'lab', draw: k => {
+  const R = fit(), bx = [20, 392, 14, 270], fo = Math.min(D2.i, N - 1);
+  if (k === 0) return bars(R.b, bx, { right: R.right });
+  if (k === 1) return slope(R, bx, { cols: ['rb'], focus: fo });
+  if (k === 2) return bars(R.e, bx, { right: R.right, c: Co.C });
+  if (k === 3) return slope(R, bx, { cols: ['rb', 're'], focus: fo });
+  if (k === 4) return decay(R.st.k, bx);
+  if (k === 5) return bars(R.fused, bx, { right: R.right, c: Co.G, fmt: d4 });
+  if (k === 6) return alphaCurve(R, [40, 392, 20, 250]).h;
+  return slope(R, bx, { focus: fo });
+}, rows: k => { const R = fit(), i = Math.min(D2.i, N - 1); return [[['best BM25', Math.max(...R.b), 3, 'mse']], [['rank of i', R.rb[i], 0, 'mse']], [['best cosine', Math.max(...R.e), 3, 'mse']], [['rank of i', R.re[i], 0, 'mse']], [['1/(k+1)', 1 / (R.st.k + 1), 4, 'mse']], [['fused of i', R.fused[i], 4, 'mse']], [['hit@3 RRF', fit({ method: 0 }).hf, 0, 'mse']], [['hit@3', R.hf, 0, 'mse']]][k]; } });
+
+function renderThumbs(R) {
+  const bx = [8, 160, 6, 94], m = { mini: true };
+  ML.thumbs([ML.noText(slope(R, bx, m)), ML.noText(bars(R.b, bx, { ...m, right: R.right })), ML.noText(slope(R, bx, { ...m, cols: ['rb'] })), ML.noText(bars(R.e, bx, { ...m, right: R.right, c: Co.C })), ML.noText(slope(R, bx, { ...m, cols: ['rb', 're'] })), ML.noText(decay(R.st.k, bx, m)), ML.noText(bars(R.fused, bx, { ...m, right: R.right, c: Co.G })), ML.noText(alphaCurve(R, bx, m).h), ML.noText(slope(R, bx, m))]);
+}
+function renderWex() {
+  const nm = ['A', 'B', 'C', 'D'], rb = [1, 2, 3, 4], re = [2, 4, 1, 3], f = rb.map((r, i) => 1 / (60 + r) + 1 / (60 + re[i])), rf = ranksOf4(f), xs = [50, 180, 310], Y0 = v => 50 + (v - 1) * 60;
+  let h = ['BM25', 'embedding', 'RRF'].map((t, k) => `<text class="tk" x="${xs[k]}" y="28" text-anchor="middle" style="fill:#b0b4ba">${t}</text>`).join('');
+  nm.forEach((n, i) => { const c = [Co.A, Co.B, Co.C, Co.G][i], ys = [rb[i], re[i], rf[i]].map(Y0); h += `<polyline points="${xs.map((x, k) => `${x},${ys[k]}`).join(' ')}" fill="none" stroke="${c}" stroke-width="2"/>`; xs.forEach((x, k) => { h += `<circle cx="${x}" cy="${ys[k]}" r="11" fill="#0d1520" stroke="${c}" stroke-width="2"/><text class="tk" x="${x}" y="${ys[k] + 4}" text-anchor="middle" style="fill:${c}">${n}</text>`; }); h += `<text class="tk" x="${xs[2] + 16}" y="${ys[2] + 4}" style="font-size:9px">${f[i].toFixed(6)}</text>`; });
+  h += `<text class="tk" x="20" y="288" style="fill:#b0b4ba">k = 60</text>`;
+  document.getElementById('wexfig').innerHTML = h;
+}
+function ranksOf4(s) { const r = Array(s.length); rank(s).forEach((i, k) => { r[i] = k + 1; }); return r; }
+function renderTheory(R) {
+  const set = (id, v) => { document.getElementById(id).textContent = v; }, Q = CACHE[R.st.wording], bm = Q.map((M, qi) => !rank(M.b).slice(0, 3).includes(QS[qi][2])), em = Q.map((M, qi) => !rank(M.e).slice(0, 3).includes(QS[qi][2]));
+  set('th-bmiss', bm.filter(Boolean).length); set('th-emiss', em.filter(Boolean).length); set('th-both', bm.filter((x, i) => x && em[i]).length);
+  set('th-ratio', d2((R.st.k + 10) / (R.st.k + 1))); set('th-spread', `${d3(Math.min(...R.b))} to ${d3(Math.max(...R.b))}`); set('th-fr', R.rf);
+}
+
+// ---------- kit ----------
+const sliders = [], b1 = document.getElementById('sliders'), b2 = document.getElementById('sliders2'), b3 = document.getElementById('sliders3');
+const K = GA.labKit({
+  S, id: '16.3', get file() { return S.impl === 'sklearn' ? 'with_sklearn.py' : 'hybrid.py'; }, nsteps: 8, compute, draw, sentence, steps: STEPS, stepMs: 1500,
+  summary: R => [[`best ${d4(R.fused[R.order[0]])}`, 'big']], codeLines: () => code().map(l => l[0]), codeHL: new Proxy({}, { get: (_, k) => tagged(k) }), focusHL: () => tagged(5),
+  output, get shown() { return [0, 0, 0, 0, 0, 0, 2, 99]; },
+  reset: () => { Object.assign(S, START); D.st.k = 0; D2.i = 0; S3.k = 60; },
+  atStart: () => KEYS.every(k => S[k] === START[k]) && D2.i === 0 && S3.k === 60,
+  ghost: () => { const R = compute(); return { b: R.fused[R.order[0]] }; },
+  snap: () => Object.fromEntries(KEYS.map(k => [k, S[k]])), restore: s => Object.assign(S, s),
+  score: () => { const R = compute(); return [R.fused[R.order[0]], 4, 'score', 'RRF sums 1/(k + rank) over the lists (formula 1); weighted fusion blends normalised scores (formula 5).']; },
+  tol: [0.0005, 0.002, 0.01], focusKey: f => f,
+  compare(out) { const m = out.match(/top 5: \d+:(\S+)/), v = m ? m[1] : '?', bad = []; for (const [k, id] of Object.entries({ formula: 'mathz', table: 'tblz', 'read-out': 'ro1' })) { const t = document.getElementById(id).textContent.replace('−', '-'); if (t !== '?' && t !== v) bad.push(`${k} shows ${t}, Python says ${v}`); } return bad; },
+});
+sliders.push(GA.slider({ box: b1, id: 's-a', label: 'weight α (weighted)', min: 0, max: 1, step: 0.1, get: () => S.a, set: v => { S.a = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-k', label: 'RRF constant k', min: 0, max: 100, step: 5, get: () => S.k, set: v => { S.k = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-m', label: 'method (0 RRF, 1 weighted)', min: 0, max: 1, step: 1, get: () => S.method, set: v => { S.method = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-q', label: 'question', min: 0, max: 15, step: 1, get: () => S.q, set: v => { S.q = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-w', label: 'wording (0 guide, 1 user)', min: 0, max: 1, step: 1, get: () => S.wording, set: v => { S.wording = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b2, id: 's-i2', label: 'section to follow', min: 0, max: 17, step: 1, get: () => D2.i, set: v => { D2.i = v; K.render(); } }));
+sliders.push(GA.slider({ box: b3, id: 's-k3', label: 'k', min: 0, max: 100, step: 1, get: () => S3.k, set: v => { S3.k = v; K.render(); } }));
+const syncPick = ML.implPick(S, K);
+K.nudge(() => {
+  const R = fit({ method: 1 }), R2 = fit({ method: 1, a: Math.min(1, +(S.a + 0.1).toFixed(1)) });
+  return `<div class="nrow"><span>weighted, best at α = ${R.a}</span><b>${d4(R.fused[R.order[0]])}</b></div><div class="nrow"><span>at α = ${R2.a}</span><b>${d4(R2.fused[R2.order[0]])}</b></div><div class="nrow hl"><span>change</span><b>${show(R2.fused[R2.order[0]] - R.fused[R.order[0]], 4)}</b></div>
+    <p>A discrete <b>derivative</b> of the best fused score with respect to α. F is linear in α, so for a fixed section the change is 0.1 × (ê − b̂): positive when the embeddings like it more than BM25 does. When the best section changes, so does the slope.</p>`;
+});
+K.breakIt('brkB', () => { S.method = 1; S.a = 0; }, (A, B) => `<b>Only BM25.</b> α = 0 ignores the embeddings: the right section is at ${B.rf}, hit@3 ${B.hf}, which is BM25's own count.`);
+K.breakIt('brkE', () => { S.method = 1; S.a = 1; }, (A, B) => `<b>Only embeddings.</b> α = 1 ignores BM25: hit@3 ${B.hf}, the embeddings' own count.`);
+K.breakIt('brkK0', () => { S.method = 0; S.k = 0; }, (A, B) => `<b>k = 0.</b> First place is worth 1, second ½, tenth 0.1: a section first in either list nearly always wins. Right section at ${B.rf}, hit@3 ${B.hf} against ${A.hf}.`);
+ML.codex(CX); renderWex();
+K.start();
+</script>
+</body>
+</html>
