@@ -1,0 +1,413 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>17.5 Semantic answer cache · Gradient Atlas</title>
+<meta name="description" content="A semantic cache for RAG answers: embedding incoming questions, reusing a cached answer above a similarity threshold, counting saved model calls against wrong answers served, and why short questions make false hits easy, in NumPy and scikit-learn.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+<script src="../assets/boot.js"></script>
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <a class="brand" href="../index.html">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 5 Q13 34 24 5" fill="none" stroke="#ffc53d" stroke-width="2.2" stroke-linecap="round"/><circle cx="13" cy="15.6" r="3.4" fill="#edeef0"/></svg>
+    Gradient <em>Atlas</em>
+  </a>
+  <a class="crumb" href="../index.html#map">All lessons ›</a>
+</header>
+
+<section class="hero">
+  <div class="kicker">Part 17 · Building the answer</div>
+  <h1>Semantic answer <em>cache</em></h1>
+  <p class="lede">Many users ask the same things in different words. A semantic cache stores past questions with their answers, embedded as vectors. When a new question is close enough to a stored one, it returns the stored answer, with no retrieval and no model call. Done well it cuts cost and latency. Done carelessly it is a machine for confident wrong answers. "When do I get paid for my mileage" sits close to "How do I add mileage to a report?", and serving that answer is wrong. This lesson caches the 16 guide questions and sends in 34 new ones: paraphrases, out-of-scope questions and look-alikes. Then it counts saved calls against wrong answers.</p>
+  <div class="meta">
+    <div><b>Time</b><span>35 min</span></div>
+    <div><b>Level</b><span>After 16.1 and 17.3</span></div>
+    <div class="wide"><b>You will be able to</b><span>build a similarity cache, choose its threshold from hits against false hits, explain why short questions collide, and decide when a cache is safe</span></div>
+  </div>
+</section>
+
+<h2>1 · The <em>formulas</em></h2>
+<p class="muted">Every formula of a semantic cache, numbered. The cache holds questions q₁ … q₁₆ with their answers; e(·) is the LSA embedding of 16.1 with d directions; θ the hit threshold. The last line of each card is its value for the lab's current settings, live.</p>
+<div class="fsheet" id="fsheet">
+  <div class="fcard"><div class="fn">1</div><div><h3>Nearest cached question</h3><p class="feq">j* = argmax_j cos(e(q), e(q_j))</p><p class="fw">Embed the new question and find the most similar stored one: a vector search over the cache (16.9).</p><div class="fcode"><span>NumPy</span><code>np.argmax(E @ e / norms)</code><span>scikit-learn</span><code>cosine_similarity(e, E)</code></div><p class="fv" id="fv1"></p></div></div>
+  <div class="fcard"><div class="fn">2</div><div><h3>Hit or miss</h3><p class="feq">hit ⇔ cos(e(q), e(q_{j*})) ≥ θ</p><p class="fw">Close enough: return the stored answer. Otherwise run the full pipeline and store the new pair.</p><div class="fcode"><span>NumPy</span><code>best &gt;= theta</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv2"></p></div></div>
+  <div class="fcard"><div class="fn">3</div><div><h3>A correct hit</h3><p class="feq">hit and section(q_{j*}) = section(q)</p><p class="fw">The stored answer is the right one for the new question.</p><div class="fcode"><span>NumPy</span><code>cached_sec[j] == gold</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv3"></p></div></div>
+  <div class="fcard"><div class="fn">4</div><div><h3>A false hit</h3><p class="feq">hit and section(q_{j*}) ≠ section(q)</p><p class="fw">A wrong answer served with full confidence, and nothing downstream checks it: the cache's real risk.</p><div class="fcode"><span>NumPy</span><code>hit and cached_sec[j] != gold</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv4"></p></div></div>
+  <div class="fcard"><div class="fn">5</div><div><h3>Saved calls</h3><p class="feq">saved = #hits · (cost of retrieval + model call)</p><p class="fw">Every hit skips the pipeline. With the lab's 34 questions, the saved fraction is hits / 34.</p><div class="fcode"><span>NumPy</span><code>hits / len(incoming)</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv5"></p></div></div>
+  <div class="fcard"><div class="fn">6</div><div><h3>Precision of hits</h3><p class="feq">P = correct hits / hits</p><p class="fw">How often a served cached answer is right. For a company assistant this must be near 1.</p><div class="fcode"><span>NumPy</span><code>good / max(hits, 1)</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv6"></p></div></div>
+  <div class="fcard"><div class="fn">7</div><div><h3>Exact cache first</h3><p class="feq">normalise(q) = normalise(q_j) ⇒ hit, always correct</p><p class="fw">Lower-case, strip punctuation, compare strings: zero risk, fewer hits. A semantic layer goes behind it.</p><div class="fcode"><span>NumPy</span><code>" ".join(words(q))</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv7"></p></div></div>
+  <div class="fcard"><div class="fn">8</div><div><h3>Expiry</h3><p class="feq">drop entries older than T, or when their sources change</p><p class="fw">A cached answer about limits is wrong the day the policy changes. Key entries by the document versions they used.</p><div class="fcode"><span>NumPy</span><code>if now - t_j &gt; ttl: del cache[j]</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv8"></p></div></div>
+  <div class="fcard"><div class="fn">9</div><div><h3>Short texts collide</h3><p class="feq">few words ⇒ one shared word moves the cosine a lot</p><p class="fw">Questions are short, so "mileage" alone can make two different questions look alike. Retrieval compared questions with long sections; a cache compares questions with questions.</p><div class="fcode"><span>NumPy</span><code>len(words(q))</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv9"></p></div></div>
+</div>
+
+<h2>2 · Where it is <em>used</em></h2>
+<div class="uses">
+  <div class="card"><h3>Used for</h3><ul class="tight">
+    <li><b>High-traffic assistants</b> where a few questions make up much of the load.</li>
+    <li><b>GPTCache, Redis and LangChain caches</b>: exact and semantic layers in front of the model.</li>
+    <li><b>Latency</b>: a cache hit returns in milliseconds instead of seconds.</li>
+    <li><b>Curated answers</b>: frequently asked questions with reviewed answers, served by similarity.</li>
+  </ul></div>
+  <div class="card"><h3>Not for</h3><ul class="tight">
+    <li><b>Personal questions</b> ("my report", "my balance"): the same words need different answers per user.</li>
+    <li><b>Low thresholds</b>: look-alike questions get each other's answers (formula 4).</li>
+    <li><b>Fast-changing sources</b> without expiry (formula 8).</li>
+    <li><b>Long multi-part questions</b>, which rarely repeat exactly.</li>
+  </ul></div>
+</div>
+
+<h2>3 · The theory, <em>visually</em></h2>
+<p>The trade-off at a glance. For each threshold θ from 0 to 1, the amber curve counts hits (saved calls) out of 34 incoming questions, and the red curve counts the wrong answers among them. Lower θ saves more but serves more wrong answers; at high θ the cache is almost always right but rarely used. The number of embedding directions d matters too: few directions make everything look alike. Move d and see whether any θ gives many hits and no wrong ones.</p>
+<div class="card slope">
+  <p class="sentence" id="stSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="stv" viewBox="0 0 400 300" role="img" aria-label="Hits and wrong answers against the threshold"></svg>
+  <div class="sliders two" id="sliders3"></div>
+  <div class="vplay-row"><button class="primary" id="stLow">d = 4</button><button class="ghost" id="stHigh">d = 16</button></div>
+</div>
+<div class="th-bar" style="margin-top:18px"><button class="ghost xall" data-scope="th175">Expand all</button></div>
+<div class="theory" id="th175">
+<details class="th"><summary><b>Why caches go wrong quietly</b><span>Nobody checks a hit</span></summary>
+<div class="thb">
+<p>A miss runs the full pipeline with its "not covered" threshold (17.3) and citations (17.4). A hit skips all of it, so a false hit reaches the user with none of those checks. That is why the cache threshold must be stricter than any retrieval threshold. With the lab's settings, <span class="mono" id="th-bad"></span> wrong answers would be served.</p>
+</div></details>
+<details class="th"><summary><b>Out-of-scope questions hit too</b><span>A nearest neighbour always exists</span></summary>
+<div class="thb">
+<p>"How many vacation days do I get" has a nearest cached question, the one about getting paid, and with few directions its cosine can be high. A cache must never answer an out-of-scope question with an in-scope answer. Here <span class="mono" id="th-oos"></span> of the 12 out-of-scope questions hit.</p>
+</div></details>
+<details class="th"><summary><b>Safer designs</b><span>Narrow the cache</span></summary>
+<div class="thb">
+<p>Cache only reviewed answers to frequent questions; require both a high similarity and a matching intent label or retrieved section; re-check a hit by retrieving and confirming the cached answer's sources rank first; and never cache personal answers. Each costs a little of the saving. With the lab's settings precision of hits is <span class="mono" id="th-prec"></span>.</p>
+</div></details>
+<details class="th"><summary><b>Measuring a cache</b><span>Real traffic, labelled</span></summary>
+<div class="thb">
+<p>Sample real incoming questions, label which past question (if any) has the same answer, and sweep θ: hit rate, precision of hits and the cost saved. Repeat when the embedding model changes, since every threshold depends on it. The lab's current question is a <span class="mono" id="th-kind"></span>.</p>
+</div></details>
+</div>
+
+<h2>4 · Derivation, step by <em>step</em></h2>
+<p>Eight steps: the cache (formula 1), an incoming question, its nearest entry, hit or miss (2), right or wrong (3, 4), the paraphrases, the look-alikes and out-of-scope questions, and the totals (5, 6). The slider picks an incoming question.</p>
+<div class="card slope dcard">
+  <p class="sentence" id="cSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="der" viewBox="0 0 400 300" role="img" aria-label="A picture of the current derivation step"></svg>
+  <div class="dpills" id="dpills" role="group" aria-label="Go to a step"></div>
+  <div class="dstep" id="dstep" aria-live="polite"></div>
+  <div class="sliders two" id="sliders2"></div>
+  <div class="vplay-row"><button class="primary vplay" id="cPlay">▶ Play: derive it</button><button class="vstep" data-for="cPlay" data-dir="-1" aria-label="Step back">‹</button><button class="vstep" data-for="cPlay" data-dir="1" aria-label="Step forward">›</button><button class="ghost reset2" aria-label="Reset to the starting values">↺ Reset</button></div>
+</div>
+
+<h2>5 · A worked example, by <em>hand</em></h2>
+<p>Cache: A "How do I add mileage to a report?" (answer from <i>Adding mileage</i>), B "When do I get paid for approved reports?" (<i>When you get paid</i>). θ = 0.85.</p>
+<div class="wex">
+<ol class="wsteps">
+  <li><b>"can i claim the km i drove" (formula 1).</b> cos to A 0.91, to B 0.40: nearest A.</li>
+  <li><b>Hit (formula 2).</b> 0.91 ≥ 0.85: serve A's answer. The right section: a correct hit (formula 3), one model call saved.</li>
+  <li><b>"when do I get paid for my mileage".</b> cos to A 0.88, to B 0.84: nearest A, because "mileage" weighs more than "paid".</li>
+  <li><b>False hit (formula 4).</b> 0.88 ≥ 0.85: serve the answer about adding mileage to a question about payment dates. Wrong, and confident.</li>
+  <li><b>θ = 0.9.</b> Both 0.91 and 0.88: the first still hits, the second misses and goes through the pipeline. No wrong answer.</li>
+  <li><b>Totals (formulas 5, 6).</b> At θ = 0.85: 2 hits, 1 wrong, precision 0.5. At 0.9: 1 hit, precision 1. Half the saving for no errors.</li>
+</ol>
+<div class="card wex-fig"><svg class="plot" id="wexfig" viewBox="0 0 360 300" role="img" aria-label="Two incoming questions against two cached ones"></svg></div>
+</div>
+<p class="muted">The same in code: <code>np.argmax([0.88, 0.84])</code> is <code>0</code>, cached question A, and <code>0.88 >= 0.85</code> is <code>True</code>.</p>
+
+<h2>6 · The <em>lab</em></h2>
+<p class="muted">The cache holds the 16 guide-wording questions. 34 questions come in: 16 paraphrases in users' words, 12 out-of-scope questions and 6 look-alikes that share words with a cached question but need another section. Left: each incoming question's best cosine with the cache and θ; green bars are correct hits, red are wrong answers served, grey are misses. Right: hits and wrong answers against θ. Change θ, the number of LSA directions d and the question. The toggle switches between NumPy's SVD and scikit-learn's TruncatedSVD.</p>
+<div id="labmount"></div>
+
+<h2>7 · The code, <em>line by line</em></h2>
+<p class="muted">Both versions of the lab's code, each line with what it does and the formula it computes.</p>
+<div class="codex">
+  <div class="card"><h3>NumPy</h3><table class="cx" id="cxNumpy"></table></div>
+  <div class="card"><h3>scikit-learn</h3><table class="cx" id="cxSklearn"></table></div>
+</div>
+
+<h2>8 · Interview <em>questions</em></h2>
+<details><summary>How does a semantic cache work, and what is its main risk?</summary><div class="ans">It stores past queries as embeddings together with their responses. For a new query it embeds it, finds the most similar stored query, and if the similarity exceeds a threshold returns the stored response instead of calling retrieval and the LLM. The main risk is false hits: two queries that look similar but need different answers ("when do I get paid for mileage" against "how do I add mileage"), or personalised queries whose answer depends on the user. A false hit bypasses every downstream safeguard, so thresholds must be strict, measured on labelled traffic, and combined with an exact-match layer, scoping by user or tenant, and expiry when sources change.</div></details>
+<details><summary>How would you pick the cache's similarity threshold?</summary><div class="ans">Collect a sample of real query pairs: each new query with its nearest cached query, labelled same answer or not. Sweep the threshold and plot hit rate against precision of hits. Choose the lowest threshold whose precision meets the target, often 99% or more for factual assistants, and accept the smaller hit rate. Re-tune when the embedding model or the cached content changes, and monitor wrong-answer reports from cached responses separately from the rest.</div></details>
+<details><summary>Which questions should never be served from a shared cache?</summary><div class="ans">Anything whose answer depends on the user or on the moment: personal data ("my reports", "my balance"), permissions-dependent content, time-sensitive facts ("today's rate", "the next payment run" close to a deadline) and anything generated from tool calls with live data. Either exclude them by intent classification, include the user or tenant and the source versions in the cache key, or give them a very short expiry.</div></details>
+
+<h2>9 · <em>Recap</em></h2>
+<ul class="tight">
+  <li>Find the nearest cached question (1) and hit above θ (2): right (3) or a confident wrong answer (4).</li>
+  <li>Count saved calls (5) against precision of hits (6); put an exact cache first (7) and expire entries (8).</li>
+  <li>Short questions collide easily (9), so cache thresholds must be strict. Next: confidence and calibration.</li>
+</ul>
+
+<nav class="lnav" id="lnav" aria-label="Lesson navigation"></nav>
+</div>
+
+<script src="../roadmap.js"></script>
+<script src="../assets/lab.js"></script>
+<script src="../assets/ml.js"></script>
+<script src="../assets/genai.js"></script>
+<script>
+const { tok: T, show } = GA, { f1, sh, pf, C: Co } = ML, { GUIDE, QS, BACKGROUND, text, rank, lsa, cosine, words } = GENAI;
+const d2 = sh(2), d3 = sh(3), d4 = sh(4);
+const DOCS = GUIDE.map((_, i) => text(i)), LS = lsa([...DOCS, ...BACKGROUND]);
+const OOS = ['can I expense a gym membership', 'how do I reset my laptop password', 'what is the office dress code', 'who do I call about a broken desk chair', 'how many vacation days do I get', 'can I work from home on fridays', 'where is the parking garage', 'how do I book a meeting room', 'what is the wifi password', 'when is the company holiday party', 'how do I change my email signature', 'can I bring my dog to the office'];
+const TW = [['when do I get paid for my mileage', 9], ['how do I change the manager in my profile', 1], ['what is the spending limit for hotels', 11], ['how do I export my receipts', 16], ['how long until card transactions show up', 13], ['what happens after I dispute a charge', 14]];
+const IN = [...QS.map(q => [q[1], q[2], 'paraphrase']), ...OOS.map(q => [q, -1, 'out of scope']), ...TW.map(t => [t[0], t[1], 'look-alike'])], NIN = IN.length;
+const START = { th: 0.8, d: 12, q: 26, impl: 'numpy' };
+const S = { ...START };
+const KEYS = Object.keys(START);
+const EMB = new Map(), emb = d => { if (!EMB.has(d)) { const cache = QS.map(q => LS.embed(q[0], d)); EMB.set(d, IN.map(([q, gold, kind]) => { const e = LS.embed(q, d), c = cache.map(v => cosine(e, v)), j = rank(c)[0]; return { q, gold, kind, c, j, best: c[j], ok: QS[j][2] === gold }; })); } return EMB.get(d); };
+function totals(d, th) { const R = emb(d), hits = R.filter(r => r.best >= th), good = hits.filter(r => r.ok).length; return { hits: hits.length, good, bad: hits.length - good, oosHits: hits.filter(r => r.kind === 'out of scope').length, prec: hits.length ? good / hits.length : 0 }; }
+function fit(o = {}) { const st = { ...S, ...o }, th = +st.th.toFixed(1), R = emb(st.d), cur = R[st.q]; return { st, th, rows: R, cur, hit: cur.best >= th, ...totals(st.d, th) }; }
+const compute = () => fit();
+const LAST = 7, kNow = () => (K.live() ? S.step : LAST);
+const short = i => GUIDE[i][1];
+const colOf = (r, th) => (r.best < th ? '#5a6169' : r.ok ? Co.G : Co.R);
+
+// ---------- pictures ----------
+function bars(R, [l, r, t, b], o = {}) {
+  const sel = o.only ? R.rows.map((x, i) => [x, i]).filter(([x]) => o.only.includes(x.kind)) : R.rows.map((x, i) => [x, i]), rh = (b - t) / sel.length, x0 = l + (o.mini ? 2 : 4), X0 = v => x0 + Math.max(v, 0) * (r - x0 - 6);
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  sel.forEach(([x, i], k) => { const y = t + k * rh, c = o.noTh ? Co.B : colOf(x, R.th); h += `<rect x="${f1(x0)}" y="${f1(y + 0.8)}" width="${f1(X0(x.best) - x0)}" height="${f1(Math.max(rh - 1.6, 0.4))}" fill="${c}" opacity="${i === R.st.q ? 1 : 0.7}"/>`; if (i === R.st.q && !o.mini) h += `<rect x="${l + 1}" y="${f1(y)}" width="${r - l - 2}" height="${f1(rh)}" fill="none" stroke="${Co.A}" stroke-width="1.4"/>`; });
+  if (!o.noTh) h += `<line x1="${f1(X0(R.th))}" x2="${f1(X0(R.th))}" y1="${t}" y2="${b}" stroke="${Co.A}" stroke-width="2" stroke-dasharray="5 3"/>`;
+  if (!o.mini && !o.only) [['paraphrase', 0], ['out of scope', 16], ['look-alike', 28]].forEach(([nm, s]) => { h += `<text class="tk" x="${l + 6}" y="${f1(t + s * rh + 9)}" style="font-size:8px;fill:#edeef0">${nm}</text>`; });
+  return h;
+}
+function curves(d, thNow, [l, r, t, b], o = {}) {
+  const ts = Array.from({ length: 21 }, (_, k) => k / 20), A = ts.map(x => totals(d, x)), X0 = x => l + x * (r - l), Y0 = v => b - v / NIN * (b - t);
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/><polyline points="${A.map((m, k) => `${f1(X0(ts[k]))},${f1(Y0(m.hits))}`).join(' ')}" fill="none" stroke="${Co.A}" stroke-width="2.4"/><polyline points="${A.map((m, k) => `${f1(X0(ts[k]))},${f1(Y0(m.bad))}`).join(' ')}" fill="none" stroke="${Co.R}" stroke-width="2.2"/>`;
+  if (thNow != null) h += `<line x1="${f1(X0(thNow))}" x2="${f1(X0(thNow))}" y1="${t}" y2="${b}" stroke="${Co.C}" stroke-dasharray="3 3"/>`;
+  if (!o.mini) h += `<text class="tk" x="${l + 4}" y="${f1(b - 20)}" style="fill:${Co.A}">hits (of ${NIN})</text><text class="tk" x="${l + 4}" y="${f1(b - 6)}" style="fill:${Co.R}">wrong answers served</text><text class="tk" x="${l}" y="${b + 12}">θ = 0</text><text class="tk" x="${r}" y="${b + 12}" text-anchor="end">1</text>`;
+  return h;
+}
+function pair(R, i, [l, r, t, b], o = {}) {
+  const x = R.rows[i], ord = rank(x.c).slice(0, 5); let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/><text class="tk" x="${l + 8}" y="${t + 18}" style="font-size:10px;fill:${Co.C}">"${GA.esc(x.q)}" (${x.kind})</text>`;
+  ord.forEach((j, k) => { const y = t + 36 + k * 40, w = Math.max(x.c[j], 0) * (r - l - 30), c = j === x.j ? colOf(x, R.th) : '#5a6169'; h += `<text class="tk" x="${l + 8}" y="${y}" style="font-size:9px;fill:#b0b4ba">${GA.esc(QS[j][0])} (${GA.esc(short(QS[j][2]))})</text><rect x="${l + 8}" y="${y + 5}" width="${f1(w)}" height="14" fill="${c}" opacity=".85"/><text class="tk" x="${f1(l + 12 + w)}" y="${y + 16}" style="font-size:9px">${d3(x.c[j])}</text>`; });
+  if (!o.noTh) { const X0 = l + 8 + R.th * (r - l - 30); h += `<line x1="${f1(X0)}" x2="${f1(X0)}" y1="${t + 26}" y2="${b - 4}" stroke="${Co.A}" stroke-dasharray="4 3"/>`; }
+  return h;
+}
+document.getElementById('labmount').outerHTML = ML.labHTML({
+  vizLabel: 'Each incoming question\'s best similarity with the cache against the threshold, and hits and wrong answers against the threshold', mathLabel: 'The cache decision with the current numbers',
+  readouts: [['this question', 'ro2'], ['wrong answers served', 'ro3'], ['precision of hits', 'ro1']],
+  tools: ['<b>Predict, then reveal:</b> press "Hide the result and guess", estimate the precision of hits, then press Reveal.', '<b>Tap to follow:</b> tap a question in the math or a row of the table to light it up.', '<b>Nudge:</b> raise θ by 0.1 and see how precision changes.', '<b>Break it:</b> "Loose cache", "Few directions" and "Strict cache" show the dangerous and the safe extremes.', '<b>Ghost trail:</b> while you slide, "was …" shows the old precision.'],
+  pred: { hint: 'Count the green bars right of θ and divide by all coloured bars (green and red).', btn: 'Hide the result and guess', label: 'precision' },
+  nudge: { hint: 'Raise θ by 0.1 and measure the change in precision of hits.', btn: 'Raise θ by 0.1' },
+  breakHint: 'Push the cache to an extreme.', breaks: [['brkLoose', 'Loose cache'], ['brkFew', 'Few directions'], ['brkStrict', 'Strict cache']],
+  file: 'cache.py', tblTitle: 'The incoming questions', tblNote: 'Each incoming question with its nearest cached question, similarity and outcome. The last row is precision of hits.',
+});
+const viz = document.getElementById('viz');
+function draw(R) {
+  const H = S.predicting, s = kNow(), sk = S.impl === 'sklearn', g = S.ghost && !H && !K.live() && S.ghost.b !== R.prec ? S.ghost : null, c = R.cur;
+  let h = `<text class="lab-t" x="64" y="20">best similarity with the cache (34 questions)</text>`;
+  h += bars(R, [34, 424, 30, 340], { noTh: s < 3, only: s < 5 ? ['paraphrase'] : s < 6 ? ['paraphrase', 'look-alike'] : null });
+  const RX = 474, tx = (y, t, col = '#b0b4ba') => `<text class="tk" x="${RX}" y="${y}" style="fill:${col}">${GA.esc(t)}</text>`;
+  h += `<text class="lab-t" x="${RX}" y="20">hits and wrong answers against θ</text>`;
+  if (s >= 7 && !H) h += curves(R.st.d, R.th, [RX, 806, 32, 170]);
+  h += tx(196, `"${c.q}" (${c.kind})`.slice(0, 50), Co.C);
+  h += tx(216, `nearest: "${QS[c.j][0]}"`.slice(0, 52), Co.W);
+  if (s >= 3 && !H) h += tx(236, `cos ${d3(c.best)} ${R.hit ? '≥' : '<'} θ = ${R.th}: ${R.hit ? (c.ok ? 'correct hit' : 'wrong answer served') : 'miss, run the pipeline'}`, R.hit ? (c.ok ? Co.G : Co.R) : '#b0b4ba');
+  if (s >= 7 && !H) h += tx(256, `${R.hits} hits (${R.good} right, ${R.bad} wrong), ${R.oosHits} out of scope`, Co.W);
+  if (s >= 7 && !H) h += tx(276, `saved ${R.hits} of ${NIN} calls; precision ${d3(R.prec)}`, Co.A);
+  if (s >= 7 && !H && sk) h += tx(296, 'TruncatedSVD embeddings: the same matches', Co.A);
+  if (H) h += tx(256, 'what share of hits are right?', Co.A);
+  viz.innerHTML = h;
+  document.getElementById('ro1').textContent = K.hide(7) ? '?' : d4(R.prec);
+  document.getElementById('ro2').textContent = K.hide(3) ? '?' : (R.hit ? (c.ok ? 'right hit' : 'wrong hit') : 'miss');
+  document.getElementById('ro3').textContent = K.hide(7) ? '?' : R.bad;
+  ML.ghostLabel('ro1G', g ? 'was ' + d4(g.b) : '');
+  syncPick();
+  document.getElementById('codetab').textContent = sk ? 'with_sklearn.py' : 'cache.py';
+  renderMath(R); renderTable(R); renderSheet(R); renderThumbs(R); renderCurves(); D.render(); renderTheory(R);
+  for (const sl of sliders) sl.sync();
+}
+function renderMath(R) {
+  const q = (st, v) => (K.hide(st) ? '?' : v), tap = i => `<span class="tm tap" data-f="${i}" role="button" tabindex="0" style="color:${colOf(R.rows[i], R.th)}">${i}</span>`;
+  document.getElementById('math').innerHTML = `<div class="cap"><span>The math · step ${kNow() + 1} of 8</span><span>P = correct hits / hits (6)</span></div>` +
+    `<div class="row">incoming: ${[0, 1, 2, 3, 16, 17, 28, 29, 30].map(tap).join(' ')} …</div>` +
+    `<div class="row">question ${R.st.q}: cos ${d3(R.cur.best)} to cached ${R.cur.j}</div>` +
+    `<div class="row">${R.good} / ${R.hits}</div>` +
+    `<div class="row res">precision = <span class="tm hl" id="mathz">${q(7, d4(R.prec))}</span></div>`;
+}
+function sentence(R) {
+  const n = v => `<span class="n">${v}</span>`, Fo = S.focus;
+  if (S.predicting) return `Your turn: what is the <mark>precision of hits</mark>?`;
+  if (Fo !== null && R.rows[+Fo]) { const x = R.rows[+Fo]; return `"${GA.esc(x.q)}" is nearest to "${GA.esc(QS[x.j][0])}" at ${n(d3(x.best))}: ${x.best >= R.th ? (x.ok ? 'a correct hit' : '<mark>a wrong answer</mark>') : 'a miss'}.`; }
+  if (K.live()) { const m = [`The cache: 16 questions and their answers, embedded (formula 1).`, `A new question comes in: "${GA.esc(R.cur.q)}".`, `Its nearest cached question: "${GA.esc(QS[R.cur.j][0])}".`, `Hit if the cosine is at least θ = ${n(R.th)} (formula 2).`, `Paraphrases should hit their own entry (formula 3).`, `Look-alikes hit the wrong entry (formula 4).`, `Out-of-scope questions have a nearest entry too.`]; if (S.step <= 6) return m[S.step]; }
+  return `At θ = ${n(R.th)} with d = ${n(R.st.d)}, the cache answers ${n(R.hits)} of 34 questions; ${n(R.bad)} of those answers are wrong (precision ${n(d3(R.prec))}).`;
+}
+const STEPS = [
+  ['Cache', 'Formula 1.', R => [['16 entries', '']]],
+  ['Incoming', '34 questions.', R => [[R.cur.kind, '']]],
+  ['Nearest', 'Formula 1.', R => [[`cos ${d3(R.cur.best)}`, 'blue']]],
+  ['Hit or miss', 'Formula 2.', R => [[R.hit ? 'hit' : 'miss', '']]],
+  ['Paraphrases', 'Formula 3.', R => [[`${R.rows.filter(x => x.kind === 'paraphrase' && x.best >= R.th && x.ok).length} right`, 'pos']]],
+  ['Look-alikes', 'Formula 4.', R => [[`${R.rows.filter(x => x.kind === 'look-alike' && x.best >= R.th && !x.ok).length} wrong`, '']]],
+  ['Out of scope', 'Formula 4.', R => [[`${R.oosHits} hit`, 'big']]],
+  ['Totals', 'Formulas 5, 6.', R => [[`P ${d3(R.prec)}`, 'mse']]],
+];
+
+// ---------- code ----------
+const K_ = w => T('k', w), fs = s => T('s', s);
+function code() {
+  const sk = S.impl === 'sklearn', L = [], add = (tags, ...tk) => L.push([tk, tags]);
+  add([], K_('import'), T('', ' numpy '), K_('as'), T('', ' np'));
+  add([], K_('from'), T('', ' sklearn.feature_extraction.text '), K_('import'), T('', ' TfidfVectorizer'));
+  if (sk) { add([], K_('from'), T('', ' sklearn.decomposition '), K_('import'), T('', ' TruncatedSVD')); add([], K_('from'), T('', ' sklearn.metrics.pairwise '), K_('import'), T('', ' cosine_similarity')); }
+  add([]);
+  add([0], T('', 'guide = ['));
+  DOCS.forEach(t => add([0], T('', '    '), fs(JSON.stringify(t)), T('', ',')));
+  add([0], T('', ']'));
+  add([0], T('', 'background = ['));
+  BACKGROUND.forEach(t => add([0], T('', '    '), fs(JSON.stringify(t)), T('', ',')));
+  add([0], T('', ']'));
+  add([0], T('', 'cache = ['), T('c', '  # (cached question, the section its answer came from)'));
+  QS.forEach(q => add([0], T('', '    ('), fs(JSON.stringify(q[0])), T('', `, ${q[2]}),`)));
+  add([0], T('', ']'));
+  add([1, 4, 5, 6], T('', 'incoming = ['), T('c', '  # (question, the section that answers it or -1)'));
+  IN.forEach(([q, g]) => add([1], T('', '    ('), fs(JSON.stringify(q)), T('', `, ${g}),`)));
+  add([1], T('', ']'));
+  add([3], T('', `theta, d, qi = ${(+S.th.toFixed(1)).toFixed(1)}, ${S.d}, ${S.q}`));
+  add([]);
+  add([0], T('', 'vec = TfidfVectorizer().fit(guide + background)'));
+  if (sk) {
+    add([0], T('', 'svd = TruncatedSVD(n_components=d, algorithm='), fs('"arpack"'), T('', ', random_state=0).fit(vec.transform(guide + background))'));
+    add([0], T('', 'embed = '), K_('lambda'), T('', ' qs: svd.transform(vec.transform(qs))'), T('c', '  # the LSA of 16.1'));
+    add([0, 2], T('', 'sims = cosine_similarity(embed([q '), K_('for'), T('', ' q, _ '), K_('in'), T('', ' incoming]), embed([q '), K_('for'), T('', ' q, _ '), K_('in'), T('', ' cache]))'), T('c', '  # formula 1'));
+  } else {
+    add([0], T('', 'V = np.linalg.svd(vec.transform(guide + background).toarray(), full_matrices='), K_('False'), T('', ')[2][:d].T'));
+    add([0], T('', 'embed = '), K_('lambda'), T('', ' qs: vec.transform(qs).toarray() @ V'), T('c', '  # the LSA of 16.1'));
+    add([0, 2], T('', 'A, B = embed([q '), K_('for'), T('', ' q, _ '), K_('in'), T('', ' incoming]), embed([q '), K_('for'), T('', ' q, _ '), K_('in'), T('', ' cache])'));
+    add([0, 2], T('', 'sims = (A @ B.T) / np.outer(np.linalg.norm(A, axis=1), np.linalg.norm(B, axis=1))'), T('c', '  # formula 1'));
+  }
+  add([2], T('', 'nearest = sims.argmax(axis=1)'));
+  add([3], T('', 'best = sims.max(axis=1)'));
+  add([3], T('', 'hit = best >= theta'), T('c', '  # formula 2'));
+  add([4, 5], T('', 'right = np.array([cache[j][1] == g '), K_('for'), T('', ' j, (_, g) '), K_('in'), T('', ' zip(nearest, incoming)])'), T('c', '  # formulas 3, 4'));
+  add([]);
+  add([3], T('', 'j = nearest[qi]'));
+  add([3], T('', 'print(f'), fs('"nearest cached question {j} (cos {best[qi]:.4f}):"'), T('', ', ('), fs('"right hit"'), T('', ' '), K_('if'), T('', ' right[qi] '), K_('else'), T('', ' '), fs('"wrong hit"'), T('', ') '), K_('if'), T('', ' hit[qi] '), K_('else'), T('', ' '), fs('"miss"'), T('', ')'));
+  add([7], T('', 'hits, good = int(hit.sum()), int((hit & right).sum())'));
+  add([7], T('', 'print(f'), fs('"hits {hits} of {len(incoming)}, wrong answers {hits - good}, precision {good / max(hits, 1):.4f}"'), T('', ')'), T('c', '  # formulas 5, 6'));
+  return L;
+}
+const tagged = st => code().map((l, i) => (l[1].includes(+st) ? i : -1)).filter(i => i >= 0);
+const output = R => [`nearest cached question ${R.cur.j} (cos ${pf(R.cur.best, 4)}): ${R.hit ? (R.cur.ok ? 'right hit' : 'wrong hit') : 'miss'}`, `hits ${R.hits} of ${NIN}, wrong answers ${R.bad}, precision ${pf(R.prec, 4)}`];
+const CX = {
+  numpy: [
+    ['cache = [(question, section)]', 'The 16 stored questions; their answers came from these sections.', '1'],
+    ['incoming = [...]', 'Paraphrases, out-of-scope questions and look-alikes, each with the section that really answers it.', '3, 4'],
+    ['vec.transform(qs).toarray() @ V', 'Embed questions with the LSA directions of 16.1.', '1'],
+    ['(A @ B.T) / np.outer(norms...)', 'Cosine of every incoming question with every cached one.', '1'],
+    ['sims.argmax(axis=1), sims.max(axis=1)', 'The nearest cached question and how close it is.', '1, 2'],
+    ['best >= theta', 'A hit: serve the cached answer without calling the model.', '2'],
+    ['cache[j][1] == g', 'Whether the served answer is the right one.', '3, 4'],
+    ['good / max(hits, 1)', 'Precision of hits; max avoids dividing by 0 when nothing hits.', '6'],
+  ],
+  sklearn: [
+    ['TruncatedSVD(n_components=d, algorithm="arpack")', 'The same LSA directions.', '1'],
+    ['cosine_similarity(A, B)', 'The same similarity table.', '1'],
+    ['GPTCache / RedisSemanticCache', 'Production caches: embed, search, compare with a threshold, store on a miss.', '1, 2'],
+    ['the cache key', 'Add the user or tenant and the source versions to the key so answers are never shared across them.', '8'],
+  ],
+};
+function renderTable(R) {
+  const Fo = S.focus, q = (st, v) => (K.hide(st) ? '?' : v);
+  document.getElementById('tbl').innerHTML = `<tr><th>#</th><th>incoming</th><th>cos</th><th>outcome</th></tr>` +
+    R.rows.map((x, i) => `<tr data-f="${i}"${Fo === String(i) ? ' class="focus"' : ''} style="cursor:pointer"><td>${i}</td><td>${GA.esc(x.q.slice(0, 30))}</td><td>${d3(x.best)}</td><td style="color:${colOf(x, R.th)}">${x.best >= R.th ? (x.ok ? 'right hit' : 'wrong hit') : 'miss'}</td></tr>`).join('') +
+    `<tr><td>P</td><td></td><td></td><td id="tblz">${q(7, d4(R.prec))}</td></tr>`;
+}
+function renderSheet(R) {
+  const set = (id, v) => { document.getElementById(id).innerHTML = `with the lab's settings: ${v}`; }, c = R.cur;
+  set('fv1', `question ${R.st.q} → cached ${c.j} at ${d3(c.best)}`);
+  set('fv2', R.hit ? 'hit' : 'miss');
+  set('fv3', `${R.good} correct hits`);
+  set('fv4', `${R.bad} wrong answers served`);
+  set('fv5', `${R.hits} of ${NIN} calls saved (${Math.round(R.hits / NIN * 100)}%)`);
+  set('fv6', `P = ${d3(R.prec)}`);
+  set('fv7', `exact matches here: ${IN.filter(([q]) => QS.some(x => words(x[0]).join(' ') === words(q).join(' '))).length}`);
+  set('fv8', 'the lab\'s cache never expires');
+  set('fv9', `incoming questions average ${d2(IN.reduce((a, [q]) => a + words(q).length, 0) / NIN)} words`);
+}
+
+// ---------- section 3 ----------
+const stv = document.getElementById('stv'), S3 = { d: 12 };
+function renderCurves() {
+  stv.innerHTML = curves(S3.d, null, [40, 380, 16, 256]) + `<text class="tk" x="210" y="290" text-anchor="middle" style="fill:#b0b4ba">threshold θ · d = ${S3.d}</text>`;
+  const ts = Array.from({ length: 21 }, (_, k) => k / 20), safe = ts.find(x => totals(S3.d, x).bad === 0), n = v => `<span class="n">${v}</span>`;
+  document.getElementById('stSentence').innerHTML = `With d = ${n(S3.d)}, the cache serves no wrong answer only from θ = ${n(safe ?? '–')}, where it answers ${n(safe != null ? totals(S3.d, safe).hits : 0)} of 34 questions.`;
+}
+document.getElementById('stLow').addEventListener('click', () => { S3.d = 4; K.render(); });
+document.getElementById('stHigh').addEventListener('click', () => { S3.d = 16; K.render(); });
+
+// ---------- section 4 ----------
+const D2 = { q: 28 };
+const DER = [
+  ['Fill the cache', '1', 'e(q_j) for 16 questions', 'embed([q for q, _ in cache])', 'The cached questions nearest to incoming question i (slider), with their cosines.'],
+  ['Embed the new question', '1', 'e(q)', 'embed([q])', 'The same picture: the incoming question at the top.'],
+  ['Find the nearest', '1', 'j* = argmax cos', 'sims.argmax(axis=1)', 'The nearest cached question coloured by outcome, with θ as the dashed line.'],
+  ['Hit or miss', '2', 'cos ≥ θ', 'best >= theta', 'The 16 paraphrases\' best cosines with θ.'],
+  ['Right paraphrases', '3', 'same section ⇒ right', 'cache[j][1] == g', 'Paraphrases and look-alikes together: look-alikes that hit are red.'],
+  ['Wrong look-alikes', '4', 'different section ⇒ wrong', 'hit & ~right', 'All 34 incoming questions.'],
+  ['Out of scope', '4', 'no right answer exists', 'g == -1', 'Hits and wrong answers against θ.'],
+  ['Count', '5, 6', 'saved, precision', 'good / max(hits, 1)', 'The same curves: the safe zone is right of the last red step.'],
+];
+const D = ML.derCard({ der: DER, words: 'lab', draw: k => {
+  const R = fit(), bx = [20, 392, 14, 280];
+  if (k <= 1) return pair(R, D2.q, bx, { noTh: true });
+  if (k === 2) return pair(R, D2.q, bx);
+  if (k === 3) return bars(R, bx, { only: ['paraphrase'] });
+  if (k === 4) return bars(R, bx, { only: ['paraphrase', 'look-alike'] });
+  if (k === 5) return bars(R, bx);
+  return curves(R.st.d, R.th, [40, 392, 20, 250]);
+}, rows: k => { const R = fit(), x = R.rows[D2.q]; return [[['cached', 16, 0, 'mse']], [['words', words(x.q).length, 0, 'mse']], [['best cos', x.best, 3, 'mse']], [['hits', R.hits, 0, 'mse']], [['right', R.good, 0, 'mse']], [['wrong', R.bad, 0, 'mse']], [['OOS hits', R.oosHits, 0, 'mse']], [['precision', R.prec, 3, 'mse']]][k]; } });
+
+function renderThumbs(R) {
+  const bx = [8, 160, 6, 94], m = { mini: true };
+  ML.thumbs([ML.noText(bars(R, bx, m)), ML.noText(pair(R, R.st.q, bx, { ...m, noTh: true })), ML.noText(pair(R, R.st.q, bx, { ...m, noTh: true })), ML.noText(pair(R, R.st.q, bx, m)), ML.noText(bars(R, bx, { ...m, only: ['paraphrase'] })), ML.noText(bars(R, bx, { ...m, only: ['paraphrase', 'look-alike'] })), ML.noText(bars(R, bx, m)), ML.noText(curves(R.st.d, R.th, bx, m)), ML.noText(curves(R.st.d, R.th, bx, m))]);
+}
+function renderWex() {
+  const rows = [['"can i claim the km i drove"', [[0.91, 'A'], [0.4, 'B']], Co.G], ['"when do I get paid for my mileage"', [[0.88, 'A'], [0.84, 'B']], Co.R]], X0 = v => 30 + v * 300;
+  let h = '';
+  rows.forEach(([q, vs, c], k) => { const y = 30 + k * 120; h += `<text class="tk" x="20" y="${y}" style="fill:${Co.C};font-size:10px">${q}</text>`; vs.forEach(([v, nm], j) => { const yy = y + 14 + j * 34; h += `<rect x="30" y="${yy}" width="${f1(X0(v) - 30)}" height="22" fill="${j === 0 ? c : '#5a6169'}" opacity=".85"/><text class="tk" x="34" y="${yy + 15}" style="fill:#0d1520">${nm} ${v.toFixed(2)}</text>`; }); });
+  h += `<line x1="${f1(X0(0.85))}" x2="${f1(X0(0.85))}" y1="36" y2="270" stroke="${Co.A}" stroke-width="2" stroke-dasharray="5 3"/><text class="tk" x="${f1(X0(0.85) - 4)}" y="285" text-anchor="end" style="fill:${Co.A}">θ = 0.85</text>`;
+  document.getElementById('wexfig').innerHTML = h;
+}
+function renderTheory(R) {
+  const set = (id, v) => { document.getElementById(id).textContent = v; };
+  set('th-bad', R.bad); set('th-oos', R.oosHits); set('th-prec', d3(R.prec)); set('th-kind', R.cur.kind);
+}
+
+// ---------- kit ----------
+const sliders = [], b1 = document.getElementById('sliders'), b2 = document.getElementById('sliders2'), b3 = document.getElementById('sliders3');
+const K = GA.labKit({
+  S, id: '17.5', get file() { return S.impl === 'sklearn' ? 'with_sklearn.py' : 'cache.py'; }, nsteps: 8, compute, draw, sentence, steps: STEPS, stepMs: 1500,
+  summary: R => [[`P ${d3(R.prec)}`, 'big']], codeLines: () => code().map(l => l[0]), codeHL: new Proxy({}, { get: (_, k) => tagged(k) }), focusHL: () => tagged(3),
+  output, get shown() { return [0, 0, 0, 1, 1, 1, 1, 99]; },
+  reset: () => { Object.assign(S, START); D.st.k = 0; D2.q = 28; S3.d = 12; },
+  atStart: () => KEYS.every(k => S[k] === START[k]) && D2.q === 28 && S3.d === 12,
+  ghost: () => { const R = compute(); return { b: R.prec }; },
+  snap: () => Object.fromEntries(KEYS.map(k => [k, S[k]])), restore: s => Object.assign(S, s),
+  score: () => { const R = compute(); return [R.prec, 3, 'precision', 'Correct hits divided by all hits: formula 6.']; },
+  tol: [0.05, 0.12, 0.25], focusKey: f => f,
+  compare(out) { const m = out.match(/precision (\S+)/), v = m ? m[1] : '?', bad = []; for (const [k, id] of Object.entries({ formula: 'mathz', table: 'tblz', 'read-out': 'ro1' })) { const t = document.getElementById(id).textContent.replace('−', '-'); if (t !== '?' && t !== v) bad.push(`${k} shows ${t}, Python says ${v}`); } return bad; },
+});
+sliders.push(GA.slider({ box: b1, id: 's-th', label: 'hit threshold θ', min: 0, max: 1, step: 0.1, get: () => S.th, set: v => { S.th = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-d', label: 'LSA directions d', min: 4, max: 16, step: 2, get: () => S.d, set: v => { S.d = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-q', label: 'incoming question', min: 0, max: NIN - 1, step: 1, get: () => S.q, set: v => { S.q = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b2, id: 's-q2', label: 'incoming (steps)', min: 0, max: NIN - 1, step: 1, get: () => D2.q, set: v => { D2.q = v; K.render(); } }));
+sliders.push(GA.slider({ box: b3, id: 's-d3', label: 'd', min: 4, max: 16, step: 2, get: () => S3.d, set: v => { S3.d = v; K.render(); } }));
+const syncPick = ML.implPick(S, K);
+K.nudge(() => {
+  const R = compute(), R2 = fit({ th: Math.min(1, +(S.th + 0.1).toFixed(1)) });
+  return `<div class="nrow"><span>precision at θ = ${R.th}</span><b>${d4(R.prec)}</b></div><div class="nrow"><span>at θ = ${R2.th}</span><b>${d4(R2.prec)}</b></div><div class="nrow hl"><span>change</span><b>${show(R2.prec - R.prec, 4)}</b></div>
+    <p>A discrete <b>derivative</b> of precision with respect to θ. Precision usually rises as θ grows, but not always: dropping a correct hit can lower it. Hits fall in steps of 1 as θ passes each question's best cosine.</p>`;
+});
+K.breakIt('brkLoose', () => { S.th = 0.5; }, (A, B) => `<b>Loose cache.</b> θ = 0.5: ${B.hits} hits, ${B.bad} of them wrong, ${B.oosHits} out-of-scope questions answered from the cache. Cheap and dangerous.`);
+K.breakIt('brkFew', () => { S.d = 4; }, (A, B) => `<b>Few directions.</b> With d = 4 nearly every question looks like every other: ${B.hits} hits at θ = ${B.th}, ${B.bad} wrong.`);
+K.breakIt('brkStrict', () => { S.th = 0.9; S.d = 12; }, (A, B) => `<b>Strict cache.</b> θ = 0.9, d = 12: ${B.hits} hits, ${B.bad} wrong. Safe, and it saves only ${B.hits} of 34 calls.`);
+ML.codex(CX); renderWex();
+K.start();
+</script>
+</body>
+</html>
