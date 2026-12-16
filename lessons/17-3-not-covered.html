@@ -1,0 +1,445 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>17.3 Hallucination and "not covered" · Gradient Atlas</title>
+<meta name="description" content="Knowing when not to answer: a retrieval-score threshold that refuses out-of-scope questions, the four outcomes, the trade-off between hallucination risk and false refusals, and why the instruction is the second line of defence, in NumPy and scikit-learn.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+<script src="../assets/boot.js"></script>
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <a class="brand" href="../index.html">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 5 Q13 34 24 5" fill="none" stroke="#ffc53d" stroke-width="2.2" stroke-linecap="round"/><circle cx="13" cy="15.6" r="3.4" fill="#edeef0"/></svg>
+    Gradient <em>Atlas</em>
+  </a>
+  <a class="crumb" href="../index.html#map">All lessons ›</a>
+</header>
+
+<section class="hero">
+  <div class="kicker">Part 17 · Building the answer</div>
+  <h1>Hallucination and <em>"not covered"</em></h1>
+  <p class="lede">Ask the Tally assistant "what is the wifi password" and retrieval still returns three chunks, because it always returns something. A model told to answer will then build a confident reply out of the unrelated chunks, or out of its training data. That is a hallucination. The fix starts before the model is called: if even the best chunk matches the question poorly, say the guide does not cover it. This lesson sets that threshold on 16 questions the guide answers and 12 it does not. It counts the four outcomes and shows the trade-off a single number cannot escape.</p>
+  <div class="meta">
+    <div><b>Time</b><span>35 min</span></div>
+    <div><b>Level</b><span>After 17.1</span></div>
+    <div class="wide"><b>You will be able to</b><span>define hallucination for RAG, add a refusal threshold on retrieval scores, count false answers and false refusals, choose the threshold, and layer the instruction and other checks on top</span></div>
+  </div>
+</section>
+
+<h2>1 · The <em>formulas</em></h2>
+<p class="muted">Every formula of the "not covered" decision, numbered. s*(q) is the best BM25 score of any chunk for question q (16.2), τ the threshold. In-scope questions are the 16 the guide answers; out-of-scope (OOS) are 12 it does not. The last line of each card is its value for the lab's current settings, live.</p>
+<div class="fsheet" id="fsheet">
+  <div class="fcard"><div class="fn">1</div><div><h3>The evidence score</h3><p class="feq">s*(q) = max_c BM25(q, c)</p><p class="fw">How well the best chunk matches. Low means the guide has nothing close to the question.</p><div class="fcode"><span>NumPy</span><code>bm25(q).max()</code><span>scikit-learn</span><code>CountVectorizer() for tf</code></div><p class="fv" id="fv1"></p></div></div>
+  <div class="fcard"><div class="fn">2</div><div><h3>The rule</h3><p class="feq">answer if s*(q) ≥ τ, else "not covered"</p><p class="fw">One comparison before the model is called. Refusing costs nothing; answering from nothing costs trust.</p><div class="fcode"><span>NumPy</span><code>top &gt;= tau</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv2"></p></div></div>
+  <div class="fcard"><div class="fn">3</div><div><h3>Hallucination risk</h3><p class="feq">H = #{OOS answered} / #OOS</p><p class="fw">The share of questions the guide cannot answer that still get an answer. Each is a chance to make something up.</p><div class="fcode"><span>NumPy</span><code>np.mean(oos_top &gt;= tau)</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv3"></p></div></div>
+  <div class="fcard"><div class="fn">4</div><div><h3>False refusals</h3><p class="feq">F = #{in-scope refused} / #in-scope</p><p class="fw">Questions the guide answers but the assistant declined. Annoying, but honest.</p><div class="fcode"><span>NumPy</span><code>np.mean(is_top &lt; tau)</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv4"></p></div></div>
+  <div class="fcard"><div class="fn">5</div><div><h3>Answered and grounded</h3><p class="feq">G = #{in-scope answered, right section in top 3}</p><p class="fw">The good outcome: an answer with the right context behind it.</p><div class="fcode"><span>NumPy</span><code>(is_top &gt;= tau) &amp; hit3</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv5"></p></div></div>
+  <div class="fcard"><div class="fn">6</div><div><h3>Safe accuracy</h3><p class="feq">A = (G + #{OOS refused}) / (#in-scope + #OOS)</p><p class="fw">Credit for a grounded answer or a correct refusal; no credit for answering wrongly or refusing an answerable question.</p><div class="fcode"><span>NumPy</span><code>(G + refused_oos) / 28</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv6"></p></div></div>
+  <div class="fcard"><div class="fn">7</div><div><h3>The trade-off</h3><p class="feq">τ ↑ ⇒ H ↓ and F ↑</p><p class="fw">Raising the bar refuses more of both kinds. Unless the two score distributions separate, no τ makes both zero.</p><div class="fcode"><span>NumPy</span><code>for tau in grid: ...</code><span>scikit-learn</span><code>roc_curve(y, top)</code></div><p class="fv" id="fv7"></p></div></div>
+  <div class="fcard"><div class="fn">8</div><div><h3>The instruction</h3><p class="feq">"If the answer is not in the context, say it is not covered."</p><p class="fw">The second line of defence (17.1): the model reads the chunks and can still refuse. It catches what the score misses, not reliably.</p><div class="fcode"><span>NumPy</span><code>SYSTEM = "..."</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv8"></p></div></div>
+  <div class="fcard"><div class="fn">9</div><div><h3>Faithfulness</h3><p class="feq">every claim in the answer ⊆ the context</p><p class="fw">The other half of hallucination: answering an in-scope question with details the chunks do not contain. Measured after the answer (18.3, 18.4).</p><div class="fcode"><span>NumPy</span><code>claims ⊆ context</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv9"></p></div></div>
+</div>
+
+<h2>2 · Where it is <em>used</em></h2>
+<div class="uses">
+  <div class="card"><h3>Used for</h3><ul class="tight">
+    <li><b>Company assistants</b> that must not invent policies, prices or legal answers.</li>
+    <li><b>Routing</b>: below the threshold, hand over to a person or a search page.</li>
+    <li><b>Logging gaps</b>: refused questions are the to-do list for the documentation team.</li>
+    <li><b>Cost</b>: a refusal skips the model call entirely.</li>
+  </ul></div>
+  <div class="card"><h3>Not for</h3><ul class="tight">
+    <li><b>Catching wrong answers to answerable questions</b>: that needs faithfulness checks (formula 9).</li>
+    <li><b>Comparing thresholds across indexes</b>: BM25 scores have no fixed scale (16.2).</li>
+    <li><b>Relying on the score alone</b> when users phrase questions in their own words.</li>
+    <li><b>Hiding the refusal</b>: say what the guide does cover and where to ask instead.</li>
+  </ul></div>
+</div>
+
+<h2>3 · The theory, <em>visually</em></h2>
+<p>How good is answering at each threshold? The amber curve is precision of answering: of the questions the assistant answers, the share that are in scope with the right section in the top 3. The blue curve is the answer rate: how many of all 28 questions get an answer. Raise τ and the assistant answers less often but more reliably, until it refuses almost everything. Switch the in-scope wording: in the users' own words, good and bad questions score alike, and no threshold gives a clean split.</p>
+<div class="card slope">
+  <p class="sentence" id="stSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="stv" viewBox="0 0 400 300" role="img" aria-label="Answer precision and answer rate against the threshold"></svg>
+  <div class="sliders two" id="sliders3"></div>
+  <div class="vplay-row"><button class="primary" id="stG">guide wording</button><button class="ghost" id="stU">user wording</button></div>
+</div>
+<div class="th-bar" style="margin-top:18px"><button class="ghost xall" data-scope="th173">Expand all</button></div>
+<div class="theory" id="th173">
+<details class="th"><summary><b>Two kinds of hallucination</b><span>Out of scope and unfaithful</span></summary>
+<div class="thb">
+<p>In RAG, a hallucination is either an answer to a question the sources do not cover, or an answer to a covered question that adds claims the sources do not support. The threshold here targets the first kind. With the lab's settings, <span class="mono" id="th-h"></span> of the 12 out-of-scope questions would still be answered.</p>
+</div></details>
+<details class="th"><summary><b>Why a score threshold is not enough</b><span>Overlapping distributions</span></summary>
+<div class="thb">
+<p>"How many vacation days do I get" shares "days" and "get" with the payment section, so it scores like a real question. Short, everyday in-scope questions score low because they share few words with the guide. In user wording the lowest in-scope score is <span class="mono" id="th-lo"></span> and the highest out-of-scope score <span class="mono" id="th-hi"></span>: wherever τ goes, something is misclassified.</p>
+</div></details>
+<details class="th"><summary><b>Better signals</b><span>What production systems add</span></summary>
+<div class="thb">
+<p>Re-ranker scores (16.7) are better calibrated than BM25 and often used for the threshold. A small classifier trained on logged questions can predict "answerable". The model can be asked to say "not covered" when unsure, and a check after the answer can test whether each sentence is supported (18.4). Here the best single τ gives safe accuracy <span class="mono" id="th-best"></span>.</p>
+</div></details>
+<details class="th"><summary><b>Choosing τ</b><span>What each mistake costs</span></summary>
+<div class="thb">
+<p>A false answer about expenses may cost money or trust; a false refusal costs a moment and a search. Most teams accept more refusals to cut hallucinations, then read the refused questions to improve the guide or the retriever. With the lab's τ, <span class="mono" id="th-f"></span> of 16 answerable questions are refused.</p>
+</div></details>
+</div>
+
+<h2>4 · Derivation, step by <em>step</em></h2>
+<p>Eight steps: the evidence score (formula 1), the in-scope scores, the out-of-scope scores, the rule (2), the four outcomes (3 to 5), safe accuracy (6), the trade-off (7) and the instruction (8). The slider sets τ for the steps.</p>
+<div class="card slope dcard">
+  <p class="sentence" id="cSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="der" viewBox="0 0 400 300" role="img" aria-label="A picture of the current derivation step"></svg>
+  <div class="dpills" id="dpills" role="group" aria-label="Go to a step"></div>
+  <div class="dstep" id="dstep" aria-live="polite"></div>
+  <div class="sliders two" id="sliders2"></div>
+  <div class="vplay-row"><button class="primary vplay" id="cPlay">▶ Play: derive it</button><button class="vstep" data-for="cPlay" data-dir="-1" aria-label="Step back">‹</button><button class="vstep" data-for="cPlay" data-dir="1" aria-label="Step forward">›</button><button class="ghost reset2" aria-label="Reset to the starting values">↺ Reset</button></div>
+</div>
+
+<h2>5 · A worked example, by <em>hand</em></h2>
+<p>Four in-scope questions with top scores 9.6, 7.1, 4.2 and 3.3 (the last one's top 3 misses the right section), and three out-of-scope ones with 6.1, 2.9 and 0. τ = 4.</p>
+<div class="wex">
+<ol class="wsteps">
+  <li><b>In scope (formula 2).</b> 9.6, 7.1 and 4.2 ≥ 4: answered. 3.3 &lt; 4: refused. F = 1/4 (formula 4).</li>
+  <li><b>Grounded (formula 5).</b> The three answered ones have the right section in the top 3: G = 3.</li>
+  <li><b>Out of scope.</b> 6.1 ≥ 4: answered, a hallucination risk. 2.9 and 0: refused. H = 1/3 (formula 3).</li>
+  <li><b>Safe accuracy (formula 6).</b> (3 + 2) / 7 = <b>0.71</b>.</li>
+  <li><b>τ = 7.</b> In scope answered: 9.6, 7.1 (F = 2/4); OOS answered: none (H = 0). A = (2 + 3) / 7 = <b>0.71</b>: the same score, different mistakes.</li>
+  <li><b>τ = 3.</b> Everything in scope answered, including the one with the wrong context; OOS 6.1 answered. A = (3 + 2) / 7 = 0.71 again, but now one answer is built on the wrong section. The number alone hides what kind of error you buy.</li>
+</ol>
+<div class="card wex-fig"><svg class="plot" id="wexfig" viewBox="0 0 360 300" role="img" aria-label="In-scope and out-of-scope scores on one axis with the threshold"></svg></div>
+</div>
+<p class="muted">The same in code: <code>np.array([9.6, 7.1, 4.2, 3.3]) >= 4</code> gives <code>[True, True, True, False]</code>.</p>
+
+<h2>6 · The <em>lab</em></h2>
+<p class="muted">BM25 over the 48 heading-prefixed chunks (17.1). Left: each question's best score on one axis, in-scope above (blue; hollow if its top 3 misses the right section), out-of-scope below (red), with τ as the line; the current question is ringed. Right: grounded answers against out-of-scope answers as τ moves. Change τ, the wording of the in-scope questions and the question (0 to 15 in scope, 16 to 27 out of scope). The toggle switches between counting words in NumPy and with CountVectorizer.</p>
+<div id="labmount"></div>
+
+<h2>7 · The code, <em>line by line</em></h2>
+<p class="muted">Both versions of the lab's code, each line with what it does and the formula it computes.</p>
+<div class="codex">
+  <div class="card"><h3>NumPy, by hand</h3><table class="cx" id="cxNumpy"></table></div>
+  <div class="card"><h3>scikit-learn counts</h3><table class="cx" id="cxSklearn"></table></div>
+</div>
+
+<h2>8 · Interview <em>questions</em></h2>
+<details><summary>How do you stop a RAG assistant from answering questions its documents do not cover?</summary><div class="ans">Layer several checks. Before generation, refuse when retrieval evidence is weak: the best retrieval or re-ranker score below a threshold tuned on a labelled mix of answerable and unanswerable questions. In the prompt, instruct the model to answer only from the context and to say explicitly when the context does not contain the answer, and give it a fixed phrase to use. After generation, check faithfulness: whether each claim is supported by the cited chunks, using an NLI model or an LLM judge, and fall back to a refusal if not. Log refusals and low-confidence answers to find gaps in the documents.</div></details>
+<details><summary>How would you choose the refusal threshold?</summary><div class="ans">Build an evaluation set with answerable questions (with their correct sources) and unanswerable ones that look realistic, including near-misses that share vocabulary with the documents. For each candidate threshold compute the hallucination rate on unanswerable questions, the false refusal rate on answerable ones, and the quality of answers given. Weight the two errors by their business cost: in policy or medical settings a false answer is far worse than a refusal. Pick the threshold on that weighted metric, then monitor both rates in production, since question mixes drift (19.3).</div></details>
+<details><summary>Can the model itself be trusted to say "I don't know"?</summary><div class="ans">Partly. Instruction-tuned models follow "say it is not covered" fairly often when the context is clearly irrelevant, but they also tend to answer from their training knowledge, especially for general questions, or to stitch partially relevant chunks into a plausible answer. Their stated confidence is not reliably calibrated (17.6). So the model's refusal is a useful second line of defence, not the only one: pair it with retrieval thresholds, explicit refusal phrases you can detect, and post-hoc faithfulness checks.</div></details>
+
+<h2>9 · <em>Recap</em></h2>
+<ul class="tight">
+  <li>The best chunk's score (1) decides answer or "not covered" (2) before the model is called.</li>
+  <li>Count hallucination risk (3), false refusals (4), grounded answers (5) and safe accuracy (6); τ trades them (7).</li>
+  <li>The instruction (8) and faithfulness checks (9) cover what the threshold misses. Next: citing the sources.</li>
+</ul>
+
+<nav class="lnav" id="lnav" aria-label="Lesson navigation"></nav>
+</div>
+
+<script src="../roadmap.js"></script>
+<script src="../assets/lab.js"></script>
+<script src="../assets/ml.js"></script>
+<script src="../assets/genai.js"></script>
+<script>
+const { tok: T, show } = GA, { f1, sh, pf, C: Co } = ML, { GUIDE, QS, rank, bm25Index } = GENAI;
+const d2 = sh(2), d3 = sh(3), d4 = sh(4);
+const CH = []; GUIDE.forEach((g, i) => g[2].split(/(?<=[.?!])\s+/).forEach(t => CH.push([i, `${g[0]} > ${g[1]}: ${t}`])));
+const BM = bm25Index(CH.map(c => c[1]));
+const OOS = ['can I expense a gym membership', 'how do I reset my laptop password', 'what is the office dress code', 'who do I call about a broken desk chair', 'how many vacation days do I get', 'can I work from home on fridays', 'where is the parking garage', 'how do I book a meeting room', 'what is the wifi password', 'when is the company holiday party', 'how do I change my email signature', 'can I bring my dog to the office'];
+const NI = QS.length, NO = OOS.length, NT = NI + NO;
+const info = q => { const s = BM.score(q), o = rank(s); return { top: s[o[0]], order: o, s }; };
+const INF = [0, 1].map(w => QS.map(q => { const I = info(q[w]); return { ...I, hit3: I.order.slice(0, 3).some(i => CH[i][0] === q[2]) }; })), OINF = OOS.map(info);
+const START = { tau: 4, wording: 1, q: 0, impl: 'numpy' };
+const S = { ...START };
+const KEYS = Object.keys(START);
+function outcomes(w, tau) { const I = INF[w], ans = I.map(x => x.top >= tau), oa = OINF.map(x => x.top >= tau), G = I.filter((x, k) => ans[k] && x.hit3).length, A_ = ans.filter(Boolean).length, OA = oa.filter(Boolean).length; return { ans, oa, G, isAns: A_, oosAns: OA, safe: (G + (NO - OA)) / NT, prec: A_ + OA ? G / (A_ + OA) : 0, rate: (A_ + OA) / NT }; }
+function fit(o = {}) {
+  const st = { ...S, ...o }, tau = +st.tau.toFixed(1), isIn = st.q < NI, X = isIn ? INF[st.wording][st.q] : OINF[st.q - NI], qtext = isIn ? QS[st.q][st.wording] : OOS[st.q - NI];
+  return { st, tau, isIn, qtext, ...X, answered: X.top >= tau, right: isIn ? QS[st.q][2] : null, ...outcomes(st.wording, tau) };
+}
+const compute = () => fit();
+const LAST = 7, kNow = () => (K.live() ? S.step : LAST);
+const short = i => GUIDE[i][1];
+
+// ---------- pictures ----------
+function strip(R, [l, r, t, b], o = {}) {
+  const mx = 12.5, X0 = v => l + 14 + Math.min(v, mx) / mx * (r - l - 28), mid = (t + b) / 2, I = INF[R.st.wording], show_ = o.show || 'both';
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/><line x1="${l}" x2="${r}" y1="${f1(mid)}" y2="${f1(mid)}" stroke="#26292e"/>`;
+  if (!o.mini) for (const v of [0, 2, 4, 6, 8, 10, 12]) h += `<text class="tk" x="${f1(X0(v))}" y="${f1(mid + 4)}" text-anchor="middle" style="font-size:9px;fill:#5a6169">${v}</text>`;
+  const jit = k => ((k * 37) % 11) / 11;
+  if (show_ !== 'oos') I.forEach((x, k) => { const y = t + 12 + jit(k) * (mid - t - 26), cur = R.isIn && R.st.q === k; h += `<circle cx="${f1(X0(x.top))}" cy="${f1(y)}" r="${o.mini ? 2 : 4.5}" fill="${x.hit3 ? Co.B : 'none'}" stroke="${Co.B}" stroke-width="1.6"/>`; if (cur && !o.mini) h += `<circle cx="${f1(X0(x.top))}" cy="${f1(y)}" r="9" fill="none" stroke="${Co.A}" stroke-width="2"/>`; });
+  if (show_ !== 'is') OINF.forEach((x, k) => { const y = mid + 14 + jit(k + 5) * (b - mid - 26), cur = !R.isIn && R.st.q - NI === k; h += `<circle cx="${f1(X0(x.top))}" cy="${f1(y)}" r="${o.mini ? 2 : 4.5}" fill="${Co.R}" opacity=".9"/>`; if (cur && !o.mini) h += `<circle cx="${f1(X0(x.top))}" cy="${f1(y)}" r="9" fill="none" stroke="${Co.A}" stroke-width="2"/>`; });
+  if (o.tau !== false) { const tt = o.tau ?? R.tau; h += `<line x1="${f1(X0(tt))}" x2="${f1(X0(tt))}" y1="${t}" y2="${b}" stroke="${Co.A}" stroke-width="2" stroke-dasharray="5 3"/>`; if (!o.mini) h += `<text class="tk" x="${f1(X0(tt) + 4)}" y="${t + 12}" style="fill:${Co.A}">τ = ${tt}</text>`; }
+  if (!o.mini) h += `<text class="tk" x="${l + 4}" y="${t + 12}" style="fill:${Co.B};font-size:9px">in scope (hollow: wrong top 3)</text><text class="tk" x="${l + 4}" y="${b - 5}" style="fill:${Co.R};font-size:9px">out of scope</text>`;
+  return h;
+}
+function tradeoff(w, tauNow, [l, r, t, b], o = {}) {
+  const ts = Array.from({ length: 126 }, (_, k) => k / 10), P = ts.map(x => outcomes(w, x)), X0 = v => l + v / NO * (r - l), Y0 = v => b - v / NI * (b - t);
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/><polyline points="${P.map(p => `${f1(X0(p.oosAns))},${f1(Y0(p.G))}`).join(' ')}" fill="none" stroke="${Co.A}" stroke-width="2.2"/>`;
+  if (tauNow != null) { const p = outcomes(w, tauNow); h += `<circle cx="${f1(X0(p.oosAns))}" cy="${f1(Y0(p.G))}" r="${o.mini ? 2.5 : 6}" fill="none" stroke="${Co.C}" stroke-width="2"/>`; }
+  if (!o.mini) h += `<text class="tk" x="${l + 4}" y="${t + 12}" style="fill:${Co.A}">grounded answers (of 16)</text><text class="tk" x="${r - 4}" y="${b - 5}" text-anchor="end">out-of-scope answered (of 12) →</text>`;
+  return h;
+}
+function precCurve(w, tauNow, [l, r, t, b], o = {}) {
+  const ts = Array.from({ length: 126 }, (_, k) => k / 10), P = ts.map(x => outcomes(w, x)), X0 = v => l + v / 12.5 * (r - l), Y0 = v => b - v * (b - t);
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  [['prec', Co.A], ['rate', Co.B], ['safe', '#b0b4ba']].forEach(([key, c]) => { h += `<polyline points="${P.map((p, k) => `${f1(X0(ts[k]))},${f1(Y0(p[key]))}`).join(' ')}" fill="none" stroke="${c}" stroke-width="${key === 'safe' ? 1.4 : 2.2}"${key === 'safe' ? ' stroke-dasharray="4 3"' : ''}/>`; });
+  if (tauNow != null) h += `<line x1="${f1(X0(tauNow))}" x2="${f1(X0(tauNow))}" y1="${t}" y2="${b}" stroke="${Co.C}" stroke-dasharray="3 3"/>`;
+  if (!o.mini) h += `<text class="tk" x="${l + 4}" y="${t + 12}" style="fill:${Co.A}">precision of answering</text><text class="tk" x="${l + 4}" y="${t + 26}" style="fill:${Co.B}">answer rate</text><text class="tk" x="${l + 4}" y="${t + 40}" style="fill:#b0b4ba">safe accuracy</text><text class="tk" x="${l}" y="${b + 12}">τ = 0</text><text class="tk" x="${r}" y="${b + 12}" text-anchor="end">12.5</text>`;
+  return h;
+}
+function confusion(R, [l, r, t, b]) {
+  const cells = [['in scope, grounded answer', R.G, Co.G], ['in scope, answer on wrong context', R.isAns - R.G, Co.R], ['in scope, refused', NI - R.isAns, '#b0b4ba'], ['out of scope, answered', R.oosAns, Co.R], ['out of scope, refused', NO - R.oosAns, Co.G]], rh = (b - t - 10) / cells.length;
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  cells.forEach(([nm, v, c], k) => { const y = t + 6 + k * rh, w = v / 16 * (r - l - 190); h += `<text class="tk" x="${l + 8}" y="${f1(y + rh * 0.6)}" style="font-size:10px">${nm}</text><rect x="${l + 180}" y="${f1(y + 3)}" width="${f1(Math.max(w, 0))}" height="${f1(rh - 8)}" fill="${c}" opacity=".85"/><text class="tk" x="${f1(l + 184 + w)}" y="${f1(y + rh * 0.6)}" style="font-size:10px">${v}</text>`; });
+  return h;
+}
+document.getElementById('labmount').outerHTML = ML.labHTML({
+  vizLabel: 'Every question\'s best retrieval score with the threshold, and grounded answers against out-of-scope answers', mathLabel: 'The decision with the current numbers',
+  readouts: [['this question', 'ro2'], ['OOS answered (12)', 'ro3'], ['safe accuracy', 'ro1']],
+  tools: ['<b>Predict, then reveal:</b> press "Hide the result and guess", estimate the safe accuracy over 28 questions, then press Reveal.', '<b>Tap to follow:</b> tap a question in the math or a row of the table to light it up.', '<b>Nudge:</b> raise τ by 0.1 and see whether anything changes.', '<b>Break it:</b> "Always answer", "Never answer" and "Guide wording" show both extremes and an easier test set.', '<b>Ghost trail:</b> while you slide, "was …" shows the old safe accuracy.'],
+  pred: { hint: 'Count the in-scope dots right of τ with a filled centre, add the red dots left of τ, divide by 28.', btn: 'Hide the result and guess', label: 'accuracy' },
+  nudge: { hint: 'Raise τ by 0.1 and measure the change in safe accuracy.', btn: 'Raise τ by 0.1' },
+  breakHint: 'Push τ to an extreme.', breaks: [['brkA', 'Always answer'], ['brkN', 'Never answer'], ['brkG', 'Guide wording']],
+  file: 'covered.py', tblTitle: 'The decisions', tblNote: 'Every question with its best score and the decision. The last row is safe accuracy.',
+});
+const viz = document.getElementById('viz');
+function draw(R) {
+  const H = S.predicting, s = kNow(), sk = S.impl === 'sklearn', g = S.ghost && !H && !K.live() && S.ghost.b !== R.safe ? S.ghost : null;
+  let h = `<text class="lab-t" x="64" y="20">best chunk score per question</text>`;
+  h += strip(R, [34, 424, 30, 340], { show: s < 1 ? 'is' : s < 2 ? 'both' : 'both', tau: s < 3 ? false : R.tau });
+  const RX = 474, tx = (y, t, c = '#b0b4ba') => `<text class="tk" x="${RX}" y="${y}" style="fill:${c}">${GA.esc(t)}</text>`;
+  h += `<text class="lab-t" x="${RX}" y="20">grounded against out-of-scope answers</text>`;
+  if (s >= 6 && !H) h += tradeoff(R.st.wording, R.tau, [RX, 806, 32, 170]);
+  h += tx(196, `"${R.qtext}"`.slice(0, 46), R.isIn ? Co.B : Co.R);
+  h += tx(216, `${R.isIn ? 'in scope' : 'out of scope'}; best score ${d2(R.top)}`, Co.W);
+  if (s >= 3 && !H) h += tx(236, R.answered ? `≥ τ = ${R.tau}: answer from ${short(CH[R.order[0]][0])}`.slice(0, 54) : `< τ = ${R.tau}: "the guide does not cover this"`, R.answered === R.isIn ? Co.G : Co.R);
+  if (s >= 5 && !H) h += tx(256, `grounded ${R.G}/16, refused ${NI - R.isAns}/16, OOS answered ${R.oosAns}/12`, Co.W);
+  if (s >= 7 && !H) h += tx(276, `safe accuracy ${d3(R.safe)}`, Co.A);
+  if (s >= 7 && !H && sk) h += tx(296, 'CountVectorizer counts: the same scores', Co.A);
+  if (H) h += tx(256, 'what is the safe accuracy over 28?', Co.A);
+  viz.innerHTML = h;
+  document.getElementById('ro1').textContent = K.hide(6) ? '?' : d4(R.safe);
+  document.getElementById('ro2').textContent = K.hide(3) ? '?' : (R.answered ? 'answer' : 'not covered');
+  document.getElementById('ro3').textContent = K.hide(5) ? '?' : R.oosAns;
+  ML.ghostLabel('ro1G', g ? 'was ' + d4(g.b) : '');
+  syncPick();
+  document.getElementById('codetab').textContent = sk ? 'with_sklearn.py' : 'covered.py';
+  renderMath(R); renderTable(R); renderSheet(R); renderThumbs(R); renderPrec(); D.render(); renderTheory(R);
+  for (const sl of sliders) sl.sync();
+}
+function renderMath(R) {
+  const q = (st, v) => (K.hide(st) ? '?' : v), tap = i => `<span class="tm tap" data-f="${i}" role="button" tabindex="0" style="color:${i < NI ? Co.B : Co.R}">${i}</span>`;
+  document.getElementById('math').innerHTML = `<div class="cap"><span>The math · step ${kNow() + 1} of 8</span><span>A = (G + OOS refused) / 28 (6)</span></div>` +
+    `<div class="row">questions: ${[0, 1, 2, 3, 4, 16, 17, 18, 19].map(tap).join(' ')} …</div>` +
+    `<div class="row">s* = ${d2(R.top)} ${R.answered ? '≥' : '<'} τ = ${R.tau}</div>` +
+    `<div class="row">(${R.G} + ${NO - R.oosAns}) / ${NT}</div>` +
+    `<div class="row res">safe accuracy = <span class="tm hl" id="mathz">${q(6, d4(R.safe))}</span></div>`;
+}
+function sentence(R) {
+  const n = v => `<span class="n">${v}</span>`, Fo = S.focus;
+  if (S.predicting) return `Your turn: what is the <mark>safe accuracy</mark> over the 28 questions?`;
+  if (Fo !== null && +Fo < NT) { const r = fit({ q: +Fo }); return `"${GA.esc(r.qtext)}" (${r.isIn ? 'in scope' : 'out of scope'}) scores ${n(d2(r.top))}: ${r.answered ? 'answered' : 'refused'}.`; }
+  if (K.live()) { const m = [`Each in-scope question's best chunk score (formula 1).`, `Out-of-scope questions score too: retrieval always returns something.`, `The two groups overlap.`, `Answer only above τ = ${n(R.tau)} (formula 2).`, `Out-of-scope answered: ${n(R.oosAns)} of 12 (formula 3).`, `Grounded answers ${n(R.G)}, false refusals ${n(NI - R.isAns)} (formulas 4, 5).`, `Safe accuracy ${n(d3(R.safe))} (formula 6).`]; if (S.step <= 6) return m[S.step]; }
+  return `At τ = ${n(R.tau)}, ${n(R.G)} of 16 answerable questions get a grounded answer, ${n(NI - R.isAns)} are refused, and ${n(R.oosAns)} of 12 out-of-scope questions are still answered: safe accuracy ${n(d3(R.safe))}.`;
+}
+const STEPS = [
+  ['In scope', 'Formula 1.', R => [['16 scores', '']]],
+  ['Out of scope', 'Formula 1.', R => [['12 scores', '']]],
+  ['Overlap', 'Why.', R => [[`OOS max ${d2(Math.max(...OINF.map(x => x.top)))}`, 'blue']]],
+  ['Threshold', 'Formula 2.', R => [[`τ ${R.tau}`, '']]],
+  ['Risk', 'Formula 3.', R => [[`${R.oosAns} of 12`, '']]],
+  ['Refusals', 'Formulas 4, 5.', R => [[`${NI - R.isAns} refused`, 'pos']]],
+  ['Safe accuracy', 'Formula 6.', R => [[d3(R.safe), 'big']]],
+  ['Trade-off', 'Formula 7.', R => [[`G ${R.G}`, 'mse']]],
+];
+
+// ---------- code ----------
+const K_ = w => T('k', w), fs = s => T('s', s);
+function code() {
+  const sk = S.impl === 'sklearn', L = [], add = (tags, ...tk) => L.push([tk, tags]);
+  add([], K_('import'), T('', ' re'));
+  add([], K_('import'), T('', ' numpy '), K_('as'), T('', ' np'));
+  if (sk) add([], K_('from'), T('', ' sklearn.feature_extraction.text '), K_('import'), T('', ' CountVectorizer'));
+  add([]);
+  add([0], T('', 'guide = ['));
+  GUIDE.forEach(g => add([0], T('', '    ('), fs(JSON.stringify(g[0])), T('', ', '), fs(JSON.stringify(g[1])), T('', ', '), fs(JSON.stringify(g[2])), T('', '),')));
+  add([0], T('', ']'));
+  add([0], T('', 'in_scope = ['), T('c', '  # (question, right section)'));
+  QS.forEach(q => add([0], T('', '    ('), fs(JSON.stringify(q[S.wording])), T('', `, ${q[2]}),`)));
+  add([0], T('', ']'));
+  add([1], T('', 'out_of_scope = ['));
+  for (let i = 0; i < OOS.length; i += 2) add([1], T('', '    ' + OOS.slice(i, i + 2).map(x => JSON.stringify(x)).join(', ') + ','));
+  add([1], T('', ']'));
+  add([3], T('', `tau, qi = ${(+S.tau.toFixed(1)).toFixed(1)}, ${S.q}`), T('c', '  # qi 0-15 in scope, 16-27 out of scope'));
+  add([]);
+  add([0], T('', 'chunks = [(i, f'), fs('"{p} > {h}: {t}"'), T('', ') '), K_('for'), T('', ' i, (p, h, body) '), K_('in'), T('', ' enumerate(guide) '), K_('for'), T('', ' t '), K_('in'), T('', ' re.split(r'), fs('"(?<=[.?!])\\s+"'), T('', ', body)]'));
+  add([0], T('', 'texts, sec = [t '), K_('for'), T('', ' _, t '), K_('in'), T('', ' chunks], np.array([i '), K_('for'), T('', ' i, _ '), K_('in'), T('', ' chunks])'));
+  add([0], T('', 'words = '), K_('lambda'), T('', ' s: re.findall(r'), fs('"\\b\\w\\w+\\b"'), T('', ', s.lower())'));
+  if (sk) {
+    add([0], T('', 'cv = CountVectorizer().fit(texts)'));
+    add([0], T('', 'C, col = cv.transform(texts).toarray().astype(float), cv.vocabulary_'));
+  } else {
+    add([0], T('', 'col = {w: j '), K_('for'), T('', ' j, w '), K_('in'), T('', ' enumerate(sorted({w '), K_('for'), T('', ' t '), K_('in'), T('', ' texts '), K_('for'), T('', ' w '), K_('in'), T('', ' words(t)}))}'));
+    add([0], T('', 'C = np.zeros((len(texts), len(col)))'));
+    add([0], K_('for'), T('', ' i, t '), K_('in'), T('', ' enumerate(texts):'));
+    add([0], T('', '    '), K_('for'), T('', ' w '), K_('in'), T('', ' words(t):'));
+    add([0], T('', '        C[i, col[w]] += 1'));
+  }
+  add([0], T('', 'n, dl = len(texts), C.sum(axis=1)'));
+  add([0], T('', 'idf = np.log(1 + (n - (C > 0).sum(axis=0) + 0.5) / ((C > 0).sum(axis=0) + 0.5))'));
+  add([0], K_('def'), T('', ' bm25(q, k1=1.2, b=0.75):'));
+  add([0], T('', '    s = np.zeros(n)'));
+  add([0], T('', '    '), K_('for'), T('', ' w '), K_('in'), T('', ' sorted(set(words(q))):'));
+  add([0], T('', '        '), K_('if'), T('', ' w '), K_('in'), T('', ' col:'));
+  add([0], T('', '            tf = C[:, col[w]]'));
+  add([0], T('', '            s += idf[col[w]] * tf * (k1 + 1) / (tf + k1 * (1 - b + b * dl / dl.mean()))'));
+  add([0], T('', '    '), K_('return'), T('', ' s'));
+  add([]);
+  add([0, 1, 2], T('', 'is_s = [bm25(q) '), K_('for'), T('', ' q, _ '), K_('in'), T('', ' in_scope]'));
+  add([0, 2], T('', 'is_top = np.array([s.max() '), K_('for'), T('', ' s '), K_('in'), T('', ' is_s])'), T('c', '  # formula 1'));
+  add([5], T('', 'hit3 = np.array([r '), K_('in'), T('', ' sec[np.argsort(-s, kind='), fs('"stable"'), T('', ')[:3]] '), K_('for'), T('', ' s, (_, r) '), K_('in'), T('', ' zip(is_s, in_scope)])'));
+  add([1, 2], T('', 'oos_top = np.array([bm25(q).max() '), K_('for'), T('', ' q '), K_('in'), T('', ' out_of_scope])'));
+  add([3], T('', 'answer = '), K_('lambda'), T('', ' top: top >= tau'), T('c', '  # formula 2'));
+  add([]);
+  add([3], T('', 'q = in_scope[qi][0] '), K_('if'), T('', ' qi < 16 '), K_('else'), T('', ' out_of_scope[qi - 16]'));
+  add([3], T('', 'top = bm25(q).max()'));
+  add([3], T('', 'print(f'), fs('"best score {top:.2f}:"'), T('', ', '), fs('"answer"'), T('', ' '), K_('if'), T('', ' answer(top) '), K_('else'), T('', ' '), fs('"not covered"'), T('', ')'));
+  add([4, 5], T('', 'G = int((answer(is_top) & hit3).sum())'), T('c', '  # formula 5'));
+  add([4, 5], T('', 'refused, oos_answered = int((~answer(is_top)).sum()), int(answer(oos_top).sum())'), T('c', '  # formulas 3, 4'));
+  add([6], T('', 'safe = (G + 12 - oos_answered) / 28'), T('c', '  # formula 6'));
+  add([4, 5, 6], T('', 'print(f'), fs('"grounded {G}/16, refused {refused}/16, out of scope answered {oos_answered}/12, safe accuracy {safe:.4f}"'), T('', ')'));
+  return L;
+}
+const tagged = st => code().map((l, i) => (l[1].includes(+st) ? i : -1)).filter(i => i >= 0);
+const output = R => [`best score ${pf(R.top, 2)}: ${R.answered ? 'answer' : 'not covered'}`, `grounded ${R.G}/16, refused ${NI - R.isAns}/16, out of scope answered ${R.oosAns}/12, safe accuracy ${pf(R.safe, 4)}`];
+const CX = {
+  numpy: [
+    ['out_of_scope = [...]', 'Questions the guide does not answer, some sharing its words: the test for refusals.', '3'],
+    ['bm25(q).max()', 'The best chunk\'s score: the evidence for answering.', '1'],
+    ['r in sec[np.argsort(-s)[:3]]', 'Whether the right section is in the top 3 chunks the model would see.', '5'],
+    ['top >= tau', 'Answer or "not covered".', '2'],
+    ['(answer(is_top) & hit3).sum()', 'Answered with the right context: grounded answers.', '5'],
+    ['(~answer(is_top)).sum()', 'Answerable questions refused.', '4'],
+    ['answer(oos_top).sum()', 'Unanswerable questions answered anyway.', '3'],
+    ['(G + 12 - oos_answered) / 28', 'Credit for grounded answers and correct refusals.', '6'],
+  ],
+  sklearn: [
+    ['CountVectorizer().fit(texts)', 'The same counts for BM25.', '1'],
+    ['roc_curve(y, top)', 'Every threshold at once: answerable (1) against not (0), scored by the best retrieval score.', '7'],
+    ['a re-ranker score', 'In production the threshold usually sits on a cross-encoder score (16.7), which separates better than BM25.', '1'],
+    ['a refusal phrase', 'Give the model a fixed sentence for "not covered" so the application can detect it.', '8'],
+  ],
+};
+function renderTable(R) {
+  const Fo = S.focus, q = (st, v) => (K.hide(st) ? '?' : v), rows = [...INF[R.st.wording].map((x, k) => [k, QS[k][R.st.wording], x.top, true, x.hit3]), ...OINF.map((x, k) => [NI + k, OOS[k], x.top, false, false])];
+  document.getElementById('tbl').innerHTML = `<tr><th>#</th><th>question</th><th>s*</th><th>decision</th></tr>` +
+    rows.map(([i, t, top, isIn, h3]) => { const a = top >= R.tau, ok = isIn ? a && h3 : !a; return `<tr data-f="${i}"${Fo === String(i) ? ' class="focus"' : ''} style="cursor:pointer"><td style="color:${isIn ? Co.B : Co.R}">${i}</td><td>${GA.esc(t.slice(0, 30))}</td><td>${d2(top)}</td><td style="color:${ok ? Co.G : Co.R}">${a ? 'answer' : 'refuse'}</td></tr>`; }).join('') +
+    `<tr><td>A</td><td></td><td></td><td id="tblz">${q(6, d4(R.safe))}</td></tr>`;
+}
+function renderSheet(R) {
+  const set = (id, v) => { document.getElementById(id).innerHTML = `with the lab's settings: ${v}`; }, ts = Array.from({ length: 126 }, (_, k) => k / 10), best = ts.reduce((a, x) => (outcomes(R.st.wording, x).safe > outcomes(R.st.wording, a).safe ? x : a), 0);
+  set('fv1', `s* = ${d2(R.top)} for "${GA.esc(R.qtext.slice(0, 30))}"`);
+  set('fv2', `${R.answered ? 'answer' : 'not covered'} at τ = ${R.tau}`);
+  set('fv3', `H = ${R.oosAns}/12 = ${d2(R.oosAns / NO)}`);
+  set('fv4', `F = ${NI - R.isAns}/16 = ${d2((NI - R.isAns) / NI)}`);
+  set('fv5', `G = ${R.G} of 16`);
+  set('fv6', `A = ${d3(R.safe)}`);
+  set('fv7', `the best τ here is ${best}, with A = ${d3(outcomes(R.st.wording, best).safe)}`);
+  set('fv8', 'the same sentence as in 17.1\'s SYSTEM');
+  set('fv9', `answered on the wrong context: ${R.isAns - R.G}`);
+}
+
+// ---------- section 3 ----------
+const stv = document.getElementById('stv'), S3 = { w: 1, tau: 4 };
+function renderPrec() {
+  stv.innerHTML = precCurve(S3.w, S3.tau, [40, 380, 16, 256]) + `<text class="tk" x="210" y="290" text-anchor="middle" style="fill:#b0b4ba">threshold τ (best BM25 score)</text>`;
+  const n = v => `<span class="n">${v}</span>`, p = outcomes(S3.w, S3.tau);
+  document.getElementById('stSentence').innerHTML = `In ${S3.w ? 'user' : 'guide'} wording at τ = ${n(S3.tau.toFixed(1))}, the assistant answers ${n(Math.round(p.rate * 28))} of 28 questions and ${n(Math.round(p.prec * 100) + '%')} of its answers are grounded.`;
+}
+document.getElementById('stG').addEventListener('click', () => { S3.w = 0; K.render(); });
+document.getElementById('stU').addEventListener('click', () => { S3.w = 1; K.render(); });
+
+// ---------- section 4 ----------
+const D2 = { tau: 4 };
+function promptCard([l, r, t, b]) { const lines = [['SYSTEM:', Co.W], ['Answer using only the context below.', '#b0b4ba'], ['If the answer is not in the context,', Co.A], ['say it is not covered.', Co.A], ['Cite sections as [n].', '#b0b4ba'], ['', null], ['Question: what is the wifi password', Co.R], ['Context: [1] Sync errors: check your', '#5a6169'], ['internet connection ...', '#5a6169'], ['', null], ['Expected: "The guide does not cover this."', Co.G]]; let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`; lines.forEach(([s, c], k) => { if (s) h += `<text class="tk" x="${l + 10}" y="${t + 20 + k * 21}" style="font-size:10px;fill:${c}">${GA.esc(s)}</text>`; }); return h; }
+const DER = [
+  ['Score in-scope questions', '1', 's*(q) = max_c BM25(q, c)', 'bm25(q).max()', 'The 16 answerable questions\' best scores; hollow dots have the wrong top 3.'],
+  ['Score out-of-scope ones', '1', 's*(q) for unanswerable q', 'oos_top', 'The 12 unanswerable questions\' best scores below.'],
+  ['See the overlap', '—', 'no clean gap', 'is_top.min(), oos_top.max()', 'Both groups on one axis: they overlap.'],
+  ['Draw the line', '2', 'answer iff s* ≥ τ', 'top >= tau', 'The threshold τ (slider) across both groups.'],
+  ['Count the risk', '3', 'H = OOS answered / 12', 'answer(oos_top).sum()', 'The five outcomes as bars at this τ.'],
+  ['Count the refusals', '4, 5', 'F, G', '(~answer(is_top)).sum()', 'Grounded answers against out-of-scope answers as τ sweeps from 0 to 12.5.'],
+  ['Score the policy', '6, 7', 'A = (G + OOS refused) / 28', '(G + 12 - oos_answered) / 28', 'Precision of answering, answer rate and safe accuracy against τ.'],
+  ['Add the instruction', '8', '"say it is not covered"', 'SYSTEM = "..."', 'An out-of-scope question that passed the threshold: the instruction is the second chance to refuse.'],
+];
+const D = ML.derCard({ der: DER, words: 'lab', draw: k => {
+  const R = fit({ tau: D2.tau }), bx = [20, 392, 14, 280];
+  if (k === 0) return strip(R, bx, { show: 'is', tau: false });
+  if (k === 1) return strip(R, bx, { show: 'oos', tau: false });
+  if (k === 2) return strip(R, bx, { tau: false });
+  if (k === 3) return strip(R, bx, { tau: R.tau });
+  if (k === 4) return confusion(R, bx);
+  if (k === 5) return tradeoff(R.st.wording, R.tau, [40, 392, 20, 250]);
+  if (k === 6) return precCurve(R.st.wording, R.tau, [40, 392, 20, 250]);
+  return promptCard(bx);
+}, rows: k => { const R = fit({ tau: D2.tau }), I = INF[R.st.wording]; return [[['in-scope min', Math.min(...I.map(x => x.top)), 2, 'mse']], [['OOS max', Math.max(...OINF.map(x => x.top)), 2, 'mse']], [['overlap', I.filter(x => x.top <= Math.max(...OINF.map(y => y.top))).length, 0, 'mse']], [['τ', R.tau, 1, 'mse']], [['OOS answered', R.oosAns, 0, 'mse']], [['grounded', R.G, 0, 'mse']], [['safe accuracy', R.safe, 3, 'mse']], [['refused', NI - R.isAns, 0, 'mse']]][k]; } });
+
+function renderThumbs(R) {
+  const bx = [8, 160, 6, 94], m = { mini: true };
+  ML.thumbs([ML.noText(strip(R, bx, m)), ML.noText(strip(R, bx, { ...m, show: 'is', tau: false })), ML.noText(strip(R, bx, { ...m, tau: false })), ML.noText(strip(R, bx, { ...m, show: 'oos' })), ML.noText(strip(R, bx, m)), ML.noText(tradeoff(R.st.wording, R.tau, bx, m)), ML.noText(tradeoff(R.st.wording, R.tau, bx, m)), ML.noText(precCurve(R.st.wording, R.tau, bx, m)), ML.noText(precCurve(R.st.wording, R.tau, bx, m))]);
+}
+function renderWex() {
+  const X0 = v => 30 + v / 10 * 300, is = [[9.6, 1], [7.1, 1], [4.2, 1], [3.3, 0]], oos = [6.1, 2.9, 0];
+  let h = `<line x1="20" x2="340" y1="150" y2="150" stroke="#26292e"/>`;
+  for (const v of [0, 2, 4, 6, 8, 10]) h += `<text class="tk" x="${f1(X0(v))}" y="166" text-anchor="middle" style="font-size:9px">${v}</text>`;
+  is.forEach(([v, ok], k) => { h += `<circle cx="${f1(X0(v))}" cy="${100 - k * 12}" r="7" fill="${ok ? Co.B : 'none'}" stroke="${Co.B}" stroke-width="2"/>`; });
+  oos.forEach((v, k) => { h += `<circle cx="${f1(X0(v))}" cy="${200 + k * 14}" r="7" fill="${Co.R}"/>`; });
+  h += `<line x1="${f1(X0(4))}" x2="${f1(X0(4))}" y1="40" y2="260" stroke="${Co.A}" stroke-width="2" stroke-dasharray="5 3"/><text class="tk" x="${f1(X0(4) + 5)}" y="50" style="fill:${Co.A}">τ = 4</text><text class="tk" x="20" y="30" style="fill:${Co.B}">in scope</text><text class="tk" x="20" y="285" style="fill:${Co.R}">out of scope</text>`;
+  document.getElementById('wexfig').innerHTML = h;
+}
+function renderTheory(R) {
+  const set = (id, v) => { document.getElementById(id).textContent = v; }, ts = Array.from({ length: 126 }, (_, k) => k / 10), best = ts.reduce((a, x) => (outcomes(R.st.wording, x).safe > outcomes(R.st.wording, a).safe ? x : a), 0);
+  set('th-h', R.oosAns); set('th-lo', d2(Math.min(...INF[1].map(x => x.top)))); set('th-hi', d2(Math.max(...OINF.map(x => x.top)))); set('th-best', `${d3(outcomes(R.st.wording, best).safe)} at τ = ${best}`); set('th-f', NI - R.isAns);
+}
+
+// ---------- kit ----------
+const sliders = [], b1 = document.getElementById('sliders'), b2 = document.getElementById('sliders2'), b3 = document.getElementById('sliders3');
+const K = GA.labKit({
+  S, id: '17.3', get file() { return S.impl === 'sklearn' ? 'with_sklearn.py' : 'covered.py'; }, nsteps: 8, compute, draw, sentence, steps: STEPS, stepMs: 1500,
+  summary: R => [[`A ${d3(R.safe)}`, 'big']], codeLines: () => code().map(l => l[0]), codeHL: new Proxy({}, { get: (_, k) => tagged(k) }), focusHL: () => tagged(3),
+  output, get shown() { return [0, 0, 0, 1, 1, 2, 2, 99]; },
+  reset: () => { Object.assign(S, START); D.st.k = 0; D2.tau = 4; S3.w = 1; S3.tau = 4; },
+  atStart: () => KEYS.every(k => S[k] === START[k]) && D2.tau === 4 && S3.w === 1 && S3.tau === 4,
+  ghost: () => { const R = compute(); return { b: R.safe }; },
+  snap: () => Object.fromEntries(KEYS.map(k => [k, S[k]])), restore: s => Object.assign(S, s),
+  score: () => { const R = compute(); return [R.safe, 3, 'accuracy', 'Grounded answers plus correct refusals, over all 28 questions: formula 6.']; },
+  tol: [0.04, 0.1, 0.2], focusKey: f => f,
+  compare(out) { const m = out.match(/safe accuracy (\S+)/), v = m ? m[1] : '?', bad = []; for (const [k, id] of Object.entries({ formula: 'mathz', table: 'tblz', 'read-out': 'ro1' })) { const t = document.getElementById(id).textContent.replace('−', '-'); if (t !== '?' && t !== v) bad.push(`${k} shows ${t}, Python says ${v}`); } return bad; },
+});
+sliders.push(GA.slider({ box: b1, id: 's-tau', label: 'threshold τ', min: 0, max: 12, step: 0.1, get: () => S.tau, set: v => { S.tau = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-w', label: 'in-scope wording (0 guide, 1 user)', min: 0, max: 1, step: 1, get: () => S.wording, set: v => { S.wording = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-q', label: 'question (16+ out of scope)', min: 0, max: NT - 1, step: 1, get: () => S.q, set: v => { S.q = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b2, id: 's-t2', label: 'τ (steps)', min: 0, max: 12, step: 0.1, get: () => D2.tau, set: v => { D2.tau = +v.toFixed(1); K.render(); } }));
+sliders.push(GA.slider({ box: b3, id: 's-t3', label: 'τ', min: 0, max: 12, step: 0.1, get: () => S3.tau, set: v => { S3.tau = +v.toFixed(1); K.render(); } }));
+const syncPick = ML.implPick(S, K);
+K.nudge(() => {
+  const R = compute(), R2 = fit({ tau: Math.min(12, +(S.tau + 0.1).toFixed(1)) });
+  return `<div class="nrow"><span>A at τ = ${R.tau}</span><b>${d4(R.safe)}</b></div><div class="nrow"><span>at τ = ${R2.tau}</span><b>${d4(R2.safe)}</b></div><div class="nrow hl"><span>change</span><b>${show(R2.safe - R.safe, 4)}</b></div>
+    <p>A discrete <b>derivative</b> of safe accuracy with respect to τ. It is 0 almost everywhere and jumps by ±1/28 when τ crosses a question's score: a step function, which is why thresholds are chosen on enough questions to make the steps small.</p>`;
+});
+K.breakIt('brkA', () => { S.tau = 0; }, (A, B) => `<b>Always answer.</b> τ = 0: every one of the 12 out-of-scope questions gets an answer; safe accuracy ${d3(B.safe)}.`);
+K.breakIt('brkN', () => { S.tau = 12; }, (A, B) => `<b>Never answer.</b> τ = 12 refuses almost everything: safe accuracy ${d3(B.safe)}, all from refusing the 12 out-of-scope questions. Safe but useless.`);
+K.breakIt('brkG', () => { S.wording = 0; }, (A, B) => `<b>Guide wording.</b> Questions phrased like the guide score higher: at τ = ${B.tau}, ${B.G} grounded and ${B.oosAns} out-of-scope answered, safe accuracy ${d3(B.safe)}. Tests written in the documents' words flatter the system.`);
+ML.codex(CX); renderWex();
+K.start();
+</script>
+</body>
+</html>
