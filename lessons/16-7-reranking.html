@@ -1,0 +1,445 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>16.7 Re-ranking · Gradient Atlas</title>
+<meta name="description" content="Two-stage retrieval: a fast first stage picks N candidates, a slower re-ranker re-scores only those. Recall at N as the ceiling, the cost of N model calls, blending the two scores, and cross-encoders, in NumPy and scikit-learn.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+<script src="../assets/boot.js"></script>
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <a class="brand" href="../index.html">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 5 Q13 34 24 5" fill="none" stroke="#ffc53d" stroke-width="2.2" stroke-linecap="round"/><circle cx="13" cy="15.6" r="3.4" fill="#edeef0"/></svg>
+    Gradient <em>Atlas</em>
+  </a>
+  <a class="crumb" href="../index.html#map">All lessons ›</a>
+</header>
+
+<section class="hero">
+  <div class="kicker">Part 16 · Finding the right text</div>
+  <h1><em>Re-ranking</em></h1>
+  <p class="lede">The best relevance models read the question and the passage together, which makes them too slow to run on every chunk in an index. So search runs in two stages. A fast retriever (BM25 here) picks N candidates. A slower, better model, the re-ranker, scores only those N and reorders them. Two numbers decide whether this works. Recall at N is the ceiling: the re-ranker cannot rescue a section the first stage left out. N times the cost of one model call is the bill. This lesson builds the pipeline, with the LSA embeddings of 16.1 standing in for the re-ranker, and finds the N where the gains stop.</p>
+  <div class="meta">
+    <div><b>Time</b><span>35 min</span></div>
+    <div><b>Level</b><span>After 16.1 and 16.2</span></div>
+    <div class="wide"><b>You will be able to</b><span>build a two-stage retriever, explain recall@N as its ceiling, choose N against cost, blend first-stage and re-ranker scores, and describe bi-encoders against cross-encoders</span></div>
+  </div>
+</section>
+
+<h2>1 · The <em>formulas</em></h2>
+<p class="muted">Every formula of two-stage retrieval, numbered. b(d) is the first-stage BM25 score, r(q, d) the re-ranker's score, C_N the N candidates. The last line of each card is its value for the lab's current settings, live.</p>
+<div class="fsheet" id="fsheet">
+  <div class="fcard"><div class="fn">1</div><div><h3>Stage one: candidates</h3><p class="feq">C_N = top-N by b(d)</p><p class="fw">A cheap retriever over the whole index keeps only N sections.</p><div class="fcode"><span>NumPy</span><code>cand = np.argsort(-b, kind="stable")[:N]</code><span>scikit-learn</span><code>the same</code></div><p class="fv" id="fv1"></p></div></div>
+  <div class="fcard"><div class="fn">2</div><div><h3>Stage two: re-score</h3><p class="feq">r(q, d) for d ∈ C_N only</p><p class="fw">The expensive model looks at N pairs instead of the whole index.</p><div class="fcode"><span>NumPy</span><code>r = cosines(q)[cand]</code><span>scikit-learn</span><code>TruncatedSVD + cosine</code></div><p class="fv" id="fv2"></p></div></div>
+  <div class="fcard"><div class="fn">3</div><div><h3>The final score</h3><p class="feq">f(d) = λ·r(q, d) + (1 − λ)·b̂(d)</p><p class="fw">Usually λ = 1: trust the re-ranker. A blend with the normalised first-stage score (formula 4 of 16.3) hedges against re-ranker mistakes.</p><div class="fcode"><span>NumPy</span><code>lam * r + (1 - lam) * norm(b[cand])</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv3"></p></div></div>
+  <div class="fcard"><div class="fn">4</div><div><h3>Recall at N: the ceiling</h3><p class="feq">recall@N = #{q : right ∈ C_N} / Q</p><p class="fw">A section the first stage did not return is gone. No re-ranker can do better than this fraction.</p><div class="fcode"><span>NumPy</span><code>np.mean([r in cand(q) for q, r in questions])</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv4"></p></div></div>
+  <div class="fcard"><div class="fn">5</div><div><h3>The cost</h3><p class="feq">cost = N · c_rerank + c_retrieve</p><p class="fw">Each candidate is one model call (or one row in a batch). Latency grows with N; so does the bill for a hosted re-ranker.</p><div class="fcode"><span>NumPy</span><code>N * len(questions)</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv5"></p></div></div>
+  <div class="fcard"><div class="fn">6</div><div><h3>The final order</h3><p class="feq">re-ranked C_N, then the rest in first-stage order</p><p class="fw">Only the top of the list changes; sections outside C_N keep their BM25 ranks below.</p><div class="fcode"><span>NumPy</span><code>cand[np.argsort(-f, kind="stable")]</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv6"></p></div></div>
+  <div class="fcard"><div class="fn">7</div><div><h3>Bi-encoder</h3><p class="feq">r = cos(e(q), e(d)), e(d) computed once</p><p class="fw">Question and passage embedded separately: passages can be pre-computed, so it is fast enough for stage one (16.1).</p><div class="fcode"><span>NumPy</span><code>E @ e(q)</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv7"></p></div></div>
+  <div class="fcard"><div class="fn">8</div><div><h3>Cross-encoder</h3><p class="feq">r = model([q; d]) → one relevance score</p><p class="fw">Question and passage read together, every word attending to every other. More accurate, nothing to pre-compute: one forward pass per pair.</p><div class="fcode"><span>NumPy</span><code>model.predict([(q, d) for d in cands])</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv8"></p></div></div>
+  <div class="fcard"><div class="fn">9</div><div><h3>MRR after re-ranking</h3><p class="feq">MRR(N) ≤ recall@N</p><p class="fw">Each question contributes at most 1 if its section is in the candidates and nothing if not, so the curve flattens once recall stops rising.</p><div class="fcode"><span>NumPy</span><code>np.mean([1 / r for r in ranks])</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv9"></p></div></div>
+</div>
+
+<h2>2 · Where it is <em>used</em></h2>
+<div class="uses">
+  <div class="card"><h3>Used for</h3><ul class="tight">
+    <li><b>Most production RAG</b>: hybrid search for 20 to 100 candidates, then Cohere Rerank, a bge-reranker or an ms-marco cross-encoder.</li>
+    <li><b>Web search</b>, which has always run cheap retrieval followed by expensive learned ranking.</li>
+    <li><b>Cutting prompt size</b>: re-rank 50, send the best 3 to the LLM (17.1).</li>
+    <li><b>LLM re-ranking</b>: asking a model to order a handful of passages, the most expensive version.</li>
+  </ul></div>
+  <div class="card"><h3>Not for</h3><ul class="tight">
+    <li><b>Fixing poor recall</b>: if the right chunk is not in the candidates, re-ranking cannot help (formula 4).</li>
+    <li><b>Tight latency budgets</b> with large N and no GPU.</li>
+    <li><b>Tiny indexes</b>: with 18 sections you could re-rank everything.</li>
+    <li><b>Scoring without labels</b>: tune N and λ on an evaluation set, not by feel.</li>
+  </ul></div>
+</div>
+
+<h2>3 · The theory, <em>visually</em></h2>
+<p>The two curves that set N. The grey curve is recall@N: the share of the 16 questions whose right section is among the first stage's N candidates. The amber curve is MRR after re-ranking those candidates. The amber curve can never be above the grey one, and it flattens once the grey one does; past that point every extra candidate costs a model call and buys nothing. The bars show the cost, N calls per question. Switch the wording to see how much a weak first stage needs a larger N.</p>
+<div class="card slope">
+  <p class="sentence" id="stSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="stv" viewBox="0 0 400 300" role="img" aria-label="Recall at N and MRR after re-ranking against N"></svg>
+  <div class="sliders two" id="sliders3"></div>
+  <div class="vplay-row"><button class="primary" id="stG">guide wording</button><button class="ghost" id="stU">user wording</button></div>
+</div>
+<div class="th-bar" style="margin-top:18px"><button class="ghost xall" data-scope="th167">Expand all</button></div>
+<div class="theory" id="th167">
+<details class="th"><summary><b>Why two stages</b><span>Accuracy you cannot afford everywhere</span></summary>
+<div class="thb">
+<p>A cross-encoder forward pass over a question and a passage takes milliseconds on a GPU; over a million chunks that is hours per question. The first stage exists to make the expensive model affordable by shrinking a million candidates to fifty. The lab's first stage keeps <span class="mono" id="th-n"></span> of 18 sections, and the right one is among them for <span class="mono" id="th-rec"></span> of the 16 questions.</p>
+</div></details>
+<details class="th"><summary><b>Bi-encoders and cross-encoders</b><span>Separate or together</span></summary>
+<div class="thb">
+<p>A bi-encoder turns each text into a vector on its own, so the passage vectors are computed once and searched with a fast index (16.9). A cross-encoder feeds "question [SEP] passage" through the model together: attention links question words to passage words directly, which is more accurate, but every pair needs its own pass. The lab's stand-in re-ranker is a bi-encoder, the LSA of 16.1, used only on the candidates; a real system would put a cross-encoder here.</p>
+</div></details>
+<details class="th"><summary><b>Blending or trusting</b><span>λ below 1</span></summary>
+<div class="thb">
+<p>Re-rankers are usually trusted fully (λ = 1). Blending helps when the re-ranker is weak on some query types, such as codes and names where BM25's exact match is better evidence. In the lab's wording, MRR is <span class="mono" id="th-l1"></span> at λ = 1 and <span class="mono" id="th-l0"></span> at λ = 0, the first stage alone.</p>
+</div></details>
+<details class="th"><summary><b>What a real re-ranker costs</b><span>Calls, tokens, milliseconds</span></summary>
+<div class="thb">
+<p>Hosted re-rankers charge per search, per document or per token: re-ranking 50 chunks of 300 tokens means about 15,000 tokens per question. A local cross-encoder on a GPU handles a batch of 50 in tens of milliseconds. The lab's settings cost <span class="mono" id="th-cost"></span> re-ranker calls for the 16 questions.</p>
+</div></details>
+</div>
+
+<h2>4 · Derivation, step by <em>step</em></h2>
+<p>Eight steps: score everything cheaply, cut to N (formula 1), check the ceiling (4), re-score the candidates (2), blend (3), reorder (6), count the cost (5) and measure (9). The slider sets N for the steps.</p>
+<div class="card slope dcard">
+  <p class="sentence" id="cSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="der" viewBox="0 0 400 300" role="img" aria-label="A picture of the current derivation step"></svg>
+  <div class="dpills" id="dpills" role="group" aria-label="Go to a step"></div>
+  <div class="dstep" id="dstep" aria-live="polite"></div>
+  <div class="sliders two" id="sliders2"></div>
+  <div class="vplay-row"><button class="primary vplay" id="cPlay">▶ Play: derive it</button><button class="vstep" data-for="cPlay" data-dir="-1" aria-label="Step back">‹</button><button class="vstep" data-for="cPlay" data-dir="1" aria-label="Step forward">›</button><button class="ghost reset2" aria-label="Reset to the starting values">↺ Reset</button></div>
+</div>
+
+<h2>5 · A worked example, by <em>hand</em></h2>
+<p>Five sections A to E. BM25 ranks them A, B, C, D, E; the right one is D. N = 4, λ = 1.</p>
+<div class="wex">
+<ol class="wsteps">
+  <li><b>Candidates (formula 1).</b> C₄ = {A, B, C, D}. D is in, so this question can still be saved (formula 4).</li>
+  <li><b>Re-ranker scores (formula 2).</b> r = 0.42, 0.18, 0.35, 0.71 for A, B, C, D. E is never scored.</li>
+  <li><b>New order (formula 6).</b> D 0.71, A 0.42, C 0.35, B 0.18, then E. The right section moves from rank 4 to rank 1; this question's reciprocal rank goes from 0.25 to 1.</li>
+  <li><b>With N = 3.</b> D is not a candidate; the re-ranker reorders A, B, C and D stays at rank 4 at best. Its reciprocal rank stays 0.25.</li>
+  <li><b>Blend, λ = 0.5 (formula 3).</b> Normalised BM25 over the 4 candidates: A 1, B 0.6, C 0.3, D 0. f(D) = 0.5 × 0.71 + 0 = 0.355; f(A) = 0.5 × 0.42 + 0.5 = 0.71. A wins again: a blend keeps some of the first stage's mistake.</li>
+  <li><b>Cost (formula 5).</b> N = 4 calls for this question; for 16 questions, 64.</li>
+</ol>
+<div class="card wex-fig"><svg class="plot" id="wexfig" viewBox="0 0 360 300" role="img" aria-label="Five sections before and after re-ranking"></svg></div>
+</div>
+<p class="muted">The same in code: <code>cand[np.argsort(-np.array([0.42, 0.18, 0.35, 0.71]), kind="stable")]</code> with <code>cand = ["A", "B", "C", "D"]</code> gives <code>["D", "A", "C", "B"]</code>.</p>
+
+<h2>6 · The <em>lab</em></h2>
+<p class="muted">BM25 (k₁ = 1.2, b = 0.75) picks N candidates from the 18 sections; the LSA embeddings of 16.1 (d = 8) re-score them. Left: each section's first-stage rank and its final rank, joined by a line; candidates bright, the rest dim. Right: recall@N and MRR against N. Change λ, N, the question and its wording. The toggle switches between NumPy's SVD and scikit-learn's TruncatedSVD for the re-ranker.</p>
+<div id="labmount"></div>
+
+<h2>7 · The code, <em>line by line</em></h2>
+<p class="muted">Both versions of the lab's code, each line with what it does and the formula it computes.</p>
+<div class="codex">
+  <div class="card"><h3>NumPy</h3><table class="cx" id="cxNumpy"></table></div>
+  <div class="card"><h3>scikit-learn</h3><table class="cx" id="cxSklearn"></table></div>
+</div>
+
+<h2>8 · Interview <em>questions</em></h2>
+<details><summary>Why use a re-ranker, and how do you choose the number of candidates?</summary><div class="ans">A re-ranker, typically a cross-encoder, reads the query and each passage together and is much more accurate than first-stage retrieval, but it is too slow to run on the whole index. So a fast retriever (BM25, embeddings or hybrid) returns N candidates and the re-ranker reorders only those. N is a trade-off: the final quality is capped by recall@N, the chance that the right passage is among the candidates, and the cost and latency grow linearly with N. Plot recall@N and the re-ranked metric against N on an evaluation set and choose the point where the metric stops improving, within the latency budget.</div></details>
+<details><summary>What is the difference between a bi-encoder and a cross-encoder?</summary><div class="ans">A bi-encoder encodes query and document independently into vectors and scores them with a dot product or cosine. Document vectors can be pre-computed and indexed, so retrieval over millions of documents is fast, but the model never sees the two texts together. A cross-encoder concatenates query and document and runs them through the transformer jointly, producing a single relevance score; attention can match query words to document words directly, giving better accuracy, but nothing can be pre-computed and every pair costs a forward pass. Bi-encoders are used for retrieval, cross-encoders for re-ranking a shortlist.</div></details>
+<details><summary>After adding a re-ranker, quality did not improve. What do you check?</summary><div class="ans">First recall@N: if the right passages are rarely among the candidates, the re-ranker has nothing to promote, so improve the first stage (hybrid search, query expansion, better chunking) or raise N. Then check that the re-ranker sees the same text as the LLM (not truncated, with headings), that it suits the domain and language, and that its scores are used correctly (sorted descending, not mixed with unnormalised first-stage scores). Finally measure with a rank-sensitive metric on enough questions; a re-ranker often helps MRR while leaving recall@10 unchanged.</div></details>
+
+<h2>9 · <em>Recap</em></h2>
+<ul class="tight">
+  <li>Stage one keeps N candidates cheaply (1); stage two re-scores only those (2), optionally blended (3), and reorders the top (6).</li>
+  <li>recall@N is the ceiling (4, 9) and N calls are the cost (5): choose N where the curve flattens.</li>
+  <li>Bi-encoders retrieve (7); cross-encoders re-rank (8). Next: picking diverse chunks with MMR.</li>
+</ul>
+
+<nav class="lnav" id="lnav" aria-label="Lesson navigation"></nav>
+</div>
+
+<script src="../roadmap.js"></script>
+<script src="../assets/lab.js"></script>
+<script src="../assets/ml.js"></script>
+<script src="../assets/genai.js"></script>
+<script>
+const { tok: T, show } = GA, { f1, sh, pf, C: Co, npsum } = ML, { GUIDE, QS, BACKGROUND, text, cosine, rank, lsa, bm25Index } = GENAI;
+const d2 = sh(2), d3 = sh(3), d4 = sh(4);
+const DOCS = GUIDE.map((_, i) => text(i)), N = DOCS.length, LS = lsa([...DOCS, ...BACKGROUND]), BM = bm25Index(DOCS), DIM = 8, E = DOCS.map((_, i) => LS.embedRow(i, DIM));
+const START = { lam: 0.8, n: 5, q: 0, wording: 1, impl: 'numpy' };
+const S = { ...START };
+const KEYS = Object.keys(START);
+const norm = x => { const lo = Math.min(...x), sp = Math.max(...x) - lo || 1; return x.map(v => (v - lo) / sp); };
+const CACHE = [0, 1].map(w => QS.map(q => { const b = BM.score(q[w]), qe = LS.embed(q[w], DIM), r = E.map(v => cosine(qe, v)); return { b, r, first: rank(b) }; }));
+function pipe(L, n, lam) {
+  const cand = L.first.slice(0, n), nb = norm(cand.map(i => L.b[i])), f = cand.map((i, k) => lam * L.r[i] + (1 - lam) * nb[k]), ro = rank(f).map(k => cand[k]);
+  return { cand, f, final: ro.concat(L.first.slice(n)), fOf: new Map(cand.map((i, k) => [i, f[k]])) };
+}
+const MC = new Map();
+function meas(w, n, lam) { const key = `${w}|${n}|${lam}`; if (!MC.has(key)) { const rs = QS.map((q, qi) => pipe(CACHE[w][qi], n, lam).final.indexOf(q[2]) + 1), fr = QS.map((q, qi) => CACHE[w][qi].first.indexOf(q[2]) + 1); MC.set(key, { rs, mrr: npsum(rs.map(r => 1 / r)) / 16, mrr0: npsum(fr.map(r => 1 / r)) / 16, rec: fr.filter(r => r <= n).length }); } return MC.get(key); }
+function fit(o = {}) {
+  const st = { ...S, ...o }, lam = +st.lam.toFixed(1), L = CACHE[st.wording][st.q], P = pipe(L, st.n, lam), right = QS[st.q][2], M = meas(st.wording, st.n, lam);
+  return { st, lam, ...L, ...P, right, r0: L.first.indexOf(right) + 1, rr: P.final.indexOf(right) + 1, qtext: QS[st.q][st.wording], ...M };
+}
+const compute = () => fit();
+const LAST = 7, kNow = () => (K.live() ? S.step : LAST);
+const short = i => GUIDE[i][1];
+
+// ---------- pictures ----------
+function slope(R, [l, r, t, b], o = {}) {
+  const fin = o.firstOnly ? R.first : R.final, x1 = l + 20, x2 = o.mini ? r - 20 : l + (r - l) * 0.42, Y0 = v => t + 14 + v / (N - 1) * (b - t - 22), inC = new Set(R.cand);
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  if (!o.firstOnly) h += `<rect x="${l + 6}" y="${f1(Y0(0) - 7)}" width="${f1(x1 - l + 4)}" height="${f1(Y0(R.cand.length - 1) - Y0(0) + 14)}" fill="${Co.B}" opacity=".12"/>`;
+  for (let i = 0; i < N; i++) { const a = R.first.indexOf(i), c = fin.indexOf(i), hl = i === R.right, cand = inC.has(i) && !o.firstOnly, fo = o.focus === i, col = hl ? Co.A : fo ? Co.C : cand ? Co.B : '#5a6169';
+    h += `<line x1="${x1}" y1="${f1(Y0(a))}" x2="${f1(x2)}" y2="${f1(Y0(c))}" stroke="${col}" stroke-width="${hl || fo ? 2.4 : 1.2}" opacity="${cand || hl || fo ? 1 : 0.35}"/><circle cx="${x1}" cy="${f1(Y0(a))}" r="${o.mini ? 1.5 : 3}" fill="${col}"/><circle cx="${f1(x2)}" cy="${f1(Y0(c))}" r="${o.mini ? 1.5 : 3}" fill="${col}"/>`;
+    if (!o.mini) h += `<text class="tk" x="${f1(x2 + 8)}" y="${f1(Y0(c) + 3)}" style="font-size:9px;fill:${hl ? Co.A : cand ? '#b0b4ba' : '#5a6169'}">${c + 1} ${GA.esc(short(i).slice(0, 20))}${cand && R.fOf.has(i) && !o.noScore ? ' ' + d2(R.fOf.get(i)) : ''}</text>`; }
+  if (!o.mini) h += `<text class="tk" x="${x1}" y="${t + 9}" text-anchor="middle" style="fill:#b0b4ba;font-size:9px">BM25</text><text class="tk" x="${f1(x2)}" y="${t + 9}" text-anchor="middle" style="fill:#b0b4ba;font-size:9px">${o.firstOnly ? 'BM25' : 'final'}</text>`;
+  return h;
+}
+function nCurves(w, lam, nNow, [l, r, t, b], o = {}) {
+  const ns = Array.from({ length: N }, (_, k) => k + 1), M = ns.map(n => meas(w, n, lam)), X0 = n => l + (n - 1) / (N - 1) * (r - l), Y0 = v => b - v * (b - t), bw = (r - l) / N * 0.5;
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  ns.forEach(n => { h += `<rect x="${f1(X0(n) - bw / 2)}" y="${f1(Y0(n / N * 0.35))}" width="${f1(bw)}" height="${f1(b - Y0(n / N * 0.35))}" fill="#26292e"/>`; });
+  h += `<polyline points="${M.map((m, k) => `${f1(X0(ns[k]))},${f1(Y0(m.rec / 16))}`).join(' ')}" fill="none" stroke="#b0b4ba" stroke-width="2"/><polyline points="${M.map((m, k) => `${f1(X0(ns[k]))},${f1(Y0(m.mrr))}`).join(' ')}" fill="none" stroke="${Co.A}" stroke-width="2.4"/><line x1="${l}" x2="${r}" y1="${f1(Y0(M[0].mrr0))}" y2="${f1(Y0(M[0].mrr0))}" stroke="${Co.B}" stroke-dasharray="4 3"/>`;
+  if (nNow) h += `<line x1="${f1(X0(nNow))}" x2="${f1(X0(nNow))}" y1="${t}" y2="${b}" stroke="${Co.C}" stroke-dasharray="3 3"/>`;
+  if (!o.mini) h += `<text class="tk" x="${l + 4}" y="${t + 12}" style="fill:#b0b4ba">recall@N</text><text class="tk" x="${l + 70}" y="${t + 12}" style="fill:${Co.A}">MRR re-ranked</text><text class="tk" x="${r - 4}" y="${f1(Y0(M[0].mrr0) + 12)}" text-anchor="end" style="fill:${Co.B}">BM25 alone ${d3(M[0].mrr0)}</text><text class="tk" x="${l}" y="${b + 12}">N = 1</text><text class="tk" x="${r}" y="${b + 12}" text-anchor="end">18</text>`;
+  return h;
+}
+document.getElementById('labmount').outerHTML = ML.labHTML({
+  vizLabel: 'Each section\'s first-stage rank joined to its final rank after re-ranking, and recall and MRR against N', mathLabel: 'The final score of the top section with the current numbers',
+  readouts: [['final rank of right', 'ro2'], ['MRR (16)', 'ro3'], ['top final score', 'ro1']],
+  tools: ['<b>Predict, then reveal:</b> press "Hide the result and guess", estimate the top candidate\'s final score, then press Reveal.', '<b>Tap to follow:</b> tap a section in the math or a row of the table to light it up.', '<b>Nudge:</b> raise λ by 0.1 and see how the top score changes.', '<b>Break it:</b> "N = 1", "No re-ranker" and "Re-rank all" show the ceiling, the baseline and the most expensive setting.', '<b>Ghost trail:</b> while you slide, "was …" shows the old top score.'],
+  pred: { hint: 'With λ near 1 the top score is mostly the re-ranker\'s cosine, typically 0.5 to 0.9 for the best candidate.', btn: 'Hide the result and guess', label: 'score' },
+  nudge: { hint: 'Raise λ by 0.1 and measure the change in the top final score.', btn: 'Raise λ by 0.1' },
+  breakHint: 'Push the pipeline to an extreme.', breaks: [['brk1', 'N = 1'], ['brk0', 'No re-ranker'], ['brkAll', 'Re-rank all']],
+  file: 'rerank.py', tblTitle: 'The final ranking', tblNote: 'Every section in final order, with its first-stage rank and, for candidates, its final score. The last row is the top score.',
+});
+const viz = document.getElementById('viz');
+function draw(R) {
+  const H = S.predicting, s = kNow(), sk = S.impl === 'sklearn', top = R.final[0], g = S.ghost && !H && !K.live() && S.ghost.b !== R.fOf.get(top) ? S.ghost : null, Fo = S.focus === null ? null : +S.focus;
+  let h = `<text class="lab-t" x="64" y="20">${s < 3 ? 'stage one: the BM25 order' : 'first-stage rank → final rank'}</text>`;
+  h += slope(R, [34, 424, 30, 340], { firstOnly: s < 3, focus: Fo, noScore: H });
+  const RX = 474, tx = (y, t, c = '#b0b4ba') => `<text class="tk" x="${RX}" y="${y}" style="fill:${c}">${GA.esc(t)}</text>`;
+  h += `<text class="lab-t" x="${RX}" y="20">recall@N and MRR</text>`;
+  if (s >= 6 && !H) h += nCurves(R.st.wording, R.lam, R.st.n, [RX, 806, 32, 170]);
+  h += tx(196, `"${R.qtext}"`.slice(0, 46), Co.C);
+  h += tx(216, `N = ${R.st.n} candidates, λ = ${R.lam}`, Co.W);
+  if (s >= 2 && !H) h += tx(236, R.cand.includes(R.right) ? `right section is candidate ${R.r0} of ${R.st.n}` : `right section at BM25 rank ${R.r0}: not a candidate`, R.cand.includes(R.right) ? Co.G : Co.R);
+  if (s >= 5 && !H) h += tx(256, `final rank ${R.rr} (was ${R.r0})`, R.rr <= 3 ? Co.G : Co.R);
+  if (s >= 7 && !H) h += tx(276, `MRR ${d3(R.mrr)} vs ${d3(R.mrr0)}; recall@N ${R.rec}/16; ${16 * R.st.n} calls`, Co.A);
+  if (s >= 7 && !H && sk) h += tx(296, 'TruncatedSVD re-ranker: the same order', Co.A);
+  if (H) h += tx(256, 'what is the top candidate\'s final score?', Co.A);
+  viz.innerHTML = h;
+  document.getElementById('ro1').textContent = K.hide(6) ? '?' : d4(R.fOf.get(top));
+  document.getElementById('ro2').textContent = K.hide(6) ? '?' : R.rr;
+  document.getElementById('ro3').textContent = K.hide(7) ? '?' : d3(R.mrr);
+  ML.ghostLabel('ro1G', g ? 'was ' + d4(g.b) : '');
+  syncPick();
+  document.getElementById('codetab').textContent = sk ? 'with_sklearn.py' : 'rerank.py';
+  renderMath(R); renderTable(R); renderSheet(R); renderThumbs(R); renderCurves(); D.render(); renderTheory(R);
+  for (const sl of sliders) sl.sync();
+}
+function renderMath(R) {
+  const q = (st, v) => (K.hide(st) ? '?' : v), tap = i => `<span class="tm tap" data-f="${i}" role="button" tabindex="0" style="color:${i === R.right ? Co.A : Co.W}">${i}</span>`, t = R.final[0], nb = norm(R.cand.map(i => R.b[i]))[R.cand.indexOf(t)];
+  document.getElementById('math').innerHTML = `<div class="cap"><span>The math · step ${kNow() + 1} of 8</span><span>λ r + (1 − λ) b̂ (3)</span></div>` +
+    `<div class="row">candidates: ${R.cand.map(tap).join(' ')}</div>` +
+    `<div class="row">final: ${R.final.slice(0, 6).map(tap).join(' ')}</div>` +
+    `<div class="row">${R.lam} × ${d3(R.r[t])} + ${d2(1 - R.lam)} × ${d3(nb)}</div>` +
+    `<div class="row res">top score = <span class="tm hl" id="mathz">${q(6, d4(R.fOf.get(t)))}</span></div>`;
+}
+function sentence(R) {
+  const n = v => `<span class="n">${v}</span>`, Fo = S.focus;
+  if (S.predicting) return `Your turn: what is the <mark>top candidate's</mark> final score?`;
+  if (Fo !== null && GUIDE[+Fo]) { const i = +Fo; return `"${GA.esc(short(i))}": BM25 rank ${n(R.first.indexOf(i) + 1)}, final rank ${n(R.final.indexOf(i) + 1)}${R.fOf.has(i) ? `, score ${n(d3(R.fOf.get(i)))}` : ', not a candidate'}.`; }
+  if (K.live()) { const m = [`BM25 scores all 18 sections cheaply.`, `Keep the top ${n(R.st.n)}: the <mark>candidates</mark> (formula 1).`, R.cand.includes(R.right) ? `The right section is among them, so it can be saved (formula 4).` : `The right section is not a candidate: nothing can save it (formula 4).`, `The re-ranker scores only the candidates (formula 2).`, `Blend with the first stage at λ = ${n(R.lam)} (formula 3).`, `Reorder the candidates: the right section goes from ${n(R.r0)} to ${n(R.rr)} (formula 6).`, `This costs ${n(R.st.n)} re-ranker calls per question (formula 5).`]; if (S.step <= 6) return m[S.step]; }
+  return `With N = ${n(R.st.n)} and λ = ${n(R.lam)} the right section moves from ${n(R.r0)} to ${n(R.rr)}; MRR over 16 questions is ${n(d3(R.mrr))} against ${n(d3(R.mrr0))} for BM25 alone.`;
+}
+const STEPS = [
+  ['Score all', 'BM25.', R => [[`${N} sections`, '']]],
+  ['Cut to N', 'Formula 1.', R => [[`N ${R.st.n}`, '']]],
+  ['Ceiling', 'Formula 4.', R => [[R.cand.includes(R.right) ? 'in' : 'out', R.cand.includes(R.right) ? 'pos' : '']]],
+  ['Re-score', 'Formula 2.', R => [[`${R.st.n} calls`, 'blue']]],
+  ['Blend', 'Formula 3.', R => [[`λ ${R.lam}`, '']]],
+  ['Reorder', 'Formula 6.', R => [[`rank ${R.rr}`, 'big']]],
+  ['Cost', 'Formula 5.', R => [[`${16 * R.st.n} calls`, '']]],
+  ['Measure', 'Formula 9.', R => [[`MRR ${d3(R.mrr)}`, 'mse']]],
+];
+
+// ---------- code ----------
+const K_ = w => T('k', w), fs = s => T('s', s);
+function code() {
+  const sk = S.impl === 'sklearn', L = [], add = (tags, ...tk) => L.push([tk, tags]);
+  add([], K_('import'), T('', ' re'));
+  add([], K_('import'), T('', ' numpy '), K_('as'), T('', ' np'));
+  add([], K_('from'), T('', ' sklearn.feature_extraction.text '), K_('import'), T('', ' TfidfVectorizer'));
+  if (sk) add([], K_('from'), T('', ' sklearn.decomposition '), K_('import'), T('', ' TruncatedSVD'));
+  add([]);
+  add([0], T('', 'guide = ['));
+  DOCS.forEach(t => add([0], T('', '    '), fs(JSON.stringify(t)), T('', ',')));
+  add([0], T('', ']'));
+  add([3], T('', 'background = ['), T('c', '  # the extra text the re-ranker learned from (16.1)'));
+  BACKGROUND.forEach(t => add([3], T('', '    '), fs(JSON.stringify(t)), T('', ',')));
+  add([3], T('', ']'));
+  add([0], T('', 'questions = ['));
+  QS.forEach(q => add([0], T('', '    ('), fs(JSON.stringify(q[S.wording])), T('', `, ${q[2]}),`)));
+  add([0], T('', ']'));
+  add([1, 4], T('', `lam, N, qi = ${(+S.lam.toFixed(1)).toFixed(1)}, ${S.n}, ${S.q}`));
+  add([]);
+  add([0], T('', 'words = '), K_('lambda'), T('', ' s: re.findall(r'), fs('"\\b\\w\\w+\\b"'), T('', ', s.lower())'));
+  add([0], T('', 'vocab = sorted({w '), K_('for'), T('', ' d '), K_('in'), T('', ' guide '), K_('for'), T('', ' w '), K_('in'), T('', ' words(d)})'));
+  add([0], T('', 'col = {w: j '), K_('for'), T('', ' j, w '), K_('in'), T('', ' enumerate(vocab)}'));
+  add([0], T('', 'C = np.zeros((len(guide), len(vocab)))'));
+  add([0], K_('for'), T('', ' i, d '), K_('in'), T('', ' enumerate(guide):'));
+  add([0], T('', '    '), K_('for'), T('', ' w '), K_('in'), T('', ' words(d):'));
+  add([0], T('', '        C[i, col[w]] += 1'));
+  add([0], T('', 'n, dl = len(guide), C.sum(axis=1)'));
+  add([0], T('', 'idf = np.log(1 + (n - (C > 0).sum(axis=0) + 0.5) / ((C > 0).sum(axis=0) + 0.5))'));
+  add([0], K_('def'), T('', ' bm25(q, k1=1.2, b=0.75):'), T('c', '  # stage one (16.2)'));
+  add([0], T('', '    s = np.zeros(n)'));
+  add([0], T('', '    '), K_('for'), T('', ' w '), K_('in'), T('', ' sorted(set(words(q))):'));
+  add([0], T('', '        '), K_('if'), T('', ' w '), K_('in'), T('', ' col:'));
+  add([0], T('', '            tf = C[:, col[w]]'));
+  add([0], T('', '            s += idf[col[w]] * tf * (k1 + 1) / (tf + k1 * (1 - b + b * dl / dl.mean()))'));
+  add([0], T('', '    '), K_('return'), T('', ' s'));
+  add([3], T('', 'vec = TfidfVectorizer().fit(guide + background)'));
+  if (sk) {
+    add([3], T('', 'svd = TruncatedSVD(n_components=8, algorithm='), fs('"arpack"'), T('', ', random_state=0).fit(vec.transform(guide + background))'));
+    add([3], T('', 'E = svd.transform(vec.transform(guide))'));
+    add([3], T('', 'embed = '), K_('lambda'), T('', ' q: svd.transform(vec.transform([q]))[0]'));
+  } else {
+    add([3], T('', 'V = np.linalg.svd(vec.transform(guide + background).toarray(), full_matrices='), K_('False'), T('', ')[2][:8].T'));
+    add([3], T('', 'E = vec.transform(guide).toarray() @ V'));
+    add([3], T('', 'embed = '), K_('lambda'), T('', ' q: vec.transform([q]).toarray()[0] @ V'));
+  }
+  add([3], K_('def'), T('', ' rerank_scores(q, cand):'), T('c', '  # stage two: only the candidates'));
+  add([3], T('', '    e = embed(q)'));
+  add([3], T('', '    '), K_('return'), T('', ' E[cand] @ e / (np.linalg.norm(E[cand], axis=1) * np.linalg.norm(e))'), T('c', '  # formula 2'));
+  add([4], T('', 'norm = '), K_('lambda'), T('', ' x: (x - x.min()) / (x.max() - x.min() '), K_('or'), T('', ' 1)'));
+  add([1, 5], K_('def'), T('', ' search(q):'));
+  add([1], T('', '    b = bm25(q)'));
+  add([1], T('', '    first = np.argsort(-b, kind='), fs('"stable"'), T('', ')'));
+  add([1], T('', '    cand = first[:N]'), T('c', '  # formula 1'));
+  add([4], T('', '    f = lam * rerank_scores(q, cand) + (1 - lam) * norm(b[cand])'), T('c', '  # formula 3'));
+  add([5], T('', '    o = np.argsort(-f, kind='), fs('"stable"'), T('', ')'));
+  add([5], T('', '    '), K_('return'), T('', ' list(first), list(cand[o]) + list(first[N:]), f[o]'), T('c', '  # formula 6'));
+  add([]);
+  add([5], T('', 'q, right = questions[qi]'));
+  add([5], T('', 'first, final, f = search(q)'));
+  add([5], T('', 'print('), fs('"candidates:"'), T('', ', [int(i) '), K_('for'), T('', ' i '), K_('in'), T('', ' first[:N]])'));
+  add([5], T('', 'print('), fs('"final top 3:"'), T('', ', '), fs('" "'), T('', '.join(f'), fs('"{i}:{v:.4f}"'), T('', ' '), K_('for'), T('', ' i, v '), K_('in'), T('', ' zip(final, f[:3])))'));
+  add([2, 5], T('', 'print('), fs('"right section: first stage"'), T('', ', first.index(right) + 1, '), fs('"final"'), T('', ', final.index(right) + 1)'));
+  add([7], T('', 'runs = [(search(q), r) '), K_('for'), T('', ' q, r '), K_('in'), T('', ' questions]'));
+  add([7], T('', 'mrr = '), K_('lambda'), T('', ' k: np.mean([1 / (s[k].index(r) + 1) '), K_('for'), T('', ' s, r '), K_('in'), T('', ' runs])'), T('c', '  # formula 9'));
+  add([2, 6, 7], T('', 'print(f'), fs('"MRR {mrr(1):.3f} (first stage {mrr(0):.3f}), recall@N {sum(s[0].index(r) < N for s, r in runs)}, calls {N * len(runs)}"'), T('', ')'), T('c', '  # formulas 4, 5'));
+  return L;
+}
+const tagged = st => code().map((l, i) => (l[1].includes(+st) ? i : -1)).filter(i => i >= 0);
+const output = R => [`candidates: [${R.cand.join(', ')}]`, 'final top 3: ' + R.final.slice(0, Math.min(3, R.st.n)).map(i => `${i}:${pf(R.fOf.get(i), 4)}`).join(' '), `right section: first stage ${R.r0} final ${R.rr}`, `MRR ${pf(R.mrr, 3)} (first stage ${pf(R.mrr0, 3)}), recall@N ${R.rec}, calls ${16 * R.st.n}`];
+const CX = {
+  numpy: [
+    ['def bm25(q, ...)', 'The cheap first stage of 16.2, over every section.', '1'],
+    ['cand = first[:N]', 'Keep the top N: the only sections the re-ranker will see.', '1, 4'],
+    ['E[cand] @ e / (norms)', 'The re-ranker\'s score for each candidate; here the LSA cosine of 16.1 stands in for a cross-encoder.', '2'],
+    ['lam * ... + (1 - lam) * norm(b[cand])', 'Blend with the first-stage score, normalised over the candidates.', '3'],
+    ['list(cand[o]) + list(first[N:])', 'Re-ranked candidates on top, the rest in BM25 order below.', '6'],
+    ['s[0].index(r) < N', 'Whether the right section was a candidate: recall@N.', '4'],
+    ['N * len(runs)', 'Re-ranker calls for the whole question set.', '5'],
+  ],
+  sklearn: [
+    ['TruncatedSVD(n_components=8, algorithm="arpack")', 'The same 8 directions for the stand-in re-ranker.', '2'],
+    ['a real cross-encoder', 'CrossEncoder("cross-encoder/ms-marco-MiniLM-L-6-v2").predict([(q, guide[i]) for i in cand]) replaces rerank_scores.', '8'],
+    ['a hosted re-ranker', 'APIs such as Cohere Rerank take the query and the candidate texts and return scores in the same role.', '2, 5'],
+    ['[int(i) for i in first[:N]]', 'NumPy 2 prints its integers as np.int64(3) inside a list; int() keeps the output plain.', '—'],
+  ],
+};
+function renderTable(R) {
+  const Fo = S.focus, q = (st, v) => (K.hide(st) ? '?' : v);
+  document.getElementById('tbl').innerHTML = `<tr><th>final</th><th>section</th><th>BM25</th><th>score</th></tr>` +
+    R.final.map((i, k) => `<tr data-f="${i}"${Fo === String(i) ? ' class="focus"' : ''} style="cursor:pointer"><td>${k + 1}</td><td style="color:${i === R.right ? Co.A : ''}">${i} ${GA.esc(short(i).slice(0, 22))}</td><td>${R.first.indexOf(i) + 1}</td><td>${R.fOf.has(i) ? q(6, d3(R.fOf.get(i))) : '–'}</td></tr>`).join('') +
+    `<tr><td>top</td><td></td><td></td><td id="tblz">${q(6, d4(R.fOf.get(R.final[0])))}</td></tr>`;
+}
+function renderSheet(R) {
+  const set = (id, v) => { document.getElementById(id).innerHTML = `with the lab's settings: ${v}`; }, t = R.final[0], all = meas(R.st.wording, N, R.lam);
+  set('fv1', `candidates ${R.cand.join(', ')}`);
+  set('fv2', `re-ranker score of the right section ${d3(R.r[R.right])}${R.cand.includes(R.right) ? '' : ' (never computed: not a candidate)'}`);
+  set('fv3', `top: ${R.lam} × ${d3(R.r[t])} + ${d2(1 - R.lam)} × b̂ = ${d3(R.fOf.get(t))}`);
+  set('fv4', `recall@${R.st.n} = ${R.rec}/16`);
+  set('fv5', `${R.st.n} calls per question, ${16 * R.st.n} in all`);
+  set('fv6', `right section ${R.r0} → ${R.rr}`);
+  set('fv7', `the stand-in re-ranker: LSA, d = ${DIM}`);
+  set('fv8', `re-ranking all 18 would give MRR ${d3(all.mrr)}`);
+  set('fv9', `MRR ${d3(R.mrr)} ≤ recall ${d3(R.rec / 16)}`);
+}
+
+// ---------- section 3 ----------
+const stv = document.getElementById('stv'), S3 = { n: 5, w: 1 };
+function renderCurves() {
+  stv.innerHTML = nCurves(S3.w, 1, S3.n, [40, 380, 16, 256]) + `<text class="tk" x="210" y="290" text-anchor="middle" style="fill:#b0b4ba">candidates N · grey bars: cost (N calls)</text>`;
+  const n = v => `<span class="n">${v}</span>`, M = meas(S3.w, S3.n, 1), Mall = meas(S3.w, N, 1);
+  document.getElementById('stSentence').innerHTML = `In ${S3.w ? 'user' : 'guide'} wording with N = ${n(S3.n)}, recall is ${n(M.rec)} of 16 and re-ranked MRR ${n(d3(M.mrr))}; re-ranking all 18 gives ${n(d3(Mall.mrr))} for ${n(d2(N / S3.n))} times the cost.`;
+}
+document.getElementById('stG').addEventListener('click', () => { S3.w = 0; K.render(); });
+document.getElementById('stU').addEventListener('click', () => { S3.w = 1; K.render(); });
+
+// ---------- section 4 ----------
+const D2 = { n: 5 };
+function bars(vals, ids, [l, r, t, b], o = {}) {
+  const mx = Math.max(...ids.map(i => vals[i]), 1e-9) * 1.08, rh = (b - t) / ids.length, off = Math.min(130, (r - l) * 0.38);
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  ids.forEach((i, k) => { const y = t + k * rh, w = Math.max(vals[i], 0) / mx * (r - l - off - 50); h += `<text class="tk" x="${l + 4}" y="${f1(y + rh * 0.65)}" style="font-size:${Math.min(10, rh * 0.6)}px;fill:${i === o.right ? Co.A : '#b0b4ba'}">${GA.esc(short(i).slice(0, 20))}</text><rect x="${f1(l + off)}" y="${f1(y + 2)}" width="${f1(w)}" height="${f1(Math.max(rh - 4, 0.6))}" fill="${i === o.right ? Co.A : o.c || Co.B}" opacity="${o.dimFrom != null && k >= o.dimFrom ? 0.3 : 0.85}"/><text class="tk" x="${f1(l + off + w + 4)}" y="${f1(y + rh * 0.65)}" style="font-size:9px">${d3(vals[i])}</text>`; });
+  return h;
+}
+const DER = [
+  ['Score everything cheaply', '—', 'b(d) = BM25(q, d)', 'b = bm25(q)', 'BM25 scores of all 18 sections, best first; the right section in amber.'],
+  ['Keep N', '1', 'C_N = top-N by b', 'cand = first[:N]', 'The same list with everything below N (slider) dimmed: the re-ranker never sees those.'],
+  ['Check the ceiling', '4', 'right ∈ C_N ?', 's[0].index(r) < N', 'Recall@N and re-ranked MRR against N; the dashed line marks N.'],
+  ['Re-score candidates', '2', 'r(q, d), d ∈ C_N', 'rerank_scores(q, cand)', 'The re-ranker\'s scores for the N candidates only.'],
+  ['Blend', '3', 'f = λr + (1 − λ)b̂', 'lam * r + (1 - lam) * norm(b[cand])', 'The final scores of the candidates.'],
+  ['Reorder', '6', 'final = sort(C_N by f) + rest', 'list(cand[o]) + list(first[N:])', 'First-stage rank joined to final rank: candidates move, the rest stay.'],
+  ['Count the cost', '5', 'calls = N · Q', 'N * len(runs)', 'The same curves: every step to the right costs 16 more calls.'],
+  ['Measure', '9', 'MRR(N) ≤ recall@N', 'mrr(1), mrr(0)', 'The lab\'s pipeline for its question, after re-ranking.'],
+];
+const D = ML.derCard({ der: DER, words: 'lab', draw: k => {
+  const R = fit({ n: D2.n }), bx = [20, 392, 14, 270];
+  if (k === 0) return bars(R.b, R.first, bx, { right: R.right });
+  if (k === 1) return bars(R.b, R.first, bx, { right: R.right, dimFrom: D2.n });
+  if (k === 2 || k === 6) return nCurves(R.st.wording, R.lam, D2.n, [40, 392, 20, 250]);
+  if (k === 3) return bars(R.r, R.cand, bx, { right: R.right, c: Co.C });
+  if (k === 4) { const v = Array(N).fill(0); R.cand.forEach(i => { v[i] = R.fOf.get(i); }); return bars(v, R.final.slice(0, D2.n), bx, { right: R.right, c: Co.G }); }
+  return slope(R, bx);
+}, rows: k => { const R = fit({ n: D2.n }); return [[['best BM25', R.b[R.first[0]], 3, 'mse']], [['N', D2.n, 0, 'mse']], [['recall@N', R.rec, 0, 'mse']], [['calls', D2.n, 0, 'mse']], [['top final', R.fOf.get(R.final[0]), 3, 'mse']], [['final rank', R.rr, 0, 'mse']], [['all calls', 16 * D2.n, 0, 'mse']], [['MRR', R.mrr, 3, 'mse']]][k]; } });
+
+function renderThumbs(R) {
+  const bx = [8, 160, 6, 94], m = { mini: true };
+  ML.thumbs([ML.noText(slope(R, bx, m)), ML.noText(slope(R, bx, { ...m, firstOnly: true })), ML.noText(slope(R, bx, { ...m, firstOnly: true })), ML.noText(nCurves(R.st.wording, R.lam, R.st.n, bx, m)), ML.noText(slope(R, bx, m)), ML.noText(slope(R, bx, m)), ML.noText(slope(R, bx, m)), ML.noText(nCurves(R.st.wording, R.lam, R.st.n, bx, m)), ML.noText(nCurves(R.st.wording, R.lam, R.st.n, bx, m))]);
+}
+function renderWex() {
+  const nm = ['A', 'B', 'C', 'D', 'E'], fin = ['D', 'A', 'C', 'B', 'E'], sc = { A: 0.42, B: 0.18, C: 0.35, D: 0.71 }, Y0 = k => 50 + k * 46;
+  let h = `<text class="tk" x="60" y="28" text-anchor="middle" style="fill:#b0b4ba">BM25</text><text class="tk" x="240" y="28" text-anchor="middle" style="fill:#b0b4ba">re-ranked, N = 4</text><rect x="38" y="${Y0(0) - 16}" width="44" height="${Y0(3) - Y0(0) + 32}" rx="8" fill="${Co.B}" opacity=".15"/>`;
+  nm.forEach((n, k) => { const c = n === 'D' ? Co.A : n === 'E' ? '#5a6169' : Co.B, j = fin.indexOf(n); h += `<line x1="72" y1="${Y0(k)}" x2="228" y2="${Y0(j)}" stroke="${c}" stroke-width="2" opacity="${n === 'E' ? 0.4 : 1}"/><circle cx="60" cy="${Y0(k)}" r="12" fill="#0d1520" stroke="${c}" stroke-width="2"/><text class="tk" x="60" y="${Y0(k) + 4}" text-anchor="middle" style="fill:${c}">${n}</text><circle cx="240" cy="${Y0(j)}" r="12" fill="#0d1520" stroke="${c}" stroke-width="2"/><text class="tk" x="240" y="${Y0(j) + 4}" text-anchor="middle" style="fill:${c}">${n}</text><text class="tk" x="262" y="${Y0(j) + 4}">${sc[n] != null ? sc[n].toFixed(2) : 'not scored'}</text>`; });
+  document.getElementById('wexfig').innerHTML = h;
+}
+function renderTheory(R) {
+  const set = (id, v) => { document.getElementById(id).textContent = v; };
+  set('th-n', R.st.n); set('th-rec', R.rec); set('th-l1', d3(meas(R.st.wording, R.st.n, 1).mrr)); set('th-l0', d3(meas(R.st.wording, R.st.n, 0).mrr)); set('th-cost', 16 * R.st.n);
+}
+
+// ---------- kit ----------
+const sliders = [], b1 = document.getElementById('sliders'), b2 = document.getElementById('sliders2'), b3 = document.getElementById('sliders3');
+const K = GA.labKit({
+  S, id: '16.7', get file() { return S.impl === 'sklearn' ? 'with_sklearn.py' : 'rerank.py'; }, nsteps: 8, compute, draw, sentence, steps: STEPS, stepMs: 1500,
+  summary: R => [[`top ${d4(R.fOf.get(R.final[0]))}`, 'big']], codeLines: () => code().map(l => l[0]), codeHL: new Proxy({}, { get: (_, k) => tagged(k) }), focusHL: () => tagged(4),
+  output, get shown() { return [0, 0, 0, 0, 0, 0, 3, 99]; },
+  reset: () => { Object.assign(S, START); D.st.k = 0; D2.n = 5; S3.n = 5; S3.w = 1; },
+  atStart: () => KEYS.every(k => S[k] === START[k]) && D2.n === 5 && S3.n === 5 && S3.w === 1,
+  ghost: () => { const R = compute(); return { b: R.fOf.get(R.final[0]) }; },
+  snap: () => Object.fromEntries(KEYS.map(k => [k, S[k]])), restore: s => Object.assign(S, s),
+  score: () => { const R = compute(); return [R.fOf.get(R.final[0]), 3, 'score', 'λ times the re-ranker\'s score plus (1 − λ) times the normalised BM25 score: formula 3.']; },
+  tol: [0.05, 0.12, 0.3], focusKey: f => f,
+  compare(out) { const m = out.match(/final top 3: \d+:(\S+)/), v = m ? m[1] : '?', bad = []; for (const [k, id] of Object.entries({ formula: 'mathz', table: 'tblz', 'read-out': 'ro1' })) { const t = document.getElementById(id).textContent.replace('−', '-'); if (t !== '?' && t !== v) bad.push(`${k} shows ${t}, Python says ${v}`); } return bad; },
+});
+sliders.push(GA.slider({ box: b1, id: 's-lam', label: 're-ranker weight λ', min: 0, max: 1, step: 0.1, get: () => S.lam, set: v => { S.lam = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-n', label: 'candidates N', min: 1, max: N, step: 1, get: () => S.n, set: v => { S.n = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-q', label: 'question', min: 0, max: 15, step: 1, get: () => S.q, set: v => { S.q = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-w', label: 'wording (0 guide, 1 user)', min: 0, max: 1, step: 1, get: () => S.wording, set: v => { S.wording = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b2, id: 's-n2', label: 'N (steps)', min: 1, max: N, step: 1, get: () => D2.n, set: v => { D2.n = v; K.render(); } }));
+sliders.push(GA.slider({ box: b3, id: 's-n3', label: 'N', min: 1, max: N, step: 1, get: () => S3.n, set: v => { S3.n = v; K.render(); } }));
+const syncPick = ML.implPick(S, K);
+K.nudge(() => {
+  const R = compute(), R2 = fit({ lam: Math.min(1, +(S.lam + 0.1).toFixed(1)) });
+  return `<div class="nrow"><span>top at λ = ${R.lam}</span><b>${d4(R.fOf.get(R.final[0]))}</b></div><div class="nrow"><span>at λ = ${R2.lam}</span><b>${d4(R2.fOf.get(R2.final[0]))}</b></div><div class="nrow hl"><span>change</span><b>${show(R2.fOf.get(R2.final[0]) - R.fOf.get(R.final[0]), 4)}</b></div>
+    <p>A discrete <b>derivative</b> of the top score with respect to λ. For a fixed candidate, f is linear in λ with slope r − b̂: it falls when the re-ranker likes the candidate less than BM25 does.</p>`;
+});
+K.breakIt('brk1', () => { S.n = 1; }, (A, B) => `<b>N = 1.</b> One candidate: the re-ranker cannot change anything. MRR ${d3(B.mrr)}, exactly BM25's ${d3(B.mrr0)}.`);
+K.breakIt('brk0', () => { S.lam = 0; }, (A, B) => `<b>No re-ranker.</b> λ = 0 keeps the BM25 order among the candidates: MRR ${d3(B.mrr)}.`);
+K.breakIt('brkAll', () => { S.n = N; S.lam = 1; }, (A, B) => `<b>Re-rank all.</b> N = 18: recall is 16 of 16 and MRR ${d3(B.mrr)}, for ${16 * N} calls. On a real index "all" means millions of calls per question.`);
+ML.codex(CX); renderWex();
+K.start();
+</script>
+</body>
+</html>
