@@ -169,7 +169,7 @@ window.ROADMAP = [
     ['16.10', 'Product quantisation', 'Vectors in a few bytes.', 'lessons/16-10-product-quantisation.html', 'Each vector chopped into pieces, each piece a codebook number.'],
   ]},
   { part: 17, title: 'Writing the', accent: 'answer', blurb: 'Prompts, sampling, grounding, caching, cost and tools.', lessons: [
-    ['17.1', 'Grounded prompts and the context budget', 'What fits, and in what order.', null, 'Chunks packed into a token budget by score per token.'],
+    ['17.1', 'Grounded prompts and the context budget', 'What fits, and in what order.', 'lessons/17-1-grounded-prompts.html', 'Chunks packed into a token budget by score per token.'],
     ['17.2', 'Sampling', 'Temperature, top-k and top-p.', null, 'A next-token distribution sharpening and flattening.'],
     ['17.3', 'Hallucination and "not covered"', 'Knowing when not to answer.', null, 'A threshold separating answerable questions from the rest.'],
     ['17.4', 'Citations', 'Which source said it.', null, 'Answer sentences linked to the chunks they overlap most.'],
