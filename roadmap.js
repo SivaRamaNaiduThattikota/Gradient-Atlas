@@ -172,7 +172,7 @@ window.ROADMAP = [
     ['17.1', 'Grounded prompts and the context budget', 'What fits, and in what order.', 'lessons/17-1-grounded-prompts.html', 'Chunks packed into a token budget by score per token.'],
     ['17.2', 'Sampling', 'Temperature, top-k and top-p.', 'lessons/17-2-sampling.html', 'A next-token distribution sharpening and flattening.'],
     ['17.3', 'Hallucination and "not covered"', 'Knowing when not to answer.', 'lessons/17-3-not-covered.html', 'A threshold separating answerable questions from the rest.'],
-    ['17.4', 'Citations', 'Which source said it.', null, 'Answer sentences linked to the chunks they overlap most.'],
+    ['17.4', 'Citations', 'Which source said it.', 'lessons/17-4-citations.html', 'Answer sentences linked to the chunks they overlap most.'],
     ['17.5', 'Semantic answer cache', 'Same question, same answer, no model call.', null, 'Similar questions landing on one cached answer.'],
     ['17.6', 'Confidence and calibration', 'Does 0.8 mean 80%?', null, 'A reliability diagram bending back to the diagonal.'],
     ['17.7', 'Tokens, cost and latency', 'Prefill, decode and the p90.', null, 'A timeline of one answer, token by token.'],

@@ -1,0 +1,462 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>17.4 Citations · Gradient Atlas</title>
+<meta name="description" content="Citing sources in RAG answers: splitting the answer into sentences, matching each to the context chunk it overlaps most, flagging unsupported sentences below a threshold, and measuring citation accuracy, in NumPy and scikit-learn.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+<script src="../assets/boot.js"></script>
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <a class="brand" href="../index.html">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 5 Q13 34 24 5" fill="none" stroke="#ffc53d" stroke-width="2.2" stroke-linecap="round"/><circle cx="13" cy="15.6" r="3.4" fill="#edeef0"/></svg>
+    Gradient <em>Atlas</em>
+  </a>
+  <a class="crumb" href="../index.html#map">All lessons ›</a>
+</header>
+
+<section class="hero">
+  <div class="kicker">Part 17 · Building the answer</div>
+  <h1><em>Citations</em></h1>
+  <p class="lede">A RAG answer is only as trustworthy as the reader's ability to check it. A citation puts a [2] after a sentence and lets the reader open chunk 2 to see the guide's own words. Models can be asked to cite, but they cite wrongly sometimes, and they write sentences no chunk supports. So many systems check citations after the answer is written. They match every sentence against the context and attach the best-matching chunk. If nothing matches well enough, they flag the sentence. This lesson does that for 10 answers with 28 sentences, including six invented ones, and measures how often the check gets it right.</p>
+  <div class="meta">
+    <div><b>Time</b><span>35 min</span></div>
+    <div><b>Level</b><span>After 17.1 and 17.3</span></div>
+    <div class="wide"><b>You will be able to</b><span>attach citations by sentence-to-chunk similarity, flag unsupported sentences with a threshold, measure citation accuracy, and explain why word overlap is not proof of support</span></div>
+  </div>
+</section>
+
+<h2>1 · The <em>formulas</em></h2>
+<p class="muted">Every formula of post-hoc citation, numbered. The answer has sentences a₁, a₂, …; the context has chunks [1] … [k] (17.1); sim is the TF-IDF cosine of 15.1, fitted on the guide's chunks. The last line of each card is its value for the lab's current settings, live.</p>
+<div class="fsheet" id="fsheet">
+  <div class="fcard"><div class="fn">1</div><div><h3>Split the answer</h3><p class="feq">answer → a₁, a₂, …, a_m</p><p class="fw">Citations attach to claims; a sentence is the usual unit. Long sentences with two claims may need splitting further.</p><div class="fcode"><span>NumPy</span><code>re.split(r"(?&lt;=[.?!])\s+", answer)</code><span>scikit-learn</span><code>the same</code></div><p class="fv" id="fv1"></p></div></div>
+  <div class="fcard"><div class="fn">2</div><div><h3>Similarity table</h3><p class="feq">M[i, j] = sim(a_i, [j])</p><p class="fw">Every answer sentence against every context chunk: an m × k table.</p><div class="fcode"><span>NumPy</span><code>(X[ctx] @ vec.transform([a]).T).toarray()</code><span>scikit-learn</span><code>cosine_similarity(v, X[ctx])</code></div><p class="fv" id="fv2"></p></div></div>
+  <div class="fcard"><div class="fn">3</div><div><h3>Cite the best match</h3><p class="feq">cite(a_i) = argmax_j M[i, j]</p><p class="fw">The chunk the sentence overlaps most is its likely source.</p><div class="fcode"><span>NumPy</span><code>int(np.argmax(sims))</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv3"></p></div></div>
+  <div class="fcard"><div class="fn">4</div><div><h3>Flag weak support</h3><p class="feq">max_j M[i, j] &lt; θ ⇒ [?]</p><p class="fw">If no chunk is close enough, the sentence may be invented: mark it, drop it, or ask the model to rewrite without it.</p><div class="fcode"><span>NumPy</span><code>sims.max() &gt;= theta</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv4"></p></div></div>
+  <div class="fcard"><div class="fn">5</div><div><h3>A correct citation</h3><p class="feq">cited and section(cite) = source(a_i)</p><p class="fw">The sentence really came from that part of the guide, and the check points there.</p><div class="fcode"><span>NumPy</span><code>sec[ctx[j]] == src</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv5"></p></div></div>
+  <div class="fcard"><div class="fn">6</div><div><h3>A correct flag</h3><p class="feq">flagged and source(a_i) ∉ context</p><p class="fw">An invented sentence, or one from a section the context did not include, correctly marked [?].</p><div class="fcode"><span>NumPy</span><code>not supported and m &lt; theta</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv6"></p></div></div>
+  <div class="fcard"><div class="fn">7</div><div><h3>Citation accuracy</h3><p class="feq">acc = (#correct citations + #correct flags) / m</p><p class="fw">Over all 28 sentences. Errors are wrong citations, invented sentences that get a citation, and real ones flagged.</p><div class="fcode"><span>NumPy</span><code>ok / 28</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv7"></p></div></div>
+  <div class="fcard"><div class="fn">8</div><div><h3>Overlap is not support</h3><p class="feq">sim high ⇏ entailed</p><p class="fw">"Blurry scans are deleted after a week" shares "blurry" and "scan" with the guide and says something it never says. Word overlap finds candidates; proving support needs a model that reads both (18.4).</p><div class="fcode"><span>NumPy</span><code>—</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv8"></p></div></div>
+  <div class="fcard"><div class="fn">9</div><div><h3>Citations in the prompt</h3><p class="feq">"Cite sections as [n]."</p><p class="fw">Asking the model to cite while writing (17.1) is cheaper; checking afterwards catches its mistakes. Many systems do both.</p><div class="fcode"><span>NumPy</span><code>SYSTEM = "... Cite sections as [n]."</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv9"></p></div></div>
+</div>
+
+<h2>2 · Where it is <em>used</em></h2>
+<div class="uses">
+  <div class="card"><h3>Used for</h3><ul class="tight">
+    <li><b>Answer interfaces</b> with clickable sources: Perplexity-style footnotes, enterprise assistants, search summaries.</li>
+    <li><b>Audits</b>: every claim traceable to a document and version.</li>
+    <li><b>Guarding against invention</b>: unsupported sentences flagged or removed before the user sees them.</li>
+    <li><b>Evaluation</b>: citation precision and recall as metrics (18.3).</li>
+  </ul></div>
+  <div class="card"><h3>Not for</h3><ul class="tight">
+    <li><b>Proving a sentence true</b>: high overlap can still misstate the source (formula 8).</li>
+    <li><b>Paraphrased answers</b> with little shared wording, unless embeddings replace TF-IDF.</li>
+    <li><b>Claims combining two chunks</b>, which need more than one citation.</li>
+    <li><b>Citing whole documents</b> when the reader needs the exact passage.</li>
+  </ul></div>
+</div>
+
+<h2>3 · The theory, <em>visually</em></h2>
+<p>Where the threshold has to sit. Each dot is one answer sentence at its best similarity to any context chunk: supported sentences above the axis (blue), invented or unsupported ones below (red). A good threshold θ sits between the two groups, but they overlap. Invented sentences that reuse the guide's words score as high as real paraphrases that reuse few. Move θ and watch the counts: every position misjudges something.</p>
+<div class="card slope">
+  <p class="sentence" id="stSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="stv" viewBox="0 0 400 300" role="img" aria-label="Best similarity of supported and unsupported sentences with the threshold"></svg>
+  <div class="sliders two" id="sliders3"></div>
+  <div class="vplay-row"><button class="primary" id="stLow">θ = 0.2</button><button class="ghost" id="stHigh">θ = 0.5</button></div>
+</div>
+<div class="th-bar" style="margin-top:18px"><button class="ghost xall" data-scope="th174">Expand all</button></div>
+<div class="theory" id="th174">
+<details class="th"><summary><b>Why check citations afterwards</b><span>Models cite imperfectly</span></summary>
+<div class="thb">
+<p>Studies of generative search engines found that a large share of cited sentences were not fully supported by the cited source, and many sentences had no citation at all. A post-hoc check costs one similarity table per answer and catches the worst cases. Here the check gets <span class="mono" id="th-acc"></span> of 28 sentences right.</p>
+</div></details>
+<details class="th"><summary><b>Which similarity to use</b><span>Words, embeddings or entailment</span></summary>
+<div class="thb">
+<p>TF-IDF overlap is fast and transparent and works when answers reuse the source's words, as grounded answers tend to. Embeddings handle paraphrase. An entailment (NLI) model or an LLM judge asks the real question, "does this chunk support this sentence?", at more cost. The hardest sentence here scores <span class="mono" id="th-hard"></span> and is invented.</p>
+</div></details>
+<details class="th"><summary><b>When the source was not retrieved</b><span>Supported by the guide, not by the context</span></summary>
+<div class="thb">
+<p>A sentence can be true according to the guide but absent from the context the model saw: it came from the model's memory or a lucky guess. It should still be flagged, because the reader cannot check it against the cited chunks. With k = <span class="mono" id="th-k"></span> context chunks, <span class="mono" id="th-miss"></span> real sentences have their source outside the context.</p>
+</div></details>
+<details class="th"><summary><b>Showing citations</b><span>Readers check what is easy to check</span></summary>
+<div class="thb">
+<p>Put the marker right after the claim, link it to the exact chunk (not the whole document), show the chunk's heading path (16.4) and highlight the overlapping words. Flagged sentences can be shown in grey with "not found in the guide". The lab's answer has <span class="mono" id="th-flag"></span> flagged sentence(s).</p>
+</div></details>
+</div>
+
+<h2>4 · Derivation, step by <em>step</em></h2>
+<p>Eight steps: split the answer (formula 1), number the context, vectorise, the similarity table (2), cite (3), flag (4), render the answer, and measure (5 to 7). The slider picks an answer.</p>
+<div class="card slope dcard">
+  <p class="sentence" id="cSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="der" viewBox="0 0 400 300" role="img" aria-label="A picture of the current derivation step"></svg>
+  <div class="dpills" id="dpills" role="group" aria-label="Go to a step"></div>
+  <div class="dstep" id="dstep" aria-live="polite"></div>
+  <div class="sliders two" id="sliders2"></div>
+  <div class="vplay-row"><button class="primary vplay" id="cPlay">▶ Play: derive it</button><button class="vstep" data-for="cPlay" data-dir="-1" aria-label="Step back">‹</button><button class="vstep" data-for="cPlay" data-dir="1" aria-label="Step forward">›</button><button class="ghost reset2" aria-label="Reset to the starting values">↺ Reset</button></div>
+</div>
+
+<h2>5 · A worked example, by <em>hand</em></h2>
+<p>Answer: "Retake the photo in good light. Blurry scans are deleted after a week." Context: [1] "…Retake the photo in good light and hold the phone steady." [2] "…If the amount is missing or wrong, the scan was probably blurry." θ = 0.3.</p>
+<div class="wex">
+<ol class="wsteps">
+  <li><b>Split (formula 1).</b> a₁ = "Retake the photo in good light." a₂ = "Blurry scans are deleted after a week."</li>
+  <li><b>Table (formula 2).</b> a₁: [1] 0.74, [2] 0.08. a₂: [1] 0.05, [2] 0.31 (made-up but typical values).</li>
+  <li><b>a₁ (formulas 3, 4).</b> Best [1] at 0.74 ≥ 0.3: cite <b>[1]</b>. Correct (formula 5).</li>
+  <li><b>a₂.</b> Best [2] at 0.31 ≥ 0.3: cite <b>[2]</b>. Wrong: the guide never says scans are deleted. Overlap on "blurry" and "scan" fooled the check (formula 8).</li>
+  <li><b>θ = 0.4.</b> a₂'s 0.31 &lt; 0.4: flagged <b>[?]</b>, correctly (formula 6). a₁ is still cited.</li>
+  <li><b>The price.</b> At θ = 0.4 a real sentence that paraphrases its source with few shared words, say at 0.35, would be flagged too. Accuracy (formula 7) counts both kinds of mistake.</li>
+</ol>
+<div class="card wex-fig"><svg class="plot" id="wexfig" viewBox="0 0 360 300" role="img" aria-label="Two answer sentences against two chunks"></svg></div>
+</div>
+<p class="muted">The same in code: <code>np.argmax([0.05, 0.31])</code> is <code>1</code>, chunk [2], and <code>0.31 >= 0.3</code> is <code>True</code>.</p>
+
+<h2>6 · The <em>lab</em></h2>
+<p class="muted">10 answers to guide-wording questions, 28 sentences with their true sources (6 are invented). The context is the top k chunks by BM25 (17.1). Left: the similarity table of the current answer, sentences down and context chunks across, with each sentence's citation outlined; below, the answer as a reader sees it. Right: citation accuracy over all 28 sentences against θ. Change θ, k and the answer. The toggle switches between NumPy's matrix product and scikit-learn's cosine_similarity.</p>
+<div id="labmount"></div>
+
+<h2>7 · The code, <em>line by line</em></h2>
+<p class="muted">Both versions of the lab's code, each line with what it does and the formula it computes.</p>
+<div class="codex">
+  <div class="card"><h3>NumPy</h3><table class="cx" id="cxNumpy"></table></div>
+  <div class="card"><h3>scikit-learn</h3><table class="cx" id="cxSklearn"></table></div>
+</div>
+
+<h2>8 · Interview <em>questions</em></h2>
+<details><summary>How would you add citations to RAG answers?</summary><div class="ans">Number the retrieved chunks in the prompt and instruct the model to cite chunk numbers after each claim. Then verify: split the answer into sentences, compare each sentence with the cited chunk (and the other chunks) using lexical or embedding similarity, or better an entailment model, and correct or flag citations that do not hold. Render citations as links to the exact passage with its heading path. Measure citation precision (cited chunk supports the sentence) and recall (supported sentences that carry a citation) on an evaluation set, since models both miss and invent citations.</div></details>
+<details><summary>Why is high similarity between a sentence and a chunk not enough to call the sentence supported?</summary><div class="ans">Similarity measures shared words or meaning, not logical support. A sentence can reuse the source's vocabulary and still contradict it or add details it does not contain ("blurry scans are deleted after a week" against a chunk about blurry scans); numbers and negations are frequent failure points. Conversely, a faithful paraphrase may share few words. Similarity is good for finding the candidate source; deciding support needs a model that reads both, such as an NLI classifier or an LLM judge asked whether the chunk entails the sentence.</div></details>
+<details><summary>What do you do with a sentence that has no supporting chunk?</summary><div class="ans">Options, from mildest to strictest: show it with a "not found in the sources" marker; drop it from the answer; or regenerate the answer with an instruction to use only the context. Which one depends on the domain: for policy, legal or medical answers, dropping or regenerating is safer. Also log it, because a pattern of unsupported sentences on a topic points to a retrieval gap (the source exists but was not retrieved) or a documentation gap (the source does not exist), and each has a different fix.</div></details>
+
+<h2>9 · <em>Recap</em></h2>
+<ul class="tight">
+  <li>Split the answer (1), compare each sentence with each chunk (2), cite the best (3) and flag weak support (4).</li>
+  <li>Count correct citations (5) and correct flags (6) into accuracy (7); overlap is not proof (8).</li>
+  <li>Ask the model to cite and check afterwards (9). Next: answering repeated questions from a cache.</li>
+</ul>
+
+<nav class="lnav" id="lnav" aria-label="Lesson navigation"></nav>
+</div>
+
+<script src="../roadmap.js"></script>
+<script src="../assets/lab.js"></script>
+<script src="../assets/ml.js"></script>
+<script src="../assets/genai.js"></script>
+<script>
+const { tok: T, show } = GA, { f1, sh, pf, C: Co } = ML, { GUIDE, QS, rank, bm25Index, tfidf, dotSparse } = GENAI;
+const d2 = sh(2), d3 = sh(3), d4 = sh(4);
+const CH = []; GUIDE.forEach((g, i) => g[2].split(/(?<=[.?!])\s+/).forEach(t => CH.push([i, `${g[0]} > ${g[1]}: ${t}`])));
+const BM = bm25Index(CH.map(c => c[1])), TF = tfidf(CH.map(c => c[1]));
+const ANS = [
+  [['Open the report and choose Submit.', 6], ['Tally checks each expense against policy and sends it to your manager.', 6], ['Your manager usually approves within two days.', -1]],
+  [['Retake the photo in good light and keep the phone steady.', 3], ['You can also type the amount yourself and attach the original image.', 3], ['Blurry scans are deleted after a week.', -1]],
+  [['Add a mileage expense and enter the start and end addresses.', 5], ['Tally calculates the distance for you.', 5], ['The rate per kilometre comes from company policy.', 5]],
+  [['Approved reports are paid in the weekly payment run every Thursday.', 9], ['The money reaches your bank account one to three working days later.', 9], ['Urgent payments can be requested from finance by phone.', -1]],
+  [['Enter the new account number in the Payments section of your profile.', 10], ['Confirm it with the one-time code.', 10], ['Payments already in progress still go to the old account.', 10]],
+  [['Meals are limited to 40 euros per person.', 11], ['Hotels are limited to 180 euros per night.', 11], ['Expenses over a limit need a written reason.', 11], ['Alcohol is never refunded.', -1]],
+  [['Open the report in the Approvals tab and review each expense.', 7], ['Choose Approve to send it to finance for payment.', 7]],
+  [['Choose Return instead of Approve and write a short reason.', 8], ['The employee is notified and can edit and submit the report again.', 8]],
+  [['Company cards are linked by your administrator.', 13], ['Card transactions then appear in Tally within a day.', 13], ['You can link a personal card in the settings.', -1]],
+  [['Open the transaction and choose Dispute.', 14], ['Tally pauses it and informs the card team, who contact the bank.', 14]],
+];
+const NA = ANS.length, NSENT = ANS.reduce((a, x) => a + x.length, 0);
+const CTXS = ANS.map((_, qi) => rank(BM.score(QS[qi][0])));
+const SIMS = ANS.map(a => a.map(([t]) => { const v = TF.vec(t); return TF.rows.map(r => dotSparse(v, r)); }));
+const START = { th: 0.3, k: 5, a: 1, impl: 'numpy' };
+const S = { ...START };
+const KEYS = Object.keys(START);
+function check(qi, th, k) {
+  const ctx = CTXS[qi].slice(0, k), secs = new Set(ctx.map(i => CH[i][0]));
+  return ANS[qi].map(([t, src], si) => { const sims = ctx.map(i => SIMS[qi][si][i]), j = rank(sims)[0], m = sims[j], sup = src >= 0 && secs.has(src), cited = m >= th, good = cited ? sup && CH[ctx[j]][0] === src : !sup; return { t, src, sims, j, m, sup, cited, good }; });
+}
+const MC = new Map();
+function meas(th, k) { const key = `${th}|${k}`; if (!MC.has(key)) { let ok = 0, cc = 0, cf = 0, wc = 0, ff = 0; ANS.forEach((_, qi) => check(qi, th, k).forEach(r => { if (r.good) { ok++; if (r.cited) cc++; else cf++; } else if (r.cited) wc++; else ff++; })); MC.set(key, { ok, cc, cf, wc, ff, acc: ok / NSENT }); } return MC.get(key); }
+function fit(o = {}) {
+  const st = { ...S, ...o }, th = +st.th.toFixed(1), rows = check(st.a, th, st.k), ctx = CTXS[st.a].slice(0, st.k);
+  return { st, th, rows, ctx, q: QS[st.a][0], right: QS[st.a][2], rendered: rows.map(r => `${r.t} [${r.cited ? r.j + 1 : '?'}]`).join(' '), ...meas(th, st.k) };
+}
+const compute = () => fit();
+const LAST = 7, kNow = () => (K.live() ? S.step : LAST);
+const short = i => GUIDE[i][1], sent = i => CH[i][1].split(': ').slice(1).join(': ');
+
+// ---------- pictures ----------
+function heat(R, [l, r, t, b], o = {}) {
+  const m = R.rows.length, k = R.ctx.length, lw = o.mini ? 0 : 150, cw = (r - l - lw - 4) / k, rh = (b - t - (o.mini ? 0 : 18)) / m, y0 = t + (o.mini ? 0 : 18);
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  if (!o.mini) R.ctx.forEach((i, j) => { h += `<text class="tk" x="${f1(l + lw + j * cw + cw / 2)}" y="${t + 12}" text-anchor="middle" style="font-size:9px;fill:${CH[i][0] === R.right ? Co.A : '#b0b4ba'}">[${j + 1}]</text>`; });
+  R.rows.forEach((row, i) => { const y = y0 + i * rh; if (!o.mini) h += `<text class="tk" x="${l + 4}" y="${f1(y + rh * 0.6)}" style="font-size:8.5px;fill:${row.src < 0 ? Co.R : '#b0b4ba'}">${GA.esc(row.t.slice(0, 26))}${row.t.length > 26 ? '…' : ''}</text>`;
+    row.sims.forEach((v, j) => { const x = l + lw + j * cw; h += `<rect x="${f1(x + 1)}" y="${f1(y + 1)}" width="${f1(Math.max(cw - 2, 0.4))}" height="${f1(Math.max(rh - 2, 0.4))}" fill="${Co.B}" opacity="${f1(0.08 + Math.min(v, 1) * 0.92 * 10) / 10}"/>`; if (!o.mini && cw > 26) h += `<text class="tk" x="${f1(x + cw / 2)}" y="${f1(y + rh * 0.6)}" text-anchor="middle" style="font-size:8px;fill:#edeef0">${d2(v)}</text>`; });
+    if (!o.noCite) { const x = l + lw + row.j * cw; h += `<rect x="${f1(x + 1)}" y="${f1(y + 1)}" width="${f1(Math.max(cw - 2, 0.4))}" height="${f1(Math.max(rh - 2, 0.4))}" fill="none" stroke="${row.cited ? (row.good ? Co.G : Co.R) : '#5a6169'}" stroke-width="${row.cited ? 2 : 1}" stroke-dasharray="${row.cited ? '' : '3 2'}"/>`; } });
+  return h;
+}
+function rendered(R, [l, r, t, b], o = {}) {
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`, y = t + 16;
+  R.rows.forEach(row => { const tag = row.cited ? `[${row.j + 1}]` : '[?]', c = row.good ? Co.G : Co.R, s = `${row.t} ${tag}`, parts = []; let cur = ''; s.split(' ').forEach(w => { if ((cur + ' ' + w).length > 58) { parts.push(cur); cur = w; } else cur = cur ? cur + ' ' + w : w; }); parts.push(cur); parts.forEach((p, k) => { if (y < b - 4) h += `<text class="tk" x="${l + 8}" y="${f1(y)}" style="font-size:9.5px;fill:${row.cited ? '#edeef0' : '#5a6169'}">${GA.esc(p)}</text>`; y += 13; }); if (y - 13 < b - 4) h += `<circle cx="${l + 4}" cy="${f1(y - 13 * parts.length - 3)}" r="2" fill="${c}"/>`; y += 3; });
+  return h;
+}
+function accCurve(k, thNow, [l, r, t, b], o = {}) {
+  const ts = Array.from({ length: 11 }, (_, j) => j / 10), A = ts.map(x => meas(x, k)), X0 = x => l + x * (r - l), Y0 = v => b - v / NSENT * (b - t);
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/><polyline points="${A.map((m, j) => `${f1(X0(ts[j]))},${f1(Y0(m.ok))}`).join(' ')}" fill="none" stroke="${Co.A}" stroke-width="2.4"/><polyline points="${A.map((m, j) => `${f1(X0(ts[j]))},${f1(Y0(m.wc))}`).join(' ')}" fill="none" stroke="${Co.R}" stroke-width="1.6"/><polyline points="${A.map((m, j) => `${f1(X0(ts[j]))},${f1(Y0(m.ff))}`).join(' ')}" fill="none" stroke="#b0b4ba" stroke-width="1.6" stroke-dasharray="4 3"/>`;
+  if (thNow != null) h += `<line x1="${f1(X0(thNow))}" x2="${f1(X0(thNow))}" y1="${t}" y2="${b}" stroke="${Co.C}" stroke-dasharray="3 3"/>`;
+  if (!o.mini) h += `<text class="tk" x="${l + 4}" y="${t + 12}" style="fill:${Co.A}">right (of ${NSENT})</text><text class="tk" x="${l + 4}" y="${t + 26}" style="fill:${Co.R}">wrongly cited</text><text class="tk" x="${l + 4}" y="${t + 40}" style="fill:#b0b4ba">wrongly flagged</text><text class="tk" x="${l}" y="${b + 12}">θ = 0</text><text class="tk" x="${r}" y="${b + 12}" text-anchor="end">1</text>`;
+  return h;
+}
+function dots(k, th, [l, r, t, b], o = {}) {
+  const all = []; ANS.forEach((_, qi) => check(qi, th, k).forEach(x => all.push(x))); const X0 = v => l + 10 + v * (r - l - 20), mid = (t + b) / 2;
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/><line x1="${l}" x2="${r}" y1="${f1(mid)}" y2="${f1(mid)}" stroke="#26292e"/>`;
+  if (!o.mini) for (const v of [0, 0.2, 0.4, 0.6, 0.8, 1]) h += `<text class="tk" x="${f1(X0(v))}" y="${f1(mid + 4)}" text-anchor="middle" style="font-size:9px;fill:#5a6169">${v}</text>`;
+  all.forEach((x, i) => { const y = x.sup ? t + 14 + ((i * 37) % 13) / 13 * (mid - t - 26) : mid + 14 + ((i * 29) % 7) / 7 * (b - mid - 26); h += `<circle cx="${f1(X0(Math.min(x.m, 1)))}" cy="${f1(y)}" r="${o.mini ? 2 : 4.5}" fill="${x.sup ? Co.B : Co.R}" opacity=".9"/>`; });
+  h += `<line x1="${f1(X0(th))}" x2="${f1(X0(th))}" y1="${t}" y2="${b}" stroke="${Co.A}" stroke-width="2" stroke-dasharray="5 3"/>`;
+  if (!o.mini) h += `<text class="tk" x="${l + 4}" y="${t + 12}" style="fill:${Co.B};font-size:9px">supported by the context</text><text class="tk" x="${l + 4}" y="${b - 5}" style="fill:${Co.R};font-size:9px">not supported</text>`;
+  return h;
+}
+document.getElementById('labmount').outerHTML = ML.labHTML({
+  vizLabel: 'The similarity table of answer sentences against context chunks with each citation outlined, and the cited answer', mathLabel: 'Citation accuracy with the current numbers',
+  readouts: [['this answer right', 'ro2'], ['wrongly cited', 'ro3'], ['citation accuracy', 'ro1']],
+  tools: ['<b>Predict, then reveal:</b> press "Hide the result and guess", estimate the citation accuracy over 28 sentences, then press Reveal.', '<b>Tap to follow:</b> tap a sentence in the math or a row of the table to light it up.', '<b>Nudge:</b> raise θ by 0.1 and see how accuracy changes.', '<b>Break it:</b> "Cite everything", "Trust nothing" and "Short context" show the extremes and a missing source.', '<b>Ghost trail:</b> while you slide, "was …" shows the old accuracy.'],
+  pred: { hint: 'Real sentences usually score 0.4 to 0.9 against their chunk; invented ones 0 to 0.35.', btn: 'Hide the result and guess', label: 'accuracy' },
+  nudge: { hint: 'Raise θ by 0.1 and measure the change in accuracy.', btn: 'Raise θ by 0.1' },
+  breakHint: 'Push θ or k to an extreme.', breaks: [['brkAll', 'Cite everything'], ['brkNone', 'Trust nothing'], ['brkShort', 'Short context']],
+  file: 'cite.py', tblTitle: 'The sentences', tblNote: 'Each sentence of the current answer with its best similarity, citation and verdict. The last row is accuracy over all 28.',
+});
+const viz = document.getElementById('viz');
+function draw(R) {
+  const H = S.predicting, s = kNow(), sk = S.impl === 'sklearn', g = S.ghost && !H && !K.live() && S.ghost.b !== R.acc ? S.ghost : null, good = R.rows.filter(x => x.good).length;
+  let h = `<text class="lab-t" x="64" y="20">${s < 3 ? 'answer sentences × context chunks' : 'citations outlined (green right, red wrong)'}</text>`;
+  h += heat(R, [34, 424, 30, 186], { noCite: s < 4 || H });
+  h += `<text class="lab-t" x="64" y="206">${s >= 6 && !H ? 'the answer as the reader sees it' : 'the context chunks'}</text>`;
+  if (s >= 6 && !H) h += rendered(R, [34, 424, 214, 340]);
+  else { let y = 228; R.ctx.forEach((i, j) => { if (y < 338) h += `<text class="tk" x="40" y="${y}" style="font-size:9px;fill:${CH[i][0] === R.right ? Co.A : '#b0b4ba'}">[${j + 1}] ${GA.esc((short(CH[i][0]) + ': ' + sent(i)).slice(0, 60))}</text>`; y += 14; }); }
+  const RX = 474, tx = (y, t, c = '#b0b4ba') => `<text class="tk" x="${RX}" y="${y}" style="fill:${c}">${GA.esc(t)}</text>`;
+  h += `<text class="lab-t" x="${RX}" y="20">accuracy against θ</text>`;
+  if (s >= 7 && !H) h += accCurve(R.st.k, R.th, [RX, 806, 32, 170]);
+  h += tx(196, `"${R.q}"`.slice(0, 46), Co.C);
+  h += tx(216, `θ = ${R.th}, k = ${R.st.k} context chunks`, Co.W);
+  if (s >= 5 && !H) h += tx(236, `this answer: ${good} of ${R.rows.length} sentences judged right`, good === R.rows.length ? Co.G : Co.R);
+  if (s >= 7 && !H) h += tx(256, `all 28: ${R.cc} cited right, ${R.cf} flagged right`, Co.W);
+  if (s >= 7 && !H) h += tx(276, `${R.wc} wrongly cited, ${R.ff} wrongly flagged: accuracy ${d3(R.acc)}`, Co.A);
+  if (s >= 7 && !H && sk) h += tx(296, 'cosine_similarity: the same table', Co.A);
+  if (H) h += tx(256, 'what is the accuracy over 28 sentences?', Co.A);
+  viz.innerHTML = h;
+  document.getElementById('ro1').textContent = K.hide(7) ? '?' : d4(R.acc);
+  document.getElementById('ro2').textContent = K.hide(5) ? '?' : `${good} of ${R.rows.length}`;
+  document.getElementById('ro3').textContent = K.hide(7) ? '?' : R.wc;
+  ML.ghostLabel('ro1G', g ? 'was ' + d4(g.b) : '');
+  syncPick();
+  document.getElementById('codetab').textContent = sk ? 'with_sklearn.py' : 'cite.py';
+  renderMath(R); renderTable(R); renderSheet(R); renderThumbs(R); renderDots(); D.render(); renderTheory(R);
+  for (const sl of sliders) sl.sync();
+}
+function renderMath(R) {
+  const q = (st, v) => (K.hide(st) ? '?' : v), tap = i => `<span class="tm tap" data-f="${i}" role="button" tabindex="0" style="color:${R.rows[i].src < 0 ? Co.R : Co.W}">a${i + 1}</span>`;
+  document.getElementById('math').innerHTML = `<div class="cap"><span>The math · step ${kNow() + 1} of 8</span><span>acc = (cited right + flagged right) / 28 (7)</span></div>` +
+    `<div class="row">sentences: ${R.rows.map((_, i) => tap(i)).join(' ')}</div>` +
+    `<div class="row">best sims: ${R.rows.map(r => d2(r.m)).join(', ')} vs θ = ${R.th}</div>` +
+    `<div class="row">(${R.cc} + ${R.cf}) / ${NSENT}</div>` +
+    `<div class="row res">accuracy = <span class="tm hl" id="mathz">${q(7, d4(R.acc))}</span></div>`;
+}
+function sentence(R) {
+  const n = v => `<span class="n">${v}</span>`, Fo = S.focus;
+  if (S.predicting) return `Your turn: what is the <mark>citation accuracy</mark> over the 28 sentences?`;
+  if (Fo !== null && R.rows[+Fo]) { const r = R.rows[+Fo]; return `"${GA.esc(r.t)}" ${r.src < 0 ? '(invented)' : ''} best matches [${n(r.j + 1)}] at ${n(d2(r.m))}: ${r.cited ? 'cited' : 'flagged'}, ${r.good ? 'right' : '<mark>wrong</mark>'}.`; }
+  if (K.live()) { const m = [`The answer, split into ${n(R.rows.length)} sentences (formula 1).`, `The ${n(R.st.k)} context chunks, numbered as in the prompt.`, `TF-IDF vectors for sentences and chunks.`, `Every sentence against every chunk (formula 2).`, `Each sentence cites its best match (formula 3).`, `Below θ = ${n(R.th)} it is flagged [?] (formula 4).`, `The answer as the reader sees it.`]; if (S.step <= 6) return m[S.step]; }
+  return `At θ = ${n(R.th)} with ${n(R.st.k)} chunks, the check is right on ${n(R.ok)} of 28 sentences: ${n(R.wc)} get a wrong citation and ${n(R.ff)} real ones are flagged.`;
+}
+const STEPS = [
+  ['Split', 'Formula 1.', R => [[`${R.rows.length} sentences`, '']]],
+  ['Context', '17.1.', R => [[`${R.st.k} chunks`, '']]],
+  ['Vectors', 'TF-IDF.', R => [['15.1', 'blue']]],
+  ['Table', 'Formula 2.', R => [[`${R.rows.length} × ${R.st.k}`, '']]],
+  ['Cite', 'Formula 3.', R => [[`${R.rows.filter(r => r.cited).length} cited`, '']]],
+  ['Flag', 'Formula 4.', R => [[`${R.rows.filter(r => !r.cited).length} flagged`, 'pos']]],
+  ['Render', 'Formula 9.', R => [[`${R.rows.filter(r => r.good).length} right`, 'big']]],
+  ['Measure', 'Formulas 5-7.', R => [[d3(R.acc), 'mse']]],
+];
+
+// ---------- code ----------
+const K_ = w => T('k', w), fs = s => T('s', s);
+function code() {
+  const sk = S.impl === 'sklearn', L = [], add = (tags, ...tk) => L.push([tk, tags]);
+  add([], K_('import'), T('', ' re'));
+  add([], K_('import'), T('', ' numpy '), K_('as'), T('', ' np'));
+  add([], K_('from'), T('', ' sklearn.feature_extraction.text '), K_('import'), T('', ' TfidfVectorizer'));
+  if (sk) add([], K_('from'), T('', ' sklearn.metrics.pairwise '), K_('import'), T('', ' cosine_similarity'));
+  add([]);
+  add([1], T('', 'guide = ['));
+  GUIDE.forEach(g => add([1], T('', '    ('), fs(JSON.stringify(g[0])), T('', ', '), fs(JSON.stringify(g[1])), T('', ', '), fs(JSON.stringify(g[2])), T('', '),')));
+  add([1], T('', ']'));
+  add([0], T('', 'answers = ['), T('c', '  # (question, [(sentence, true source section or -1 if invented)])'));
+  ANS.forEach((a, qi) => { add([0], T('', '    ('), fs(JSON.stringify(QS[qi][0])), T('', ', [')); a.forEach(([t, src]) => add([0], T('', '        ('), fs(JSON.stringify(t)), T('', `, ${src}),`))); add([0], T('', '    ]),')); });
+  add([0], T('', ']'));
+  add([1, 5], T('', `theta, k, ai = ${(+S.th.toFixed(1)).toFixed(1)}, ${S.k}, ${S.a}`));
+  add([]);
+  add([1], T('', 'chunks = [(i, f'), fs('"{p} > {h}: {t}"'), T('', ') '), K_('for'), T('', ' i, (p, h, body) '), K_('in'), T('', ' enumerate(guide) '), K_('for'), T('', ' t '), K_('in'), T('', ' re.split(r'), fs('"(?<=[.?!])\\s+"'), T('', ', body)]'));
+  add([1], T('', 'texts, sec = [t '), K_('for'), T('', ' _, t '), K_('in'), T('', ' chunks], np.array([i '), K_('for'), T('', ' i, _ '), K_('in'), T('', ' chunks])'));
+  add([1], T('', 'words = '), K_('lambda'), T('', ' s: re.findall(r'), fs('"\\b\\w\\w+\\b"'), T('', ', s.lower())'));
+  add([1], T('', 'col = {w: j '), K_('for'), T('', ' j, w '), K_('in'), T('', ' enumerate(sorted({w '), K_('for'), T('', ' t '), K_('in'), T('', ' texts '), K_('for'), T('', ' w '), K_('in'), T('', ' words(t)}))}'));
+  add([1], T('', 'C = np.zeros((len(texts), len(col)))'));
+  add([1], K_('for'), T('', ' i, t '), K_('in'), T('', ' enumerate(texts):'));
+  add([1], T('', '    '), K_('for'), T('', ' w '), K_('in'), T('', ' words(t):'));
+  add([1], T('', '        C[i, col[w]] += 1'));
+  add([1], T('', 'n, dl = len(texts), C.sum(axis=1)'));
+  add([1], T('', 'idf = np.log(1 + (n - (C > 0).sum(axis=0) + 0.5) / ((C > 0).sum(axis=0) + 0.5))'));
+  add([1], K_('def'), T('', ' bm25(q, k1=1.2, b=0.75):'), T('c', '  # retrieval, as in 17.1'));
+  add([1], T('', '    s = np.zeros(n)'));
+  add([1], T('', '    '), K_('for'), T('', ' w '), K_('in'), T('', ' sorted(set(words(q))):'));
+  add([1], T('', '        '), K_('if'), T('', ' w '), K_('in'), T('', ' col:'));
+  add([1], T('', '            tf = C[:, col[w]]'));
+  add([1], T('', '            s += idf[col[w]] * tf * (k1 + 1) / (tf + k1 * (1 - b + b * dl / dl.mean()))'));
+  add([1], T('', '    '), K_('return'), T('', ' s'));
+  add([2], T('', 'vec = TfidfVectorizer().fit(texts)'));
+  add([2], T('', 'X = vec.transform(texts)'));
+  add([]);
+  add([3, 4, 5], K_('def'), T('', ' check(q, sents):'));
+  add([1], T('', '    ctx = np.argsort(-bm25(q), kind='), fs('"stable"'), T('', ')[:k]'));
+  add([3], T('', '    out = []'));
+  add([3], T('', '    '), K_('for'), T('', ' t, src '), K_('in'), T('', ' sents:'));
+  if (sk) add([3], T('', '        sims = cosine_similarity(vec.transform([t]), X[ctx])[0]'), T('c', '  # formula 2'));
+  else add([3], T('', '        sims = (X[ctx] @ vec.transform([t]).T).toarray().ravel()'), T('c', '  # formula 2'));
+  add([4], T('', '        j = int(np.argmax(sims))'), T('c', '  # formula 3'));
+  add([5], T('', '        cited = sims[j] >= theta'), T('c', '  # formula 4'));
+  add([5], T('', '        supported = src >= 0 '), K_('and'), T('', ' src '), K_('in'), T('', ' sec[ctx]'));
+  add([5], T('', '        right = (supported '), K_('and'), T('', ' sec[ctx[j]] == src) '), K_('if'), T('', ' cited '), K_('else'), T('', ' '), K_('not'), T('', ' supported'), T('c', '  # formulas 5, 6'));
+  add([4, 5], T('', '        out.append((f'), fs('"{t} [{j + 1 if cited else \'?\'}]"'), T('', ', bool(right), bool(cited)))'));
+  add([3], T('', '    '), K_('return'), T('', ' out'));
+  add([]);
+  add([6], T('', 'res = check(*answers[ai])'));
+  add([6], T('', 'print('), fs('" "'), T('', '.join(t '), K_('for'), T('', ' t, _, _ '), K_('in'), T('', ' res))'));
+  add([6], T('', 'print('), fs('"judged right:"'), T('', ', sum(r '), K_('for'), T('', ' _, r, _ '), K_('in'), T('', ' res), '), fs('"of"'), T('', ', len(res))'));
+  add([7], T('', 'allr = [x '), K_('for'), T('', ' q, s '), K_('in'), T('', ' answers '), K_('for'), T('', ' x '), K_('in'), T('', ' check(q, s)]'));
+  add([7], T('', 'wrong_cited = sum(c '), K_('and'), T('', ' '), K_('not'), T('', ' r '), K_('for'), T('', ' _, r, c '), K_('in'), T('', ' allr)'));
+  add([7], T('', 'print(f'), fs('"accuracy {sum(r for _, r, _ in allr) / len(allr):.4f}, wrongly cited {wrong_cited}"'), T('', ')'), T('c', '  # formula 7'));
+  return L;
+}
+const tagged = st => code().map((l, i) => (l[1].includes(+st) ? i : -1)).filter(i => i >= 0);
+const output = R => [R.rendered, `judged right: ${R.rows.filter(r => r.good).length} of ${R.rows.length}`, `accuracy ${pf(R.acc, 4)}, wrongly cited ${R.wc}`];
+const CX = {
+  numpy: [
+    ['answers = [(question, [(sentence, source), ...])]', 'Ten answers with each sentence\'s true source section; -1 marks an invented sentence.', '1'],
+    ['np.argsort(-bm25(q))[:k]', 'The k chunks the model would have seen (17.1).', '—'],
+    ['(X[ctx] @ vec.transform([t]).T).toarray().ravel()', 'The sentence\'s cosine with each context chunk: one row of the table.', '2'],
+    ['int(np.argmax(sims))', 'The best-matching chunk: the citation; ties go to the higher-ranked chunk.', '3'],
+    ['sims[j] >= theta', 'Cite only with enough overlap; otherwise [?].', '4'],
+    ['src >= 0 and src in sec[ctx]', 'Whether the context actually contains the sentence\'s source.', '5, 6'],
+    ['sec[ctx[j]] == src', 'A citation is right if it points to the true source\'s section.', '5'],
+    ['sum(r ...) / len(allr)', 'The share of the 28 sentences the check judged right.', '7'],
+  ],
+  sklearn: [
+    ['cosine_similarity(vec.transform([t]), X[ctx])[0]', 'The same row of cosines.', '2'],
+    ['TfidfVectorizer().fit(texts)', 'Fitted on the guide\'s chunks, so invented words (gym, alcohol) are ignored.', '2'],
+    ['an NLI model', 'CrossEncoder("cross-encoder/nli-deberta-v3-base") scores entailment instead of overlap.', '8'],
+    ['an LLM judge', '"Does this passage support this sentence? Answer yes or no." (18.4)', '8'],
+  ],
+};
+function renderTable(R) {
+  const Fo = S.focus, q = (st, v) => (K.hide(st) ? '?' : v);
+  document.getElementById('tbl').innerHTML = `<tr><th>#</th><th>sentence</th><th>best</th><th>cite</th><th>verdict</th></tr>` +
+    R.rows.map((r, i) => `<tr data-f="${i}"${Fo === String(i) ? ' class="focus"' : ''} style="cursor:pointer"><td>a${i + 1}</td><td style="color:${r.src < 0 ? Co.R : ''}">${GA.esc(r.t.slice(0, 30))}</td><td>${d2(r.m)}</td><td>${r.cited ? `[${r.j + 1}]` : '[?]'}</td><td style="color:${r.good ? Co.G : Co.R}">${r.good ? 'right' : 'wrong'}</td></tr>`).join('') +
+    `<tr><td>acc</td><td></td><td></td><td></td><td id="tblz">${q(7, d4(R.acc))}</td></tr>`;
+}
+function renderSheet(R) {
+  const set = (id, v) => { document.getElementById(id).innerHTML = `with the lab's settings: ${v}`; }, r0 = R.rows[0], inv = R.rows.find(r => r.src < 0);
+  set('fv1', `${R.rows.length} sentences in answer ${R.st.a}`);
+  set('fv2', `a1: ${r0.sims.map(d2).join(', ')}`);
+  set('fv3', `a1 cites [${r0.j + 1}]`);
+  set('fv4', `${R.rows.filter(r => !r.cited).length} sentence(s) below θ = ${R.th}`);
+  set('fv5', `${R.cc} correct citations over all 28`);
+  set('fv6', `${R.cf} correct flags (of ${NSENT - ANS.reduce((a, x, qi) => a + check(qi, R.th, R.st.k).filter(r => r.sup).length, 0)} unsupported)`);
+  set('fv7', `accuracy ${d3(R.acc)}`);
+  set('fv8', inv ? `"${GA.esc(inv.t.slice(0, 28))}…" scores ${d2(inv.m)}` : 'this answer has no invented sentence');
+  set('fv9', 'the same instruction as 17.1');
+}
+
+// ---------- section 3 ----------
+const stv = document.getElementById('stv'), S3 = { th: 0.3 };
+function renderDots() {
+  stv.innerHTML = dots(S.k, S3.th, [20, 392, 10, 266]) + `<text class="tk" x="206" y="290" text-anchor="middle" style="fill:#b0b4ba">best similarity to any context chunk · θ = ${S3.th.toFixed(1)}</text>`;
+  const n = v => `<span class="n">${v}</span>`, all = []; ANS.forEach((_, qi) => check(qi, S3.th, S.k).forEach(x => all.push(x)));
+  const supLow = all.filter(x => x.sup && x.m < S3.th).length, unsHigh = all.filter(x => !x.sup && x.m >= S3.th).length;
+  document.getElementById('stSentence').innerHTML = `At θ = ${n(S3.th.toFixed(1))}, ${n(supLow)} supported sentence(s) fall below the line and ${n(unsHigh)} unsupported one(s) sit above it.`;
+}
+document.getElementById('stLow').addEventListener('click', () => { S3.th = 0.2; K.render(); });
+document.getElementById('stHigh').addEventListener('click', () => { S3.th = 0.5; K.render(); });
+
+// ---------- section 4 ----------
+const D2 = { a: 1 };
+function list(lines, [l, r, t, b]) { let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`; lines.forEach(([s, c], k) => { h += `<text class="tk" x="${l + 8}" y="${t + 18 + k * 18}" style="font-size:9.5px;fill:${c || '#b0b4ba'}">${GA.esc(s.slice(0, 62))}</text>`; }); return h; }
+const DER = [
+  ['Split the answer', '1', 'answer → a₁ … a_m', 're.split(...)', 'The answer\'s sentences for answer i (slider); invented ones in red.'],
+  ['Number the context', '—', '[1] … [k]', 'np.argsort(-bm25(q))[:k]', 'The k context chunks as numbered in the prompt; the true source section in amber.'],
+  ['Vectorise', '—', 'TF-IDF, fitted on the chunks', 'vec.transform([t])', 'The similarity table without citations yet: darker is closer.'],
+  ['Fill the table', '2', 'M[i, j] = sim(a_i, [j])', 'X[ctx] @ v.T', 'The same table with values.'],
+  ['Cite the best', '3', 'argmax_j M[i, j]', 'np.argmax(sims)', 'Each sentence\'s best chunk outlined: green right, red wrong.'],
+  ['Flag below θ', '4', 'max M[i, ·] < θ ⇒ [?]', 'sims[j] >= theta', 'All 28 sentences\' best similarity, supported above, not supported below, with θ.'],
+  ['Show the reader', '9', 'sentence [n]', 'f"{t} [{j + 1}]"', 'The answer as rendered, with citations and flags.'],
+  ['Measure', '5, 6, 7', 'accuracy over 28', 'sum(r ...) / len(allr)', 'Right, wrongly cited and wrongly flagged against θ.'],
+];
+const D = ML.derCard({ der: DER, words: 'lab', draw: k => {
+  const R = fit({ a: D2.a }), bx = [20, 392, 14, 280];
+  if (k === 0) return list(R.rows.map((r, i) => [`a${i + 1}. ${r.t}`, r.src < 0 ? Co.R : null]), bx);
+  if (k === 1) return list(R.ctx.map((i, j) => [`[${j + 1}] ${short(CH[i][0])}: ${sent(i)}`, CH[i][0] === R.right ? Co.A : null]), bx);
+  if (k === 2 || k === 3) return heat(R, bx, { noCite: true });
+  if (k === 4) return heat(R, bx);
+  if (k === 5) return dots(R.st.k, R.th, bx);
+  if (k === 6) return rendered(R, bx);
+  return accCurve(R.st.k, R.th, [40, 392, 20, 250]);
+}, rows: k => { const R = fit({ a: D2.a }); return [[['sentences', R.rows.length, 0, 'mse']], [['chunks', R.st.k, 0, 'mse']], [['max sim', Math.max(...R.rows.map(r => r.m)), 3, 'mse']], [['min best', Math.min(...R.rows.map(r => r.m)), 3, 'mse']], [['cited', R.rows.filter(r => r.cited).length, 0, 'mse']], [['flagged', R.rows.filter(r => !r.cited).length, 0, 'mse']], [['right', R.rows.filter(r => r.good).length, 0, 'mse']], [['accuracy', R.acc, 3, 'mse']]][k]; } });
+
+function renderThumbs(R) {
+  const bx = [8, 160, 6, 94], m = { mini: true };
+  ML.thumbs([ML.noText(heat(R, bx, m)), ML.noText(heat(R, bx, { ...m, noCite: true })), ML.noText(heat(R, bx, { ...m, noCite: true })), ML.noText(heat(R, bx, { ...m, noCite: true })), ML.noText(heat(R, bx, m)), ML.noText(heat(R, bx, m)), ML.noText(dots(R.st.k, R.th, bx, m)), ML.noText(accCurve(R.st.k, R.th, bx, m)), ML.noText(accCurve(R.st.k, R.th, bx, m))]);
+}
+function renderWex() {
+  const v = [[0.74, 0.08], [0.05, 0.31]], X0 = 150, cw = 80;
+  let h = `<text class="tk" x="${X0 + 40}" y="40" text-anchor="middle" style="fill:#b0b4ba">[1]</text><text class="tk" x="${X0 + 120}" y="40" text-anchor="middle" style="fill:#b0b4ba">[2]</text>`;
+  [['a1 Retake the photo …', '#edeef0'], ['a2 Blurry scans are …', Co.R]].forEach(([nm, c], i) => { const y = 54 + i * 70; h += `<text class="tk" x="10" y="${y + 36}" style="font-size:10px;fill:${c}">${nm}</text>`; v[i].forEach((x, j) => { h += `<rect x="${X0 + j * cw + 2}" y="${y}" width="${cw - 4}" height="60" fill="${Co.B}" opacity="${(0.1 + x * 0.9).toFixed(2)}"/><text class="tk" x="${X0 + j * cw + cw / 2}" y="${y + 36}" text-anchor="middle" style="fill:#edeef0">${x.toFixed(2)}</text>`; }); const j = v[i][0] > v[i][1] ? 0 : 1; h += `<rect x="${X0 + j * cw + 2}" y="${y}" width="${cw - 4}" height="60" fill="none" stroke="${i ? Co.R : Co.G}" stroke-width="2.5"/>`; });
+  h += `<text class="tk" x="10" y="226" style="fill:#b0b4ba">θ = 0.3: a2 is cited [2], wrongly</text><text class="tk" x="10" y="246" style="fill:#b0b4ba">θ = 0.4: a2 is flagged [?], correctly</text>`;
+  document.getElementById('wexfig').innerHTML = h;
+}
+function renderTheory(R) {
+  const set = (id, v) => { document.getElementById(id).textContent = v; }, all = []; ANS.forEach((_, qi) => check(qi, R.th, R.st.k).forEach(x => all.push(x)));
+  const hard = all.filter(x => x.src < 0).sort((a, b) => b.m - a.m)[0];
+  set('th-acc', R.ok); set('th-hard', `${d2(hard.m)} ("${hard.t}")`); set('th-k', R.st.k); set('th-miss', all.filter(x => x.src >= 0 && !x.sup).length); set('th-flag', R.rows.filter(r => !r.cited).length);
+}
+
+// ---------- kit ----------
+const sliders = [], b1 = document.getElementById('sliders'), b2 = document.getElementById('sliders2'), b3 = document.getElementById('sliders3');
+const K = GA.labKit({
+  S, id: '17.4', get file() { return S.impl === 'sklearn' ? 'with_sklearn.py' : 'cite.py'; }, nsteps: 8, compute, draw, sentence, steps: STEPS, stepMs: 1500,
+  summary: R => [[`acc ${d3(R.acc)}`, 'big']], codeLines: () => code().map(l => l[0]), codeHL: new Proxy({}, { get: (_, k) => tagged(k) }), focusHL: () => tagged(4),
+  output, get shown() { return [0, 0, 0, 0, 0, 1, 2, 99]; },
+  reset: () => { Object.assign(S, START); D.st.k = 0; D2.a = 1; S3.th = 0.3; },
+  atStart: () => KEYS.every(k => S[k] === START[k]) && D2.a === 1 && S3.th === 0.3,
+  ghost: () => { const R = compute(); return { b: R.acc }; },
+  snap: () => Object.fromEntries(KEYS.map(k => [k, S[k]])), restore: s => Object.assign(S, s),
+  score: () => { const R = compute(); return [R.acc, 3, 'accuracy', 'Correct citations plus correct flags, over all 28 sentences: formula 7.']; },
+  tol: [0.04, 0.1, 0.2], focusKey: f => f,
+  compare(out) { const m = out.match(/accuracy (\S+),/), v = m ? m[1] : '?', bad = []; for (const [k, id] of Object.entries({ formula: 'mathz', table: 'tblz', 'read-out': 'ro1' })) { const t = document.getElementById(id).textContent.replace('−', '-'); if (t !== '?' && t !== v) bad.push(`${k} shows ${t}, Python says ${v}`); } return bad; },
+});
+sliders.push(GA.slider({ box: b1, id: 's-th', label: 'support threshold θ', min: 0, max: 1, step: 0.1, get: () => S.th, set: v => { S.th = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-k', label: 'context chunks k', min: 1, max: 8, step: 1, get: () => S.k, set: v => { S.k = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-a', label: 'answer', min: 0, max: NA - 1, step: 1, get: () => S.a, set: v => { S.a = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b2, id: 's-a2', label: 'answer (steps)', min: 0, max: NA - 1, step: 1, get: () => D2.a, set: v => { D2.a = v; K.render(); } }));
+sliders.push(GA.slider({ box: b3, id: 's-t3', label: 'θ', min: 0, max: 1, step: 0.1, get: () => S3.th, set: v => { S3.th = +v.toFixed(1); K.render(); } }));
+const syncPick = ML.implPick(S, K);
+K.nudge(() => {
+  const R = compute(), R2 = fit({ th: Math.min(1, +(S.th + 0.1).toFixed(1)) });
+  return `<div class="nrow"><span>accuracy at θ = ${R.th}</span><b>${d4(R.acc)}</b></div><div class="nrow"><span>at θ = ${R2.th}</span><b>${d4(R2.acc)}</b></div><div class="nrow hl"><span>change</span><b>${show(R2.acc - R.acc, 4)}</b></div>
+    <p>A discrete <b>derivative</b> of accuracy with respect to θ. It moves in steps of 1/28: up when the line passes an unsupported sentence (now correctly flagged), down when it passes a supported one (now wrongly flagged).</p>`;
+});
+K.breakIt('brkAll', () => { S.th = 0; }, (A, B) => `<b>Cite everything.</b> θ = 0 gives every sentence a citation, invented ones included: ${B.wc} wrongly cited, accuracy ${d3(B.acc)}.`);
+K.breakIt('brkNone', () => { S.th = 1; }, (A, B) => `<b>Trust nothing.</b> θ = 1 flags every sentence: only the ${B.cf} unsupported ones are judged right, accuracy ${d3(B.acc)}.`);
+K.breakIt('brkShort', () => { S.k = 1; }, (A, B) => `<b>Short context.</b> With one chunk, many real sentences have their source outside the context and should be flagged: accuracy ${d3(B.acc)}, ${B.wc} wrongly cited.`);
+ML.codex(CX); renderWex();
+K.start();
+</script>
+</body>
+</html>
