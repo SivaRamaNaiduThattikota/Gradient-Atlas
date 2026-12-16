@@ -1,0 +1,453 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>17.2 Sampling the answer · Gradient Atlas</title>
+<meta name="description" content="Sampling settings for RAG answers: temperature and top-p applied to a stand-in answer model, the probability of answering from the right section, and self-consistency by majority vote over repeated samples, in NumPy and scikit-learn.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+<script src="../assets/boot.js"></script>
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <a class="brand" href="../index.html">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 5 Q13 34 24 5" fill="none" stroke="#ffc53d" stroke-width="2.2" stroke-linecap="round"/><circle cx="13" cy="15.6" r="3.4" fill="#edeef0"/></svg>
+    Gradient <em>Atlas</em>
+  </a>
+  <a class="crumb" href="../index.html#map">All lessons ›</a>
+</header>
+
+<section class="hero">
+  <div class="kicker">Part 17 · Building the answer</div>
+  <h1><em>Sampling</em> the answer</h1>
+  <p class="lede">Lesson 8.6 built temperature, top-k and top-p for single tokens. In a RAG system the same knobs decide something bigger: whether the answer comes from the right part of the context. A high temperature spreads probability onto weaker evidence. A tight top-p cuts it off. Asking several times and taking the majority, called self-consistency, can rescue an uncertain answer. This lesson uses a small stand-in answer model, which picks one of the six best-matching guide sentences with probability set by how well each matches, and measures what each knob does over the 16 questions.</p>
+  <div class="meta">
+    <div><b>Time</b><span>35 min</span></div>
+    <div><b>Level</b><span>After 8.6 and 17.1</span></div>
+    <div class="wide"><b>You will be able to</b><span>apply temperature and top-p to a distribution of answers, compute the chance of a grounded answer, sample with a seed, and use majority voting for consistency</span></div>
+  </div>
+</section>
+
+<h2>1 · The <em>formulas</em></h2>
+<p class="muted">Every formula of sampling an answer, numbered. The stand-in model scores six candidate sentences c₁…c₆ (the six best BM25 matches, 16.2) with logits z_k = 4 · s_k / max s. The last line of each card is its value for the lab's current settings, live.</p>
+<div class="fsheet" id="fsheet">
+  <div class="fcard"><div class="fn">1</div><div><h3>Logits from evidence</h3><p class="feq">z_k = 4 · s_k / max_j s_j</p><p class="fw">The stand-in model's preference: the best-matching sentence gets logit 4, weaker ones less. A real LLM produces logits over tokens; the effect of the knobs is the same.</p><div class="fcode"><span>NumPy</span><code>4 * s[cand] / s[cand].max()</code><span>scikit-learn</span><code>the same</code></div><p class="fv" id="fv1"></p></div></div>
+  <div class="fcard"><div class="fn">2</div><div><h3>Temperature</h3><p class="feq">p_k = exp(z_k / T) / Σ_j exp(z_j / T)</p><p class="fw">T &lt; 1 sharpens towards the best candidate; T &gt; 1 flattens towards uniform. T → 0 is greedy decoding.</p><div class="fcode"><span>NumPy</span><code>np.exp(z - z.max()); p /= p.sum()</code><span>scikit-learn</span><code>scipy.special.softmax(z / T)</code></div><p class="fv" id="fv2"></p></div></div>
+  <div class="fcard"><div class="fn">3</div><div><h3>Top-p (nucleus)</h3><p class="feq">keep the smallest top set with Σ p ≥ top_p</p><p class="fw">Cut the long tail: only the candidates that together hold top_p of the probability can be chosen.</p><div class="fcode"><span>NumPy</span><code>np.searchsorted(np.cumsum(p[order]), top_p)</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv3"></p></div></div>
+  <div class="fcard"><div class="fn">4</div><div><h3>Renormalise</h3><p class="feq">q_k = p_k · 1[k kept] / Σ kept p</p><p class="fw">The kept candidates share all the probability again.</p><div class="fcode"><span>NumPy</span><code>q[keep] = p[keep]; q /= q.sum()</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv4"></p></div></div>
+  <div class="fcard"><div class="fn">5</div><div><h3>Grounded probability</h3><p class="feq">P(right) = Σ_{k : c_k ∈ right section} q_k</p><p class="fw">The chance one sampled answer comes from the section that actually answers the question. No sampling noise: computed exactly from q.</p><div class="fcode"><span>NumPy</span><code>q[sec[cand] == right].sum()</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv5"></p></div></div>
+  <div class="fcard"><div class="fn">6</div><div><h3>A seeded draw</h3><p class="feq">k = searchsorted(cumsum(q), u), u ~ U(0, 1)</p><p class="fw">One uniform random number picks a candidate through the cumulative distribution. A fixed seed makes the same "random" answer every time.</p><div class="fcode"><span>NumPy</span><code>RandomState(qi).choice(6, size=N, p=q)</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv6"></p></div></div>
+  <div class="fcard"><div class="fn">7</div><div><h3>Self-consistency</h3><p class="feq">answer = mode of N samples</p><p class="fw">Ask N times, keep the answer given most often. If the right candidate has the largest q, the vote is right more often than one sample is.</p><div class="fcode"><span>NumPy</span><code>np.bincount(draws, minlength=6).argmax()</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv7"></p></div></div>
+  <div class="fcard"><div class="fn">8</div><div><h3>Cost of voting</h3><p class="feq">cost = N × one answer</p><p class="fw">Five votes cost five generations. Worth it for hard reasoning questions; rarely for simple look-ups.</p><div class="fcode"><span>NumPy</span><code>N</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv8"></p></div></div>
+  <div class="fcard"><div class="fn">9</div><div><h3>Settings for RAG</h3><p class="feq">T ≈ 0 to 0.3, top_p ≈ 0.9 to 1 for factual answers</p><p class="fw">Grounded answers want the most supported option, not variety. Higher temperatures suit brainstorming, not policy questions.</p><div class="fcode"><span>NumPy</span><code>temperature=0.2, top_p=1</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv9"></p></div></div>
+</div>
+
+<h2>2 · Where it is <em>used</em></h2>
+<div class="uses">
+  <div class="card"><h3>Used for</h3><ul class="tight">
+    <li><b>Every LLM API call</b>: temperature and top_p are parameters of OpenAI, Anthropic, Gemini and open models.</li>
+    <li><b>Reproducible tests</b>: temperature 0 (or a fixed seed where offered) for evaluation runs (Part 18).</li>
+    <li><b>Self-consistency</b> on hard questions: sample several reasoning paths and vote.</li>
+    <li><b>Uncertainty signals</b>: answers that disagree across samples are a warning (17.6).</li>
+  </ul></div>
+  <div class="card"><h3>Not for</h3><ul class="tight">
+    <li><b>Fixing retrieval</b>: if the right chunk is not in the context, no setting finds it.</li>
+    <li><b>High temperature on factual questions</b>: variety becomes error.</li>
+    <li><b>Assuming T = 0 is deterministic</b>: batched GPU inference can still vary slightly.</li>
+    <li><b>Voting on long free-form answers</b> without a way to compare them.</li>
+  </ul></div>
+</div>
+
+<h2>3 · The theory, <em>visually</em></h2>
+<p>When voting helps. The curve shows how many of the 16 questions a majority vote over N samples gets right (the winner comes from the right section), for N from 1 to 25 at the chosen temperature. One sample is a gamble. As N grows the vote converges on the candidate with the largest probability, so the curve rises when that candidate is right and cannot rise when it is wrong. The dashed line is the greedy answer, which simply takes the top candidate: with enough votes, sampling at most matches it.</p>
+<div class="card slope">
+  <p class="sentence" id="stSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="stv" viewBox="0 0 400 300" role="img" aria-label="Majority-vote accuracy against the number of samples"></svg>
+  <div class="sliders two" id="sliders3"></div>
+  <div class="vplay-row"><button class="primary" id="stLow">T = 0.3</button><button class="ghost" id="stHigh">T = 1.5</button></div>
+</div>
+<div class="th-bar" style="margin-top:18px"><button class="ghost xall" data-scope="th172">Expand all</button></div>
+<div class="theory" id="th172">
+<details class="th"><summary><b>Why temperature hurts grounding</b><span>Mass moves to weaker evidence</span></summary>
+<div class="thb">
+<p>Dividing logits by T &gt; 1 shrinks the gaps between them, so candidates with weaker support gain probability. In a grounded answer, weaker support means a sentence from a less relevant section, or for a real LLM a token the context does not back. With the lab's settings, mean P(right) over the 16 questions is <span class="mono" id="th-pr"></span>.</p>
+</div></details>
+<details class="th"><summary><b>Top-p as a safety margin</b><span>Cutting the tail</span></summary>
+<div class="thb">
+<p>Top-p removes the least likely candidates before sampling, which bounds how bad a single sample can be. With top_p = 0.5 only the strongest one or two candidates survive. Here the nucleus keeps <span class="mono" id="th-keep"></span> of the 6 candidates.</p>
+</div></details>
+<details class="th"><summary><b>Self-consistency in practice</b><span>Wang et al., 2022</span></summary>
+<div class="thb">
+<p>For chain-of-thought reasoning, sampling several solutions and voting on the final answer improved accuracy on maths benchmarks markedly over a single greedy answer, because different reasoning paths make different mistakes. For RAG look-ups the gain is smaller: the evidence usually favours one answer already. The lab's vote is right on <span class="mono" id="th-vote"></span> of 16 questions.</p>
+</div></details>
+<details class="th"><summary><b>Seeds and reproducibility</b><span>Same seed, same draws</span></summary>
+<div class="thb">
+<p>A pseudo-random generator with a fixed seed produces the same sequence every time, so a seeded sample is reproducible. The lab seeds question i with RandomState(i). Some APIs accept a seed parameter, but server-side batching means they promise "mostly" the same output, not bit-for-bit. For the lab's question the draws are <span class="mono" id="th-draws"></span>.</p>
+</div></details>
+</div>
+
+<h2>4 · Derivation, step by <em>step</em></h2>
+<p>Eight steps: the candidates and their logits (formula 1), temperature (2), the softmax, top-p (3), renormalising (4), the grounded probability (5), seeded draws and the vote (6, 7), and all 16 questions. The slider sets the temperature for the steps.</p>
+<div class="card slope dcard">
+  <p class="sentence" id="cSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="der" viewBox="0 0 400 300" role="img" aria-label="A picture of the current derivation step"></svg>
+  <div class="dpills" id="dpills" role="group" aria-label="Go to a step"></div>
+  <div class="dstep" id="dstep" aria-live="polite"></div>
+  <div class="sliders two" id="sliders2"></div>
+  <div class="vplay-row"><button class="primary vplay" id="cPlay">▶ Play: derive it</button><button class="vstep" data-for="cPlay" data-dir="-1" aria-label="Step back">‹</button><button class="vstep" data-for="cPlay" data-dir="1" aria-label="Step forward">›</button><button class="ghost reset2" aria-label="Reset to the starting values">↺ Reset</button></div>
+</div>
+
+<h2>5 · A worked example, by <em>hand</em></h2>
+<p>Three candidates with logits 4, 3 and 2; the first is from the right section.</p>
+<div class="wex">
+<ol class="wsteps">
+  <li><b>T = 1 (formula 2).</b> e⁴, e³, e² = 54.6, 20.1, 7.4; total 82.1. p = <b>0.665, 0.245, 0.090</b>. P(right) = 0.665.</li>
+  <li><b>T = 0.5.</b> Logits 8, 6, 4: e⁸, e⁶, e⁴ = 2981, 403, 55; p = <b>0.867, 0.117, 0.016</b>. Sharper.</li>
+  <li><b>T = 2.</b> Logits 2, 1.5, 1: 7.39, 4.48, 2.72; p = <b>0.506, 0.307, 0.186</b>. Flatter: the right answer is barely a majority.</li>
+  <li><b>Top-p = 0.7 at T = 2 (formula 3).</b> Sorted cumulative: 0.506, 0.813: two candidates reach 0.7. Renormalised (formula 4): 0.506/0.813 = <b>0.622</b> and 0.378.</li>
+  <li><b>One draw (formula 6).</b> u = 0.71: cumulative 0.622, 1.0, so u lands on candidate 2. Wrong, by chance.</li>
+  <li><b>Vote of 5 (formula 7).</b> With q = 0.622, the right candidate wins a 5-vote majority with probability about <b>0.70</b>: better than a single draw, not certain.</li>
+</ol>
+<div class="card wex-fig"><svg class="plot" id="wexfig" viewBox="0 0 360 300" role="img" aria-label="Three candidates at three temperatures"></svg></div>
+</div>
+<p class="muted">The same in code: <code>np.exp([4, 3, 2]) / np.exp([4, 3, 2]).sum()</code> gives <code>[0.665, 0.245, 0.090]</code>.</p>
+
+<h2>6 · The <em>lab</em></h2>
+<p class="muted">The stand-in answer model over the 48 heading-prefixed guide sentences (17.1). Left: the six candidates' probabilities after temperature and top-p, the right section's in amber, with the draws of the seeded vote stacked as dots. Right: mean P(right) over the 16 questions against the temperature. Change T, top-p, the number of votes N, the question and its wording. The toggle switches between counting words in NumPy and with CountVectorizer.</p>
+<div id="labmount"></div>
+
+<h2>7 · The code, <em>line by line</em></h2>
+<p class="muted">Both versions of the lab's code, each line with what it does and the formula it computes.</p>
+<div class="codex">
+  <div class="card"><h3>NumPy, by hand</h3><table class="cx" id="cxNumpy"></table></div>
+  <div class="card"><h3>scikit-learn counts</h3><table class="cx" id="cxSklearn"></table></div>
+</div>
+
+<h2>8 · Interview <em>questions</em></h2>
+<details><summary>What temperature would you use for a RAG assistant, and why?</summary><div class="ans">Low, usually 0 to 0.3. A grounded assistant should give the answer best supported by the retrieved context; higher temperatures move probability to less likely tokens, which in practice means wording or facts the context supports less, and they make answers vary between runs, which complicates evaluation and user trust. Some variety can help style or creative tasks, but for factual answers about policies or documentation the gain is not worth the extra errors. Evaluate at the production setting, and keep evaluation runs at temperature 0 for reproducibility.</div></details>
+<details><summary>Explain top-p and how it differs from top-k.</summary><div class="ans">Top-k keeps the k most likely tokens regardless of their probabilities; top-p (nucleus sampling) keeps the smallest set whose probabilities sum to at least p, so its size adapts: one or two tokens when the model is confident, many when it is unsure. Both then renormalise and sample. Top-p avoids keeping implausible tokens when the distribution is peaked and avoids cutting reasonable ones when it is flat. Temperature is applied first, so the two interact: lowering temperature also shrinks the nucleus.</div></details>
+<details><summary>What is self-consistency, and when is it worth the cost?</summary><div class="ans">Self-consistency samples several answers at a moderate temperature and returns the most frequent final answer. It helps when the model's most likely final answer is right but single samples are noisy, typically multi-step reasoning, where different reasoning paths make independent mistakes. It costs N times the tokens and latency, and needs answers that can be compared (a number, a label, a choice). For simple retrieval-grounded look-ups, a single low-temperature answer is usually as good and far cheaper. Disagreement between samples is also a useful uncertainty signal.</div></details>
+
+<h2>9 · <em>Recap</em></h2>
+<ul class="tight">
+  <li>Logits (1) through temperature (2) and top-p (3) give a renormalised distribution (4) whose grounded mass is P(right) (5).</li>
+  <li>A seeded draw picks one answer (6); a vote over N draws (7) costs N answers (8).</li>
+  <li>Factual RAG wants low temperature (9). Next: when to say "not covered".</li>
+</ul>
+
+<nav class="lnav" id="lnav" aria-label="Lesson navigation"></nav>
+</div>
+
+<script src="../roadmap.js"></script>
+<script src="../assets/lab.js"></script>
+<script src="../assets/ml.js"></script>
+<script src="../assets/genai.js"></script>
+<script>
+const { tok: T, show, npexp } = GA, { f1, sh, pf, C: Co, npsum } = ML, { GUIDE, QS, rank, bm25Index } = GENAI;
+const d2 = sh(2), d3 = sh(3), d4 = sh(4);
+const CH = []; GUIDE.forEach((g, i) => g[2].split(/(?<=[.?!])\s+/).forEach(t => CH.push([i, `${g[0]} > ${g[1]}: ${t}`])));
+const NC = CH.length, BM = bm25Index(CH.map(c => c[1])), NK = 6;
+const START = { t: 0.7, tp: 1, n: 9, q: 0, wording: 1, impl: 'numpy' };
+const S = { ...START };
+const KEYS = Object.keys(START);
+const SC = [0, 1].map(w => QS.map(q => BM.score(q[w])));
+// formulas 1-4 in the Python's order
+function dist(s, T0, tp) {
+  const cand = rank(s).slice(0, NK), mx = Math.max(...cand.map(i => s[i])), z = cand.map(i => 4 * s[i] / mx / T0), zm = Math.max(...z), e = z.map(v => npexp(v - zm));
+  let se = 0; for (const v of e) se += v; const p = e.map(v => v / se), ord = rank(p); let c = 0, k = 0; const cum = [];
+  for (; k < NK; k++) { c += p[ord[k]]; cum.push(c); if (c >= tp) break; }
+  const keep = new Set(ord.slice(0, k + 1)), qq = p.map((v, i) => (keep.has(i) ? v : 0)); let sq = 0; for (const v of qq) sq += v;
+  return { cand, z, p, keep, q: qq.map(v => v / sq), cum };
+}
+function draws(q, seed, n) { const rs = ML.RandomState(seed), cdf = []; let c = 0; for (const v of q) { c += v; cdf.push(c); } const last = cdf[cdf.length - 1], cd = cdf.map(v => v / last); return Array.from({ length: n }, () => { const u = rs.random(); let i = 0; while (i < cd.length && cd[i] <= u) i++; return i; }); }
+const vote = d => { const cnt = Array(NK).fill(0); d.forEach(i => cnt[i]++); let b = 0; for (let i = 1; i < NK; i++) if (cnt[i] > cnt[b]) b = i; return { cnt, win: b }; };
+const pRight = (D, right) => { let s = 0; D.cand.forEach((i, k) => { if (CH[i][0] === right) s += D.q[k]; }); return s; };
+const MC = new Map();
+function meas(w, T0, tp, n) { const key = [w, T0, tp, n].join('|'); if (!MC.has(key)) { const pr = [], ok = []; QS.forEach((q, qi) => { const D = dist(SC[w][qi], T0, tp); pr.push(pRight(D, q[2])); ok.push(CH[D.cand[vote(draws(D.q, qi, n)).win]][0] === q[2]); }); MC.set(key, { mean: npsum(pr) / 16, votes: ok.filter(Boolean).length, greedy: QS.filter((q, qi) => CH[rank(SC[w][qi])[0]][0] === q[2]).length }); } return MC.get(key); }
+function fit(o = {}) {
+  const st = { ...S, ...o }, T0 = +st.t.toFixed(1), tp = +st.tp.toFixed(1), D = dist(SC[st.wording][st.q], T0, tp), right = QS[st.q][2], dr = draws(D.q, st.q, st.n), V = vote(dr);
+  return { st, T0, tp, ...D, right, dr, ...V, pr: pRight(D, right), winOk: CH[D.cand[V.win]][0] === right, qtext: QS[st.q][st.wording], ...meas(st.wording, T0, tp, st.n) };
+}
+const compute = () => fit();
+const LAST = 7, kNow = () => (K.live() ? S.step : LAST);
+const short = i => GUIDE[i][1], sent = i => CH[i][1].split(': ').slice(1).join(': ');
+
+// ---------- pictures ----------
+function probBars(R, [l, r, t, b], o = {}) {
+  const vals = o.vals || R.q, mx = Math.max(...vals, 0.05) * 1.1, rh = (b - t) / NK, off = o.mini ? 0 : Math.min(170, (r - l) * 0.44), X0 = v => l + off + v / mx * (r - l - off - 46);
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  R.cand.forEach((i, k) => { const y = t + k * rh, rt = CH[i][0] === R.right, kept = o.vals && !o.fade ? true : R.keep.has(k), c = rt ? Co.A : Co.B; if (!o.mini) h += `<text class="tk" x="${l + 4}" y="${f1(y + rh * 0.42)}" style="font-size:9px;fill:${rt ? Co.A : '#b0b4ba'}">${k + 1}. ${GA.esc(short(CH[i][0]).slice(0, 22))}</text><text class="tk" x="${l + 4}" y="${f1(y + rh * 0.78)}" style="font-size:8px;fill:#5a6169">${GA.esc(sent(i).slice(0, 34))}</text>`;
+    h += `<rect x="${f1(X0(0))}" y="${f1(y + 4)}" width="${f1(X0(vals[k]) - X0(0))}" height="${f1(Math.max(rh * 0.45, 0.6))}" fill="${c}" opacity="${kept ? 0.9 : 0.25}"/>`;
+    if (!o.mini) h += `<text class="tk" x="${f1(X0(vals[k]) + 4)}" y="${f1(y + rh * 0.42)}" style="font-size:9px">${o.fmt ? o.fmt(vals[k]) : d3(vals[k])}</text>`;
+    if (o.dots && R.cnt[k]) for (let j = 0; j < R.cnt[k]; j++) h += `<circle cx="${f1(X0(0) + 4 + j * 7)}" cy="${f1(y + rh * 0.8)}" r="${o.mini ? 1.2 : 2.6}" fill="${k === R.win ? Co.G : '#b0b4ba'}"/>`; });
+  return h;
+}
+function tCurve(w, tp, n, Tnow, [l, r, t, b], o = {}) {
+  const ts = Array.from({ length: 20 }, (_, k) => (k + 1) / 10), A = ts.map(x => meas(w, x, tp, n).mean), B = ts.map(x => meas(w, x, 1, n).mean), X0 = x => l + (x - 0.1) / 1.9 * (r - l), Y0 = v => b - v * (b - t);
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/><polyline points="${B.map((v, k) => `${f1(X0(ts[k]))},${f1(Y0(v))}`).join(' ')}" fill="none" stroke="#5a6169" stroke-width="1.6" stroke-dasharray="4 3"/><polyline points="${A.map((v, k) => `${f1(X0(ts[k]))},${f1(Y0(v))}`).join(' ')}" fill="none" stroke="${Co.A}" stroke-width="2.4"/>`;
+  if (Tnow != null) h += `<line x1="${f1(X0(Tnow))}" x2="${f1(X0(Tnow))}" y1="${t}" y2="${b}" stroke="${Co.C}" stroke-dasharray="3 3"/>`;
+  if (!o.mini) h += `<text class="tk" x="${l + 4}" y="${t + 12}" style="fill:${Co.A}">mean P(right), top-p ${tp}</text><text class="tk" x="${l + 4}" y="${t + 26}" style="fill:#5a6169">top-p 1</text><text class="tk" x="${l}" y="${b + 12}">T = 0.1</text><text class="tk" x="${r}" y="${b + 12}" text-anchor="end">2</text>`;
+  return h;
+}
+function nCurve(w, T0, tp, [l, r, t, b], o = {}) {
+  const ns = Array.from({ length: 25 }, (_, k) => k + 1), A = ns.map(n => meas(w, T0, tp, n).votes), g = meas(w, T0, tp, 1).greedy, X0 = n => l + (n - 1) / 24 * (r - l), Y0 = v => b - v / 16 * (b - t);
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/><line x1="${l}" x2="${r}" y1="${f1(Y0(g))}" y2="${f1(Y0(g))}" stroke="${Co.B}" stroke-dasharray="4 3"/><polyline points="${A.map((v, k) => `${f1(X0(ns[k]))},${f1(Y0(v))}`).join(' ')}" fill="none" stroke="${Co.A}" stroke-width="2.2"/>`;
+  A.forEach((v, k) => { h += `<circle cx="${f1(X0(ns[k]))}" cy="${f1(Y0(v))}" r="${o.mini ? 1 : 2.2}" fill="${Co.A}"/>`; });
+  if (!o.mini) h += `<text class="tk" x="${l + 4}" y="${t + 12}" style="fill:${Co.A}">majority vote right (of 16)</text><text class="tk" x="${r - 4}" y="${f1(Y0(g) - 4)}" text-anchor="end" style="fill:${Co.B}">greedy ${g}</text><text class="tk" x="${l}" y="${b + 12}">N = 1</text><text class="tk" x="${r}" y="${b + 12}" text-anchor="end">25</text>`;
+  return h;
+}
+document.getElementById('labmount').outerHTML = ML.labHTML({
+  vizLabel: 'The six candidate answers\' probabilities after temperature and top-p, with the seeded votes', mathLabel: 'The grounded probability with the current numbers',
+  readouts: [['vote right', 'ro2'], ['votes right (16)', 'ro3'], ['P(right)', 'ro1']],
+  tools: ['<b>Predict, then reveal:</b> press "Hide the result and guess", estimate P(right) for this question, then press Reveal.', '<b>Tap to follow:</b> tap a candidate in the math or a row of the table to light it up.', '<b>Nudge:</b> raise T by 0.1 and see how P(right) changes.', '<b>Break it:</b> "Greedy", "Hot" and "Tight nucleus" show the extremes.', '<b>Ghost trail:</b> while you slide, "was …" shows the old P(right).'],
+  pred: { hint: 'At T = 1 the top candidate has logit 4 and the others 2 to 3.5: it gets roughly a third to two thirds of the probability.', btn: 'Hide the result and guess', label: 'P(right)' },
+  nudge: { hint: 'Raise T by 0.1 and measure the change in P(right).', btn: 'Raise T by 0.1' },
+  breakHint: 'Push the sampler to an extreme.', breaks: [['brkG', 'Greedy'], ['brkH', 'Hot'], ['brkN', 'Tight nucleus']],
+  file: 'sample.py', tblTitle: 'The candidates', tblNote: 'The six candidates with logit, probability before and after top-p, and votes. The last row is P(right).',
+});
+const viz = document.getElementById('viz');
+function draw(R) {
+  const H = S.predicting, s = kNow(), sk = S.impl === 'sklearn', g = S.ghost && !H && !K.live() && S.ghost.b !== R.pr ? S.ghost : null;
+  const vals = s < 1 ? R.z : s < 3 ? R.p : null;
+  let h = `<text class="lab-t" x="64" y="20">${s < 1 ? 'logits z (formula 1)' : s < 3 ? `probabilities at T = ${R.T0}` : `after top-p ${R.tp}, with ${R.st.n} votes`}</text>`;
+  h += probBars(R, [34, 424, 30, 340], { vals: H ? R.z : vals, fmt: s < 1 || H ? d2 : null, dots: s >= 6 && !H });
+  const RX = 474, tx = (y, t, c = '#b0b4ba') => `<text class="tk" x="${RX}" y="${y}" style="fill:${c}">${GA.esc(t)}</text>`;
+  h += `<text class="lab-t" x="${RX}" y="20">grounding against temperature</text>`;
+  if (s >= 7 && !H) h += tCurve(R.st.wording, R.tp, R.st.n, R.T0, [RX, 806, 32, 170]);
+  h += tx(196, `"${R.qtext}"`.slice(0, 46), Co.C);
+  h += tx(216, `T = ${R.T0}, top-p = ${R.tp}: ${R.keep.size} of 6 kept`, Co.W);
+  if (s >= 5 && !H) h += tx(236, `P(right section) = ${d4(R.pr)}`, R.pr >= 0.5 ? Co.G : Co.R);
+  if (s >= 6 && !H) h += tx(256, `vote of ${R.st.n}: candidate ${R.win + 1} (${R.cnt[R.win]} votes) ${R.winOk ? 'right' : 'wrong'}`, R.winOk ? Co.G : Co.R);
+  if (s >= 7 && !H) h += tx(276, `16 questions: mean P(right) ${d3(R.mean)}, votes right ${R.votes}`, Co.A);
+  if (s >= 7 && !H && sk) h += tx(296, 'CountVectorizer counts: the same candidates', Co.A);
+  if (H) h += tx(256, 'what is P(right) for this question?', Co.A);
+  viz.innerHTML = h;
+  document.getElementById('ro1').textContent = K.hide(5) ? '?' : d4(R.pr);
+  document.getElementById('ro2').textContent = K.hide(6) ? '?' : (R.winOk ? 'yes' : 'no');
+  document.getElementById('ro3').textContent = K.hide(7) ? '?' : R.votes;
+  ML.ghostLabel('ro1G', g ? 'was ' + d4(g.b) : '');
+  syncPick();
+  document.getElementById('codetab').textContent = sk ? 'with_sklearn.py' : 'sample.py';
+  renderMath(R); renderTable(R); renderSheet(R); renderThumbs(R); renderVote(); D.render(); renderTheory(R);
+  for (const sl of sliders) sl.sync();
+}
+function renderMath(R) {
+  const q = (st, v) => (K.hide(st) ? '?' : v), tap = k => `<span class="tm tap" data-f="${k}" role="button" tabindex="0" style="color:${CH[R.cand[k]][0] === R.right ? Co.A : Co.W}">${k + 1}</span>`, rk = R.cand.map((i, k) => k).filter(k => CH[R.cand[k]][0] === R.right);
+  document.getElementById('math').innerHTML = `<div class="cap"><span>The math · step ${kNow() + 1} of 8</span><span>P(right) = Σ q_k over the right section (5)</span></div>` +
+    `<div class="row">candidates: ${R.cand.map((_, k) => tap(k)).join(' ')}</div>` +
+    `<div class="row">z / T = ${R.z.map(d2).join(', ')}</div>` +
+    `<div class="row">right-section candidates: ${rk.map(k => `q${k + 1} = ${d3(R.q[k])}`).join(' + ') || 'none'}</div>` +
+    `<div class="row res">P(right) = <span class="tm hl" id="mathz">${q(5, d4(R.pr))}</span></div>`;
+}
+function sentence(R) {
+  const n = v => `<span class="n">${v}</span>`, Fo = S.focus;
+  if (S.predicting) return `Your turn: what is <mark>P(right)</mark> for this question?`;
+  if (Fo !== null && R.cand[+Fo] != null) { const k = +Fo, i = R.cand[k]; return `Candidate ${n(k + 1)} from "${GA.esc(short(CH[i][0]))}": p ${n(d3(R.p[k]))}, after top-p ${n(d3(R.q[k]))}, ${n(R.cnt[k])} votes.`; }
+  if (K.live()) { const m = [`The six best-matching sentences, with logits up to 4 (formula 1).`, `Divide by T = ${n(R.T0)} (formula 2).`, `The softmax turns them into probabilities.`, `Top-p ${n(R.tp)} keeps ${n(R.keep.size)} of 6 (formula 3).`, `Renormalise the kept ones (formula 4).`, `P(right) = ${n(d4(R.pr))} (formula 5).`, `${n(R.st.n)} seeded draws; the majority is candidate ${n(R.win + 1)} (formulas 6, 7).`]; if (S.step <= 6) return m[S.step]; }
+  return `At T = ${n(R.T0)} and top-p ${n(R.tp)}, one sample is grounded with probability ${n(d3(R.pr))}; the vote of ${n(R.st.n)} is ${R.winOk ? 'right' : '<mark>wrong</mark>'}. Over 16 questions: mean ${n(d3(R.mean))}, votes right ${n(R.votes)}.`;
+}
+const STEPS = [
+  ['Logits', 'Formula 1.', R => [[`max ${d2(Math.max(...R.z) * R.T0)}`, '']]],
+  ['Temperature', 'Formula 2.', R => [[`T ${R.T0}`, '']]],
+  ['Softmax', 'Formula 2.', R => [[`top ${d3(Math.max(...R.p))}`, 'blue']]],
+  ['Top-p', 'Formula 3.', R => [[`${R.keep.size} kept`, '']]],
+  ['Renormalise', 'Formula 4.', R => [[`top ${d3(Math.max(...R.q))}`, '']]],
+  ['Grounded', 'Formula 5.', R => [[`P ${d3(R.pr)}`, 'pos']]],
+  ['Vote', 'Formulas 6, 7.', R => [[R.winOk ? 'right' : 'wrong', 'big']]],
+  ['All questions', 'Formula 5.', R => [[`mean ${d3(R.mean)}`, 'mse']]],
+];
+
+// ---------- code ----------
+const K_ = w => T('k', w), fs = s => T('s', s);
+function code() {
+  const sk = S.impl === 'sklearn', L = [], add = (tags, ...tk) => L.push([tk, tags]);
+  add([], K_('import'), T('', ' re'));
+  add([], K_('import'), T('', ' numpy '), K_('as'), T('', ' np'));
+  if (sk) add([], K_('from'), T('', ' sklearn.feature_extraction.text '), K_('import'), T('', ' CountVectorizer'));
+  add([]);
+  add([0], T('', 'guide = ['));
+  GUIDE.forEach(g => add([0], T('', '    ('), fs(JSON.stringify(g[0])), T('', ', '), fs(JSON.stringify(g[1])), T('', ', '), fs(JSON.stringify(g[2])), T('', '),')));
+  add([0], T('', ']'));
+  add([7], T('', 'questions = ['));
+  QS.forEach(q => add([7], T('', '    ('), fs(JSON.stringify(q[S.wording])), T('', `, ${q[2]}),`)));
+  add([7], T('', ']'));
+  add([1, 3, 6], T('', `T, top_p, N, qi = ${(+S.t.toFixed(1)).toFixed(1)}, ${(+S.tp.toFixed(1)).toFixed(1)}, ${S.n}, ${S.q}`));
+  add([]);
+  add([0], T('', 'chunks = [(i, f'), fs('"{p} > {h}: {t}"'), T('', ') '), K_('for'), T('', ' i, (p, h, body) '), K_('in'), T('', ' enumerate(guide) '), K_('for'), T('', ' t '), K_('in'), T('', ' re.split(r'), fs('"(?<=[.?!])\\s+"'), T('', ', body)]'));
+  add([0], T('', 'texts, sec = [t '), K_('for'), T('', ' _, t '), K_('in'), T('', ' chunks], np.array([i '), K_('for'), T('', ' i, _ '), K_('in'), T('', ' chunks])'));
+  add([0], T('', 'words = '), K_('lambda'), T('', ' s: re.findall(r'), fs('"\\b\\w\\w+\\b"'), T('', ', s.lower())'));
+  if (sk) {
+    add([0], T('', 'cv = CountVectorizer().fit(texts)'));
+    add([0], T('', 'C, col = cv.transform(texts).toarray().astype(float), cv.vocabulary_'));
+  } else {
+    add([0], T('', 'col = {w: j '), K_('for'), T('', ' j, w '), K_('in'), T('', ' enumerate(sorted({w '), K_('for'), T('', ' t '), K_('in'), T('', ' texts '), K_('for'), T('', ' w '), K_('in'), T('', ' words(t)}))}'));
+    add([0], T('', 'C = np.zeros((len(texts), len(col)))'));
+    add([0], K_('for'), T('', ' i, t '), K_('in'), T('', ' enumerate(texts):'));
+    add([0], T('', '    '), K_('for'), T('', ' w '), K_('in'), T('', ' words(t):'));
+    add([0], T('', '        C[i, col[w]] += 1'));
+  }
+  add([0], T('', 'n, dl = len(texts), C.sum(axis=1)'));
+  add([0], T('', 'idf = np.log(1 + (n - (C > 0).sum(axis=0) + 0.5) / ((C > 0).sum(axis=0) + 0.5))'));
+  add([0], K_('def'), T('', ' bm25(q, k1=1.2, b=0.75):'));
+  add([0], T('', '    s = np.zeros(n)'));
+  add([0], T('', '    '), K_('for'), T('', ' w '), K_('in'), T('', ' sorted(set(words(q))):'));
+  add([0], T('', '        '), K_('if'), T('', ' w '), K_('in'), T('', ' col:'));
+  add([0], T('', '            tf = C[:, col[w]]'));
+  add([0], T('', '            s += idf[col[w]] * tf * (k1 + 1) / (tf + k1 * (1 - b + b * dl / dl.mean()))'));
+  add([0], T('', '    '), K_('return'), T('', ' s'));
+  add([]);
+  add([0, 1, 2, 3, 4], K_('def'), T('', ' answer_dist(q):'));
+  add([0], T('', '    s = bm25(q)'));
+  add([0], T('', '    cand = np.argsort(-s, kind='), fs('"stable"'), T('', ')[:6]'));
+  add([0, 1], T('', '    z = 4 * s[cand] / s[cand].max() / T'), T('c', '  # formulas 1, 2'));
+  add([2], T('', '    p = np.exp(z - z.max())'));
+  add([2], T('', '    p = p / p.sum()'));
+  add([3], T('', '    order = np.argsort(-p, kind='), fs('"stable"'), T('', ')'));
+  add([3], T('', '    keep = order[:np.searchsorted(np.cumsum(p[order]), top_p) + 1]'), T('c', '  # formula 3'));
+  add([4], T('', '    q = np.zeros(6); q[keep] = p[keep]'));
+  add([4], T('', '    '), K_('return'), T('', ' cand, q / q.sum()'), T('c', '  # formula 4'));
+  add([5], T('', 'p_right = '), K_('lambda'), T('', ' cand, q, r: q[sec[cand] == r].sum()'), T('c', '  # formula 5'));
+  add([6], K_('def'), T('', ' vote(cand, q, seed):'));
+  add([6], T('', '    draws = np.random.RandomState(seed).choice(6, size=N, p=q)'), T('c', '  # formula 6'));
+  add([6], T('', '    '), K_('return'), T('', ' draws, cand[np.bincount(draws, minlength=6).argmax()]'), T('c', '  # formula 7'));
+  add([]);
+  add([5], T('', 'q, right = questions[qi]'));
+  add([5], T('', 'cand, qd = answer_dist(q)'));
+  add([5], T('', 'print('), fs('"candidates:"'), T('', ', '), fs('" "'), T('', '.join(f'), fs('"{i}:{v:.3f}"'), T('', ' '), K_('for'), T('', ' i, v '), K_('in'), T('', ' zip(cand, qd)))'));
+  add([6], T('', 'draws, winner = vote(cand, qd, qi)'));
+  add([5, 6], T('', 'print(f'), fs('"draws {[int(d) + 1 for d in draws]}, P(right) {p_right(cand, qd, right):.4f}, vote right {sec[winner] == right}"'), T('', ')'));
+  add([7], T('', 'runs = [(answer_dist(q), r, i) '), K_('for'), T('', ' i, (q, r) '), K_('in'), T('', ' enumerate(questions)]'));
+  add([7], T('', 'mean_p = np.mean([p_right(c, d, r) '), K_('for'), T('', ' (c, d), r, _ '), K_('in'), T('', ' runs])'));
+  add([7], T('', 'votes = sum(sec[vote(c, d, i)[1]] == r '), K_('for'), T('', ' (c, d), r, i '), K_('in'), T('', ' runs)'));
+  add([7], T('', 'print(f'), fs('"16 questions: mean P(right) {mean_p:.4f}, votes right {votes}"'), T('', ')'));
+  return L;
+}
+const tagged = st => code().map((l, i) => (l[1].includes(+st) ? i : -1)).filter(i => i >= 0);
+const output = R => ['candidates: ' + R.cand.map((i, k) => `${i}:${pf(R.q[k], 3)}`).join(' '), `draws [${R.dr.map(d => d + 1).join(', ')}], P(right) ${pf(R.pr, 4)}, vote right ${R.winOk ? 'True' : 'False'}`, `16 questions: mean P(right) ${pf(R.mean, 4)}, votes right ${R.votes}`];
+const CX = {
+  numpy: [
+    ['cand = np.argsort(-s, kind="stable")[:6]', 'The six best-matching sentences: the stand-in model\'s possible answers.', '1'],
+    ['4 * s[cand] / s[cand].max() / T', 'Logits scaled so the best is 4, then divided by the temperature.', '1, 2'],
+    ['np.exp(z - z.max()); p / p.sum()', 'The softmax; subtracting the max avoids overflow.', '2'],
+    ['np.searchsorted(np.cumsum(p[order]), top_p) + 1', 'How many of the most likely candidates it takes to reach top_p.', '3'],
+    ['q[keep] = p[keep]; q / q.sum()', 'Drop the rest and renormalise.', '4'],
+    ['q[sec[cand] == r].sum()', 'Probability on candidates from the right section.', '5'],
+    ['RandomState(seed).choice(6, size=N, p=q)', 'N reproducible draws; question i always uses seed i.', '6'],
+    ['np.bincount(draws, minlength=6).argmax()', 'The most frequent draw; ties go to the higher-ranked candidate.', '7'],
+  ],
+  sklearn: [
+    ['CountVectorizer().fit(texts)', 'The same counts for BM25.', '1'],
+    ['scipy.special.softmax(z)', 'The softmax as a library call.', '2'],
+    ['in an API', 'client.chat.completions.create(..., temperature=0.2, top_p=1) applies formulas 2 to 4 to every token.', '2, 3'],
+    ['n=5 in an API', 'Several samples in one request; vote on their final answers.', '7'],
+  ],
+};
+function renderTable(R) {
+  const Fo = S.focus, q = (st, v) => (K.hide(st) ? '?' : v);
+  document.getElementById('tbl').innerHTML = `<tr><th>#</th><th>section</th><th>z/T</th><th>p</th><th>q</th><th>votes</th></tr>` +
+    R.cand.map((i, k) => `<tr data-f="${k}"${Fo === String(k) ? ' class="focus"' : ''} style="cursor:pointer"><td>${k + 1}</td><td style="color:${CH[i][0] === R.right ? Co.A : ''}">${GA.esc(short(CH[i][0]).slice(0, 18))}</td><td>${d2(R.z[k])}</td><td>${d3(R.p[k])}</td><td>${q(5, d3(R.q[k]))}</td><td>${R.cnt[k]}</td></tr>`).join('') +
+    `<tr><td>P</td><td></td><td></td><td></td><td id="tblz">${q(5, d4(R.pr))}</td><td></td></tr>`;
+}
+function renderSheet(R) {
+  const set = (id, v) => { document.getElementById(id).innerHTML = `with the lab's settings: ${v}`; };
+  set('fv1', `z = ${R.z.map(v => d2(v * R.T0)).join(', ')}`);
+  set('fv2', `at T = ${R.T0}: p = ${R.p.map(d2).join(', ')}`);
+  set('fv3', `top-p ${R.tp} keeps ${R.keep.size} of 6`);
+  set('fv4', `q = ${R.q.map(d2).join(', ')}`);
+  set('fv5', `P(right) = ${d4(R.pr)}`);
+  set('fv6', `draws ${R.dr.slice(0, 12).map(d => d + 1).join(', ')}${R.dr.length > 12 ? ', …' : ''}`);
+  set('fv7', `winner candidate ${R.win + 1} with ${R.cnt[R.win]} of ${R.st.n}`);
+  set('fv8', `${R.st.n} answers per question`);
+  set('fv9', `mean P(right) at T = 0.2: ${d3(meas(R.st.wording, 0.2, R.tp, R.st.n).mean)}, at T = 1.5: ${d3(meas(R.st.wording, 1.5, R.tp, R.st.n).mean)}`);
+}
+
+// ---------- section 3 ----------
+const stv = document.getElementById('stv'), S3 = { t: 0.7 };
+function renderVote() {
+  stv.innerHTML = nCurve(S.wording, S3.t, 1, [40, 380, 16, 256]) + `<text class="tk" x="210" y="290" text-anchor="middle" style="fill:#b0b4ba">votes N · top-p 1 · T = ${S3.t.toFixed(1)}</text>`;
+  const n = v => `<span class="n">${v}</span>`, a = meas(S.wording, S3.t, 1, 1), b = meas(S.wording, S3.t, 1, 25);
+  document.getElementById('stSentence').innerHTML = `At T = ${n(S3.t.toFixed(1))}, one sample is right on ${n(a.votes)} of 16 questions and a vote of 25 on ${n(b.votes)}; greedy decoding gets ${n(a.greedy)}.`;
+}
+document.getElementById('stLow').addEventListener('click', () => { S3.t = 0.3; K.render(); });
+document.getElementById('stHigh').addEventListener('click', () => { S3.t = 1.5; K.render(); });
+
+// ---------- section 4 ----------
+const D2 = { t: 0.7 };
+const DER = [
+  ['Score the candidates', '1', 'z_k = 4 s_k / max s', '4 * s[cand] / s[cand].max()', 'The six candidates\' logits for the lab\'s question; the right section in amber.'],
+  ['Apply temperature', '2', 'z / T', 'z / T', 'Logits divided by T (slider).'],
+  ['Take the softmax', '2', 'p = softmax(z / T)', 'np.exp(z - z.max()) / ...', 'Probabilities at that temperature.'],
+  ['Cut the nucleus', '3', 'smallest set with Σ p ≥ top_p', 'np.searchsorted(np.cumsum(...), top_p)', 'The same bars with dropped candidates faded.'],
+  ['Renormalise', '4', 'q = p · keep / Σ', 'q / q.sum()', 'The final distribution.'],
+  ['Measure grounding', '5', 'P(right) = Σ q_k, right section', 'q[sec[cand] == r].sum()', 'Mean P(right) over 16 questions against T.'],
+  ['Draw and vote', '6, 7', 'mode of N seeded draws', 'np.bincount(draws).argmax()', 'The draws as dots; the winner in green.'],
+  ['Count over questions', '7, 8', 'votes right of 16', 'sum(... for ... in runs)', 'Majority-vote accuracy against N at this T.'],
+];
+const D = ML.derCard({ der: DER, words: 'lab', draw: k => {
+  const R = fit({ t: D2.t }), bx = [20, 392, 14, 270];
+  if (k === 0) return probBars(R, bx, { vals: R.z.map(v => v * R.T0), fmt: d2 });
+  if (k === 1) return probBars(R, bx, { vals: R.z, fmt: d2 });
+  if (k === 2) return probBars(R, bx, { vals: R.p });
+  if (k === 3) return probBars(R, bx, { vals: R.p, fade: true });
+  if (k === 4) return probBars(R, bx);
+  if (k === 5) return tCurve(R.st.wording, R.tp, R.st.n, R.T0, [40, 392, 20, 250]);
+  if (k === 6) return probBars(R, bx, { dots: true });
+  return nCurve(R.st.wording, R.T0, R.tp, [40, 392, 20, 250]);
+}, rows: k => { const R = fit({ t: D2.t }); return [[['max z', 4, 2, 'mse']], [['T', R.T0, 1, 'mse']], [['top p', Math.max(...R.p), 3, 'mse']], [['kept', R.keep.size, 0, 'mse']], [['top q', Math.max(...R.q), 3, 'mse']], [['P(right)', R.pr, 4, 'mse']], [['winner', R.win + 1, 0, 'mse']], [['votes right', R.votes, 0, 'mse']]][k]; } });
+
+function renderThumbs(R) {
+  const bx = [8, 160, 6, 94], m = { mini: true };
+  ML.thumbs([ML.noText(probBars(R, bx, m)), ML.noText(probBars(R, bx, { ...m, vals: R.z })), ML.noText(probBars(R, bx, { ...m, vals: R.z })), ML.noText(probBars(R, bx, { ...m, vals: R.p })), ML.noText(probBars(R, bx, m)), ML.noText(probBars(R, bx, m)), ML.noText(tCurve(R.st.wording, R.tp, R.st.n, R.T0, bx, m)), ML.noText(probBars(R, bx, { ...m, dots: true })), ML.noText(nCurve(R.st.wording, R.T0, R.tp, bx, m))]);
+}
+function renderWex() {
+  const sets = [['T = 0.5', [0.867, 0.117, 0.016]], ['T = 1', [0.665, 0.245, 0.09]], ['T = 2', [0.506, 0.307, 0.186]]];
+  let h = '';
+  sets.forEach(([nm, ps], k) => { const x0 = 30 + k * 110; h += `<text class="tk" x="${x0 + 40}" y="28" text-anchor="middle" style="fill:#b0b4ba">${nm}</text>`; ps.forEach((p, j) => { const ht = p * 200, c = j === 0 ? Co.A : Co.B; h += `<rect x="${x0 + j * 28}" y="${f1(250 - ht)}" width="22" height="${f1(ht)}" fill="${c}" opacity=".85"/><text class="tk" x="${x0 + j * 28 + 11}" y="${f1(244 - ht)}" text-anchor="middle" style="font-size:8px">${p.toFixed(2)}</text>`; }); });
+  h += `<text class="tk" x="30" y="280" style="fill:${Co.A}">amber: the candidate from the right section</text>`;
+  document.getElementById('wexfig').innerHTML = h;
+}
+function renderTheory(R) {
+  const set = (id, v) => { document.getElementById(id).textContent = v; };
+  set('th-pr', d3(R.mean)); set('th-keep', R.keep.size); set('th-vote', R.votes); set('th-draws', R.dr.slice(0, 12).map(d => d + 1).join(', ') + (R.dr.length > 12 ? ', …' : ''));
+}
+
+// ---------- kit ----------
+const sliders = [], b1 = document.getElementById('sliders'), b2 = document.getElementById('sliders2'), b3 = document.getElementById('sliders3');
+const K = GA.labKit({
+  S, id: '17.2', get file() { return S.impl === 'sklearn' ? 'with_sklearn.py' : 'sample.py'; }, nsteps: 8, compute, draw, sentence, steps: STEPS, stepMs: 1500,
+  summary: R => [[`P ${d3(R.pr)}`, 'big']], codeLines: () => code().map(l => l[0]), codeHL: new Proxy({}, { get: (_, k) => tagged(k) }), focusHL: () => tagged(5),
+  output, get shown() { return [0, 0, 0, 0, 0, 1, 2, 99]; },
+  reset: () => { Object.assign(S, START); D.st.k = 0; D2.t = 0.7; S3.t = 0.7; },
+  atStart: () => KEYS.every(k => S[k] === START[k]) && D2.t === 0.7 && S3.t === 0.7,
+  ghost: () => { const R = compute(); return { b: R.pr }; },
+  snap: () => Object.fromEntries(KEYS.map(k => [k, S[k]])), restore: s => Object.assign(S, s),
+  score: () => { const R = compute(); return [R.pr, 3, 'P(right)', 'The renormalised probability on candidates from the right section: formula 5.']; },
+  tol: [0.05, 0.12, 0.25], focusKey: f => f,
+  compare(out) { const m = out.match(/P\(right\) (\S+),/), v = m ? m[1] : '?', bad = []; for (const [k, id] of Object.entries({ formula: 'mathz', table: 'tblz', 'read-out': 'ro1' })) { const t = document.getElementById(id).textContent.replace('−', '-'); if (t !== '?' && t !== v) bad.push(`${k} shows ${t}, Python says ${v}`); } return bad; },
+});
+sliders.push(GA.slider({ box: b1, id: 's-t', label: 'temperature T', min: 0.1, max: 2, step: 0.1, get: () => S.t, set: v => { S.t = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-tp', label: 'top-p', min: 0.1, max: 1, step: 0.1, get: () => S.tp, set: v => { S.tp = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-n', label: 'votes N', min: 1, max: 25, step: 1, get: () => S.n, set: v => { S.n = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-q', label: 'question', min: 0, max: 15, step: 1, get: () => S.q, set: v => { S.q = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-w', label: 'wording (0 guide, 1 user)', min: 0, max: 1, step: 1, get: () => S.wording, set: v => { S.wording = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b2, id: 's-t2', label: 'T (steps)', min: 0.1, max: 2, step: 0.1, get: () => D2.t, set: v => { D2.t = +v.toFixed(1); K.render(); } }));
+sliders.push(GA.slider({ box: b3, id: 's-t3', label: 'T', min: 0.1, max: 2, step: 0.1, get: () => S3.t, set: v => { S3.t = +v.toFixed(1); K.render(); } }));
+const syncPick = ML.implPick(S, K);
+K.nudge(() => {
+  const R = compute(), R2 = fit({ t: Math.min(2, +(S.t + 0.1).toFixed(1)) });
+  return `<div class="nrow"><span>P(right) at T = ${R.T0}</span><b>${d4(R.pr)}</b></div><div class="nrow"><span>at T = ${R2.T0}</span><b>${d4(R2.pr)}</b></div><div class="nrow hl"><span>change</span><b>${show(R2.pr - R.pr, 4)}</b></div>
+    <p>A discrete <b>derivative</b> of P(right) with respect to T. When the top candidate is right it is negative: warming the distribution moves mass away from it. When the top candidate is wrong, warming can help a little.</p>`;
+});
+K.breakIt('brkG', () => { S.t = 0.1; }, (A, B) => `<b>Greedy.</b> T = 0.1 is almost argmax: P(right) ${d3(B.pr)}, all votes on candidate ${B.win + 1}. Mean over 16: ${d3(B.mean)}.`);
+K.breakIt('brkH', () => { S.t = 2; S.tp = 1; }, (A, B) => `<b>Hot.</b> T = 2 flattens the six candidates: P(right) ${d3(B.pr)}, mean over 16 ${d3(B.mean)} against ${d3(A.mean)}.`);
+K.breakIt('brkN', () => { S.tp = 0.1; }, (A, B) => `<b>Tight nucleus.</b> top-p 0.1 keeps only the most likely candidate: sampling becomes greedy whatever T is. Mean P(right) ${d3(B.mean)}.`);
+ML.codex(CX); renderWex();
+K.start();
+</script>
+</body>
+</html>
