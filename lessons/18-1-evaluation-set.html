@@ -1,0 +1,461 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>18.1 Building an evaluation set · Gradient Atlas</title>
+<meta name="description" content="Building a RAG evaluation set: questions with known answers in two wordings, a seeded split into a working set and a locked hold-out, stratification, how tuning on the working set flatters it, test leakage, and confidence intervals for small sets, in NumPy and scikit-learn.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+<script src="../assets/boot.js"></script>
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <a class="brand" href="../index.html">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 5 Q13 34 24 5" fill="none" stroke="#ffc53d" stroke-width="2.2" stroke-linecap="round"/><circle cx="13" cy="15.6" r="3.4" fill="#edeef0"/></svg>
+    Gradient <em>Atlas</em>
+  </a>
+  <a class="crumb" href="../index.html#map">All lessons ›</a>
+</header>
+
+<section class="hero">
+  <div class="kicker">Part 18 · Measuring it</div>
+  <h1>Building an <em>evaluation set</em></h1>
+  <p class="lede">Every number in Parts 15 to 17 came from the same 16 questions, and some choices, like the synonym list of 16.5, were written while looking at them. That is how a system ends up scoring 0.97 in the team's tests and much less for real users. An evaluation set needs three things. It needs questions with known right answers. It needs the wordings real users would use. And it needs a hold-out part that nobody tunes on. This lesson splits the 32 question wordings into a working set and a locked hold-out. It then repeats on the working set what a team would do, keeping each synonym entry that helps, and watches what happens on the hold-out.</p>
+  <div class="meta">
+    <div><b>Time</b><span>40 min</span></div>
+    <div><b>Level</b><span>After 16.5</span></div>
+    <div class="wide"><b>You will be able to</b><span>design an evaluation set, split it with a seed, stratify by question type, recognise overfitting and test leakage, and say how uncertain a small set's score is</span></div>
+  </div>
+</section>
+
+<h2>1 · The <em>formulas</em></h2>
+<p class="muted">Every formula of the evaluation set, numbered. The set has n = 32 items (16 questions in guide and user wording), each with its right section; h is the hold-out share; MRR is the mean reciprocal rank of 16.4. The last line of each card is its value for the lab's current settings, live.</p>
+<div class="fsheet" id="fsheet">
+  <div class="fcard"><div class="fn">1</div><div><h3>An item</h3><p class="feq">(question, right source, type)</p><p class="fw">A question as a user would ask it, the passage that answers it, and a label for its kind (here: guide or user wording).</p><div class="fcode"><span>NumPy</span><code>items = [(q, r, "user"), ...]</code><span>scikit-learn</span><code>the same list</code></div><p class="fv" id="fv1"></p></div></div>
+  <div class="fcard"><div class="fn">2</div><div><h3>A seeded split</h3><p class="feq">hold-out = first round(h · n) of a permutation</p><p class="fw">Shuffle with a fixed seed and cut. The same seed gives the same split every time, so everyone tests on the same hold-out.</p><div class="fcode"><span>NumPy</span><code>RandomState(seed).permutation(n)</code><span>scikit-learn</span><code>train_test_split(..., random_state=seed)</code></div><p class="fv" id="fv2"></p></div></div>
+  <div class="fcard"><div class="fn">3</div><div><h3>Stratification</h3><p class="feq">split each type separately, in the same proportion</p><p class="fw">Keeps guide and user wordings balanced on both sides, so the hold-out is not by chance all easy questions.</p><div class="fcode"><span>NumPy</span><code>one permutation per type</code><span>scikit-learn</span><code>stratify=types</code></div><p class="fv" id="fv3"></p></div></div>
+  <div class="fcard"><div class="fn">4</div><div><h3>Tuning on the working set</h3><p class="feq">keep a change if MRR_dev rises</p><p class="fw">Every decision (a synonym, a parameter, a prompt) is judged on the working set only. Here: walk through the synonym list, keep each entry that helps.</p><div class="fcode"><span>NumPy</span><code>if mrr(dev, kept) &gt; best: ...</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv4"></p></div></div>
+  <div class="fcard"><div class="fn">5</div><div><h3>Optimism</h3><p class="feq">gap = (MRR_dev after − before) − (MRR_hold after − before)</p><p class="fw">How much of the working-set gain fails to show up on the hold-out: the part that was fitted to those questions.</p><div class="fcode"><span>NumPy</span><code>(d1 - d0) - (h1 - h0)</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv5"></p></div></div>
+  <div class="fcard"><div class="fn">6</div><div><h3>Test leakage</h3><p class="feq">a choice made while looking at the hold-out</p><p class="fw">The full synonym list was written from all 32 items; scoring it on the hold-out measures memory, not generalisation.</p><div class="fcode"><span>NumPy</span><code>mrr(hold, all_entries)</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv6"></p></div></div>
+  <div class="fcard"><div class="fn">7</div><div><h3>Uncertainty of a rate</h3><p class="feq">Wilson: (p̂ + z²/2n ± z√(p̂(1−p̂)/n + z²/4n²)) / (1 + z²/n)</p><p class="fw">A 95% interval (z = 1.96) for a success rate measured on n items. With n = 10 it is about ±0.25 wide.</p><div class="fcode"><span>NumPy</span><code>z * np.sqrt(p * (1 - p) / n + z**2 / (4 * n**2))</code><span>scikit-learn</span><code>statsmodels proportion_confint</code></div><p class="fv" id="fv7"></p></div></div>
+  <div class="fcard"><div class="fn">8</div><div><h3>Repeat over seeds</h3><p class="feq">average the result over many splits</p><p class="fw">One split can be lucky. Repeating with 20 seeds shows whether a finding is stable.</p><div class="fcode"><span>NumPy</span><code>for seed in range(20): ...</code><span>scikit-learn</span><code>ShuffleSplit(n_splits=20)</code></div><p class="fv" id="fv8"></p></div></div>
+  <div class="fcard"><div class="fn">9</div><div><h3>Lock the hold-out</h3><p class="feq">look at it once, at the end</p><p class="fw">Every peek turns it into a working set. Refresh it with new real questions from the logs when it has been used too often.</p><div class="fcode"><span>NumPy</span><code>hold-out scored once per release</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv9"></p></div></div>
+</div>
+
+<h2>2 · Where it is <em>used</em></h2>
+<div class="uses">
+  <div class="card"><h3>Used for</h3><ul class="tight">
+    <li><b>Every change to a RAG system</b>: chunking, embeddings, prompts, models are compared on the same set.</li>
+    <li><b>Release gates</b>: "no merge if hold-out MRR drops by more than 0.02".</li>
+    <li><b>Regression tests</b>: questions that once failed stay in the set forever.</li>
+    <li><b>Comparing vendors</b> on your own questions instead of public benchmarks.</li>
+  </ul></div>
+  <div class="card"><h3>Not for</h3><ul class="tight">
+    <li><b>Questions written from the documents</b> only: users do not talk like the guide.</li>
+    <li><b>Tuning on the hold-out</b>, even "just once".</li>
+    <li><b>Tiny sets with precise claims</b>: 0.80 against 0.78 on 20 items is noise (18.5).</li>
+    <li><b>A set that never changes</b>: real questions drift (19.3).</li>
+  </ul></div>
+</div>
+
+<h2>3 · The theory, <em>visually</em></h2>
+<p>How much a small set can tell you. The band shows the 95% Wilson interval (formula 7) for a measured success rate as the number of items grows from 5 to 200. With 10 items a rate of 0.7 could really be anything from about 0.4 to 0.9. Halving the band's width takes four times as many items. Move the measured rate: the band is widest at 0.5 and narrows towards 0 and 1.</p>
+<div class="card slope">
+  <p class="sentence" id="stSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="stv" viewBox="0 0 400 300" role="img" aria-label="Wilson interval width against the number of items"></svg>
+  <div class="sliders two" id="sliders3"></div>
+  <div class="vplay-row"><button class="primary" id="stLow">p̂ = 0.5</button><button class="ghost" id="stHigh">p̂ = 0.9</button></div>
+</div>
+<div class="th-bar" style="margin-top:18px"><button class="ghost xall" data-scope="th181">Expand all</button></div>
+<div class="theory" id="th181">
+<details class="th"><summary><b>Where good questions come from</b><span>Logs, people, then models</span></summary>
+<div class="thb">
+<p>The best items are real questions from logs or support tickets, labelled with the passage that answers them. Next best: people who use the product writing questions in their own words. LLM-generated questions are cheap and useful for coverage, but they tend to reuse the documents' vocabulary, the guide-wording problem. This set has <span class="mono" id="th-n"></span> items; production sets usually start at a few hundred.</p>
+</div></details>
+<details class="th"><summary><b>Why the hold-out does not improve</b><span>Entries fit specific questions</span></summary>
+<div class="thb">
+<p>Each synonym entry maps a word from one particular question to the guide's word. Keeping the entries that help the working-set questions fixes exactly those questions and nothing else, because the hold-out questions use other words. In the lab, the kept entries raise working-set MRR by <span class="mono" id="th-dg"></span> and hold-out MRR by <span class="mono" id="th-hg"></span>.</p>
+</div></details>
+<details class="th"><summary><b>Leakage looks like success</b><span>The full list on the hold-out</span></summary>
+<div class="thb">
+<p>Scored on the hold-out, the full synonym list of 16.5 looks excellent, because it was written from every question, hold-out included. Leakage is rarely this visible: a prompt tuned while reading failures, an example copied from the test set into the few-shot prompt, documents edited to answer the test questions. With the lab's split the leaked score is <span class="mono" id="th-leak"></span>.</p>
+</div></details>
+<details class="th"><summary><b>How big a hold-out</b><span>A trade-off</span></summary>
+<div class="thb">
+<p>A larger hold-out gives a tighter estimate (formula 7) but leaves less to work with; a common choice is 20% to 30%, with at least 50 to 100 items in the hold-out. Here the hold-out has <span class="mono" id="th-nh"></span> items, so its 95% interval for a rate near 0.75 is about ±<span class="mono" id="th-ci"></span>.</p>
+</div></details>
+</div>
+
+<h2>4 · Derivation, step by <em>step</em></h2>
+<p>Eight steps: the items (formula 1), the split (2, 3), the baseline, the greedy tuning (4), its working-set gain, its hold-out gain (5), the leaked score (6) and the average over seeds (8). The slider picks a seed.</p>
+<div class="card slope dcard">
+  <p class="sentence" id="cSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="der" viewBox="0 0 400 300" role="img" aria-label="A picture of the current derivation step"></svg>
+  <div class="dpills" id="dpills" role="group" aria-label="Go to a step"></div>
+  <div class="dstep" id="dstep" aria-live="polite"></div>
+  <div class="sliders two" id="sliders2"></div>
+  <div class="vplay-row"><button class="primary vplay" id="cPlay">▶ Play: derive it</button><button class="vstep" data-for="cPlay" data-dir="-1" aria-label="Step back">‹</button><button class="vstep" data-for="cPlay" data-dir="1" aria-label="Step forward">›</button><button class="ghost reset2" aria-label="Reset to the starting values">↺ Reset</button></div>
+</div>
+
+<h2>5 · A worked example, by <em>hand</em></h2>
+<p>Ten items, hold-out share 0.3, a permutation [7, 2, 9, 4, 0, 5, 1, 8, 3, 6].</p>
+<div class="wex">
+<ol class="wsteps">
+  <li><b>Split (formula 2).</b> round(0.3 × 10) = 3: hold-out = items 7, 2, 9; working set = the other 7.</li>
+  <li><b>Baseline.</b> Reciprocal ranks on the working set average <b>0.70</b>; on the hold-out <b>0.67</b>.</li>
+  <li><b>Tune (formula 4).</b> Three synonym entries help working-set items 0, 4 and 5 move to rank 1: working-set MRR rises to <b>0.90</b>.</li>
+  <li><b>Check the hold-out.</b> None of the three entries' words occur in items 7, 2 or 9: hold-out MRR stays <b>0.67</b>.</li>
+  <li><b>Optimism (formula 5).</b> (0.90 − 0.70) − (0.67 − 0.67) = <b>0.20</b>: the whole gain was fitted.</li>
+  <li><b>Uncertainty (formula 7).</b> Even a real gain on 3 hold-out items could not be seen: the 95% interval for a rate of 0.67 on n = 3 runs from about 0.21 to 0.94.</li>
+</ol>
+<div class="card wex-fig"><svg class="plot" id="wexfig" viewBox="0 0 360 300" role="img" aria-label="Working-set and hold-out MRR before and after tuning"></svg></div>
+</div>
+<p class="muted">The same in code: <code>round(0.3 * 10)</code> is <code>3</code>, and <code>(0.90 - 0.70) - (0.67 - 0.67)</code> is <code>0.2</code>.</p>
+
+<h2>6 · The <em>lab</em></h2>
+<p class="muted">The 32 items, BM25 over the 18 sections with synonym expansion at β = 0.5 (16.5). Left: every item's reciprocal rank before (grey) and after (blue) the greedy tuning, working-set items on the left, hold-out on the right. Right: working-set gain against hold-out gain for 20 seeds. Change the hold-out share, the seed and stratification. The toggle switches between counting words in NumPy and with CountVectorizer.</p>
+<div id="labmount"></div>
+
+<h2>7 · The code, <em>line by line</em></h2>
+<p class="muted">Both versions of the lab's code, each line with what it does and the formula it computes.</p>
+<div class="codex">
+  <div class="card"><h3>NumPy, by hand</h3><table class="cx" id="cxNumpy"></table></div>
+  <div class="card"><h3>scikit-learn counts</h3><table class="cx" id="cxSklearn"></table></div>
+</div>
+
+<h2>8 · Interview <em>questions</em></h2>
+<details><summary>How would you build an evaluation set for a RAG system?</summary><div class="ans">Collect realistic questions, preferably from logs or support tickets, and label each with the passage or document that answers it, plus a reference answer if answer quality is measured. Cover the important question types and wordings, include questions the system should refuse, and add past failures as regression cases. Split with a fixed seed into a working set for development and a locked hold-out, stratified by type, and size the hold-out so the confidence interval of the main metric is narrow enough to detect the changes you care about. Version the set and refresh it from new traffic over time.</div></details>
+<details><summary>Your offline scores keep improving but users do not notice. Why?</summary><div class="ans">Likely the evaluation no longer measures generalisation. Each change was accepted because it helped the same questions, so the system is fitted to them; or the test questions leaked into prompts, examples, synonym lists or documents; or the set does not resemble real traffic, for instance written in the documents' own words. Check by scoring a fresh hold-out of recent real questions, by comparing per-question gains (are improvements concentrated on the items that were looked at?), and by auditing what was built from the test set.</div></details>
+<details><summary>How many evaluation questions do you need?</summary><div class="ans">Enough that the difference you want to detect is larger than the noise. For a success rate around 0.7, a 95% interval is roughly ±1/√n wide, so 100 items give about ±0.09 and 400 about ±0.045. Paired comparisons of two systems on the same items need fewer, because they cancel item difficulty (18.5). Practical sets start at a few hundred items and grow with the product; per-segment claims need enough items in each segment.</div></details>
+
+<h2>9 · <em>Recap</em></h2>
+<ul class="tight">
+  <li>Items pair realistic questions with right answers and types (1); split with a seed (2), stratified (3).</li>
+  <li>Tuning on the working set (4) flatters it (5); anything built from the hold-out leaks (6).</li>
+  <li>Small sets are uncertain (7); repeat over seeds (8) and lock the hold-out (9). Next: metrics for ranked lists.</li>
+</ul>
+
+<nav class="lnav" id="lnav" aria-label="Lesson navigation"></nav>
+</div>
+
+<script src="../roadmap.js"></script>
+<script src="../assets/lab.js"></script>
+<script src="../assets/ml.js"></script>
+<script src="../assets/genai.js"></script>
+<script>
+const { tok: T, show } = GA, { f1, sh, pf, C: Co, npsum } = ML, { GUIDE, QS, text, rank, words, bm25Index } = GENAI;
+const d2 = sh(2), d3 = sh(3), d4 = sh(4);
+const DOCS = GUIDE.map((_, i) => text(i)), NS = DOCS.length, BM = bm25Index(DOCS), k1 = 1.2, bb = 0.75;
+const SYN = { boss: ['manager'], send: ['submit'], fuzzy: ['blurry'], km: ['mileage', 'distance'], drove: ['driven'], money: ['paid', 'payment'], update: ['change'], spend: ['limit'], dinner: ['meals'], ok: ['approve'], reject: ['return'], connect: ['linked'], recognise: ['dispute'], onboard: ['employee'], books: ['accounting'], data: ['export'], upload: ['sync'], picture: ['photograph'], till: ['receipt'], slip: ['receipt'], log: ['sign'], allowance: ['diem'], travelling: ['trips'] }, SK = Object.keys(SYN);
+const ITEMS = [...QS.map(q => [q[0], q[2], 'guide']), ...QS.map(q => [q[1], q[2], 'user'])], NI = ITEMS.length, NSEED = 20;
+function score(wts) { const s = Array(NS).fill(0); for (const w of Object.keys(wts).sort()) { if (!BM.col.has(w)) continue; const j = BM.col.get(w); for (let i = 0; i < NS; i++) { const tf = BM.cnt[i].get(w) || 0; s[i] += wts[w] * BM.idf[j] * tf * (k1 + 1) / (tf + k1 * (1 - bb + bb * BM.dl[i] / BM.avg)); } } return s; }
+const RR = new Map();
+function rr(i, keys) { const qw = words(ITEMS[i][0]), use = qw.filter(x => keys.has(x)), key = i + '|' + [...new Set(use)].sort().join(','); if (!RR.has(key)) { const w = {}; qw.forEach(x => { w[x] = 1; }); qw.forEach(x => { if (keys.has(x)) SYN[x].forEach(y => { if (!(y in w)) w[y] = 0.5; }); }); RR.set(key, 1 / (rank(score(w)).indexOf(ITEMS[i][1]) + 1)); } return RR.get(key); }
+const mrr = (ids, keys) => npsum(ids.map(i => rr(i, keys))) / ids.length;
+const perm = (rs, n) => { const a = Array.from({ length: n }, (_, i) => i); for (let i = n - 1; i > 0; i--) { const j = rs.randint(0, i + 1); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+function split(h, seed, strat) { const rs = ML.RandomState(seed); let hold; if (strat) { const g = perm(rs, 16), u = perm(rs, 16), m = Math.round(h * 16); hold = [...g.slice(0, m), ...u.slice(0, m).map(i => i + 16)]; } else { const p = perm(rs, NI); hold = p.slice(0, Math.round(h * NI)); } const hs = new Set(hold); return { hold, dev: Array.from({ length: NI }, (_, i) => i).filter(i => !hs.has(i)) }; }
+function tune(dev) { const keys = new Set(); let best = mrr(dev, keys); const trace = [best]; for (const k of SK) { keys.add(k); const v = mrr(dev, keys); if (v > best) best = v; else keys.delete(k); trace.push(best); } return { keys, trace }; }
+const ALL = new Set(SK);
+const MC = new Map();
+function run(h, seed, strat) { const key = [h, seed, strat].join('|'); if (!MC.has(key)) { const sp = split(h, seed, strat), tn = tune(sp.dev), e = new Set(); MC.set(key, { ...sp, kept: [...tn.keys], keys: tn.keys, trace: tn.trace, d0: mrr(sp.dev, e), d1: mrr(sp.dev, tn.keys), h0: mrr(sp.hold, e), h1: mrr(sp.hold, tn.keys), leak: mrr(sp.hold, ALL) }); } return MC.get(key); }
+const AG = new Map();
+function agg(h, strat) { const key = h + '|' + strat; if (!AG.has(key)) { const R = Array.from({ length: NSEED }, (_, s) => run(h, s, strat)); AG.set(key, { R, dg: npsum(R.map(x => x.d1 - x.d0)) / NSEED, hg: npsum(R.map(x => x.h1 - x.h0)) / NSEED }); } return AG.get(key); }
+function wilson(p, n, z = 1.96) { const den = 1 + z * z / n, c = (p + z * z / (2 * n)) / den, hw = z * Math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / den; return [c - hw, c + hw]; }
+const START = { h: 0.3, seed: 0, strat: 1, impl: 'numpy' };
+const S = { ...START };
+const KEYS = Object.keys(START);
+function fit(o = {}) { const st = { ...S, ...o }, h = +st.h.toFixed(1), R = run(h, st.seed, st.strat), A = agg(h, st.strat); return { st, h, ...R, dgain: A.dg, hgain: A.hg, seeds: A.R, opt: (R.d1 - R.d0) - (R.h1 - R.h0) }; }
+const compute = () => fit();
+const LAST = 7, kNow = () => (K.live() ? S.step : LAST);
+const short = i => GUIDE[i][1];
+
+// ---------- pictures ----------
+function items(R, [l, r, t, b], o = {}) {
+  const ord = [...R.dev, ...R.hold], cw = (r - l - 12) / NI, x0 = l + 6, Y0 = v => b - 16 - v * (b - t - 40), split_ = R.dev.length;
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/><rect x="${f1(x0 + split_ * cw)}" y="${t + 1}" width="${f1(R.hold.length * cw)}" height="${b - t - 2}" fill="${Co.A}" opacity=".07"/>`;
+  ord.forEach((i, k) => { const x = x0 + k * cw, a = rr(i, new Set()), c = o.after === false ? a : rr(i, o.leak ? ALL : R.keys), user = ITEMS[i][2] === 'user'; h += `<rect x="${f1(x + 1)}" y="${f1(Y0(a))}" width="${f1(Math.max(cw / 2 - 1, 0.5))}" height="${f1(Y0(0) - Y0(a))}" fill="#5a6169"/>`; if (o.after !== false) h += `<rect x="${f1(x + cw / 2)}" y="${f1(Y0(c))}" width="${f1(Math.max(cw / 2 - 1, 0.5))}" height="${f1(Y0(0) - Y0(c))}" fill="${o.leak ? Co.R : Co.B}"/>`; if (!o.mini) h += `<rect x="${f1(x + 1)}" y="${f1(b - 12)}" width="${f1(Math.max(cw - 2, 0.5))}" height="6" fill="${user ? Co.C : Co.W}" opacity=".7"/>`; });
+  if (!o.mini) h += `<line x1="${f1(x0 + split_ * cw)}" x2="${f1(x0 + split_ * cw)}" y1="${t}" y2="${b}" stroke="${Co.A}" stroke-dasharray="4 3"/><text class="tk" x="${l + 6}" y="${t + 12}" style="fill:#b0b4ba;font-size:9px">working set (${R.dev.length})</text><text class="tk" x="${r - 6}" y="${t + 12}" text-anchor="end" style="fill:${Co.A};font-size:9px">hold-out (${R.hold.length})</text>`;
+  return h;
+}
+function seeds(R, [l, r, t, b], o = {}) {
+  const A = R.seeds, X0 = v => l + 30 + (v + 0.05) / 0.35 * (r - l - 40), rh = (b - t - 14) / A.length;
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/><line x1="${f1(X0(0))}" x2="${f1(X0(0))}" y1="${t}" y2="${b}" stroke="#5a6169" stroke-dasharray="3 3"/>`;
+  A.forEach((x, k) => { const y = t + 7 + (k + 0.5) * rh, dg = x.d1 - x.d0, hg = x.h1 - x.h0; h += `<line x1="${f1(X0(hg))}" x2="${f1(X0(dg))}" y1="${f1(y)}" y2="${f1(y)}" stroke="#26292e" stroke-width="2"/><circle cx="${f1(X0(dg))}" cy="${f1(y)}" r="${o.mini ? 1.4 : 3}" fill="${Co.B}"/><circle cx="${f1(X0(hg))}" cy="${f1(y)}" r="${o.mini ? 1.4 : 3}" fill="${Co.A}"/>`; if (k === R.st.seed && !o.mini) h += `<rect x="${l + 1}" y="${f1(y - rh / 2)}" width="${r - l - 2}" height="${f1(rh)}" fill="none" stroke="${Co.C}"/>`; });
+  if (!o.mini) h += `<text class="tk" x="${l + 4}" y="${b - 3}" style="font-size:9px;fill:${Co.B}">working-set gain</text><text class="tk" x="${r - 4}" y="${b - 3}" text-anchor="end" style="font-size:9px;fill:${Co.A}">hold-out gain</text>`;
+  return h;
+}
+function trace(R, [l, r, t, b], o = {}) {
+  const tr = R.trace, X0 = k => l + 10 + k / SK.length * (r - l - 20), lo = Math.min(...tr) - 0.02, hi = Math.max(...tr) + 0.02, Y0 = v => b - 14 - (v - lo) / (hi - lo) * (b - t - 28);
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/><polyline points="${tr.map((v, k) => `${f1(X0(k))},${f1(Y0(v))}`).join(' ')}" fill="none" stroke="${Co.B}" stroke-width="2.2"/>`;
+  SK.forEach((k, j) => { const kept = R.keys.has(k); h += `<circle cx="${f1(X0(j + 1))}" cy="${f1(Y0(tr[j + 1]))}" r="${o.mini ? 1.2 : 3}" fill="${kept ? Co.G : '#5a6169'}"/>`; if (!o.mini && kept) h += `<text class="tk" x="${f1(X0(j + 1))}" y="${f1(Y0(tr[j + 1]) - 6)}" text-anchor="middle" style="font-size:8px;fill:${Co.G}">${k}</text>`; });
+  if (!o.mini) h += `<text class="tk" x="${l + 6}" y="${t + 12}" style="fill:#b0b4ba;font-size:9px">working-set MRR as entries are tried (green: kept)</text>`;
+  return h;
+}
+function band(p, [l, r, t, b], o = {}) {
+  const ns = Array.from({ length: 40 }, (_, k) => 5 * (k + 1)), X0 = n => l + Math.log(n / 5) / Math.log(40) * (r - l), Y0 = v => b - v * (b - t), W = ns.map(n => wilson(p, n));
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/><polygon points="${W.map((w, k) => `${f1(X0(ns[k]))},${f1(Y0(w[1]))}`).join(' ')} ${W.map((w, k) => `${f1(X0(ns[k]))},${f1(Y0(w[0]))}`).reverse().join(' ')}" fill="${Co.B}" opacity=".3"/><line x1="${l}" x2="${r}" y1="${f1(Y0(p))}" y2="${f1(Y0(p))}" stroke="${Co.A}" stroke-width="2"/>`;
+  if (!o.mini) for (const n of [5, 10, 20, 50, 100, 200]) h += `<line x1="${f1(X0(n))}" x2="${f1(X0(n))}" y1="${t}" y2="${b}" stroke="#26292e"/><text class="tk" x="${f1(X0(n))}" y="${b + 12}" text-anchor="middle" style="font-size:9px">${n}</text>`;
+  return h;
+}
+document.getElementById('labmount').outerHTML = ML.labHTML({
+  vizLabel: 'Every item\'s reciprocal rank before and after tuning, split into working set and hold-out, and gains for 20 seeds', mathLabel: 'The gains with the current numbers',
+  readouts: [['hold-out gain', 'ro2'], ['entries kept', 'ro3'], ['working-set gain', 'ro1']],
+  tools: ['<b>Predict, then reveal:</b> press "Hide the result and guess", estimate the working-set gain, then press Reveal.', '<b>Tap to follow:</b> tap an item in the math or a row of the table to light it up.', '<b>Nudge:</b> raise the hold-out share by 0.1 and see how the gains change.', '<b>Break it:</b> "Tiny hold-out", "Leak the list" and "No stratifying" show the traps.', '<b>Ghost trail:</b> while you slide, "was …" shows the old gain.'],
+  pred: { hint: 'Kept entries fix working-set questions phrased with everyday words: several user-wording items jump from rank 3 to 10 up to rank 1.', btn: 'Hide the result and guess', label: 'gain' },
+  nudge: { hint: 'Raise the hold-out share by 0.1 and measure the change in working-set gain.', btn: 'Raise share by 0.1' },
+  breakHint: 'Fall into one trap on purpose.', breaks: [['brkTiny', 'Tiny hold-out'], ['brkLeak', 'Leak the list'], ['brkStrat', 'No stratifying']],
+  file: 'evalset.py', tblTitle: 'The items', tblNote: 'Every item with its side of the split and reciprocal rank before and after tuning. The last row is the working-set gain.',
+});
+const viz = document.getElementById('viz');
+function draw(R) {
+  const H = S.predicting, s = kNow(), sk = S.impl === 'sklearn', dg = R.d1 - R.d0, g = S.ghost && !H && !K.live() && S.ghost.b !== dg ? S.ghost : null;
+  let h = `<text class="lab-t" x="64" y="20">${s < 3 ? 'the 32 items and the split' : s < 5 ? 'tuning on the working set' : 'reciprocal rank before (grey) and after (blue)'}</text>`;
+  h += s >= 3 && s < 5 && !H ? trace(R, [34, 424, 30, 340]) : items(R, [34, 424, 30, 340], { after: s >= 5 && !H, leak: s === 6 && !H });
+  const RX = 474, tx = (y, t, c = '#b0b4ba') => `<text class="tk" x="${RX}" y="${y}" style="fill:${c}">${GA.esc(t)}</text>`;
+  h += `<text class="lab-t" x="${RX}" y="20">gains for 20 seeds</text>`;
+  if (s >= 7 && !H) h += seeds(R, [RX, 806, 32, 170]);
+  h += tx(196, `seed ${R.st.seed}: working set ${R.dev.length}, hold-out ${R.hold.length}${R.st.strat ? ', stratified' : ''}`, Co.W);
+  if (s >= 3 && !H) h += tx(216, `kept ${R.kept.length} entries: ${R.kept.join(', ')}`.slice(0, 54), Co.G);
+  if (s >= 4 && !H) h += tx(236, `working set MRR ${d3(R.d0)} → ${d3(R.d1)}`, Co.B);
+  if (s >= 5 && !H) h += tx(256, `hold-out MRR ${d3(R.h0)} → ${d3(R.h1)}; full list ${d3(R.leak)} (leaked)`, Co.A);
+  if (s >= 7 && !H) h += tx(276, `20 seeds: working-set gain ${d3(R.dgain)}, hold-out gain ${d3(R.hgain)}`, Co.A);
+  if (s >= 7 && !H && sk) h += tx(296, 'CountVectorizer counts: the same scores', Co.A);
+  if (H) h += tx(256, 'how much does working-set MRR rise?', Co.A);
+  viz.innerHTML = h;
+  document.getElementById('ro1').textContent = K.hide(4) ? '?' : d4(dg);
+  document.getElementById('ro2').textContent = K.hide(5) ? '?' : d4(R.h1 - R.h0);
+  document.getElementById('ro3').textContent = K.hide(3) ? '?' : R.kept.length;
+  ML.ghostLabel('ro1G', g ? 'was ' + d4(g.b) : '');
+  syncPick();
+  document.getElementById('codetab').textContent = sk ? 'with_sklearn.py' : 'evalset.py';
+  renderMath(R); renderTable(R); renderSheet(R); renderThumbs(R); renderBand(); D.render(); renderTheory(R);
+  for (const sl of sliders) sl.sync();
+}
+function renderMath(R) {
+  const q = (st, v) => (K.hide(st) ? '?' : v), tap = i => `<span class="tm tap" data-f="${i}" role="button" tabindex="0" style="color:${R.hold.includes(i) ? Co.A : Co.W}">${i}</span>`;
+  document.getElementById('math').innerHTML = `<div class="cap"><span>The math · step ${kNow() + 1} of 8</span><span>optimism = Δdev − Δhold (5)</span></div>` +
+    `<div class="row">hold-out: ${R.hold.slice(0, 10).map(tap).join(' ')}${R.hold.length > 10 ? ' …' : ''}</div>` +
+    `<div class="row">Δdev = ${d3(R.d1)} − ${d3(R.d0)}; Δhold = ${d3(R.h1)} − ${d3(R.h0)}</div>` +
+    `<div class="row">optimism ${d3(R.opt)}</div>` +
+    `<div class="row res">working-set gain = <span class="tm hl" id="mathz">${q(4, d4(R.d1 - R.d0))}</span></div>`;
+}
+function sentence(R) {
+  const n = v => `<span class="n">${v}</span>`, Fo = S.focus;
+  if (S.predicting) return `Your turn: how much does tuning raise <mark>working-set MRR</mark>?`;
+  if (Fo !== null && +Fo < NI) { const i = +Fo; return `Item ${n(i)} ("${GA.esc(ITEMS[i][0])}", ${R.hold.includes(i) ? 'hold-out' : 'working set'}): reciprocal rank ${n(d2(rr(i, new Set())))} → ${n(d2(rr(i, R.keys)))}.`; }
+  if (K.live()) { const m = [`32 items: 16 questions in guide and user wording (formula 1).`, `A seeded split: ${n(R.hold.length)} items locked away (formula 2).`, `Stratified: ${R.st.strat ? 'both wordings on both sides' : '<mark>off</mark>'} (formula 3).`, `Try each synonym entry; keep it if working-set MRR rises (formula 4).`, `Working-set MRR: ${n(d3(R.d0))} → ${n(d3(R.d1))}.`, `Hold-out MRR: ${n(d3(R.h0))} → ${n(d3(R.h1))} (formula 5).`, `The full list scores ${n(d3(R.leak))} on the hold-out: leakage (formula 6).`]; if (S.step <= 6) return m[S.step]; }
+  return `On seed ${n(R.st.seed)}, tuning raises working-set MRR by ${n(d3(R.d1 - R.d0))} and hold-out MRR by ${n(d3(R.h1 - R.h0))}; over 20 seeds the gains are ${n(d3(R.dgain))} and ${n(d3(R.hgain))}.`;
+}
+const STEPS = [
+  ['Items', 'Formula 1.', R => [[`${NI} items`, '']]],
+  ['Split', 'Formula 2.', R => [[`${R.hold.length} held out`, '']]],
+  ['Stratify', 'Formula 3.', R => [[R.st.strat ? 'on' : 'off', 'blue']]],
+  ['Tune', 'Formula 4.', R => [[`${R.kept.length} kept`, '']]],
+  ['Working set', 'Gain.', R => [[d3(R.d1 - R.d0), 'pos']]],
+  ['Hold-out', 'Formula 5.', R => [[d3(R.h1 - R.h0), 'big']]],
+  ['Leakage', 'Formula 6.', R => [[d3(R.leak), '']]],
+  ['20 seeds', 'Formula 8.', R => [[d3(R.hgain), 'mse']]],
+];
+
+// ---------- code ----------
+const K_ = w => T('k', w), fs = s => T('s', s);
+function code() {
+  const sk = S.impl === 'sklearn', L = [], add = (tags, ...tk) => L.push([tk, tags]);
+  add([], K_('import'), T('', ' re'));
+  add([], K_('import'), T('', ' numpy '), K_('as'), T('', ' np'));
+  if (sk) add([], K_('from'), T('', ' sklearn.feature_extraction.text '), K_('import'), T('', ' CountVectorizer'));
+  add([]);
+  add([0], T('', 'docs = ['));
+  DOCS.forEach(t => add([0], T('', '    '), fs(JSON.stringify(t)), T('', ',')));
+  add([0], T('', ']'));
+  add([0], T('', 'items = ['), T('c', '  # formula 1: (question, right section); 0-15 guide wording, 16-31 user wording'));
+  ITEMS.forEach(([q, r]) => add([0], T('', '    ('), fs(JSON.stringify(q)), T('', `, ${r}),`)));
+  add([0], T('', ']'));
+  add([3], T('', 'SYN = {'));
+  for (let i = 0; i < SK.length; i += 3) add([3], T('', '    ' + SK.slice(i, i + 3).map(k => `${JSON.stringify(k)}: ${JSON.stringify(SYN[k]).replace(/,/g, ', ')}`).join(', ') + ','));
+  add([3], T('', '}'));
+  add([1, 2], T('', `h, seed, stratify = ${(+S.h.toFixed(1)).toFixed(1)}, ${S.seed}, ${S.strat ? 'True' : 'False'}`));
+  add([0], T('', 'k1, b = 1.2, 0.75'));
+  add([0], T('', 'words = '), K_('lambda'), T('', ' s: re.findall(r'), fs('"\\b\\w\\w+\\b"'), T('', ', s.lower())'));
+  add([]);
+  if (sk) {
+    add([0], T('', 'cv = CountVectorizer().fit(docs)'));
+    add([0], T('', 'C, col = cv.transform(docs).toarray().astype(float), cv.vocabulary_'));
+  } else {
+    add([0], T('', 'col = {w: j '), K_('for'), T('', ' j, w '), K_('in'), T('', ' enumerate(sorted({w '), K_('for'), T('', ' d '), K_('in'), T('', ' docs '), K_('for'), T('', ' w '), K_('in'), T('', ' words(d)}))}'));
+    add([0], T('', 'C = np.zeros((len(docs), len(col)))'));
+    add([0], K_('for'), T('', ' i, d '), K_('in'), T('', ' enumerate(docs):'));
+    add([0], T('', '    '), K_('for'), T('', ' w '), K_('in'), T('', ' words(d):'));
+    add([0], T('', '        C[i, col[w]] += 1'));
+  }
+  add([0], T('', 'n, dl = len(docs), C.sum(axis=1)'));
+  add([0], T('', 'idf = np.log(1 + (n - (C > 0).sum(axis=0) + 0.5) / ((C > 0).sum(axis=0) + 0.5))'));
+  add([0], K_('def'), T('', ' bm25(wts):'), T('c', '  # weighted BM25 of 16.5'));
+  add([0], T('', '    s = np.zeros(n)'));
+  add([0], T('', '    '), K_('for'), T('', ' w '), K_('in'), T('', ' sorted(wts):'));
+  add([0], T('', '        '), K_('if'), T('', ' w '), K_('in'), T('', ' col:'));
+  add([0], T('', '            tf = C[:, col[w]]'));
+  add([0], T('', '            s += wts[w] * idf[col[w]] * tf * (k1 + 1) / (tf + k1 * (1 - b + b * dl / dl.mean()))'));
+  add([0], T('', '    '), K_('return'), T('', ' s'));
+  add([3], K_('def'), T('', ' rr(i, keys):'), T('c', '  # reciprocal rank with the kept synonym entries'));
+  add([3], T('', '    q, right = items[i]'));
+  add([3], T('', '    wts = {w: 1.0 '), K_('for'), T('', ' w '), K_('in'), T('', ' words(q)}'));
+  add([3], T('', '    '), K_('for'), T('', ' w '), K_('in'), T('', ' words(q):'));
+  add([3], T('', '        '), K_('if'), T('', ' w '), K_('in'), T('', ' keys:'));
+  add([3], T('', '            '), K_('for'), T('', ' x '), K_('in'), T('', ' SYN[w]:'));
+  add([3], T('', '                wts.setdefault(x, 0.5)'));
+  add([3], T('', '    '), K_('return'), T('', ' 1 / (list(np.argsort(-bm25(wts), kind='), fs('"stable"'), T('', ')).index(right) + 1)'));
+  add([3], T('', 'mrr = '), K_('lambda'), T('', ' ids, keys: np.mean([rr(i, keys) '), K_('for'), T('', ' i '), K_('in'), T('', ' ids])'));
+  add([]);
+  add([1, 2], K_('def'), T('', ' split(seed):'));
+  add([1], T('', '    rs = np.random.RandomState(seed)'));
+  add([2], T('', '    '), K_('if'), T('', ' stratify:'), T('c', '  # formula 3: each wording separately'));
+  add([2], T('', '        g, u, m = rs.permutation(16), rs.permutation(16), round(h * 16)'));
+  add([2], T('', '        hold = list(g[:m]) + [i + 16 '), K_('for'), T('', ' i '), K_('in'), T('', ' u[:m]]'));
+  add([1], T('', '    '), K_('else'), T('', ':'));
+  add([1], T('', '        hold = list(rs.permutation(32)[:round(h * 32)])'), T('c', '  # formula 2'));
+  add([1], T('', '    '), K_('return'), T('', ' [i '), K_('for'), T('', ' i '), K_('in'), T('', ' range(32) '), K_('if'), T('', ' i '), K_('not'), T('', ' '), K_('in'), T('', ' hold], hold'));
+  add([3, 4], K_('def'), T('', ' tune(dev):'), T('c', '  # formula 4: keep an entry if the working set improves'));
+  add([3], T('', '    keys, best = set(), mrr(dev, set())'));
+  add([3], T('', '    '), K_('for'), T('', ' k '), K_('in'), T('', ' SYN:'));
+  add([3], T('', '        v = mrr(dev, keys | {k})'));
+  add([3], T('', '        '), K_('if'), T('', ' v > best:'));
+  add([3], T('', '            keys, best = keys | {k}, v'));
+  add([3], T('', '    '), K_('return'), T('', ' keys'));
+  add([]);
+  add([4, 5], K_('def'), T('', ' gains(seed):'));
+  add([4], T('', '    dev, hold = split(seed)'));
+  add([4], T('', '    keys = tune(dev)'));
+  add([5], T('', '    '), K_('return'), T('', ' dev, hold, keys, mrr(dev, keys) - mrr(dev, set()), mrr(hold, keys) - mrr(hold, set())'));
+  add([4, 5], T('', 'dev, hold, keys, dg, hg = gains(seed)'));
+  add([4], T('', 'print(f'), fs('"working set {len(dev)}, hold-out {len(hold)}, kept {sorted(keys)}"'), T('', ')'));
+  add([5, 6], T('', 'print(f'), fs('"gain on working set {dg:.4f}, on hold-out {hg:.4f}, full list on hold-out {mrr(hold, set(SYN)):.4f}"'), T('', ')'), T('c', '  # formulas 5, 6'));
+  add([7], T('', 'runs = [gains(s) '), K_('for'), T('', ' s '), K_('in'), T('', ' range(20)]'), T('c', '  # formula 8'));
+  add([7], T('', 'print(f'), fs('"20 seeds: working-set gain {np.mean([r[3] for r in runs]):.4f}, hold-out gain {np.mean([r[4] for r in runs]):.4f}"'), T('', ')'));
+  return L;
+}
+const tagged = st => code().map((l, i) => (l[1].includes(+st) ? i : -1)).filter(i => i >= 0);
+const pyList = a => '[' + a.map(x => `'${x}'`).join(', ') + ']';
+const output = R => [`working set ${R.dev.length}, hold-out ${R.hold.length}, kept ${pyList([...R.kept].sort())}`, `gain on working set ${pf(R.d1 - R.d0, 4)}, on hold-out ${pf(R.h1 - R.h0, 4)}, full list on hold-out ${pf(R.leak, 4)}`, `20 seeds: working-set gain ${pf(R.dgain, 4)}, hold-out gain ${pf(R.hgain, 4)}`];
+const CX = {
+  numpy: [
+    ['items = [(question, section)]', 'The 32 items: every question in the guide\'s and the users\' words, with the section that answers it.', '1'],
+    ['rs.permutation(32)[:round(h * 32)]', 'A seeded shuffle; the first part becomes the locked hold-out.', '2'],
+    ['rs.permutation(16), rs.permutation(16)', 'Stratified: shuffle each wording on its own and take the same share from each.', '3'],
+    ['rr(i, keys)', 'The item\'s reciprocal rank when only the kept synonym entries are used.', '—'],
+    ['if v > best: keys, best = keys | {k}, v', 'Greedy tuning: keep an entry only if working-set MRR rises.', '4'],
+    ['mrr(dev, keys) - mrr(dev, set())', 'The working-set gain; the same on the hold-out shows what generalises.', '5'],
+    ['mrr(hold, set(SYN))', 'The full list, written from all items: a leaked score.', '6'],
+    ['[gains(s) for s in range(20)]', 'The same experiment on 20 splits.', '8'],
+  ],
+  sklearn: [
+    ['CountVectorizer().fit(docs)', 'The same counts for BM25.', '—'],
+    ['train_test_split(items, test_size=h, stratify=types, random_state=seed)', 'scikit-learn\'s split; its shuffle differs from the lab\'s, so the items chosen differ.', '2, 3'],
+    ['ShuffleSplit(n_splits=20, test_size=h)', 'Many random splits, for formula 8.', '8'],
+    ['statsmodels.stats.proportion.proportion_confint(k, n, method="wilson")', 'The Wilson interval of formula 7.', '7'],
+  ],
+};
+function renderTable(R) {
+  const Fo = S.focus, q = (st, v) => (K.hide(st) ? '?' : v);
+  document.getElementById('tbl').innerHTML = `<tr><th>#</th><th>question</th><th>side</th><th>before</th><th>after</th></tr>` +
+    ITEMS.map(([qq], i) => `<tr data-f="${i}"${Fo === String(i) ? ' class="focus"' : ''} style="cursor:pointer"><td>${i}</td><td>${GA.esc(qq.slice(0, 28))}</td><td style="color:${R.hold.includes(i) ? Co.A : ''}">${R.hold.includes(i) ? 'hold-out' : 'work'}</td><td>${d2(rr(i, new Set()))}</td><td>${d2(rr(i, R.keys))}</td></tr>`).join('') +
+    `<tr><td>Δdev</td><td></td><td></td><td></td><td id="tblz">${q(4, d4(R.d1 - R.d0))}</td></tr>`;
+}
+function renderSheet(R) {
+  const set = (id, v) => { document.getElementById(id).innerHTML = `with the lab's settings: ${v}`; }, w = wilson(0.75, R.hold.length);
+  set('fv1', `${NI} items, ${QS.length} per wording`);
+  set('fv2', `round(${R.h} × ${R.st.strat ? 16 : 32})${R.st.strat ? ' per wording' : ''} = ${R.hold.length} held out`);
+  set('fv3', `hold-out has ${R.hold.filter(i => i < 16).length} guide and ${R.hold.filter(i => i >= 16).length} user items`);
+  set('fv4', `kept ${R.kept.length} of ${SK.length} entries`);
+  set('fv5', `optimism ${d3(R.opt)}`);
+  set('fv6', `full list on the hold-out ${d3(R.leak)} against ${d3(R.h1)}`);
+  set('fv7', `a rate of 0.75 on ${R.hold.length} hold-out items: [${d2(w[0])}, ${d2(w[1])}]`);
+  set('fv8', `20 seeds: Δdev ${d3(R.dgain)}, Δhold ${d3(R.hgain)}`);
+  set('fv9', 'the lab peeks at the hold-out on every slider move; a real team would not');
+}
+
+// ---------- section 3 ----------
+const stv = document.getElementById('stv'), S3 = { p: 0.7 };
+function renderBand() {
+  stv.innerHTML = band(S3.p, [40, 380, 16, 256]) + `<text class="tk" x="210" y="290" text-anchor="middle" style="fill:#b0b4ba">number of items (log) · band: 95% Wilson interval</text>`;
+  const a = wilson(S3.p, 10), b = wilson(S3.p, 100), n = v => `<span class="n">${v}</span>`;
+  document.getElementById('stSentence').innerHTML = `A measured rate of ${n(S3.p.toFixed(1))} on 10 items could be anywhere from ${n(d2(a[0]))} to ${n(d2(a[1]))}; on 100 items, ${n(d2(b[0]))} to ${n(d2(b[1]))}.`;
+}
+document.getElementById('stLow').addEventListener('click', () => { S3.p = 0.5; K.render(); });
+document.getElementById('stHigh').addEventListener('click', () => { S3.p = 0.9; K.render(); });
+
+// ---------- section 4 ----------
+const D2 = { seed: 0 };
+const DER = [
+  ['Collect the items', '1', '(question, source, type)', 'items = [...]', 'Every item\'s reciprocal rank with no synonyms; the tick below shows its wording (cyan user, white guide).'],
+  ['Split with a seed', '2', 'hold-out = permutation[:round(hn)]', 'rs.permutation(32)', 'The same items, working set left and hold-out right, for seed i (slider).'],
+  ['Stratify', '3', 'split each type', 'rs.permutation(16) twice', 'The split with both wordings balanced.'],
+  ['Tune on the working set', '4', 'keep if MRR_dev rises', 'if v > best: ...', 'Working-set MRR as each entry is tried; green dots are kept.'],
+  ['Read the working-set gain', '4', 'MRR_dev after − before', 'mrr(dev, keys) - mrr(dev, set())', 'The same climb: each kept entry fixes a working-set question.'],
+  ['Read the hold-out gain', '5', 'MRR_hold after − before', 'mrr(hold, keys) - mrr(hold, set())', 'Before (grey) and after (blue) for every item: the hold-out barely moves.'],
+  ['Spot the leak', '6', 'full list on hold-out', 'mrr(hold, set(SYN))', 'The full list (red) on every item, hold-out included.'],
+  ['Repeat over seeds', '8', '20 splits', 'for s in range(20)', 'Working-set gain (blue) and hold-out gain (amber) for every seed.'],
+];
+const D = ML.derCard({ der: DER, words: 'lab', draw: k => {
+  const R = fit({ seed: D2.seed }), bx = [20, 392, 14, 280];
+  if (k <= 2) return items(R, bx, { after: false });
+  if (k <= 4) return trace(R, bx);
+  if (k === 5) return items(R, bx);
+  if (k === 6) return items(R, bx, { leak: true });
+  return seeds(R, [20, 392, 14, 280]);
+}, rows: k => { const R = fit({ seed: D2.seed }); return [[['items', NI, 0, 'mse']], [['hold-out', R.hold.length, 0, 'mse']], [['user in hold', R.hold.filter(i => i >= 16).length, 0, 'mse']], [['kept', R.kept.length, 0, 'mse']], [['Δdev', R.d1 - R.d0, 3, 'mse']], [['Δhold', R.h1 - R.h0, 3, 'mse']], [['leaked', R.leak, 3, 'mse']], [['mean Δhold', R.hgain, 3, 'mse']]][k]; } });
+
+function renderThumbs(R) {
+  const bx = [8, 160, 6, 94], m = { mini: true };
+  ML.thumbs([ML.noText(items(R, bx, m)), ML.noText(items(R, bx, { ...m, after: false })), ML.noText(items(R, bx, { ...m, after: false })), ML.noText(items(R, bx, { ...m, after: false })), ML.noText(trace(R, bx, m)), ML.noText(trace(R, bx, m)), ML.noText(items(R, bx, m)), ML.noText(items(R, bx, { ...m, leak: true })), ML.noText(seeds(R, bx, m))]);
+}
+function renderWex() {
+  const bars = [['working set', 0.7, 0.9, Co.B], ['hold-out', 0.67, 0.67, Co.A]], Y0 = v => 250 - v * 200;
+  let h = '';
+  bars.forEach(([nm, a, b, c], k) => { const x = 50 + k * 160; h += `<rect x="${x}" y="${f1(Y0(a))}" width="50" height="${f1(250 - Y0(a))}" fill="#5a6169"/><rect x="${x + 56}" y="${f1(Y0(b))}" width="50" height="${f1(250 - Y0(b))}" fill="${c}"/><text class="tk" x="${x + 25}" y="${f1(Y0(a) - 5)}" text-anchor="middle">${a.toFixed(2)}</text><text class="tk" x="${x + 81}" y="${f1(Y0(b) - 5)}" text-anchor="middle" style="fill:${c}">${b.toFixed(2)}</text><text class="tk" x="${x + 53}" y="272" text-anchor="middle" style="fill:#b0b4ba">${nm}</text>`; });
+  h += `<text class="tk" x="30" y="24" style="fill:#b0b4ba">MRR before (grey) and after tuning</text>`;
+  document.getElementById('wexfig').innerHTML = h;
+}
+function renderTheory(R) {
+  const set = (id, v) => { document.getElementById(id).textContent = v; }, w = wilson(0.75, R.hold.length);
+  set('th-n', NI); set('th-dg', d3(R.d1 - R.d0)); set('th-hg', d3(R.h1 - R.h0)); set('th-leak', d3(R.leak)); set('th-nh', R.hold.length); set('th-ci', d2((w[1] - w[0]) / 2));
+}
+
+// ---------- kit ----------
+const sliders = [], b1 = document.getElementById('sliders'), b2 = document.getElementById('sliders2'), b3 = document.getElementById('sliders3');
+const K = GA.labKit({
+  S, id: '18.1', get file() { return S.impl === 'sklearn' ? 'with_sklearn.py' : 'evalset.py'; }, nsteps: 8, compute, draw, sentence, steps: STEPS, stepMs: 1500,
+  summary: R => [[`Δdev ${d3(R.d1 - R.d0)}`, 'big']], codeLines: () => code().map(l => l[0]), codeHL: new Proxy({}, { get: (_, k) => tagged(k) }), focusHL: () => tagged(4),
+  output, get shown() { return [0, 0, 0, 0, 1, 2, 2, 99]; },
+  reset: () => { Object.assign(S, START); D.st.k = 0; D2.seed = 0; S3.p = 0.7; },
+  atStart: () => KEYS.every(k => S[k] === START[k]) && D2.seed === 0 && S3.p === 0.7,
+  ghost: () => { const R = compute(); return { b: R.d1 - R.d0 }; },
+  snap: () => Object.fromEntries(KEYS.map(k => [k, S[k]])), restore: s => Object.assign(S, s),
+  score: () => { const R = compute(); return [R.d1 - R.d0, 3, 'gain', 'Working-set MRR after keeping the entries that help, minus before: formula 4.']; },
+  tol: [0.03, 0.08, 0.15], focusKey: f => f,
+  compare(out) { const m = out.match(/gain on working set (\S+),/), v = m ? m[1] : '?', bad = []; for (const [k, id] of Object.entries({ formula: 'mathz', table: 'tblz', 'read-out': 'ro1' })) { const t = document.getElementById(id).textContent.replace('−', '-'); if (t !== '?' && t !== v) bad.push(`${k} shows ${t}, Python says ${v}`); } return bad; },
+});
+sliders.push(GA.slider({ box: b1, id: 's-h', label: 'hold-out share h', min: 0.1, max: 0.9, step: 0.1, get: () => S.h, set: v => { S.h = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-seed', label: 'split seed', min: 0, max: NSEED - 1, step: 1, get: () => S.seed, set: v => { S.seed = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-st', label: 'stratify (0 off, 1 on)', min: 0, max: 1, step: 1, get: () => S.strat, set: v => { S.strat = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b2, id: 's-seed2', label: 'seed (steps)', min: 0, max: NSEED - 1, step: 1, get: () => D2.seed, set: v => { D2.seed = v; K.render(); } }));
+sliders.push(GA.slider({ box: b3, id: 's-p3', label: 'measured rate p̂', min: 0.1, max: 0.9, step: 0.1, get: () => S3.p, set: v => { S3.p = +v.toFixed(1); K.render(); } }));
+const syncPick = ML.implPick(S, K);
+K.nudge(() => {
+  const R = compute(), R2 = fit({ h: Math.min(0.9, +(S.h + 0.1).toFixed(1)) });
+  return `<div class="nrow"><span>Δdev at h = ${R.h}</span><b>${d4(R.d1 - R.d0)}</b></div><div class="nrow"><span>at h = ${R2.h}</span><b>${d4(R2.d1 - R2.d0)}</b></div><div class="nrow hl"><span>change</span><b>${show((R2.d1 - R2.d0) - (R.d1 - R.d0), 4)}</b></div>
+    <p>A discrete <b>derivative</b> of the working-set gain with respect to the hold-out share. A smaller working set is easier to fit, so the gain often grows as h rises, while the hold-out gain stays near ${d3(R.hgain)} averaged over seeds.</p>`;
+});
+K.breakIt('brkTiny', () => { S.h = 0.1; }, (A, B) => `<b>Tiny hold-out.</b> h = 0.1 leaves ${B.hold.length} hold-out items: their MRR moves in big jumps, and a 95% interval for a rate near 0.75 spans ±${d2((wilson(0.75, B.hold.length)[1] - wilson(0.75, B.hold.length)[0]) / 2)}.`);
+K.breakIt('brkLeak', () => { S.strat = S.strat; }, (A, B) => `<b>Leak the list.</b> The full synonym list, written from every item, scores ${d3(B.leak)} on the hold-out against ${d3(B.h1)} for the entries chosen without looking at it. The difference is the leak.`);
+K.breakIt('brkStrat', () => { S.strat = 0; }, (A, B) => `<b>No stratifying.</b> The hold-out now has ${B.hold.filter(i => i < 16).length} guide and ${B.hold.filter(i => i >= 16).length} user items: an unbalanced hold-out measures a different mix of questions.`);
+ML.codex(CX); renderWex();
+K.start();
+</script>
+</body>
+</html>
