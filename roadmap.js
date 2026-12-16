@@ -166,7 +166,7 @@ window.ROADMAP = [
     ['16.7', 'Re-ranking', 'A second, closer look at the top few.', 'lessons/16-7-reranking.html', 'A shortlist reshuffled by a slower, sharper score.'],
     ['16.8', 'MMR: diverse results', 'Relevant, but not all the same.', 'lessons/16-8-mmr.html', 'Picks trading relevance for novelty as lambda slides.'],
     ['16.9', 'Vector search at scale', 'Flat scan, IVF and HNSW.', 'lessons/16-9-vector-search.html', 'Cells and graph hops skipping most of the vectors.'],
-    ['16.10', 'Product quantisation', 'Vectors in a few bytes.', null, 'Each vector chopped into pieces, each piece a codebook number.'],
+    ['16.10', 'Product quantisation', 'Vectors in a few bytes.', 'lessons/16-10-product-quantisation.html', 'Each vector chopped into pieces, each piece a codebook number.'],
   ]},
   { part: 17, title: 'Writing the', accent: 'answer', blurb: 'Prompts, sampling, grounding, caching, cost and tools.', lessons: [
     ['17.1', 'Grounded prompts and the context budget', 'What fits, and in what order.', null, 'Chunks packed into a token budget by score per token.'],

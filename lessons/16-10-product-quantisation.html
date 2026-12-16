@@ -1,0 +1,438 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>16.10 Product quantisation · Gradient Atlas</title>
+<meta name="description" content="Product quantisation: splitting vectors into m sub-vectors, coding each with a small codebook, asymmetric distance computation with a lookup table, the memory against recall trade-off, and exact re-scoring of a short list, in NumPy and scikit-learn.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+<script src="../assets/boot.js"></script>
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <a class="brand" href="../index.html">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 5 Q13 34 24 5" fill="none" stroke="#ffc53d" stroke-width="2.2" stroke-linecap="round"/><circle cx="13" cy="15.6" r="3.4" fill="#edeef0"/></svg>
+    Gradient <em>Atlas</em>
+  </a>
+  <a class="crumb" href="../index.html#map">All lessons ›</a>
+</header>
+
+<section class="hero">
+  <div class="kicker">Part 16 · Finding the right text</div>
+  <h1>Product <em>quantisation</em></h1>
+  <p class="lede">A 768-dimensional embedding stored as float32 takes 3 KB. A hundred million of them take 300 GB, which is more memory than one server has. Product quantisation shrinks each vector to a few bytes. It cuts the vector into m pieces, replaces each piece by the number of its nearest entry in a small codebook, and stores only those numbers. Distances can then be computed straight from the codes with a lookup table, without decompressing anything. The price is accuracy, which a short exact re-check of the best candidates buys back. This lesson builds PQ on 500 vectors of 8 numbers and measures memory, distortion and recall.</p>
+  <div class="meta">
+    <div><b>Time</b><span>45 min</span></div>
+    <div><b>Level</b><span>After 16.9</span></div>
+    <div class="wide"><b>You will be able to</b><span>encode vectors with PQ, compute asymmetric distances from a table, count bytes per vector, explain the m and bits trade-off, and add exact re-scoring</span></div>
+  </div>
+</section>
+
+<h2>1 · The <em>formulas</em></h2>
+<p class="muted">Every formula of product quantisation, numbered. x ∈ ℝ^D with D = 8, m sub-vectors of D/m numbers, each coded with a codebook of k_s = 2^bits centroids. The last line of each card is its value for the lab's current settings, live.</p>
+<div class="fsheet" id="fsheet">
+  <div class="fcard"><div class="fn">1</div><div><h3>Split</h3><p class="feq">x = [x¹ | x² | … | x^m], &nbsp;x^j ∈ ℝ^{D/m}</p><p class="fw">Cut each vector into m equal pieces; each piece is coded on its own.</p><div class="fcode"><span>NumPy</span><code>x[j * ds:(j + 1) * ds]</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv1"></p></div></div>
+  <div class="fcard"><div class="fn">2</div><div><h3>Encode</h3><p class="feq">c_j(x) = argmin_k ‖x^j − μ_k^j‖²</p><p class="fw">Each piece becomes the index of its nearest codebook entry: one small integer per piece.</p><div class="fcode"><span>NumPy</span><code>D.argmin(axis=1)</code><span>scikit-learn</span><code>KMeans(ks).fit(sub).predict(sub)</code></div><p class="fv" id="fv2"></p></div></div>
+  <div class="fcard"><div class="fn">3</div><div><h3>Bytes per vector</h3><p class="feq">m · bits / 8 &nbsp;vs&nbsp; 4D for float32</p><p class="fw">The whole vector is m codes of "bits" bits. 8 codes of 8 bits is 8 bytes, against 32 for the floats here and 3,072 for a 768-dimensional embedding.</p><div class="fcode"><span>NumPy</span><code>m * bits / 8</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv3"></p></div></div>
+  <div class="fcard"><div class="fn">4</div><div><h3>Decode</h3><p class="feq">x̂ = [μ¹_{c₁} | … | μ^m_{c_m}]</p><p class="fw">Glue the chosen centroids back together: the vector the index actually remembers.</p><div class="fcode"><span>NumPy</span><code>np.hstack([cb[j][codes[:, j]] ...])</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv4"></p></div></div>
+  <div class="fcard"><div class="fn">5</div><div><h3>Distortion</h3><p class="feq">MSE = mean ‖x − x̂‖²</p><p class="fw">How much information the codes lose. More pieces or more bits make it smaller, and each costs memory.</p><div class="fcode"><span>NumPy</span><code>((X - Xhat) ** 2).sum(axis=1).mean()</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv5"></p></div></div>
+  <div class="fcard"><div class="fn">6</div><div><h3>The lookup table</h3><p class="feq">T[j, k] = ‖q^j − μ_k^j‖²</p><p class="fw">For one query, the distance from each of its pieces to every centroid: m × k_s numbers, computed once.</p><div class="fcode"><span>NumPy</span><code>((cb[j] - q[sl]) ** 2).sum(axis=1)</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv6"></p></div></div>
+  <div class="fcard"><div class="fn">7</div><div><h3>Asymmetric distance</h3><p class="feq">d̃(q, x) = Σ_j T[j, c_j(x)]</p><p class="fw">The query stays exact, the stored vector is its code: m table look-ups and additions per vector, no decoding. "Asymmetric" because only one side is compressed.</p><div class="fcode"><span>NumPy</span><code>T[np.arange(m), codes].sum(axis=1)</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv7"></p></div></div>
+  <div class="fcard"><div class="fn">8</div><div><h3>Re-score a short list</h3><p class="feq">top-R by d̃, then exact ‖q − x‖² on those R</p><p class="fw">PQ finds candidates; exact distances on a few of them fix the order. R = ρ · 50 here, at least 5. Needs the full vectors on disk or in slower memory.</p><div class="fcode"><span>NumPy</span><code>cand = np.argsort(adc)[:R]</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv8"></p></div></div>
+  <div class="fcard"><div class="fn">9</div><div><h3>Recall@5</h3><p class="feq">|found ∩ true| / 5, averaged over queries</p><p class="fw">As in 16.9: the share of the true 5 nearest neighbours the compressed search returns.</p><div class="fcode"><span>NumPy</span><code>len(set(found) &amp; set(true)) / 5</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv9"></p></div></div>
+</div>
+
+<h2>2 · Where it is <em>used</em></h2>
+<div class="uses">
+  <div class="card"><h3>Used for</h3><ul class="tight">
+    <li><b>Billion-scale search</b>: FAISS IndexIVFPQ, combining the cells of 16.9 with PQ codes.</li>
+    <li><b>Memory-bound services</b>: keeping the whole index in RAM or GPU memory.</li>
+    <li><b>Vector databases</b>: Milvus, Qdrant and Weaviate offer PQ alongside scalar and binary quantisation.</li>
+    <li><b>Cheap first stages</b> followed by exact or re-ranked second stages (16.7).</li>
+  </ul></div>
+  <div class="card"><h3>Not for</h3><ul class="tight">
+    <li><b>Small collections</b>, where the floats fit in memory anyway.</li>
+    <li><b>Exact distances</b> without re-scoring.</li>
+    <li><b>Very few bits per piece</b> on spread-out data: two centroids cannot describe a cloud.</li>
+    <li><b>Skipping training data</b>: codebooks must be learned from vectors like the ones stored.</li>
+  </ul></div>
+</div>
+
+<h2>3 · The theory, <em>visually</em></h2>
+<p>Memory against accuracy. Each curve is one choice of m, the number of pieces. Its dots are 1 to 6 bits per piece, with bytes per vector along the bottom (log scale) and distortion, the mean squared error of the decoded vectors, up the side. Where curves meet at the same number of bytes, the split matters: at 2 bytes, 4 pieces of 4 bits leave distortion 0.050 here, while 8 pieces of 2 bits leave 0.095, because 4 centroids per piece are too few. Which split is best depends on the data, so it is measured. Move m to highlight a curve.</p>
+<div class="card slope">
+  <p class="sentence" id="stSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="stv" viewBox="0 0 400 300" role="img" aria-label="Distortion against bytes per vector for each m"></svg>
+  <div class="sliders two" id="sliders3"></div>
+  <div class="vplay-row"><button class="primary" id="stLow">m = 2</button><button class="ghost" id="stHigh">m = 8</button></div>
+</div>
+<div class="th-bar" style="margin-top:18px"><button class="ghost xall" data-scope="th1610">Expand all</button></div>
+<div class="theory" id="th1610">
+<details class="th"><summary><b>Why "product"</b><span>A huge codebook for free</span></summary>
+<div class="thb">
+<p>Coding whole vectors with one codebook of 2^32 entries would be accurate and impossible to train or store. PQ's codebook is the Cartesian product of m small ones: with m = 4 and 16 centroids each, it can describe 16⁴ = 65,536 different vectors while storing only 64 centroids. With the lab's settings it can describe <span class="mono" id="th-prod"></span> vectors from <span class="mono" id="th-store"></span> stored centroids.</p>
+</div></details>
+<details class="th"><summary><b>How codebooks are trained</b><span>k-means per piece</span></summary>
+<div class="thb">
+<p>Real PQ trains each sub-codebook with k-means (Part 13) on a sample of the pieces, so the centroids follow the data. The lab uses the first k_s vectors' pieces as centroids, a crude choice that keeps the code short and the results exact, and that makes recall lower than trained PQ would reach. With it, distortion here is <span class="mono" id="th-dist"></span>.</p>
+</div></details>
+<details class="th"><summary><b>Why lookups are fast</b><span>Tables in cache</span></summary>
+<div class="thb">
+<p>The table has m × k_s entries, small enough to stay in the CPU's fastest cache. Each stored vector then costs m look-ups and additions instead of D multiplications, and the codes are packed so a whole batch is read from memory at once. With the lab's settings the table holds <span class="mono" id="th-table"></span> numbers.</p>
+</div></details>
+<details class="th"><summary><b>Other quantisers</b><span>Scalar and binary</span></summary>
+<div class="thb">
+<p>Scalar quantisation stores each number in 8 bits instead of 32 (4 times smaller, little loss). Binary quantisation keeps only the sign of each number (32 times smaller, needs re-scoring). PQ reaches higher compression than either at a given accuracy, at the cost of training. Here the compression is <span class="mono" id="th-ratio"></span> times.</p>
+</div></details>
+</div>
+
+<h2>4 · Derivation, step by <em>step</em></h2>
+<p>Eight steps: split (formula 1), the codebooks, encode (2), count bytes (3), decode and measure distortion (4, 5), the query's table (6), asymmetric distances (7) and re-scoring (8). The slider picks a vector to follow.</p>
+<div class="card slope dcard">
+  <p class="sentence" id="cSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="der" viewBox="0 0 400 300" role="img" aria-label="A picture of the current derivation step"></svg>
+  <div class="dpills" id="dpills" role="group" aria-label="Go to a step"></div>
+  <div class="dstep" id="dstep" aria-live="polite"></div>
+  <div class="sliders two" id="sliders2"></div>
+  <div class="vplay-row"><button class="primary vplay" id="cPlay">▶ Play: derive it</button><button class="vstep" data-for="cPlay" data-dir="-1" aria-label="Step back">‹</button><button class="vstep" data-for="cPlay" data-dir="1" aria-label="Step forward">›</button><button class="ghost reset2" aria-label="Reset to the starting values">↺ Reset</button></div>
+</div>
+
+<h2>5 · A worked example, by <em>hand</em></h2>
+<p>x = (0.2, 0.9, 0.6, 0.1), m = 2 pieces of 2 numbers, 2 centroids per piece (1 bit each).</p>
+<div class="wex">
+<ol class="wsteps">
+  <li><b>Split (formula 1).</b> x¹ = (0.2, 0.9), x² = (0.6, 0.1).</li>
+  <li><b>Codebooks.</b> Piece 1: μ₀ = (0, 1), μ₁ = (1, 0). Piece 2: μ₀ = (0.5, 0), μ₁ = (0, 0.5).</li>
+  <li><b>Encode piece 1 (formula 2).</b> ‖x¹ − μ₀‖² = 0.04 + 0.01 = 0.05; ‖x¹ − μ₁‖² = 0.64 + 0.81 = 1.45. Code <b>0</b>.</li>
+  <li><b>Encode piece 2.</b> To (0.5, 0): 0.01 + 0.01 = 0.02; to (0, 0.5): 0.36 + 0.16 = 0.52. Code <b>0</b>. x is stored as the two bits <b>00</b>.</li>
+  <li><b>Decode (formulas 4, 5).</b> x̂ = (0, 1, 0.5, 0); error 0.05 + 0.02 = <b>0.07</b>.</li>
+  <li><b>Query q = (0, 1, 0, 0) (formulas 6, 7).</b> T[1, 0] = 0, T[2, 0] = 0.25: d̃(q, x) = <b>0.25</b>. The exact distance is 0.04 + 0.01 + 0.36 + 0.01 = 0.42; PQ's estimate is off, which is why short lists are re-scored (formula 8).</li>
+</ol>
+<div class="card wex-fig"><svg class="plot" id="wexfig" viewBox="0 0 360 300" role="img" aria-label="A vector, its two pieces and their codes"></svg></div>
+</div>
+<p class="muted">The same in code: <code>((np.array([[0, 1], [1, 0]]) - [0.2, 0.9]) ** 2).sum(axis=1)</code> gives <code>[0.05, 1.45]</code>.</p>
+
+<h2>6 · The <em>lab</em></h2>
+<p class="muted">500 vectors of 8 numbers in 8 clusters, and 20 queries, from <code>np.random.RandomState(0)</code>. Left: the vectors' first two numbers, coloured by their code in piece 1, with that piece's centroids as squares. Right: the query's lookup table, one row per piece, darker for nearer centroids. Change the re-scoring share ρ, the number of pieces m, the bits per piece and the query. The toggle switches between NumPy by hand and scikit-learn's NearestNeighbors for the exact answers.</p>
+<div id="labmount"></div>
+
+<h2>7 · The code, <em>line by line</em></h2>
+<p class="muted">Both versions of the lab's code, each line with what it does and the formula it computes.</p>
+<div class="codex">
+  <div class="card"><h3>NumPy, by hand</h3><table class="cx" id="cxNumpy"></table></div>
+  <div class="card"><h3>scikit-learn</h3><table class="cx" id="cxSklearn"></table></div>
+</div>
+
+<h2>8 · Interview <em>questions</em></h2>
+<details><summary>Explain product quantisation and asymmetric distance computation.</summary><div class="ans">PQ splits each D-dimensional vector into m sub-vectors and learns, for each subspace, a codebook of k_s centroids with k-means. A vector is stored as m centroid indices, m·log₂k_s bits in total, for example 64 bytes for m = 64 and 256 centroids. To search, the query is kept uncompressed: for each subspace a table of distances from the query's sub-vector to all k_s centroids is computed once, and the approximate distance to any stored vector is the sum of m table entries selected by its codes. That makes scanning millions of codes fast and memory-light, at the cost of approximation error, usually corrected by re-scoring a short list with exact vectors.</div></details>
+<details><summary>How do m and the bits per sub-vector affect the index?</summary><div class="ans">Memory is m × bits per vector. More bits per sub-vector means larger codebooks (k_s = 2^bits), lower quantisation error in each subspace, larger lookup tables and slower training; 8 bits (256 centroids) is the common choice because one code fits a byte and the table stays in cache. More sub-vectors means each covers fewer dimensions, so each is easier to quantise and total distortion drops, but memory and look-ups per vector rise. At a fixed byte budget the best split depends on the data: more sub-vectors help until each codebook has too few centroids to describe its piece, so compare a few splits on real vectors.</div></details>
+<details><summary>Your PQ index has poor recall. What do you try?</summary><div class="ans">Re-score a larger short list with exact (or less compressed) vectors, which often recovers most of the recall cheaply. Increase m or bits if memory allows. Make sure the codebooks were trained on enough representative vectors. Apply a rotation first (OPQ), which balances variance across subspaces so no piece carries most of the information. Combine with IVF so codes encode residuals from cell centroids, which are smaller and easier to quantise. And measure recall against flat search on real queries after each change.</div></details>
+
+<h2>9 · <em>Recap</em></h2>
+<ul class="tight">
+  <li>Split vectors into m pieces (1), code each by its nearest centroid (2) and store m · bits bits (3); decoding (4) shows the distortion (5).</li>
+  <li>A per-query table (6) gives asymmetric distances by look-up (7); re-scoring a short list (8) restores recall (9).</li>
+  <li>Part 16 is complete: from words to embeddings to indexes that scale. Next: building the prompt.</li>
+</ul>
+
+<nav class="lnav" id="lnav" aria-label="Lesson navigation"></nav>
+</div>
+
+<script src="../roadmap.js"></script>
+<script src="../assets/lab.js"></script>
+<script src="../assets/ml.js"></script>
+<script>
+const { tok: T, show } = GA, { f1, sh, pf, C: Co, npsum } = ML;
+const d2 = sh(2), d3 = sh(3), d4 = sh(4);
+// data from np.random.RandomState(0): rand(8, 8), randint(0, 8, 500), rand(500, 8), rand(20, 8)
+const rs = ML.RandomState(0), NPT = 500, DIM = 8, NQ = 20, KN = 5;
+const CEN = Array.from({ length: 8 }, () => Array.from({ length: DIM }, () => rs.random())), LAB = Array.from({ length: NPT }, () => rs.randint(0, 8));
+const X = LAB.map(c => { const r = Array.from({ length: DIM }, () => rs.random()); return r.map((v, k) => CEN[c][k] + 0.3 * (v - 0.5)); });
+const Q = Array.from({ length: NQ }, () => Array.from({ length: DIM }, () => rs.random()));
+const sq = (a, b) => npsum(a.map((v, k) => { const u = v - b[k]; return u * u; }));
+const argsortD = d => d.map((v, i) => [v, i]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(p => p[1]);
+const TRUTH = Q.map(q => argsortD(X.map(x => sq(x, q))).slice(0, KN));
+const PQ = new Map();
+function pqIndex(m, bits) {
+  const key = `${m}|${bits}`; if (PQ.has(key)) return PQ.get(key);
+  const ds = DIM / m, ks = 2 ** bits, sub = (x, j) => x.slice(j * ds, (j + 1) * ds), cb = Array.from({ length: m }, (_, j) => X.slice(0, ks).map(x => sub(x, j)));
+  const codes = X.map(x => cb.map((c, j) => { const sx = sub(x, j); let bi = 0, bv = Infinity; c.forEach((cc, k) => { const v = sq(sx, cc); if (v < bv) { bv = v; bi = k; } }); return bi; }));
+  const rec = codes.map(cd => cd.flatMap((c, j) => cb[j][c])), distortion = npsum(X.map((x, i) => sq(x, rec[i]))) / NPT;
+  const ix = { m, bits, ds, ks, sub, cb, codes, rec, distortion }; PQ.set(key, ix); return ix;
+}
+function search(ix, q, R) {
+  const T0 = ix.cb.map((c, j) => c.map(cc => sq(ix.sub(q, j), cc))), adc = ix.codes.map(cd => npsum(cd.map((c, j) => T0[j][c]))), cand = argsortD(adc).slice(0, R), found = argsortD(cand.map(i => sq(X[i], q))).slice(0, KN).map(k => cand[k]);
+  return { T: T0, adc, cand, found };
+}
+const MS = [1, 2, 4, 8];
+const START = { rho: 0.3, mi: 2, bits: 4, q: 0, impl: 'numpy' };
+const S = { ...START };
+const KEYS = Object.keys(START);
+const shortR = rho => Math.max(KN, Math.round(rho * 50));
+const MC = new Map();
+function meas(m, bits, rho) { const key = `${m}|${bits}|${rho}`; if (!MC.has(key)) { const ix = pqIndex(m, bits), R = shortR(rho); let hit = 0; Q.forEach((q, qi) => { hit += search(ix, q, R).found.filter(i => TRUTH[qi].includes(i)).length; }); MC.set(key, hit / (NQ * KN)); } return MC.get(key); }
+function fit(o = {}) {
+  const st = { ...S, ...o }, rho = +st.rho.toFixed(1), m = MS[st.mi], ix = pqIndex(m, st.bits), R = shortR(rho), Sr = search(ix, Q[st.q], R), truth = TRUTH[st.q];
+  return { st, rho, m, ix, R, ...Sr, truth, hits: Sr.found.filter(i => truth.includes(i)).length, recall: meas(m, st.bits, rho), bytes: m * st.bits / 8, q: Q[st.q] };
+}
+const compute = () => fit();
+const LAST = 7, kNow = () => (K.live() ? S.step : LAST);
+const CODEC = [Co.A, Co.B, Co.C, Co.G, Co.R, Co.W, '#ff8b3e', '#9e8cfc'];
+
+// ---------- pictures ----------
+function scatter(R, [l, r, t, b], o = {}) {
+  const lo = -0.2, hi = 1.2, sc = Math.min((r - l), (b - t)) / (hi - lo), X0 = v => l + (v - lo) * sc, Y0 = v => b - (v - lo) * sc, ix = R.ix;
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  const useRec = o.rec;
+  for (let i = 0; i < NPT; i++) { const p = useRec ? ix.rec[i] : X[i], c = o.plain ? '#5a6169' : CODEC[ix.codes[i][0] % 8]; h += `<circle cx="${f1(X0(p[0]))}" cy="${f1(Y0(p[1]))}" r="${o.mini ? 0.9 : 1.7}" fill="${c}" opacity="${o.plain ? 0.6 : 0.75}"/>`; }
+  if (!o.plain && !o.mini) ix.cb[0].forEach((cc, k) => { if (ix.ds >= 2) h += `<rect x="${f1(X0(cc[0]) - 3.5)}" y="${f1(Y0(cc[1]) - 3.5)}" width="7" height="7" fill="none" stroke="#edeef0" stroke-width="1.2"/>`; else h += `<line x1="${f1(X0(cc[0]))}" x2="${f1(X0(cc[0]))}" y1="${t}" y2="${b}" stroke="${CODEC[k % 8]}" stroke-dasharray="2 3" opacity=".6"/>`; });
+  if (o.follow != null) { const p = X[o.follow], rp = ix.rec[o.follow]; h += `<line x1="${f1(X0(p[0]))}" y1="${f1(Y0(p[1]))}" x2="${f1(X0(rp[0]))}" y2="${f1(Y0(rp[1]))}" stroke="${Co.A}" stroke-width="1.6"/><circle cx="${f1(X0(p[0]))}" cy="${f1(Y0(p[1]))}" r="5" fill="none" stroke="${Co.A}" stroke-width="2"/>`; }
+  if (o.query) { const q = R.q; R.truth.forEach(i => { h += `<circle cx="${f1(X0(X[i][0]))}" cy="${f1(Y0(X[i][1]))}" r="${o.mini ? 2.5 : 5}" fill="none" stroke="${Co.A}" stroke-width="1.5"/>`; }); R.found.forEach(i => { h += `<circle cx="${f1(X0(X[i][0]))}" cy="${f1(Y0(X[i][1]))}" r="${o.mini ? 1.3 : 2.6}" fill="${Co.G}"/>`; }); h += `<circle cx="${f1(X0(q[0]))}" cy="${f1(Y0(q[1]))}" r="${o.mini ? 3 : 6}" fill="#edeef0" stroke="#0d1520"/>`; }
+  return h;
+}
+function table(R, [l, r, t, b], o = {}) {
+  const T0 = R.T, m = R.m, ks = R.ix.ks, cw = (r - l - (o.mini ? 0 : 30)) / ks, rh = (b - t - (o.mini ? 0 : 16)) / m, mx = Math.max(...T0.flat()), x0 = l + (o.mini ? 0 : 30), best = R.found[0], codes = R.ix.codes[best];
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  for (let j = 0; j < m; j++) { if (!o.mini) h += `<text class="tk" x="${l + 4}" y="${f1(t + j * rh + rh * 0.65)}" style="font-size:9px">j=${j + 1}</text>`; for (let k = 0; k < ks; k++) { const v = T0[j][k], op = 0.15 + 0.85 * (1 - v / (mx || 1)); h += `<rect x="${f1(x0 + k * cw)}" y="${f1(t + j * rh + 1)}" width="${f1(Math.max(cw - 1, 0.4))}" height="${f1(Math.max(rh - 2, 0.4))}" fill="${Co.B}" opacity="${f1(op * 10) / 10}"/>`; if (!o.noPick && codes[j] === k) h += `<rect x="${f1(x0 + k * cw)}" y="${f1(t + j * rh + 1)}" width="${f1(Math.max(cw - 1, 0.4))}" height="${f1(Math.max(rh - 2, 0.4))}" fill="none" stroke="${Co.A}" stroke-width="1.6"/>`; } }
+  if (!o.mini) h += `<text class="tk" x="${x0}" y="${b - 3}" style="font-size:9px;fill:#b0b4ba">centroid 0 … ${ks - 1} · amber: codes of the best match</text>`;
+  return h;
+}
+function bytesCurve(mi, rho, [l, r, t, b], o = {}) {
+  const X0 = v => l + Math.log2(v / 0.125) / Math.log2(48 / 0.125) * (r - l), dmx = 0.9, Y0 = v => b - Math.min(v, dmx) / dmx * (b - t);
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  if (!o.mini) for (const v of [0.25, 1, 4, 32]) h += `<line x1="${f1(X0(v))}" x2="${f1(X0(v))}" y1="${t}" y2="${b}" stroke="#26292e"/><text class="tk" x="${f1(X0(v))}" y="${b + 12}" text-anchor="middle" style="font-size:9px">${v} B</text>`;
+  MS.forEach((m, k) => { const pts = [1, 2, 3, 4, 5, 6].map(bt => [m * bt / 8, o.recall ? 1 - meas(m, bt, rho) : pqIndex(m, bt).distortion]), on = k === mi; h += `<polyline points="${pts.map(([x, y]) => `${f1(X0(x))},${f1(Y0(y))}`).join(' ')}" fill="none" stroke="${on ? Co.A : '#5a6169'}" stroke-width="${on ? 2.6 : 1.4}"/>`; pts.forEach(([x, y]) => { h += `<circle cx="${f1(X0(x))}" cy="${f1(Y0(y))}" r="${o.mini ? 1.2 : on ? 3 : 2}" fill="${on ? Co.A : '#5a6169'}"/>`; }); if (!o.mini) { const [x, y] = pts[5]; h += `<text class="tk" x="${f1(X0(x) + 4)}" y="${f1(Y0(y) + 3)}" style="font-size:9px;fill:${on ? Co.A : '#5a6169'}">m=${m}</text>`; } });
+  if (o.now) h += `<circle cx="${f1(X0(o.now[0]))}" cy="${f1(Y0(o.now[1]))}" r="7" fill="none" stroke="${Co.C}" stroke-width="2"/>`;
+  if (!o.mini) h += `<text class="tk" x="${l + 4}" y="${t + 12}" style="fill:#b0b4ba">${o.recall ? '1 − recall@5' : 'distortion'} against bytes per vector</text>`;
+  return h;
+}
+document.getElementById('labmount').outerHTML = ML.labHTML({
+  vizLabel: 'The vectors coloured by their piece-1 code, and the query\'s lookup table', mathLabel: 'Recall and memory with the current numbers',
+  readouts: [['found (of 5)', 'ro2'], ['bytes per vector', 'ro3'], ['recall@5', 'ro1']],
+  tools: ['<b>Predict, then reveal:</b> press "Hide the result and guess", estimate recall@5 over the 20 queries, then press Reveal.', '<b>Tap to follow:</b> tap a query in the math or a row of the table to light it up.', '<b>Nudge:</b> raise ρ by 0.1 and see how recall changes.', '<b>Break it:</b> "One bit", "No re-scoring" and "Most bytes" show the extremes.', '<b>Ghost trail:</b> while you slide, "was …" shows the old recall.'],
+  pred: { hint: 'With a few bytes PQ alone finds well under half the true neighbours; re-scoring a short list adds a lot.', btn: 'Hide the result and guess', label: 'recall' },
+  nudge: { hint: 'Raise ρ by 0.1 and measure the change in recall.', btn: 'Raise ρ by 0.1' },
+  breakHint: 'Push the code size to an extreme.', breaks: [['brkBit', 'One bit'], ['brkNo', 'No re-scoring'], ['brkMax', 'Most bytes']],
+  file: 'pq.py', tblTitle: 'The queries', tblNote: 'Each query with how many of its 5 true neighbours were found. The last row is recall@5.',
+});
+const viz = document.getElementById('viz');
+function draw(R) {
+  const H = S.predicting, s = kNow(), sk = S.impl === 'sklearn', g = S.ghost && !H && !K.live() && S.ghost.b !== R.recall ? S.ghost : null;
+  let h = `<text class="lab-t" x="64" y="20">${s < 1 ? 'the vectors (first two numbers)' : s < 3 ? 'coloured by their code in piece 1' : s < 5 ? 'decoded vectors x̂' : 'the query, true (rings) and found (green)'}</text>`;
+  h += scatter(R, [34, 424, 30, 340], { plain: s < 1, rec: s >= 3 && s < 5, query: s >= 5 && !H });
+  const RX = 474, tx = (y, t, c = '#b0b4ba') => `<text class="tk" x="${RX}" y="${y}" style="fill:${c}">${GA.esc(t)}</text>`;
+  h += `<text class="lab-t" x="${RX}" y="20">${s >= 5 ? 'the query\'s lookup table' : 'codes and memory'}</text>`;
+  if (s >= 5 && !H) h += table(R, [RX, 806, 32, 170]);
+  h += tx(196, `m = ${R.m} pieces of ${R.ix.ds}, ${R.st.bits} bits each (${R.ix.ks} centroids)`, Co.W);
+  if (s >= 2) h += tx(216, `${R.bytes} bytes per vector against 32 as float32`, Co.C);
+  if (s >= 4 && !H) h += tx(236, `distortion ${d4(R.ix.distortion)}`, Co.W);
+  if (s >= 6 && !H) h += tx(256, `query ${R.st.q}: found ${R.hits} of 5, re-scoring ${R.R}`, R.hits >= 4 ? Co.G : Co.R);
+  if (s >= 7 && !H) h += tx(276, `recall@5 over ${NQ} queries: ${d2(R.recall)}`, Co.A);
+  if (s >= 7 && !H && sk) h += tx(296, 'NearestNeighbors gives the same true neighbours', Co.A);
+  if (H) h += tx(256, 'what is recall@5 over the 20 queries?', Co.A);
+  viz.innerHTML = h;
+  document.getElementById('ro1').textContent = K.hide(7) ? '?' : d2(R.recall);
+  document.getElementById('ro2').textContent = K.hide(6) ? '?' : R.hits;
+  document.getElementById('ro3').textContent = R.bytes;
+  ML.ghostLabel('ro1G', g ? 'was ' + d2(g.b) : '');
+  syncPick();
+  document.getElementById('codetab').textContent = sk ? 'with_sklearn.py' : 'pq.py';
+  renderMath(R); renderTable(R); renderSheet(R); renderThumbs(R); renderCurve(); D.render(); renderTheory(R);
+  for (const sl of sliders) sl.sync();
+}
+function renderMath(R) {
+  const q = (st, v) => (K.hide(st) ? '?' : v), tap = i => `<span class="tm tap" data-f="${i}" role="button" tabindex="0" style="color:${i === R.st.q ? Co.A : Co.W}">${i}</span>`;
+  document.getElementById('math').innerHTML = `<div class="cap"><span>The math · step ${kNow() + 1} of 8</span><span>d̃ = Σ_j T[j, c_j] (7)</span></div>` +
+    `<div class="row">queries: ${Array.from({ length: 10 }, (_, i) => tap(i)).join(' ')} …</div>` +
+    `<div class="row">code of vector 0: [${R.ix.codes[0].join(', ')}]</div>` +
+    `<div class="row">${R.m} × ${R.st.bits} / 8 = ${R.bytes} bytes; re-score R = ${R.R}</div>` +
+    `<div class="row res">recall@5 = <span class="tm hl" id="mathz">${q(7, d2(R.recall))}</span></div>`;
+}
+function sentence(R) {
+  const n = v => `<span class="n">${v}</span>`, Fo = S.focus;
+  if (S.predicting) return `Your turn: what is <mark>recall@5</mark> over the 20 queries?`;
+  if (Fo !== null && Q[+Fo]) { const r = fit({ q: +Fo }); return `Query ${n(+Fo)}: found ${n(r.hits)} of its 5 true neighbours.`; }
+  if (K.live()) { const m = [`500 vectors of 8 numbers; the picture shows the first two.`, `Split each into ${n(R.m)} pieces and code each piece by its nearest centroid (formulas 1, 2).`, `Each vector is now ${n(R.m)} codes: ${n(R.bytes)} bytes instead of 32 (formula 3).`, `Decoding gives x̂, the vector the index remembers (formula 4).`, `The <mark>distortion</mark> ‖x − x̂‖² averages ${n(d4(R.ix.distortion))} (formula 5).`, `For a query, a table of piece-to-centroid distances (formula 6).`, `Distances by look-up, then exact re-scoring of the top ${n(R.R)} (formulas 7, 8).`]; if (S.step <= 6) return m[S.step]; }
+  return `${n(R.m)} pieces of ${n(R.st.bits)} bits store each vector in ${n(R.bytes)} bytes, ${n(d2(32 / R.bytes))} times smaller; with ${n(R.R)} re-scored, recall@5 is ${n(d2(R.recall))}.`;
+}
+const STEPS = [
+  ['Vectors', '500 × 8.', R => [['32 bytes each', '']]],
+  ['Encode', 'Formulas 1, 2.', R => [[`m ${R.m}`, '']]],
+  ['Bytes', 'Formula 3.', R => [[`${R.bytes} B`, 'blue']]],
+  ['Decode', 'Formula 4.', R => [['x̂', '']]],
+  ['Distortion', 'Formula 5.', R => [[d3(R.ix.distortion), 'pos']]],
+  ['Table', 'Formula 6.', R => [[`${R.m} × ${R.ix.ks}`, '']]],
+  ['Look up', 'Formulas 7, 8.', R => [[`${R.hits} of 5`, 'big']]],
+  ['All queries', 'Formula 9.', R => [[`recall ${d2(R.recall)}`, 'mse']]],
+];
+
+// ---------- code ----------
+const K_ = w => T('k', w), fs = s => T('s', s);
+function code() {
+  const sk = S.impl === 'sklearn', L = [], add = (tags, ...tk) => L.push([tk, tags]);
+  add([], K_('import'), T('', ' numpy '), K_('as'), T('', ' np'));
+  if (sk) add([], K_('from'), T('', ' sklearn.neighbors '), K_('import'), T('', ' NearestNeighbors'));
+  add([]);
+  add([0], T('', 'rs = np.random.RandomState(0)'));
+  add([0], T('', 'centers = rs.rand(8, 8)'));
+  add([0], T('', 'labels = rs.randint(0, 8, size=500)'));
+  add([0], T('', 'X = centers[labels] + 0.3 * (rs.rand(500, 8) - 0.5)'), T('c', '  # 500 vectors of 8 numbers'));
+  add([0], T('', 'Q = rs.rand(20, 8)'));
+  add([1, 6], T('', `rho, m, bits, qi = ${(+S.rho.toFixed(1)).toFixed(1)}, ${MS[S.mi]}, ${S.bits}, ${S.q}`));
+  add([1], T('', 'ds, ks = 8 // m, 2 ** bits'));
+  add([]);
+  if (sk) {
+    add([0], T('', 'nn = NearestNeighbors(n_neighbors=5, algorithm='), fs('"brute"'), T('', ').fit(X)'));
+    add([0], T('', 'true = [set(nn.kneighbors([q], return_distance='), K_('False'), T('', ')[0]) '), K_('for'), T('', ' q '), K_('in'), T('', ' Q]'));
+  } else add([0], T('', 'true = [set(np.argsort(((X - q) ** 2).sum(axis=1), kind='), fs('"stable"'), T('', ')[:5]) '), K_('for'), T('', ' q '), K_('in'), T('', ' Q]'));
+  add([1], T('', 'cb = [X[:ks, j * ds:(j + 1) * ds] '), K_('for'), T('', ' j '), K_('in'), T('', ' range(m)]'), T('c', '  # crude codebooks: real PQ trains them with k-means'));
+  add([1], T('', 'codes = np.stack([((X[:, '), K_('None'), T('', ', j * ds:(j + 1) * ds] - cb[j]['), K_('None'), T('', ']) ** 2).sum(axis=2).argmin(axis=1)'));
+  add([1], T('', '                  '), K_('for'), T('', ' j '), K_('in'), T('', ' range(m)], axis=1)'), T('c', '  # formulas 1, 2'));
+  add([2], T('', 'print('), fs('"code of vector 0:"'), T('', ', [int(c) '), K_('for'), T('', ' c '), K_('in'), T('', ' codes[0]], f'), fs('"{m * bits / 8:g} bytes per vector against 32 as float32"'), T('', ')'), T('c', '  # formula 3'));
+  add([3], T('', 'Xhat = np.hstack([cb[j][codes[:, j]] '), K_('for'), T('', ' j '), K_('in'), T('', ' range(m)])'), T('c', '  # formula 4'));
+  add([4], T('', 'distortion = ((X - Xhat) ** 2).sum(axis=1).mean()'), T('c', '  # formula 5'));
+  add([5, 6], K_('def'), T('', ' search(q):'));
+  add([5], T('', '    table = np.stack([((cb[j] - q[j * ds:(j + 1) * ds]) ** 2).sum(axis=1) '), K_('for'), T('', ' j '), K_('in'), T('', ' range(m)])'), T('c', '  # formula 6'));
+  add([6], T('', '    adc = table[np.arange(m), codes].sum(axis=1)'), T('c', '  # formula 7'));
+  add([6], T('', '    cand = np.argsort(adc, kind='), fs('"stable"'), T('', ')[:max(5, round(rho * 50))]'), T('c', '  # formula 8'));
+  add([6], T('', '    '), K_('return'), T('', ' cand[np.argsort(((X[cand] - q) ** 2).sum(axis=1), kind='), fs('"stable"'), T('', ')[:5]]'));
+  add([]);
+  add([6], T('', 'print(f'), fs('"query {qi}: found {len(set(search(Q[qi])) & true[qi])} of 5"'), T('', ')'));
+  add([7], T('', 'recall = sum(len(set(search(q)) & t) '), K_('for'), T('', ' q, t '), K_('in'), T('', ' zip(Q, true)) / 100'), T('c', '  # formula 9'));
+  add([4, 7], T('', 'print(f'), fs('"recall@5 {recall:.2f}, distortion {distortion:.4f}"'), T('', ')'));
+  return L;
+}
+const tagged = st => code().map((l, i) => (l[1].includes(+st) ? i : -1)).filter(i => i >= 0);
+const output = R => [`code of vector 0: [${R.ix.codes[0].join(', ')}] ${R.bytes} bytes per vector against 32 as float32`, `query ${R.st.q}: found ${R.hits} of 5`, `recall@5 ${pf(R.recall, 2)}, distortion ${pf(R.ix.distortion, 4)}`];
+const CX = {
+  numpy: [
+    ['cb = [X[:ks, j * ds:(j + 1) * ds] ...]', 'One codebook per piece: here simply the first k_s vectors\' pieces.', '1'],
+    ['((X[:, None, sl] - cb[j][None]) ** 2).sum(axis=2).argmin(axis=1)', 'Each vector\'s piece j against every centroid of codebook j; keep the nearest one\'s index.', '2'],
+    ['m * bits / 8', 'Bytes per vector for the codes.', '3'],
+    ['np.hstack([cb[j][codes[:, j]] ...])', 'Decode: glue the chosen centroids back into vectors.', '4'],
+    ['((X - Xhat) ** 2).sum(axis=1).mean()', 'Mean squared reconstruction error.', '5'],
+    ['table[np.arange(m), codes].sum(axis=1)', 'Asymmetric distance to every vector by table look-up.', '6, 7'],
+    ['np.argsort(adc)[:max(5, round(rho * 50))]', 'The short list re-scored with exact distances.', '8'],
+  ],
+  sklearn: [
+    ['NearestNeighbors(algorithm="brute")', 'The exact answer key.', '9'],
+    ['KMeans(ks).fit(pieces)', 'How the codebooks should be trained in practice, one KMeans per piece.', '2'],
+    ['faiss.IndexPQ(d, m, bits)', 'The production version; IndexIVFPQ adds the cells of 16.9.', '1 to 7'],
+    ['faiss.IndexRefineFlat(index)', 'Exact re-scoring of the short list, formula 8.', '8'],
+  ],
+};
+function renderTable(R) {
+  const Fo = S.focus, q = (st, v) => (K.hide(st) ? '?' : v);
+  document.getElementById('tbl').innerHTML = `<tr><th>query</th><th>found</th></tr>` +
+    Q.map((qq, i) => { const r = search(R.ix, qq, R.R); return `<tr data-f="${i}"${Fo === String(i) ? ' class="focus"' : ''} style="cursor:pointer"><td style="color:${i === R.st.q ? Co.A : ''}">${i}</td><td>${r.found.filter(j => TRUTH[i].includes(j)).length} of 5</td></tr>`; }).join('') +
+    `<tr><td>recall</td><td id="tblz">${q(7, d2(R.recall))}</td></tr>`;
+}
+function renderSheet(R) {
+  const set = (id, v) => { document.getElementById(id).innerHTML = `with the lab's settings: ${v}`; }, ix = R.ix;
+  set('fv1', `${R.m} pieces of ${ix.ds} numbers`);
+  set('fv2', `vector 0 → [${ix.codes[0].join(', ')}]`);
+  set('fv3', `${R.bytes} bytes against 32: ${d2(32 / R.bytes)}× smaller`);
+  set('fv4', `x̂₀ = (${ix.rec[0].slice(0, 3).map(d2).join(', ')}, …)`);
+  set('fv5', `MSE ${d4(ix.distortion)}`);
+  set('fv6', `a ${R.m} × ${ix.ks} table for query ${R.st.q}`);
+  set('fv7', `best approximate distance ${d3(Math.min(...R.adc))}`);
+  set('fv8', `R = ${R.R}; without re-scoring recall would be ${d2(meas(R.m, R.st.bits, 0))}`);
+  set('fv9', `recall@5 ${d2(R.recall)}`);
+}
+
+// ---------- section 3 ----------
+const stv = document.getElementById('stv'), S3 = { mi: 2 };
+function renderCurve() {
+  stv.innerHTML = bytesCurve(S3.mi, 0, [40, 380, 16, 256]) + `<text class="tk" x="210" y="290" text-anchor="middle" style="fill:#b0b4ba">bytes per vector (log) · up: distortion</text>`;
+  const n = v => `<span class="n">${v}</span>`, m = MS[S3.mi], a = pqIndex(m, 2);
+  document.getElementById('stSentence').innerHTML = `With m = ${n(m)}, 2 bits per piece cost ${n(m * 2 / 8)} bytes and leave distortion ${n(d3(a.distortion))}; 6 bits cost ${n(m * 6 / 8)} bytes and leave ${n(d3(pqIndex(m, 6).distortion))}.`;
+}
+document.getElementById('stLow').addEventListener('click', () => { S3.mi = 1; K.render(); });
+document.getElementById('stHigh').addEventListener('click', () => { S3.mi = 3; K.render(); });
+
+// ---------- section 4 ----------
+const D2 = { v: 0 };
+function pieces(R, i, [l, r, t, b]) {
+  const ix = R.ix, x = X[i], rx = ix.rec[i], bw = (r - l - 20) / DIM, Y0 = v => b - 30 - Math.max(0, Math.min(v, 1.3)) / 1.3 * (b - t - 50);
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  for (let k = 0; k < DIM; k++) { const j = Math.floor(k / ix.ds), x0 = l + 10 + k * bw; h += `<rect x="${f1(x0 + 2)}" y="${f1(Y0(x[k]))}" width="${f1(bw / 2 - 3)}" height="${f1(Y0(0) - Y0(x[k]))}" fill="${CODEC[j % 8]}" opacity=".9"/><rect x="${f1(x0 + bw / 2)}" y="${f1(Y0(rx[k]))}" width="${f1(bw / 2 - 3)}" height="${f1(Y0(0) - Y0(rx[k]))}" fill="${CODEC[j % 8]}" opacity=".35"/>`; }
+  for (let j = 0; j < R.m; j++) { const x0 = l + 10 + j * ix.ds * bw; h += `<line x1="${f1(x0)}" x2="${f1(x0)}" y1="${t + 6}" y2="${b - 20}" stroke="#5a6169" stroke-dasharray="3 3"/><text class="tk" x="${f1(x0 + ix.ds * bw / 2)}" y="${b - 8}" text-anchor="middle" style="font-size:10px;fill:${CODEC[j % 8]}">code ${ix.codes[i][j]}</text>`; }
+  h += `<text class="tk" x="${l + 10}" y="${t + 16}" style="font-size:9px;fill:#b0b4ba">vector ${i}: solid = x, faint = decoded x̂</text>`;
+  return h;
+}
+const DER = [
+  ['Start from floats', '—', 'x ∈ ℝ⁸, 32 bytes', 'X[i]', 'Vector i (slider) as 8 bars, and its decoded copy beside each.'],
+  ['Split into pieces', '1', 'x = [x¹ | … | x^m]', 'x[j * ds:(j + 1) * ds]', 'The same bars, cut into m pieces by the dashed lines, one colour per piece.'],
+  ['Code each piece', '2', 'c_j = argmin_k ‖x^j − μ_k^j‖²', 'argmin(axis=1)', 'All vectors coloured by their code in piece 1, with that codebook\'s centroids.'],
+  ['Count the bytes', '3', 'm · bits / 8', 'm * bits / 8', 'Distortion against bytes per vector for every m; the lab\'s m highlighted.'],
+  ['Decode', '4, 5', 'x̂ = [μ_{c₁} | … ], MSE', 'np.hstack(...)', 'Every vector replaced by its decoded copy: points pile onto centroid combinations.'],
+  ['Build the table', '6', 'T[j, k] = ‖q^j − μ_k^j‖²', 'table = np.stack(...)', 'The query\'s table: one row per piece, darker for nearer centroids.'],
+  ['Look up distances', '7, 8', 'd̃ = Σ_j T[j, c_j]', 'table[np.arange(m), codes].sum(axis=1)', 'The query with its true neighbours (rings) and the ones found after re-scoring (green).'],
+  ['Measure recall', '9', 'recall@5 over 20 queries', 'sum(len(set(search(q)) & t) ...)', '1 − recall against bytes for every m at the lab\'s ρ.'],
+];
+const D = ML.derCard({ der: DER, words: 'lab', draw: k => {
+  const R = fit(), bx = [20, 392, 10, 286];
+  if (k <= 1) return pieces(R, D2.v, bx);
+  if (k === 2) return scatter(R, bx, { follow: D2.v });
+  if (k === 3) return bytesCurve(R.st.mi, R.rho, [40, 392, 20, 250], { now: [R.bytes, R.ix.distortion] });
+  if (k === 4) return scatter(R, bx, { rec: true });
+  if (k === 5) return table(R, bx);
+  if (k === 6) return scatter(R, bx, { query: true });
+  return bytesCurve(R.st.mi, R.rho, [40, 392, 20, 250], { recall: true, now: [R.bytes, 1 - R.recall] });
+}, rows: k => { const R = fit(); return [[['floats', 8, 0, 'mse']], [['pieces', R.m, 0, 'mse']], [['centroids', R.ix.ks, 0, 'mse']], [['bytes', R.bytes, 3, 'mse']], [['MSE', R.ix.distortion, 4, 'mse']], [['table size', R.m * R.ix.ks, 0, 'mse']], [['found', R.hits, 0, 'mse']], [['recall', R.recall, 2, 'mse']]][k]; } });
+
+function renderThumbs(R) {
+  const bx = [8, 160, 6, 94], m = { mini: true };
+  ML.thumbs([ML.noText(scatter(R, bx, m)), ML.noText(scatter(R, bx, { ...m, plain: true })), ML.noText(scatter(R, bx, m)), ML.noText(bytesCurve(R.st.mi, R.rho, bx, m)), ML.noText(scatter(R, bx, { ...m, rec: true })), ML.noText(scatter(R, bx, { ...m, rec: true })), ML.noText(table(R, bx, m)), ML.noText(scatter(R, bx, { ...m, query: true })), ML.noText(bytesCurve(R.st.mi, R.rho, bx, { ...m, recall: true }))]);
+}
+function renderWex() {
+  const x = [0.2, 0.9, 0.6, 0.1], xr = [0, 1, 0.5, 0], Y0 = v => 230 - v * 170;
+  let h = `<text class="tk" x="20" y="26" style="fill:#b0b4ba">x (solid) and its decoded x̂ (faint)</text>`;
+  x.forEach((v, k) => { const x0 = 40 + k * 72, c = k < 2 ? Co.A : Co.B; h += `<rect x="${x0}" y="${f1(Y0(v))}" width="26" height="${f1(Y0(0) - Y0(v))}" fill="${c}"/><rect x="${x0 + 28}" y="${f1(Y0(xr[k]))}" width="26" height="${f1(Y0(0) - Y0(xr[k]))}" fill="${c}" opacity=".35"/><text class="tk" x="${x0 + 13}" y="${f1(Y0(v) - 4)}" text-anchor="middle" style="font-size:9px">${v}</text>`; });
+  h += `<line x1="182" x2="182" y1="50" y2="240" stroke="#5a6169" stroke-dasharray="3 3"/><text class="tk" x="110" y="262" text-anchor="middle" style="fill:${Co.A}">piece 1 → code 0</text><text class="tk" x="254" y="262" text-anchor="middle" style="fill:${Co.B}">piece 2 → code 0</text><text class="tk" x="180" y="288" text-anchor="middle">stored: 2 bits</text>`;
+  document.getElementById('wexfig').innerHTML = h;
+}
+function renderTheory(R) {
+  const set = (id, v) => { document.getElementById(id).textContent = v; };
+  set('th-prod', (R.ix.ks ** R.m).toLocaleString('en')); set('th-store', R.m * R.ix.ks); set('th-dist', d4(R.ix.distortion)); set('th-table', R.m * R.ix.ks); set('th-ratio', d2(32 / R.bytes));
+}
+
+// ---------- kit ----------
+const sliders = [], b1 = document.getElementById('sliders'), b2 = document.getElementById('sliders2'), b3 = document.getElementById('sliders3');
+const K = GA.labKit({
+  S, id: '16.10', get file() { return S.impl === 'sklearn' ? 'with_sklearn.py' : 'pq.py'; }, nsteps: 8, compute, draw, sentence, steps: STEPS, stepMs: 1500,
+  summary: R => [[`recall ${d2(R.recall)}`, 'big']], codeLines: () => code().map(l => l[0]), codeHL: new Proxy({}, { get: (_, k) => tagged(k) }), focusHL: () => tagged(6),
+  output, get shown() { return [0, 0, 1, 1, 1, 1, 2, 99]; },
+  reset: () => { Object.assign(S, START); D.st.k = 0; D2.v = 0; S3.mi = 2; },
+  atStart: () => KEYS.every(k => S[k] === START[k]) && D2.v === 0 && S3.mi === 2,
+  ghost: () => { const R = compute(); return { b: R.recall }; },
+  snap: () => Object.fromEntries(KEYS.map(k => [k, S[k]])), restore: s => Object.assign(S, s),
+  score: () => { const R = compute(); return [R.recall, 2, 'recall', 'The share of the 100 true neighbours (20 queries × 5) found after look-up and re-scoring: formula 9.']; },
+  tol: [0.05, 0.12, 0.25], focusKey: f => f,
+  compare(out) { const m = out.match(/recall@5 (\S+),/), v = m ? m[1] : '?', bad = []; for (const [k, id] of Object.entries({ formula: 'mathz', table: 'tblz', 'read-out': 'ro1' })) { const t = document.getElementById(id).textContent.replace('−', '-'); if (t !== '?' && t !== v) bad.push(`${k} shows ${t}, Python says ${v}`); } return bad; },
+});
+sliders.push(GA.slider({ box: b1, id: 's-rho', label: 're-scoring share ρ', min: 0, max: 1, step: 0.1, get: () => S.rho, set: v => { S.rho = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-mi', label: 'pieces m (1, 2, 4, 8)', min: 0, max: 3, step: 1, get: () => S.mi, set: v => { S.mi = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-bits', label: 'bits per piece', min: 1, max: 6, step: 1, get: () => S.bits, set: v => { S.bits = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-q', label: 'query', min: 0, max: NQ - 1, step: 1, get: () => S.q, set: v => { S.q = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b2, id: 's-v2', label: 'vector to follow', min: 0, max: 49, step: 1, get: () => D2.v, set: v => { D2.v = v; K.render(); } }));
+sliders.push(GA.slider({ box: b3, id: 's-m3', label: 'm (1, 2, 4, 8)', min: 0, max: 3, step: 1, get: () => S3.mi, set: v => { S3.mi = v; K.render(); } }));
+const syncPick = ML.implPick(S, K);
+K.nudge(() => {
+  const R = compute(), R2 = fit({ rho: Math.min(1, +(S.rho + 0.1).toFixed(1)) });
+  return `<div class="nrow"><span>recall at ρ = ${R.rho}</span><b>${d2(R.recall)}</b></div><div class="nrow"><span>at ρ = ${R2.rho}</span><b>${d2(R2.recall)}</b></div><div class="nrow hl"><span>change</span><b>${show(R2.recall - R.recall, 2)}</b></div>
+    <p>A discrete <b>derivative</b> of recall with respect to the re-scoring share. Every extra 5 exact distances can only add true neighbours that PQ already ranked in its short list, so the gains shrink as ρ grows.</p>`;
+});
+K.breakIt('brkBit', () => { S.bits = 1; S.mi = 0; }, (A, B) => `<b>One bit.</b> One piece with 2 centroids: every vector is one of two points. ${B.bytes} bytes, distortion ${d3(B.ix.distortion)}, recall ${d2(B.recall)}.`);
+K.breakIt('brkNo', () => { S.rho = 0; }, (A, B) => `<b>No re-scoring.</b> PQ's order alone: recall ${d2(B.recall)} against ${d2(A.recall)} with re-scoring.`);
+K.breakIt('brkMax', () => { S.mi = 3; S.bits = 6; }, (A, B) => `<b>Most bytes.</b> 8 pieces of 6 bits = ${B.bytes} bytes: distortion ${d4(B.ix.distortion)}, recall ${d2(B.recall)}. Still ${d2(32 / B.bytes)} times smaller than the floats.`);
+ML.codex(CX); renderWex();
+K.start();
+</script>
+</body>
+</html>
