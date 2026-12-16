@@ -467,7 +467,7 @@ const GA = (() => {
       if (dock) { if (focus) input.focus(); return; }
       dr.classList.toggle('open', on); btn.setAttribute('aria-expanded', String(on));
       document.documentElement.classList.toggle('dr-lock', on);
-      if (on) { draw(input.value); setTimeout(() => (focus ? input : dr.querySelector('.here') || input).focus({ preventScroll: true }), 60); dr.querySelector('.here')?.scrollIntoView({ block: 'center' }); }
+      if (on) { draw(input.value); setTimeout(() => (focus ? input : dr.querySelector('.here') || dr.querySelector('.dr-x')).focus({ preventScroll: true }), 60); dr.querySelector('.here')?.scrollIntoView({ block: 'center' }); }
     };
     if (dock) { document.body.classList.add('dock'); dr.classList.add('open', 'docked'); }
     btn.addEventListener('click', () => open(!dr.classList.contains('open')));
