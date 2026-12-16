@@ -189,7 +189,7 @@ window.ROADMAP = [
     ['18.7', 'A/B tests', 'How many users you need.', 'lessons/18-7-ab-tests.html', 'Two conversion rates and the sample size that separates them.'],
   ]},
   { part: 19, title: 'Running it', accent: 'safely', blurb: 'Security, guardrails, monitoring and the big decisions.', lessons: [
-    ['19.1', 'Prompt injection and output escaping', 'Treat model text as untrusted.', null, 'An instruction hidden in a document, and the escaping that defuses its output.'],
+    ['19.1', 'Prompt injection and output escaping', 'Treat model text as untrusted.', 'lessons/19-1-prompt-injection.html', 'An instruction hidden in a document, and the escaping that defuses its output.'],
     ['19.2', 'Guardrails', 'PII masking and topic filters.', null, 'Names and card numbers masked before the model sees them.'],
     ['19.3', 'Monitoring and drift', 'When questions change.', null, 'A drift score rising as new kinds of questions arrive.'],
     ['19.4', 'Fine-tune or RAG', 'Which one pays off when.', null, 'Cost and accuracy curves crossing as the knowledge changes.'],
