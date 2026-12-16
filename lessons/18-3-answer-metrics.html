@@ -1,0 +1,470 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>18.3 Answer metrics · Gradient Atlas</title>
+<meta name="description" content="Scoring generated answers: token F1 against a reference, faithfulness as the share of claims supported by the retrieved context, and answer relevance to the question, and how each one catches a different failure, in NumPy and scikit-learn.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+<script src="../assets/boot.js"></script>
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <a class="brand" href="../index.html">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 5 Q13 34 24 5" fill="none" stroke="#ffc53d" stroke-width="2.2" stroke-linecap="round"/><circle cx="13" cy="15.6" r="3.4" fill="#edeef0"/></svg>
+    Gradient <em>Atlas</em>
+  </a>
+  <a class="crumb" href="../index.html#map">All lessons ›</a>
+</header>
+
+<section class="hero">
+  <div class="kicker">Part 18 · Measuring it</div>
+  <h1><em>Answer</em> metrics</h1>
+  <p class="lede">Retrieval metrics stop at the context. The user reads the answer, and an answer can fail in ways retrieval never sees. It can add a claim the context does not support. It can answer a different question. It can be correct but leave out half of what was asked. No single number catches all three. This lesson scores four versions of each of ten answers: a good one, one padded with an invented claim, one about the wrong topic, and one cut short. It uses three standard measures: token F1 against a reference, faithfulness to the retrieved chunks, and relevance to the question. The goal is to see which measure catches which failure.</p>
+  <div class="meta">
+    <div><b>Time</b><span>35 min</span></div>
+    <div><b>Level</b><span>After 17.4 and 18.2</span></div>
+    <div class="wide"><b>You will be able to</b><span>compute token F1, faithfulness and answer relevance, say which failure each one detects and misses, and combine them into an evaluation of a RAG answer</span></div>
+  </div>
+</section>
+
+<h2>1 · The <em>formulas</em></h2>
+<p class="muted">Every formula of answer evaluation, numbered. a is the answer, split into sentences (claims) a₁ … a_m; ref is the reference answer (the guide section's text); ctx is the five chunks the model saw; sim is the TF-IDF cosine of 15.1. The last line of each card is its value for the lab's current settings, live.</p>
+<div class="fsheet" id="fsheet">
+  <div class="fcard"><div class="fn">1</div><div><h3>Normalised tokens</h3><p class="feq">lower-case, drop punctuation and a/an/the, split</p><p class="fw">The SQuAD normalisation: small differences in form should not count as wrong.</p><div class="fcode"><span>NumPy</span><code>re.sub(r"\b(a|an|the)\b", " ", s).split()</code><span>scikit-learn</span><code>the same</code></div><p class="fv" id="fv1"></p></div></div>
+  <div class="fcard"><div class="fn">2</div><div><h3>Token precision and recall</h3><p class="feq">P = |a ∩ ref| / |a|, &nbsp;R = |a ∩ ref| / |ref|</p><p class="fw">Shared tokens counted with multiplicity: how much of the answer is in the reference, and how much of the reference made it into the answer.</p><div class="fcode"><span>NumPy</span><code>sum((Counter(p) &amp; Counter(r)).values())</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv2"></p></div></div>
+  <div class="fcard"><div class="fn">3</div><div><h3>Token F1</h3><p class="feq">F1 = 2PR / (P + R)</p><p class="fw">Correctness against a reference, when one exists. Rewards overlap, punishes padding (low P) and omissions (low R).</p><div class="fcode"><span>NumPy</span><code>2 * prec * rec / (prec + rec)</code><span>scikit-learn</span><code>f1_score on token sets</code></div><p class="fv" id="fv3"></p></div></div>
+  <div class="fcard"><div class="fn">4</div><div><h3>A supported claim</h3><p class="feq">supported(a_i) ⇔ max_c sim(a_i, c) ≥ θ</p><p class="fw">A sentence counts as supported if some context chunk is close enough: the citation check of 17.4.</p><div class="fcode"><span>NumPy</span><code>sims.max() &gt;= theta</code><span>scikit-learn</span><code>cosine_similarity(v, X[ctx])</code></div><p class="fv" id="fv4"></p></div></div>
+  <div class="fcard"><div class="fn">5</div><div><h3>Faithfulness</h3><p class="feq">faith = #supported claims / m</p><p class="fw">The share of the answer the context backs. Needs no reference, only the context the model saw. Catches invention.</p><div class="fcode"><span>NumPy</span><code>np.mean(supported)</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv5"></p></div></div>
+  <div class="fcard"><div class="fn">6</div><div><h3>Answer relevance</h3><p class="feq">rel = sim(a, q)</p><p class="fw">Does the answer talk about what was asked? Catches the off-topic answer that faithfulness misses: it can be perfectly supported by the wrong chunks.</p><div class="fcode"><span>NumPy</span><code>(A @ Q.T)[0, 0]</code><span>scikit-learn</span><code>cosine_similarity(A, Q)</code></div><p class="fv" id="fv6"></p></div></div>
+  <div class="fcard"><div class="fn">7</div><div><h3>Mean per variant</h3><p class="feq">metric(variant) = (1/10) Σ_q metric(answer_q)</p><p class="fw">Average each metric over the ten questions to see how it ranks the four kinds of answer.</p><div class="fcode"><span>NumPy</span><code>np.mean(scores, axis=0)</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv7"></p></div></div>
+  <div class="fcard"><div class="fn">8</div><div><h3>No metric sees everything</h3><p class="feq">padded: low faith; off-topic: low rel; short: low R</p><p class="fw">Each failure shows up in a different number, so RAG evaluations report several and read them together.</p><div class="fcode"><span>NumPy</span><code>[f1, faith, rel]</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv8"></p></div></div>
+  <div class="fcard"><div class="fn">9</div><div><h3>From overlap to judgement</h3><p class="feq">word overlap ≈ a cheap proxy for meaning</p><p class="fw">Overlap misses paraphrases and accepts wrong numbers in the right words. LLM judges (18.4) and entailment models read meaning, at a cost.</p><div class="fcode"><span>NumPy</span><code>—</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv9"></p></div></div>
+</div>
+
+<h2>2 · Where it is <em>used</em></h2>
+<div class="uses">
+  <div class="card"><h3>Used for</h3><ul class="tight">
+    <li><b>RAG evaluation toolkits</b>: Ragas, TruLens and DeepEval report faithfulness, answer relevance and context metrics.</li>
+    <li><b>Extractive QA</b>: SQuAD-style exact match and token F1.</li>
+    <li><b>Regression tests</b>: a faithfulness drop after a prompt change is a red flag.</li>
+    <li><b>Monitoring</b> (19.3): faithfulness can be computed on live traffic, no reference needed.</li>
+  </ul></div>
+  <div class="card"><h3>Not for</h3><ul class="tight">
+    <li><b>Long, paraphrased answers</b> scored by token overlap alone.</li>
+    <li><b>Numbers and negations</b>: "40 euros" and "14 euros" share most tokens.</li>
+    <li><b>Judging tone and helpfulness</b>, which need people or a judge.</li>
+    <li><b>One metric as the goal</b>: optimising faithfulness alone rewards answers that copy the context and say little.</li>
+  </ul></div>
+</div>
+
+<h2>3 · The theory, <em>visually</em></h2>
+<p>Two metrics, forty answers. Each dot is one answer, placed by its token F1 against the reference (across) and its faithfulness to the context (up), coloured by variant. Good answers sit top right. Padded answers lose faithfulness but keep a decent F1. Off-topic answers fall to the bottom left: they come from other sections, so this question's context does not support them either. Had retrieval fetched those other sections, they would look faithful, and only relevance and F1 would catch them. Short answers stay faithful but lose recall, and with it F1. Move θ: a stricter support test pulls dots down, padded ones first.</p>
+<div class="card slope">
+  <p class="sentence" id="stSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="stv" viewBox="0 0 400 300" role="img" aria-label="Token F1 against faithfulness for forty answers"></svg>
+  <div class="sliders two" id="sliders3"></div>
+  <div class="vplay-row"><button class="primary" id="stLow">θ = 0.2</button><button class="ghost" id="stHigh">θ = 0.5</button></div>
+</div>
+<div class="th-bar" style="margin-top:18px"><button class="ghost xall" data-scope="th183">Expand all</button></div>
+<div class="theory" id="th183">
+<details class="th"><summary><b>Why the reference is not enough</b><span>Correct, but not from the context</span></summary>
+<div class="thb">
+<p>Token F1 compares the answer with what the right answer should say. It cannot tell whether the model got it from the context or from memory. Faithfulness can, and it needs no reference, which makes it usable on live traffic. On the lab's question the good answer has F1 <span class="mono" id="th-f1"></span> and faithfulness <span class="mono" id="th-fa"></span>.</p>
+</div></details>
+<details class="th"><summary><b>Why faithfulness is not enough</b><span>The wrong chunks, faithfully</span></summary>
+<div class="thb">
+<p>An answer built from the wrong retrieved chunks can be entirely supported by its context and still wrong for the user. Answer relevance and correctness catch that; faithfulness alone rewards it. In the lab the off-topic answers are checked against the right question's context, so faithfulness catches them too: their mean faithfulness is <span class="mono" id="th-offfa"></span>, its mean relevance <span class="mono" id="th-offrel"></span>.</p>
+</div></details>
+<details class="th"><summary><b>Claim splitting</b><span>Sentences are a proxy</span></summary>
+<div class="thb">
+<p>Faithfulness counts claims; the lab uses sentences. Tools like Ragas ask an LLM to break the answer into atomic claims first, so "Meals are limited to 40 euros and hotels to 180" becomes two, each checked separately. With sentence splitting, the lab's answer has <span class="mono" id="th-m"></span> claims.</p>
+</div></details>
+<details class="th"><summary><b>Reading the three together</b><span>A diagnosis, not a score</span></summary>
+<div class="thb">
+<p>Low faithfulness points at the prompt or the model (it adds things). Low relevance with high faithfulness points at retrieval (it fetched the wrong text). Low recall with high precision points at answers that are too short. In the lab, the variant with the lowest mean relevance is <span class="mono" id="th-low"></span>.</p>
+</div></details>
+</div>
+
+<h2>4 · Derivation, step by <em>step</em></h2>
+<p>Eight steps: the four variants, normalising (formula 1), token overlap (2), F1 (3), the support check (4), faithfulness (5), relevance (6) and the means (7, 8). The slider picks a question.</p>
+<div class="card slope dcard">
+  <p class="sentence" id="cSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="der" viewBox="0 0 400 300" role="img" aria-label="A picture of the current derivation step"></svg>
+  <div class="dpills" id="dpills" role="group" aria-label="Go to a step"></div>
+  <div class="dstep" id="dstep" aria-live="polite"></div>
+  <div class="sliders two" id="sliders2"></div>
+  <div class="vplay-row"><button class="primary vplay" id="cPlay">▶ Play: derive it</button><button class="vstep" data-for="cPlay" data-dir="-1" aria-label="Step back">‹</button><button class="vstep" data-for="cPlay" data-dir="1" aria-label="Step forward">›</button><button class="ghost reset2" aria-label="Reset to the starting values">↺ Reset</button></div>
+</div>
+
+<h2>5 · A worked example, by <em>hand</em></h2>
+<p>Reference: "Meals are limited to 40 euros per person." Answer: "Meals are limited to 40 euros. Alcohol is never refunded."</p>
+<div class="wex">
+<ol class="wsteps">
+  <li><b>Normalise (formula 1).</b> Reference tokens: meals, are, limited, to, 40, euros, per, person (8). Answer tokens: meals, are, limited, to, 40, euros, alcohol, is, never, refunded (10).</li>
+  <li><b>Overlap (formula 2).</b> 6 shared tokens. P = 6/10 = <b>0.6</b>; R = 6/8 = <b>0.75</b>.</li>
+  <li><b>F1 (formula 3).</b> 2 × 0.6 × 0.75 / 1.35 = <b>0.667</b>.</li>
+  <li><b>Claims (formula 4).</b> "Meals are limited to 40 euros" matches the limits chunk strongly; "Alcohol is never refunded" shares no word with any chunk: unsupported.</li>
+  <li><b>Faithfulness (formula 5).</b> 1 of 2 claims: <b>0.5</b>. F1 hid the invention; faithfulness exposes it.</li>
+  <li><b>A wrong number.</b> "Meals are limited to 14 euros per person" scores F1 7/8 = 0.875 and is supported by overlap too: both metrics miss it (formula 9).</li>
+</ol>
+<div class="card wex-fig"><svg class="plot" id="wexfig" viewBox="0 0 360 300" role="img" aria-label="Token overlap and claim support for one answer"></svg></div>
+</div>
+<p class="muted">The same in code: <code>2 * 0.6 * 0.75 / (0.6 + 0.75)</code> is <code>0.6667</code>.</p>
+
+<h2>6 · The <em>lab</em></h2>
+<p class="muted">Ten questions from 17.4, each with four answers: good (its supported sentences), padded (plus an invented sentence), off-topic (the next question's good answer) and short (the first sentence). The context is the top 5 chunks by BM25. Left: the current answer's sentences, green if supported at θ, with its three scores. Right: the three metrics averaged over the ten questions for each variant. Change θ, the variant and the question. The toggle switches between NumPy's matrix product and scikit-learn's cosine_similarity.</p>
+<div id="labmount"></div>
+
+<h2>7 · The code, <em>line by line</em></h2>
+<p class="muted">Both versions of the lab's code, each line with what it does and the formula it computes.</p>
+<div class="codex">
+  <div class="card"><h3>NumPy</h3><table class="cx" id="cxNumpy"></table></div>
+  <div class="card"><h3>scikit-learn</h3><table class="cx" id="cxSklearn"></table></div>
+</div>
+
+<h2>8 · Interview <em>questions</em></h2>
+<details><summary>How would you evaluate the answers of a RAG system?</summary><div class="ans">Measure several aspects separately. Faithfulness (groundedness): the share of the answer's claims supported by the retrieved context, which catches hallucination and needs no reference. Answer relevance: whether the answer addresses the question, which catches off-topic answers built from wrong context. Correctness: agreement with a reference answer, by token F1 for short answers or by an LLM judge for longer ones. Add context metrics (precision and recall of the retrieved chunks) to locate failures. Use automatic metrics for breadth, an LLM judge for nuance, and human review of a sample to validate both.</div></details>
+<details><summary>Why can an answer be faithful but wrong?</summary><div class="ans">Faithfulness only checks the answer against the context the model was given. If retrieval returned the wrong passages, an answer that summarises them accurately is fully faithful and still does not answer the user's question, or answers it from an outdated or irrelevant document. That is why faithfulness is paired with answer relevance and correctness, and with retrieval metrics: together they distinguish a generation problem (unfaithful) from a retrieval problem (faithful to the wrong text).</div></details>
+<details><summary>What are the limits of token-overlap metrics like F1?</summary><div class="ans">They reward shared words, not shared meaning. Paraphrases with different wording score low; wrong answers that reuse the reference's wording score high, especially when they differ only in a number, a name or a negation. They are sensitive to answer length and to normalisation choices. They work best for short, extractive answers with a single reference. For generative RAG answers they are a cheap regression signal, complemented by entailment models or LLM judges validated against human labels.</div></details>
+
+<h2>9 · <em>Recap</em></h2>
+<ul class="tight">
+  <li>Normalised tokens (1) give precision, recall (2) and F1 (3) against a reference.</li>
+  <li>Claims supported by the context (4) give faithfulness (5); similarity to the question gives relevance (6).</li>
+  <li>Average per variant (7): each failure shows in a different metric (8), and overlap is only a proxy (9). Next: an LLM as the judge.</li>
+</ul>
+
+<nav class="lnav" id="lnav" aria-label="Lesson navigation"></nav>
+</div>
+
+<script src="../roadmap.js"></script>
+<script src="../assets/lab.js"></script>
+<script src="../assets/ml.js"></script>
+<script src="../assets/genai.js"></script>
+<script>
+const { tok: T, show } = GA, { f1, sh, pf, C: Co, npsum } = ML, { GUIDE, QS, rank, bm25Index, tfidf, dotSparse } = GENAI;
+const d2 = sh(2), d3 = sh(3), d4 = sh(4);
+const CH = []; GUIDE.forEach((g, i) => g[2].split(/(?<=[.?!])\s+/).forEach(t => CH.push([i, `${g[0]} > ${g[1]}: ${t}`])));
+const BM = bm25Index(CH.map(c => c[1])), TF = tfidf(CH.map(c => c[1]));
+const GOOD = [
+  ['Open the report and choose Submit.', 'Tally checks each expense against policy and sends it to your manager.'],
+  ['Retake the photo in good light and keep the phone steady.', 'You can also type the amount yourself and attach the original image.'],
+  ['Add a mileage expense and enter the start and end addresses.', 'Tally calculates the distance for you.', 'The rate per kilometre comes from company policy.'],
+  ['Approved reports are paid in the weekly payment run every Thursday.', 'The money reaches your bank account one to three working days later.'],
+  ['Enter the new account number in the Payments section of your profile.', 'Confirm it with the one-time code.', 'Payments already in progress still go to the old account.'],
+  ['Meals are limited to 40 euros per person.', 'Hotels are limited to 180 euros per night.', 'Expenses over a limit need a written reason.'],
+  ['Open the report in the Approvals tab and review each expense.', 'Choose Approve to send it to finance for payment.'],
+  ['Choose Return instead of Approve and write a short reason.', 'The employee is notified and can edit and submit the report again.'],
+  ['Company cards are linked by your administrator.', 'Card transactions then appear in Tally within a day.'],
+  ['Open the transaction and choose Dispute.', 'Tally pauses it and informs the card team, who contact the bank.'],
+];
+const PAD = ['Your manager usually approves within two days.', 'Blurry scans are deleted after a week.', 'Mileage is refunded at double the rate on weekends.', 'Urgent payments can be requested from finance by phone.', 'You can only change your bank account once a year.', 'Alcohol is never refunded.', 'Managers must approve within one hour.', 'Returned reports are deleted after a month.', 'You can link a personal card in the settings.', 'Disputes are always decided in your favour.'];
+const NQ = GOOD.length, VN = ['good', 'padded', 'off-topic', 'short'], VC = [Co.G, Co.R, Co.C, Co.A];
+const variant = (q, v) => (v === 0 ? GOOD[q] : v === 1 ? [...GOOD[q], PAD[q]] : v === 2 ? GOOD[(q + 1) % NQ] : GOOD[q].slice(0, 1));
+const CTX = GOOD.map((_, qi) => rank(BM.score(QS[qi][0])).slice(0, 5));
+const PUNCT = new Set('!"#$%&\'()*+,-./:;<=>?@[\\]^_`{|}~');
+const norm = s => [...s.toLowerCase()].filter(ch => !PUNCT.has(ch)).join('').replace(/\b(a|an|the)\b/g, ' ').split(/\s+/).filter(Boolean);
+function tokF1(pred, ref) { const p = norm(pred), r = norm(ref), cp = new Map(), cr = new Map(); p.forEach(w => cp.set(w, (cp.get(w) || 0) + 1)); r.forEach(w => cr.set(w, (cr.get(w) || 0) + 1)); let same = 0; cp.forEach((c, w) => { same += Math.min(c, cr.get(w) || 0); }); if (!same) return { f: 0, P: 0, Rc: 0, same, np: p.length, nr: r.length }; const P = same / p.length, Rc = same / r.length; return { f: 2 * P * Rc / (P + Rc), P, Rc, same, np: p.length, nr: r.length }; }
+const vecOf = new Map(), V = s => { if (!vecOf.has(s)) vecOf.set(s, TF.vec(s)); return vecOf.get(s); };
+function scoreAns(q, v, th) {
+  const sents = variant(q, v), ans = sents.join(' '), ctx = CTX[q], sims = sents.map(s => Math.max(...ctx.map(i => dotSparse(V(s), TF.rows[i])))), sup = sims.map(x => x >= th), F = tokF1(ans, GUIDE[QS[q][2]][2]);
+  return { sents, ans, sims, sup, faith: npsum(sup.map(Number)) / sup.length, rel: dotSparse(V(ans), V(QS[q][0])), ...F };
+}
+const MC = new Map();
+function means(th) { const key = String(th); if (!MC.has(key)) { const A = VN.map((_, v) => { const rows = GOOD.map((_, q) => scoreAns(q, v, th)); const sq = k => rows.reduce((acc, r) => acc + r[k], 0) / NQ; return { f: sq('f'), faith: sq('faith'), rel: sq('rel'), rows }; }); MC.set(key, A); } return MC.get(key); }
+const START = { th: 0.3, v: 1, q: 5, impl: 'numpy' };
+const S = { ...START };
+const KEYS = Object.keys(START);
+function fit(o = {}) { const st = { ...S, ...o }, th = +st.th.toFixed(1), A = scoreAns(st.q, st.v, th); return { st, th, ...A, M: means(th), question: QS[st.q][0], ref: GUIDE[QS[st.q][2]][2] }; }
+const compute = () => fit();
+const LAST = 7, kNow = () => (K.live() ? S.step : LAST);
+const short = i => GUIDE[i][1];
+const wrapT = (s, n = 58) => { const out = []; let cur = ''; s.split(' ').forEach(w => { if ((cur + ' ' + w).length > n) { out.push(cur); cur = w; } else cur = cur ? cur + ' ' + w : w; }); out.push(cur); return out; };
+
+// ---------- pictures ----------
+function answerCard(R, [l, r, t, b], o = {}) {
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`, y = t + 16;
+  if (!o.mini) h += `<text class="tk" x="${l + 8}" y="${y}" style="font-size:10px;fill:${Co.C}">Q: ${GA.esc(R.question)}</text>`; y += 20;
+  R.sents.forEach((s, k) => { const ok = o.noSup ? null : R.sup[k], c = ok === null ? '#edeef0' : ok ? Co.G : Co.R; wrapT(s).forEach(line => { if (!o.mini && y < b - 70) h += `<text class="tk" x="${l + 16}" y="${y}" style="font-size:10px;fill:${c}">${GA.esc(line)}</text>`; y += 14; }); if (!o.noSup && !o.mini && y < b - 70) h += `<text class="tk" x="${r - 8}" y="${y - 14}" text-anchor="end" style="font-size:9px;fill:${c}">${d2(R.sims[k])}</text>`; y += 4; });
+  if (o.bars !== false) { const items = [['F1', R.f, Co.B], ['faithfulness', R.faith, Co.G], ['relevance', R.rel, Co.C]]; items.forEach(([nm, v, c], k) => { const yy = b - 60 + k * 18, w = v * (r - l - 130); h += `<text class="tk" x="${l + 8}" y="${yy + 11}" style="font-size:9px">${nm}</text><rect x="${l + 90}" y="${yy}" width="${f1(Math.max(w, 0))}" height="13" fill="${c}" opacity=".85"/><text class="tk" x="${f1(l + 94 + w)}" y="${yy + 11}" style="font-size:9px">${d3(v)}</text>`; }); }
+  return h;
+}
+function grouped(M, [l, r, t, b], o = {}) {
+  const keys = [['f', 'F1'], ['faith', 'faithfulness'], ['rel', 'relevance']], gw = (r - l - 20) / 3, bw = gw / 5, Y0 = v => b - 16 - v * (b - t - 30);
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  keys.forEach(([k, nm], j) => { const x = l + 10 + j * gw; VN.forEach((_, v) => { const val = M[v][k]; h += `<rect x="${f1(x + 4 + v * bw)}" y="${f1(Y0(val))}" width="${f1(bw - 2)}" height="${f1(Y0(0) - Y0(val))}" fill="${VC[v]}" opacity=".85"/>`; if (!o.mini) h += `<text class="tk" x="${f1(x + 4 + v * bw + bw / 2)}" y="${f1(Y0(val) - 3)}" text-anchor="middle" style="font-size:7.5px">${d2(val)}</text>`; }); if (!o.mini) h += `<text class="tk" x="${f1(x + gw / 2)}" y="${b - 3}" text-anchor="middle" style="font-size:9px">${nm}</text>`; });
+  if (!o.mini) VN.forEach((nm, v) => { h += `<text class="tk" x="${l + 8 + v * 66}" y="${t + 12}" style="font-size:9px;fill:${VC[v]}">${nm}</text>`; });
+  return h;
+}
+function scatter(th, [l, r, t, b], o = {}) {
+  const M = means(th), X0 = v => l + 10 + v * (r - l - 20), Y0 = v => b - 10 - v * (b - t - 20);
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  M.forEach((m, v) => m.rows.forEach((x, q) => { const jit = ((q * 37 + v * 11) % 9 - 4) * 1.6; h += `<circle cx="${f1(X0(x.f))}" cy="${f1(Y0(x.faith) + jit)}" r="${o.mini ? 2 : 4.5}" fill="${VC[v]}" opacity=".8"/>`; }));
+  if (!o.mini) { VN.forEach((nm, v) => { h += `<text class="tk" x="${l + 10 + v * 70}" y="${t + 14}" style="font-size:9px;fill:${VC[v]}">${nm}</text>`; }); h += `<text class="tk" x="${r - 6}" y="${b - 14}" text-anchor="end" style="font-size:9px">token F1 →</text><text class="tk" x="${l + 6}" y="${t + 28}" style="font-size:9px">↑ faithfulness</text>`; }
+  return h;
+}
+document.getElementById('labmount').outerHTML = ML.labHTML({
+  vizLabel: 'One answer\'s sentences marked supported or not, with its three scores, and the scores of four answer variants', mathLabel: 'Faithfulness with the current numbers',
+  readouts: [['token F1', 'ro2'], ['relevance', 'ro3'], ['faithfulness', 'ro1']],
+  tools: ['<b>Predict, then reveal:</b> press "Hide the result and guess", estimate this answer\'s faithfulness, then press Reveal.', '<b>Tap to follow:</b> tap a sentence in the math or a row of the table to light it up.', '<b>Nudge:</b> raise θ by 0.1 and see how faithfulness changes.', '<b>Break it:</b> "Off-topic", "Very strict" and "Short answer" show which metric each failure moves.', '<b>Ghost trail:</b> while you slide, "was …" shows the old faithfulness.'],
+  pred: { hint: 'Real sentences overlap their chunk at 0.4 to 0.9; an invented one rarely passes 0.3.', btn: 'Hide the result and guess', label: 'faithfulness' },
+  nudge: { hint: 'Raise θ by 0.1 and measure the change in faithfulness.', btn: 'Raise θ by 0.1' },
+  breakHint: 'Pick one failure.', breaks: [['brkOff', 'Off-topic'], ['brkStrict', 'Very strict'], ['brkShort', 'Short answer']],
+  file: 'answers.py', tblTitle: 'The claims', tblNote: 'Each sentence of the current answer with its best similarity to the context and whether it is supported. The last row is faithfulness.',
+});
+const viz = document.getElementById('viz');
+function draw(R) {
+  const H = S.predicting, s = kNow(), sk = S.impl === 'sklearn', g = S.ghost && !H && !K.live() && S.ghost.b !== R.faith ? S.ghost : null;
+  let h = `<text class="lab-t" x="64" y="20">answer ${R.st.q}, ${VN[R.st.v]} variant</text>`;
+  h += answerCard(R, [34, 424, 30, 340], { noSup: s < 4 || H, bars: s >= 6 && !H });
+  const RX = 474, tx = (y, t, c = '#b0b4ba') => `<text class="tk" x="${RX}" y="${y}" style="fill:${c}">${GA.esc(t)}</text>`;
+  h += `<text class="lab-t" x="${RX}" y="20">means over 10 questions</text>`;
+  if (s >= 7 && !H) h += grouped(R.M, [RX, 806, 32, 170]);
+  if (s >= 1) h += tx(196, `reference: ${R.ref}`.slice(0, 56), '#b0b4ba');
+  if (s >= 3) h += tx(216, `tokens: ${R.same} shared of ${R.np} (answer) and ${R.nr} (reference): F1 ${d3(R.f)}`, Co.B);
+  if (s >= 5 && !H) h += tx(236, `${R.sup.filter(Boolean).length} of ${R.sup.length} claims supported at θ = ${R.th}: faithfulness ${d3(R.faith)}`, R.faith === 1 ? Co.G : Co.R);
+  if (s >= 6 && !H) h += tx(256, `relevance to the question ${d3(R.rel)}`, Co.C);
+  if (s >= 7 && !H) h += tx(276, `${VN[R.st.v]} answers: F1 ${d3(R.M[R.st.v].f)}, faith ${d3(R.M[R.st.v].faith)}, rel ${d3(R.M[R.st.v].rel)}`, Co.A);
+  if (s >= 7 && !H && sk) h += tx(296, 'cosine_similarity: the same scores', Co.A);
+  if (H) h += tx(256, 'what share of the claims is supported?', Co.A);
+  viz.innerHTML = h;
+  document.getElementById('ro1').textContent = K.hide(5) ? '?' : d4(R.faith);
+  document.getElementById('ro2').textContent = K.hide(3) ? '?' : d3(R.f);
+  document.getElementById('ro3').textContent = K.hide(6) ? '?' : d3(R.rel);
+  ML.ghostLabel('ro1G', g ? 'was ' + d4(g.b) : '');
+  syncPick();
+  document.getElementById('codetab').textContent = sk ? 'with_sklearn.py' : 'answers.py';
+  renderMath(R); renderTable(R); renderSheet(R); renderThumbs(R); renderScatter(); D.render(); renderTheory(R);
+  for (const sl of sliders) sl.sync();
+}
+function renderMath(R) {
+  const q = (st, v) => (K.hide(st) ? '?' : v), tap = i => `<span class="tm tap" data-f="${i}" role="button" tabindex="0" style="color:${R.sup[i] ? Co.G : Co.R}">a${i + 1}</span>`;
+  document.getElementById('math').innerHTML = `<div class="cap"><span>The math · step ${kNow() + 1} of 8</span><span>faith = supported / claims (5)</span></div>` +
+    `<div class="row">claims: ${R.sents.map((_, i) => tap(i)).join(' ')}</div>` +
+    `<div class="row">best sims ${R.sims.map(d2).join(', ')} vs θ = ${R.th}</div>` +
+    `<div class="row">F1 = 2·${d2(R.P)}·${d2(R.Rc)} / (${d2(R.P)} + ${d2(R.Rc)}) = ${d3(R.f)}</div>` +
+    `<div class="row res">faithfulness = <span class="tm hl" id="mathz">${q(5, d4(R.faith))}</span></div>`;
+}
+function sentence(R) {
+  const n = v => `<span class="n">${v}</span>`, Fo = S.focus;
+  if (S.predicting) return `Your turn: what is this answer's <mark>faithfulness</mark>?`;
+  if (Fo !== null && R.sents[+Fo]) { const i = +Fo; return `"${GA.esc(R.sents[i])}" best matches the context at ${n(d2(R.sims[i]))}: ${R.sup[i] ? 'supported' : '<mark>not supported</mark>'}.`; }
+  if (K.live()) { const m = [`The ${n(VN[R.st.v])} answer to "${GA.esc(R.question)}".`, `The reference: the guide section that answers it.`, `Normalise both and count shared tokens (formulas 1, 2).`, `Token F1 = ${n(d3(R.f))} (formula 3).`, `Each claim against the context: green if supported at θ = ${n(R.th)} (formula 4).`, `Faithfulness ${n(d3(R.faith))} (formula 5).`, `Relevance to the question: ${n(d3(R.rel))} (formula 6).`]; if (S.step <= 6) return m[S.step]; }
+  return `The ${n(VN[R.st.v])} answer scores F1 ${n(d3(R.f))}, faithfulness ${n(d3(R.faith))} and relevance ${n(d3(R.rel))}.`;
+}
+const STEPS = [
+  ['Answer', 'Variant.', R => [[VN[R.st.v], '']]],
+  ['Reference', 'Guide.', R => [[`${R.nr} tokens`, '']]],
+  ['Overlap', 'Formulas 1, 2.', R => [[`${R.same} shared`, 'blue']]],
+  ['F1', 'Formula 3.', R => [[d3(R.f), '']]],
+  ['Support', 'Formula 4.', R => [[`${R.sup.filter(Boolean).length} of ${R.sup.length}`, '']]],
+  ['Faithfulness', 'Formula 5.', R => [[d3(R.faith), 'pos']]],
+  ['Relevance', 'Formula 6.', R => [[d3(R.rel), 'big']]],
+  ['Variants', 'Formulas 7, 8.', R => [['4 × 3', 'mse']]],
+];
+
+// ---------- code ----------
+const K_ = w => T('k', w), fs = s => T('s', s);
+function code() {
+  const sk = S.impl === 'sklearn', L = [], add = (tags, ...tk) => L.push([tk, tags]);
+  add([], K_('import'), T('', ' re'));
+  add([], K_('import'), T('', ' string'));
+  add([], K_('from'), T('', ' collections '), K_('import'), T('', ' Counter'));
+  add([], K_('import'), T('', ' numpy '), K_('as'), T('', ' np'));
+  add([], K_('from'), T('', ' sklearn.feature_extraction.text '), K_('import'), T('', ' TfidfVectorizer'));
+  if (sk) add([], K_('from'), T('', ' sklearn.metrics.pairwise '), K_('import'), T('', ' cosine_similarity'));
+  add([]);
+  add([1], T('', 'guide = ['));
+  GUIDE.forEach(g => add([1], T('', '    ('), fs(JSON.stringify(g[0])), T('', ', '), fs(JSON.stringify(g[1])), T('', ', '), fs(JSON.stringify(g[2])), T('', '),')));
+  add([1], T('', ']'));
+  add([0], T('', 'questions = ['), T('c', '  # (question, right section)'));
+  GOOD.forEach((_, q) => add([0], T('', '    ('), fs(JSON.stringify(QS[q][0])), T('', `, ${QS[q][2]}),`)));
+  add([0], T('', ']'));
+  add([0], T('', 'good = ['));
+  GOOD.forEach(a => add([0], T('', '    [' + a.map(x => JSON.stringify(x)).join(', ') + '],')));
+  add([0], T('', ']'));
+  add([0], T('', 'invented = ['));
+  PAD.forEach(x => add([0], T('', '    '), fs(JSON.stringify(x)), T('', ',')));
+  add([0], T('', ']'));
+  add([4], T('', `theta, v, qi = ${(+S.th.toFixed(1)).toFixed(1)}, ${S.v}, ${S.q}`), T('c', '  # v: 0 good, 1 padded, 2 off-topic, 3 short'));
+  add([0], K_('def'), T('', ' variant(q, v):'));
+  add([0], T('', '    '), K_('return'), T('', ' [good[q], good[q] + [invented[q]], good[(q + 1) % 10], good[q][:1]][v]'));
+  add([]);
+  add([4], T('', 'chunks = [(i, f'), fs('"{p} > {h}: {t}"'), T('', ') '), K_('for'), T('', ' i, (p, h, body) '), K_('in'), T('', ' enumerate(guide) '), K_('for'), T('', ' t '), K_('in'), T('', ' re.split(r'), fs('"(?<=[.?!])\\s+"'), T('', ', body)]'));
+  add([4], T('', 'texts = [t '), K_('for'), T('', ' _, t '), K_('in'), T('', ' chunks]'));
+  add([4], T('', 'words = '), K_('lambda'), T('', ' s: re.findall(r'), fs('"\\b\\w\\w+\\b"'), T('', ', s.lower())'));
+  add([4], T('', 'col = {w: j '), K_('for'), T('', ' j, w '), K_('in'), T('', ' enumerate(sorted({w '), K_('for'), T('', ' t '), K_('in'), T('', ' texts '), K_('for'), T('', ' w '), K_('in'), T('', ' words(t)}))}'));
+  add([4], T('', 'C = np.zeros((len(texts), len(col)))'));
+  add([4], K_('for'), T('', ' i, t '), K_('in'), T('', ' enumerate(texts):'));
+  add([4], T('', '    '), K_('for'), T('', ' w '), K_('in'), T('', ' words(t):'));
+  add([4], T('', '        C[i, col[w]] += 1'));
+  add([4], T('', 'n, dl = len(texts), C.sum(axis=1)'));
+  add([4], T('', 'idf = np.log(1 + (n - (C > 0).sum(axis=0) + 0.5) / ((C > 0).sum(axis=0) + 0.5))'));
+  add([4], K_('def'), T('', ' bm25(q, k1=1.2, b=0.75):'), T('c', '  # the retrieval that chose the context'));
+  add([4], T('', '    s = np.zeros(n)'));
+  add([4], T('', '    '), K_('for'), T('', ' w '), K_('in'), T('', ' sorted(set(words(q))):'));
+  add([4], T('', '        '), K_('if'), T('', ' w '), K_('in'), T('', ' col:'));
+  add([4], T('', '            tf = C[:, col[w]]'));
+  add([4], T('', '            s += idf[col[w]] * tf * (k1 + 1) / (tf + k1 * (1 - b + b * dl / dl.mean()))'));
+  add([4], T('', '    '), K_('return'), T('', ' s'));
+  add([4, 6], T('', 'vec = TfidfVectorizer().fit(texts)'));
+  add([4, 6], T('', 'X = vec.transform(texts)'));
+  if (sk) add([4, 6], T('', 'cos = '), K_('lambda'), T('', ' a, B: cosine_similarity(vec.transform([a]), B)[0]'));
+  else add([4, 6], T('', 'cos = '), K_('lambda'), T('', ' a, B: (B @ vec.transform([a]).T).toarray().ravel()'));
+  add([]);
+  add([2], K_('def'), T('', ' norm(s):'), T('c', '  # formula 1'));
+  add([2], T('', '    s = '), fs('""'), T('', '.join(ch '), K_('for'), T('', ' ch '), K_('in'), T('', ' s.lower() '), K_('if'), T('', ' ch '), K_('not'), T('', ' '), K_('in'), T('', ' string.punctuation)'));
+  add([2], T('', '    '), K_('return'), T('', ' re.sub(r'), fs('"\\b(a|an|the)\\b"'), T('', ', '), fs('" "'), T('', ', s).split()'));
+  add([2, 3], K_('def'), T('', ' token_f1(pred, ref):'));
+  add([2], T('', '    p, r = norm(pred), norm(ref)'));
+  add([2], T('', '    same = sum((Counter(p) & Counter(r)).values())'), T('c', '  # formula 2'));
+  add([3], T('', '    '), K_('if'), T('', ' same == 0:'));
+  add([3], T('', '        '), K_('return'), T('', ' 0.0'));
+  add([3], T('', '    prec, rec = same / len(p), same / len(r)'));
+  add([3], T('', '    '), K_('return'), T('', ' 2 * prec * rec / (prec + rec)'), T('c', '  # formula 3'));
+  add([4, 5, 6], K_('def'), T('', ' scores(q, v):'));
+  add([4], T('', '    question, right = questions[q]'));
+  add([4], T('', '    ctx = X[np.argsort(-bm25(question), kind='), fs('"stable"'), T('', ')[:5]]'));
+  add([4], T('', '    sents = variant(q, v)'));
+  add([4, 5], T('', '    supported = [cos(s, ctx).max() >= theta '), K_('for'), T('', ' s '), K_('in'), T('', ' sents]'), T('c', '  # formulas 4, 5'));
+  add([3], T('', '    answer = '), fs('" "'), T('', '.join(sents)'));
+  add([6], T('', '    rel = cos(answer, vec.transform([question]))[0]'), T('c', '  # formula 6'));
+  add([3, 5, 6], T('', '    '), K_('return'), T('', ' [token_f1(answer, guide[right][2]), np.mean(supported), rel]'));
+  add([]);
+  add([5], T('', 'f, faith, rel = scores(qi, v)'));
+  add([5], T('', 'print(f'), fs('"answer {qi}, variant {v}: F1 {f:.4f}, faithfulness {faith:.4f}, relevance {rel:.4f}"'), T('', ')'));
+  add([7], T('', 'table = np.array([[scores(q, vv) '), K_('for'), T('', ' q '), K_('in'), T('', ' range(10)] '), K_('for'), T('', ' vv '), K_('in'), T('', ' range(4)])'));
+  add([7], K_('for'), T('', ' name, row '), K_('in'), T('', ' zip(['), fs('"good"'), T('', ', '), fs('"padded"'), T('', ', '), fs('"off-topic"'), T('', ', '), fs('"short"'), T('', '], table.mean(axis=1)):'), T('c', '  # formula 7'));
+  add([7], T('', '    print(f'), fs('"{name}: F1 {row[0]:.4f}, faithfulness {row[1]:.4f}, relevance {row[2]:.4f}"'), T('', ')'));
+  return L;
+}
+const tagged = st => code().map((l, i) => (l[1].includes(+st) ? i : -1)).filter(i => i >= 0);
+const output = R => [`answer ${R.st.q}, variant ${R.st.v}: F1 ${pf(R.f, 4)}, faithfulness ${pf(R.faith, 4)}, relevance ${pf(R.rel, 4)}`, ...VN.map((nm, v) => `${nm}: F1 ${pf(R.M[v].f, 4)}, faithfulness ${pf(R.M[v].faith, 4)}, relevance ${pf(R.M[v].rel, 4)}`)];
+const CX = {
+  numpy: [
+    ['variant(q, v)', 'The four answers: good, padded with an invented sentence, the next question\'s answer, the first sentence only.', '8'],
+    ['norm(s)', 'Lower-case, drop punctuation and articles, split into tokens.', '1'],
+    ['sum((Counter(p) & Counter(r)).values())', 'Tokens shared by answer and reference, counted with multiplicity.', '2'],
+    ['2 * prec * rec / (prec + rec)', 'Token F1.', '3'],
+    ['X[np.argsort(-bm25(question))[:5]]', 'The five chunks the model saw.', '4'],
+    ['cos(s, ctx).max() >= theta', 'A claim is supported if some context chunk is close enough.', '4'],
+    ['np.mean(supported)', 'The share of supported claims: faithfulness.', '5'],
+    ['cos(answer, vec.transform([question]))[0]', 'Similarity between the whole answer and the question: relevance.', '6'],
+    ['table.mean(axis=1)', 'Each metric averaged over the ten questions, per variant.', '7'],
+  ],
+  sklearn: [
+    ['cosine_similarity(vec.transform([a]), B)[0]', 'The same cosines.', '4, 6'],
+    ['ragas.metrics.faithfulness', 'Ragas asks an LLM to split claims and judge support; the formula is the same share.', '5'],
+    ['ragas.metrics.answer_relevancy', 'Ragas generates questions from the answer and compares them with the real one by embeddings.', '6'],
+    ['an NLI model', 'Entailment instead of overlap for formula 4, catching wrong numbers and negations.', '9'],
+  ],
+};
+function renderTable(R) {
+  const Fo = S.focus, q = (st, v) => (K.hide(st) ? '?' : v);
+  document.getElementById('tbl').innerHTML = `<tr><th>#</th><th>claim</th><th>best</th><th>supported</th></tr>` +
+    R.sents.map((s, i) => `<tr data-f="${i}"${Fo === String(i) ? ' class="focus"' : ''} style="cursor:pointer"><td>a${i + 1}</td><td>${GA.esc(s.slice(0, 34))}</td><td>${d2(R.sims[i])}</td><td style="color:${R.sup[i] ? Co.G : Co.R}">${R.sup[i] ? 'yes' : 'no'}</td></tr>`).join('') +
+    `<tr><td>faith</td><td></td><td></td><td id="tblz">${q(5, d4(R.faith))}</td></tr>`;
+}
+function renderSheet(R) {
+  const set = (id, v) => { document.getElementById(id).innerHTML = `with the lab's settings: ${v}`; };
+  set('fv1', `answer ${R.np} tokens, reference ${R.nr}`);
+  set('fv2', `P ${d3(R.P)}, R ${d3(R.Rc)} (${R.same} shared)`);
+  set('fv3', `F1 ${d3(R.f)}`);
+  set('fv4', `${R.sup.filter(Boolean).length} of ${R.sup.length} claims at θ = ${R.th}`);
+  set('fv5', `faithfulness ${d3(R.faith)}`);
+  set('fv6', `relevance ${d3(R.rel)}`);
+  set('fv7', VN.map((nm, v) => `${nm} ${d2(R.M[v].faith)}`).join(', ') + ' (faithfulness)');
+  set('fv8', `padded faith ${d2(R.M[1].faith)}, off-topic rel ${d2(R.M[2].rel)}, short F1 ${d2(R.M[3].f)}`);
+  set('fv9', 'the lab\'s worked example shows a wrong number passing both');
+}
+
+// ---------- section 3 ----------
+const stv = document.getElementById('stv'), S3 = { th: 0.3 };
+function renderScatter() {
+  stv.innerHTML = scatter(S3.th, [20, 392, 10, 270]) + `<text class="tk" x="206" y="290" text-anchor="middle" style="fill:#b0b4ba">θ = ${S3.th.toFixed(1)}</text>`;
+  const M = means(S3.th), n = v => `<span class="n">${v}</span>`;
+  document.getElementById('stSentence').innerHTML = `At θ = ${n(S3.th.toFixed(1))}, mean faithfulness is ${n(d2(M[0].faith))} for good answers and ${n(d2(M[1].faith))} for padded ones; mean F1 is ${n(d2(M[0].f))} against ${n(d2(M[2].f))} for off-topic ones.`;
+}
+document.getElementById('stLow').addEventListener('click', () => { S3.th = 0.2; K.render(); });
+document.getElementById('stHigh').addEventListener('click', () => { S3.th = 0.5; K.render(); });
+
+// ---------- section 4 ----------
+const D2 = { q: 5 };
+function four(q, [l, r, t, b]) { let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`, y = t + 18; VN.forEach((nm, v) => { h += `<text class="tk" x="${l + 8}" y="${y}" style="font-size:10px;fill:${VC[v]}">${nm}</text>`; y += 14; wrapT(variant(q, v).join(' '), 60).slice(0, 3).forEach(line => { h += `<text class="tk" x="${l + 16}" y="${y}" style="font-size:9px;fill:#b0b4ba">${GA.esc(line)}</text>`; y += 12; }); y += 8; }); return h; }
+function tokens(R, [l, r, t, b]) { const p = norm(R.ans), rr = new Set(norm(R.ref)); let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`, x = l + 8, y = t + 18; p.forEach(w => { const wd = w.length * 6 + 10; if (x + wd > r - 6) { x = l + 8; y += 20; } if (y < b - 6) h += `<rect x="${f1(x)}" y="${f1(y - 11)}" width="${f1(wd)}" height="15" rx="4" fill="${rr.has(w) ? Co.B : Co.R}" opacity=".35"/><text class="tk" x="${f1(x + 5)}" y="${f1(y)}" style="font-size:9px;fill:#edeef0">${GA.esc(w)}</text>`; x += wd + 4; }); return h; }
+const DER = [
+  ['Write four answers', '8', 'good, padded, off-topic, short', 'variant(q, v)', 'The four variants for question i (slider).'],
+  ['Take the reference', '—', 'the guide section', 'guide[right][2]', 'The lab\'s answer with no marks yet.'],
+  ['Normalise and overlap', '1, 2', '|a ∩ ref|', 'Counter(p) & Counter(r)', 'The answer\'s tokens: blue ones occur in the reference, red ones do not.'],
+  ['Compute F1', '3', '2PR / (P + R)', 'token_f1(answer, ref)', 'The same tokens: precision is blue over all, recall is blue over the reference length.'],
+  ['Check each claim', '4', 'max sim ≥ θ', 'cos(s, ctx).max() >= theta', 'The answer\'s sentences, green if supported.'],
+  ['Count faithfulness', '5', 'supported / claims', 'np.mean(supported)', 'The answer with its three scores.'],
+  ['Measure relevance', '6', 'sim(answer, question)', 'cos(answer, question)', 'Every answer by F1 and faithfulness.'],
+  ['Compare variants', '7, 8', 'means per variant', 'table.mean(axis=1)', 'Each metric\'s mean for each variant.'],
+];
+const D = ML.derCard({ der: DER, words: 'lab', draw: k => {
+  const R = fit({ q: D2.q }), bx = [20, 392, 14, 280];
+  if (k === 0) return four(D2.q, bx);
+  if (k === 1) return answerCard(R, bx, { noSup: true, bars: false });
+  if (k <= 3) return tokens(R, bx);
+  if (k === 4) return answerCard(R, bx, { bars: false });
+  if (k === 5) return answerCard(R, bx);
+  if (k === 6) return scatter(R.th, bx);
+  return grouped(R.M, bx);
+}, rows: k => { const R = fit({ q: D2.q }); return [[['variants', 4, 0, 'mse']], [['reference tokens', R.nr, 0, 'mse']], [['shared', R.same, 0, 'mse']], [['F1', R.f, 3, 'mse']], [['supported', R.sup.filter(Boolean).length, 0, 'mse']], [['faithfulness', R.faith, 3, 'mse']], [['relevance', R.rel, 3, 'mse']], [['good faith', R.M[0].faith, 3, 'mse']]][k]; } });
+
+function renderThumbs(R) {
+  const bx = [8, 160, 6, 94], m = { mini: true };
+  ML.thumbs([ML.noText(answerCard(R, bx, m)), ML.noText(four(R.st.q, bx)), ML.noText(answerCard(R, bx, { ...m, noSup: true, bars: false })), ML.noText(tokens(R, bx)), ML.noText(tokens(R, bx)), ML.noText(answerCard(R, bx, { ...m, bars: false })), ML.noText(answerCard(R, bx, m)), ML.noText(scatter(R.th, bx, m)), ML.noText(grouped(R.M, bx, m))]);
+}
+function renderWex() {
+  const ans = ['meals', 'are', 'limited', 'to', '40', 'euros', 'alcohol', 'is', 'never', 'refunded'], ref = new Set(['meals', 'are', 'limited', 'to', '40', 'euros', 'per', 'person']);
+  let h = `<text class="tk" x="20" y="24" style="fill:#b0b4ba">answer tokens (blue: in the reference)</text>`, x = 20, y = 50;
+  ans.forEach(w => { const wd = w.length * 7 + 12; if (x + wd > 345) { x = 20; y += 26; } h += `<rect x="${x}" y="${y - 14}" width="${wd}" height="20" rx="4" fill="${ref.has(w) ? Co.B : Co.R}" opacity=".4"/><text class="tk" x="${x + 6}" y="${y}" style="fill:#edeef0">${w}</text>`; x += wd + 6; });
+  h += `<text class="tk" x="20" y="${y + 40}" style="fill:${Co.B}">P = 6/10, R = 6/8, F1 = 0.667</text><text class="tk" x="20" y="${y + 80}" style="fill:#b0b4ba">claims</text><text class="tk" x="20" y="${y + 100}" style="fill:${Co.G}">✓ Meals are limited to 40 euros.</text><text class="tk" x="20" y="${y + 120}" style="fill:${Co.R}">✗ Alcohol is never refunded.</text><text class="tk" x="20" y="${y + 146}" style="fill:${Co.G}">faithfulness = 1/2</text>`;
+  document.getElementById('wexfig').innerHTML = h;
+}
+function renderTheory(R) {
+  const set = (id, v) => { document.getElementById(id).textContent = v; }, G = scoreAns(R.st.q, 0, R.th), lowRel = VN[[0, 1, 2, 3].reduce((a, v) => (R.M[v].rel < R.M[a].rel ? v : a), 0)];
+  set('th-f1', d3(G.f)); set('th-fa', d3(G.faith)); set('th-offfa', d3(R.M[2].faith)); set('th-offrel', d3(R.M[2].rel)); set('th-m', R.sents.length); set('th-low', lowRel);
+}
+
+// ---------- kit ----------
+const sliders = [], b1 = document.getElementById('sliders'), b2 = document.getElementById('sliders2'), b3 = document.getElementById('sliders3');
+const K = GA.labKit({
+  S, id: '18.3', get file() { return S.impl === 'sklearn' ? 'with_sklearn.py' : 'answers.py'; }, nsteps: 8, compute, draw, sentence, steps: STEPS, stepMs: 1500,
+  summary: R => [[`faith ${d3(R.faith)}`, 'big']], codeLines: () => code().map(l => l[0]), codeHL: new Proxy({}, { get: (_, k) => tagged(k) }), focusHL: () => tagged(5),
+  output, get shown() { return [0, 0, 0, 0, 0, 1, 1, 99]; },
+  reset: () => { Object.assign(S, START); D.st.k = 0; D2.q = 5; S3.th = 0.3; },
+  atStart: () => KEYS.every(k => S[k] === START[k]) && D2.q === 5 && S3.th === 0.3,
+  ghost: () => { const R = compute(); return { b: R.faith }; },
+  snap: () => Object.fromEntries(KEYS.map(k => [k, S[k]])), restore: s => Object.assign(S, s),
+  score: () => { const R = compute(); return [R.faith, 2, 'faithfulness', 'The share of the answer\'s sentences with a context chunk at least θ similar: formula 5.']; },
+  tol: [0.05, 0.15, 0.3], focusKey: f => f,
+  compare(out) { const m = out.match(/faithfulness (\S+), relevance/), v = m ? m[1] : '?', bad = []; for (const [k, id] of Object.entries({ formula: 'mathz', table: 'tblz', 'read-out': 'ro1' })) { const t = document.getElementById(id).textContent.replace('−', '-'); if (t !== '?' && t !== v) bad.push(`${k} shows ${t}, Python says ${v}`); } return bad; },
+});
+sliders.push(GA.slider({ box: b1, id: 's-th', label: 'support threshold θ', min: 0, max: 1, step: 0.1, get: () => S.th, set: v => { S.th = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-v', label: 'variant (0 good, 1 padded, 2 off-topic, 3 short)', min: 0, max: 3, step: 1, get: () => S.v, set: v => { S.v = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-q', label: 'question', min: 0, max: NQ - 1, step: 1, get: () => S.q, set: v => { S.q = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b2, id: 's-q2', label: 'question (steps)', min: 0, max: NQ - 1, step: 1, get: () => D2.q, set: v => { D2.q = v; K.render(); } }));
+sliders.push(GA.slider({ box: b3, id: 's-t3', label: 'θ', min: 0, max: 1, step: 0.1, get: () => S3.th, set: v => { S3.th = +v.toFixed(1); K.render(); } }));
+const syncPick = ML.implPick(S, K);
+K.nudge(() => {
+  const R = compute(), R2 = fit({ th: Math.min(1, +(S.th + 0.1).toFixed(1)) });
+  return `<div class="nrow"><span>faithfulness at θ = ${R.th}</span><b>${d4(R.faith)}</b></div><div class="nrow"><span>at θ = ${R2.th}</span><b>${d4(R2.faith)}</b></div><div class="nrow hl"><span>change</span><b>${show(R2.faith - R.faith, 4)}</b></div>
+    <p>A discrete <b>derivative</b> of faithfulness with respect to θ. It drops by 1/m each time θ passes a sentence's best similarity: a step function, which is why the threshold is set from many labelled claims, not one answer.</p>`;
+});
+K.breakIt('brkOff', () => { S.v = 2; }, (A, B) => `<b>Off-topic.</b> The next question's answer: faithfulness ${d3(B.faith)} (it may still match the context), relevance ${d3(B.rel)}, F1 ${d3(B.f)}.`);
+K.breakIt('brkStrict', () => { S.th = 0.8; }, (A, B) => `<b>Very strict.</b> θ = 0.8: even real sentences fail the overlap test; faithfulness ${d3(B.faith)}. The threshold has to match how answers paraphrase.`);
+K.breakIt('brkShort', () => { S.v = 3; }, (A, B) => `<b>Short answer.</b> One sentence: faithfulness ${d3(B.faith)} and relevance ${d3(B.rel)} stay fine, but recall against the reference falls and F1 is ${d3(B.f)}.`);
+ML.codex(CX); renderWex();
+K.start();
+</script>
+</body>
+</html>
