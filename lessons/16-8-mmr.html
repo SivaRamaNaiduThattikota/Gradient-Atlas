@@ -1,0 +1,419 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>16.8 MMR · Gradient Atlas</title>
+<meta name="description" content="Maximal marginal relevance: picking chunks one at a time, trading relevance against redundancy with lambda, so that a two-part question gets both parts into the prompt, in NumPy and scikit-learn.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+<script src="../assets/boot.js"></script>
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <a class="brand" href="../index.html">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 5 Q13 34 24 5" fill="none" stroke="#ffc53d" stroke-width="2.2" stroke-linecap="round"/><circle cx="13" cy="15.6" r="3.4" fill="#edeef0"/></svg>
+    Gradient <em>Atlas</em>
+  </a>
+  <a class="crumb" href="../index.html#map">All lessons ›</a>
+</header>
+
+<section class="hero">
+  <div class="kicker">Part 16 · Finding the right text</div>
+  <h1><em>MMR</em>: relevant and different</h1>
+  <p class="lede">Ask "how do I submit a report for approval and when do I get paid" and a plain top-3 search may hand the model three sentences from <i>Submitting for approval</i>. Each one is relevant. Together they leave no room for the payment answer. Maximal marginal relevance picks chunks one at a time, and each new chunk must be relevant to the question <em>and</em> different from what was already picked. One knob, λ, sets the balance. This lesson runs MMR on the 48 sentence chunks of the guide and counts how many of the needed sections end up in the prompt.</p>
+  <div class="meta">
+    <div><b>Time</b><span>35 min</span></div>
+    <div><b>Level</b><span>After 16.4</span></div>
+    <div class="wide"><b>You will be able to</b><span>compute MMR step by step, explain relevance against redundancy, choose λ, and say when diversity helps a RAG prompt and when it hurts</span></div>
+  </div>
+</section>
+
+<h2>1 · The <em>formulas</em></h2>
+<p class="muted">Every formula of MMR, numbered. R is the candidate chunks, S the chunks picked so far, sim the TF-IDF cosine (15.1) with the heading prepended (16.4). The last line of each card is its value for the lab's current settings, live.</p>
+<div class="fsheet" id="fsheet">
+  <div class="fcard"><div class="fn">1</div><div><h3>The MMR rule</h3><p class="feq">d* = argmax_{d ∈ R \ S} [ λ·sim(q, d) − (1 − λ)·max_{s ∈ S} sim(d, s) ]</p><p class="fw">Pick the chunk with the best balance of relevance to the question and novelty against what is already picked.</p><div class="fcode"><span>NumPy</span><code>lam * rel - (1 - lam) * red</code><span>scikit-learn</span><code>the same</code></div><p class="fv" id="fv1"></p></div></div>
+  <div class="fcard"><div class="fn">2</div><div><h3>Relevance</h3><p class="feq">rel(d) = sim(q, d)</p><p class="fw">How well the chunk matches the question: the ordinary search score.</p><div class="fcode"><span>NumPy</span><code>X @ vec.transform([q]).T</code><span>scikit-learn</span><code>cosine_similarity(v, X)</code></div><p class="fv" id="fv2"></p></div></div>
+  <div class="fcard"><div class="fn">3</div><div><h3>Redundancy</h3><p class="feq">red(d) = max_{s ∈ S} sim(d, s)</p><p class="fw">How close the chunk is to the most similar chunk already picked. 0 before the first pick.</p><div class="fcode"><span>NumPy</span><code>sim[:, sel].max(axis=1)</code><span>scikit-learn</span><code>cosine_similarity(X)</code></div><p class="fv" id="fv3"></p></div></div>
+  <div class="fcard"><div class="fn">4</div><div><h3>The first pick</h3><p class="feq">S = ∅ ⇒ d* = argmax rel(d)</p><p class="fw">With nothing picked there is no redundancy: MMR always starts with the most relevant chunk.</p><div class="fcode"><span>NumPy</span><code>red = np.zeros(n)</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv4"></p></div></div>
+  <div class="fcard"><div class="fn">5</div><div><h3>Greedy, k times</h3><p class="feq">S ← S ∪ {d*}, repeat until |S| = k</p><p class="fw">One pick per step; each pick changes the redundancy of every remaining chunk. Greedy, not globally optimal, and cheap: k passes over the candidates.</p><div class="fcode"><span>NumPy</span><code>for _ in range(k): ...</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv5"></p></div></div>
+  <div class="fcard"><div class="fn">6</div><div><h3>λ = 1: plain search</h3><p class="feq">λ = 1 ⇒ top-k by relevance</p><p class="fw">Redundancy has no weight; MMR returns the ordinary ranking.</p><div class="fcode"><span>NumPy</span><code>lam = 1.0</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv6"></p></div></div>
+  <div class="fcard"><div class="fn">7</div><div><h3>λ = 0: novelty only</h3><p class="feq">λ = 0 ⇒ argmin max sim to S</p><p class="fw">After the first pick, relevance no longer counts: the most unusual chunks win, whatever they say.</p><div class="fcode"><span>NumPy</span><code>lam = 0.0</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv7"></p></div></div>
+  <div class="fcard"><div class="fn">8</div><div><h3>Coverage</h3><p class="feq">cov = #{needed sections with a chunk in S}</p><p class="fw">For a two-part question, 2 means both answers reach the prompt. The lab sums it over 10 two-part questions.</p><div class="fcode"><span>NumPy</span><code>len({sec[i] for i in sel} &amp; need)</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv8"></p></div></div>
+  <div class="fcard"><div class="fn">9</div><div><h3>Candidates first</h3><p class="feq">run MMR on the top-M by relevance, M ≈ 20 to 50</p><p class="fw">LangChain's max_marginal_relevance_search fetches fetch_k candidates, then picks k with lambda_mult: formula 1 on a shortlist.</p><div class="fcode"><span>NumPy</span><code>cand = np.argsort(-rel)[:M]</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv9"></p></div></div>
+</div>
+
+<h2>2 · Where it is <em>used</em></h2>
+<div class="uses">
+  <div class="card"><h3>Used for</h3><ul class="tight">
+    <li><b>Multi-part questions</b> whose answers sit in different sections.</li>
+    <li><b>Collections with near-duplicates</b>: copied paragraphs, versions of the same policy, templated pages.</li>
+    <li><b>Small prompt budgets</b> (17.1): three different chunks are worth more than three similar ones.</li>
+    <li><b>Search result pages and summaries</b>, where MMR was first proposed (Carbonell and Goldstein, 1998).</li>
+  </ul></div>
+  <div class="card"><h3>Not for</h3><ul class="tight">
+    <li><b>Narrow questions</b> answered by one section: diversity pushes the second-best relevant chunk out for an irrelevant one.</li>
+    <li><b>Very low λ</b>: novelty without relevance fills the prompt with noise.</li>
+    <li><b>Replacing deduplication</b> at indexing time (15.5), which is cheaper and permanent.</li>
+    <li><b>Ranking metrics</b> like MRR, which reward one right answer, not coverage.</li>
+  </ul></div>
+</div>
+
+<h2>3 · The theory, <em>visually</em></h2>
+<p>How λ trades relevance against diversity. The curve shows coverage, the number of needed sections that reach the top k chunks, summed over the 10 two-part questions (20 is perfect), for λ from 0 to 1. At λ = 1 MMR is plain search: similar chunks from one section crowd the top. At λ = 0 only novelty counts and relevance is lost. The best balance sits in between. Change k to see the peak shift: with more room, plain search covers more by itself.</p>
+<div class="card slope">
+  <p class="sentence" id="stSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="stv" viewBox="0 0 400 300" role="img" aria-label="Coverage of the needed sections against lambda"></svg>
+  <div class="sliders two" id="sliders3"></div>
+  <div class="vplay-row"><button class="primary" id="stLow">k = 2</button><button class="ghost" id="stHigh">k = 4</button></div>
+</div>
+<div class="th-bar" style="margin-top:18px"><button class="ghost xall" data-scope="th168">Expand all</button></div>
+<div class="theory" id="th168">
+<details class="th"><summary><b>Why plain search repeats itself</b><span>Similar chunks score alike</span></summary>
+<div class="thb">
+<p>Chunks from the same section share vocabulary, and with headings prepended (16.4) they share the heading words too, so they score almost the same for any question. The top of a ranking is therefore often several views of one section. For the lab's question, the top 3 by relevance alone come from <span class="mono" id="th-secs"></span> different sections.</p>
+</div></details>
+<details class="th"><summary><b>Marginal relevance</b><span>What a chunk adds, not what it is</span></summary>
+<div class="thb">
+<p>"Marginal" is the economist's word: the value of one more. A chunk's marginal relevance is what it adds given what is already in the prompt. A second copy of a good chunk adds nothing. MMR approximates this with "relevant minus redundant". In the lab the second pick's redundancy is <span class="mono" id="th-red"></span>.</p>
+</div></details>
+<details class="th"><summary><b>Choosing λ</b><span>Defaults and evaluation</span></summary>
+<div class="thb">
+<p>LangChain's default lambda_mult is 0.5; many systems use 0.6 to 0.8. The right value depends on how often questions need several sections and how redundant the collection is, so it is tuned on an evaluation set with a coverage-style metric. In this set the best λ for k = 3 gives coverage <span class="mono" id="th-best"></span> of 20.</p>
+</div></details>
+<details class="th"><summary><b>Beyond MMR</b><span>Other ways to diversify</span></summary>
+<div class="thb">
+<p>Alternatives include capping chunks per source document, clustering the candidates and taking the best from each cluster, and determinantal point processes, which choose a set whose similarity matrix has a large determinant. All trade a little relevance for coverage. The lab's MMR picks <span class="mono" id="th-picks"></span>.</p>
+</div></details>
+</div>
+
+<h2>4 · Derivation, step by <em>step</em></h2>
+<p>Eight steps: relevance (formula 2), the first pick (4), redundancy against it (3), the MMR score (1), the second pick, the remaining picks (5), coverage (8) and the λ sweep (6, 7). The slider picks a two-part question.</p>
+<div class="card slope dcard">
+  <p class="sentence" id="cSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="der" viewBox="0 0 400 300" role="img" aria-label="A picture of the current derivation step"></svg>
+  <div class="dpills" id="dpills" role="group" aria-label="Go to a step"></div>
+  <div class="dstep" id="dstep" aria-live="polite"></div>
+  <div class="sliders two" id="sliders2"></div>
+  <div class="vplay-row"><button class="primary vplay" id="cPlay">▶ Play: derive it</button><button class="vstep" data-for="cPlay" data-dir="-1" aria-label="Step back">‹</button><button class="vstep" data-for="cPlay" data-dir="1" aria-label="Step forward">›</button><button class="ghost reset2" aria-label="Reset to the starting values">↺ Reset</button></div>
+</div>
+
+<h2>5 · A worked example, by <em>hand</em></h2>
+<p>Three chunks, k = 2, λ = 0.7. A and B come from <i>Submitting</i>, C from <i>When you get paid</i>. Relevance: A 0.60, B 0.55, C 0.40. Similarity: sim(A, B) = 0.80, sim(A, C) = 0.10.</p>
+<div class="wex">
+<ol class="wsteps">
+  <li><b>First pick (formula 4).</b> Nothing picked yet, so the most relevant wins: <b>A</b>.</li>
+  <li><b>Redundancy (formula 3).</b> red(B) = sim(B, A) = 0.80; red(C) = 0.10.</li>
+  <li><b>B's MMR score (formula 1).</b> 0.7 × 0.55 − 0.3 × 0.80 = 0.385 − 0.240 = <b>0.145</b>.</li>
+  <li><b>C's.</b> 0.7 × 0.40 − 0.3 × 0.10 = 0.280 − 0.030 = <b>0.250</b>. C wins.</li>
+  <li><b>Result.</b> S = {A, C}: both parts of the question are covered (formula 8). Plain search would have picked A and B and missed the payment answer.</li>
+  <li><b>Where it flips.</b> B wins when 0.55λ − 0.8(1 − λ) &gt; 0.40λ − 0.1(1 − λ), that is 0.85λ &gt; 0.70: λ &gt; <b>0.82</b>.</li>
+</ol>
+<div class="card wex-fig"><svg class="plot" id="wexfig" viewBox="0 0 360 300" role="img" aria-label="Three chunks with relevance and redundancy"></svg></div>
+</div>
+<p class="muted">The same in code: <code>0.7 * np.array([0.55, 0.40]) - 0.3 * np.array([0.80, 0.10])</code> gives <code>[0.145, 0.25]</code>.</p>
+
+<h2>6 · The <em>lab</em></h2>
+<p class="muted">The 48 sentence chunks of the guide with headings prepended, and 10 questions that each need two sections. Left: the most relevant chunks, with the ones MMR picked numbered in order; the two needed sections in amber and blue. Right: coverage over the 10 questions against λ. Change λ, k and the question. The toggle switches between NumPy's matrix products and scikit-learn's cosine_similarity.</p>
+<div id="labmount"></div>
+
+<h2>7 · The code, <em>line by line</em></h2>
+<p class="muted">Both versions of the lab's code, each line with what it does and the formula it computes.</p>
+<div class="codex">
+  <div class="card"><h3>NumPy</h3><table class="cx" id="cxNumpy"></table></div>
+  <div class="card"><h3>scikit-learn</h3><table class="cx" id="cxSklearn"></table></div>
+</div>
+
+<h2>8 · Interview <em>questions</em></h2>
+<details><summary>What is MMR and why would you use it in RAG?</summary><div class="ans">Maximal marginal relevance selects results greedily: each next document maximises λ times its similarity to the query minus (1 − λ) times its maximum similarity to the documents already selected. It trades relevance for diversity. In RAG, the prompt has room for only a few chunks; plain top-k often returns near-duplicates or several chunks from the same passage, wasting that room. MMR fills it with chunks that each add something new, which helps multi-part questions and redundant collections. λ = 1 reduces it to plain top-k.</div></details>
+<details><summary>When does MMR make answers worse?</summary><div class="ans">When the question is narrow and the best answer is spread over several similar chunks of one section, MMR replaces the second and third relevant chunks with dissimilar, less relevant ones, so the model sees less of the right context and more noise. Very low λ makes this worse. It also adds a hyperparameter that interacts with chunk size and the number of candidates. Tune λ on a question set that mixes narrow and multi-part questions, and consider using it only when the candidates are highly redundant.</div></details>
+<details><summary>How is MMR computed efficiently?</summary><div class="ans">Retrieve a shortlist of M candidates with the normal index, compute their similarities to the query once and the M × M similarity matrix among them (or compute rows lazily), then run k greedy steps. Each step updates the redundancy of every remaining candidate as the maximum of its previous redundancy and its similarity to the new pick, so a step is O(M) and the whole selection O(kM), negligible next to retrieval and generation.</div></details>
+
+<h2>9 · <em>Recap</em></h2>
+<ul class="tight">
+  <li>MMR picks greedily (5) by relevance minus redundancy (1, 2, 3), starting from the most relevant chunk (4).</li>
+  <li>λ = 1 is plain search (6), λ = 0 novelty only (7); the best balance lies between, measured by coverage (8).</li>
+  <li>Run it on a candidate shortlist (9). Next: searching millions of vectors quickly.</li>
+</ul>
+
+<nav class="lnav" id="lnav" aria-label="Lesson navigation"></nav>
+</div>
+
+<script src="../roadmap.js"></script>
+<script src="../assets/lab.js"></script>
+<script src="../assets/ml.js"></script>
+<script src="../assets/genai.js"></script>
+<script>
+const { tok: T, show } = GA, { f1, sh, pf, C: Co } = ML, { GUIDE, tfidf, dotSparse, rank } = GENAI;
+const d2 = sh(2), d3 = sh(3), d4 = sh(4);
+const CH = []; GUIDE.forEach((g, i) => g[2].split(/(?<=[.?!])\s+/).forEach(t => CH.push([i, t])));
+const NC = CH.length, HEAD = GUIDE.map(g => `${g[0]} > ${g[1]}`), TX = tfidf(CH.map(c => `${HEAD[c[0]]}: ${c[1]}`)), SIM = TX.rows.map(a => TX.rows.map(b => dotSparse(a, b)));
+const MQ = [['how do I submit a report for approval and when do I get paid', 6, 9], ['how do I capture a receipt and fix a blurry scan', 2, 3], ['what are the spending limits and the per diem rates', 11, 12], ['how do I link my card and dispute a charge', 13, 14], ['how do I add mileage and create a report', 5, 4], ['how do I approve a report and send a report back', 7, 8], ['how do I change my bank account and sign in', 10, 0], ['how do I export to accounting and fix sync errors', 16, 17], ['how do I add a new employee and set up the profile', 15, 1], ['how do I create a report and submit it for approval', 4, 6]];
+const NQ = MQ.length, REL = MQ.map(q => { const v = TX.vec(q[0]); return TX.rows.map(r => dotSparse(v, r)); });
+const START = { lam: 0.7, k: 3, q: 0, impl: 'numpy' };
+const S = { ...START };
+const KEYS = Object.keys(START);
+function mmr(rel, lam, k) {
+  const sel = [], steps = [];
+  for (let s = 0; s < k; s++) { let best = -Infinity, j = -1; const red = rel.map((_, i) => (sel.length ? Math.max(...sel.map(t => SIM[i][t])) : 0)), sc = rel.map((r, i) => lam * r - (1 - lam) * red[i]); for (let i = 0; i < NC; i++) { if (sel.includes(i)) continue; if (sc[i] > best) { best = sc[i]; j = i; } } steps.push({ red, sc, pick: j }); sel.push(j); }
+  return { sel, steps };
+}
+const cover = (sel, q) => { const secs = new Set(sel.map(i => CH[i][0])); return (secs.has(q[1]) ? 1 : 0) + (secs.has(q[2]) ? 1 : 0); };
+const MC = new Map(), covAll = (lam, k) => { const key = `${lam}|${k}`; if (!MC.has(key)) MC.set(key, MQ.reduce((a, q, qi) => a + cover(mmr(REL[qi], lam, k).sel, q), 0)); return MC.get(key); };
+function fit(o = {}) {
+  const st = { ...S, ...o }, lam = +st.lam.toFixed(1), rel = REL[st.q], M = mmr(rel, lam, st.k), q = MQ[st.q];
+  return { st, lam, q, rel, ...M, order: rank(rel), cov: cover(M.sel, q), tot: covAll(lam, st.k), plain: rank(rel).slice(0, st.k), last: M.steps[M.steps.length - 1] };
+}
+const compute = () => fit();
+const LAST = 7, kNow = () => (K.live() ? S.step : LAST);
+const short = i => GUIDE[i][1];
+const secCol = (R, sec) => (sec === R.q[1] ? Co.A : sec === R.q[2] ? Co.C : null);
+
+// ---------- pictures ----------
+function chunkList(R, [l, r, t, b], o = {}) {
+  const sel = o.sel || R.sel, ids = R.order.slice(0, 12).concat(sel.filter(i => !R.order.slice(0, 12).includes(i))), vals = o.vals || R.rel, mx = Math.max(...ids.map(i => Math.abs(vals[i])), 0.05) * 1.1, rh = (b - t) / ids.length, off = o.mini ? 0 : Math.min(160, (r - l) * 0.42), X0 = v => l + off + 18 + Math.max(v, 0) / mx * (r - l - off - 60);
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  ids.forEach((i, k) => { const y = t + k * rh, [sec, txt] = CH[i], c = secCol(R, sec), p = sel.indexOf(i);
+    if (!o.mini) h += `<text class="tk" x="${l + 4}" y="${f1(y + rh * 0.68)}" style="font-size:${Math.min(9, rh * 0.62)}px;fill:${c || '#b0b4ba'}">${GA.esc((short(sec).slice(0, 12) + ': ' + txt).slice(0, 30))}</text>`;
+    h += `<rect x="${f1(X0(0))}" y="${f1(y + 1.5)}" width="${f1(X0(vals[i]) - X0(0))}" height="${f1(Math.max(rh - 3, 0.6))}" fill="${c || '#5a6169'}" opacity="${p >= 0 ? 0.95 : 0.4}"/>`;
+    if (p >= 0) h += `<circle cx="${f1(l + off + 8)}" cy="${f1(y + rh / 2)}" r="${o.mini ? 2 : Math.min(7, rh / 2)}" fill="${Co.G}"/>${o.mini ? '' : `<text class="tk" x="${f1(l + off + 8)}" y="${f1(y + rh / 2 + 3)}" text-anchor="middle" style="fill:#0d1520;font-size:8px">${p + 1}</text>`}`;
+    if (!o.mini) h += `<text class="tk" x="${f1(X0(vals[i]) + 4)}" y="${f1(y + rh * 0.68)}" style="font-size:9px">${d3(vals[i])}</text>`; });
+  return h;
+}
+function lamCurve(k, lamNow, [l, r, t, b], o = {}) {
+  const ls = Array.from({ length: 11 }, (_, j) => j / 10), H = ls.map(x => covAll(x, k)), X0 = x => l + x * (r - l), Y0 = v => b - v / (2 * NQ) * (b - t);
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/><line x1="${l}" x2="${r}" y1="${f1(Y0(2 * NQ))}" y2="${f1(Y0(2 * NQ))}" stroke="#26292e" stroke-dasharray="3 3"/><polyline points="${H.map((v, j) => `${f1(X0(ls[j]))},${f1(Y0(v))}`).join(' ')}" fill="none" stroke="${Co.A}" stroke-width="2.4"/>`;
+  H.forEach((v, j) => { h += `<circle cx="${f1(X0(ls[j]))}" cy="${f1(Y0(v))}" r="${o.mini ? 1.5 : 3}" fill="${Co.A}"/>`; });
+  if (lamNow != null) h += `<line x1="${f1(X0(lamNow))}" x2="${f1(X0(lamNow))}" y1="${t}" y2="${b}" stroke="${Co.C}" stroke-dasharray="3 3"/>`;
+  if (!o.mini) h += `<text class="tk" x="${l + 4}" y="${t + 12}" style="fill:${Co.A}">coverage, k = ${k} (max ${2 * NQ})</text><text class="tk" x="${l}" y="${b + 12}">λ = 0</text><text class="tk" x="${r}" y="${b + 12}" text-anchor="end">1 (plain search)</text>`;
+  return h;
+}
+document.getElementById('labmount').outerHTML = ML.labHTML({
+  vizLabel: 'The most relevant chunks with MMR\'s picks numbered, and coverage against lambda', mathLabel: 'The MMR score of the last pick with the current numbers',
+  readouts: [['sections covered (2)', 'ro2'], ['coverage (20)', 'ro3'], ['last pick\'s MMR score', 'ro1']],
+  tools: ['<b>Predict, then reveal:</b> press "Hide the result and guess", estimate the last pick\'s MMR score, then press Reveal.', '<b>Tap to follow:</b> tap a chunk in the math or a row of the table to light it up.', '<b>Nudge:</b> raise λ by 0.1 and see how the last pick\'s score changes.', '<b>Break it:</b> "Plain search", "Novelty only" and "k = 1" show the two extremes and a prompt with no room.', '<b>Ghost trail:</b> while you slide, "was …" shows the old score.'],
+  pred: { hint: 'A later pick scores λ × its relevance (0.2 to 0.5) minus (1 − λ) × its closeness to an earlier pick.', btn: 'Hide the result and guess', label: 'score' },
+  nudge: { hint: 'Raise λ by 0.1 and measure the change in the last pick\'s MMR score.', btn: 'Raise λ by 0.1' },
+  breakHint: 'Push λ to an extreme.', breaks: [['brkP', 'Plain search'], ['brkN', 'Novelty only'], ['brk1', 'k = 1']],
+  file: 'mmr.py', tblTitle: 'The picks', tblNote: 'MMR\'s picks in order, with relevance, redundancy at the time of the pick and MMR score. The last row is the last pick\'s score.',
+});
+const viz = document.getElementById('viz');
+function draw(R) {
+  const H = S.predicting, s = kNow(), sk = S.impl === 'sklearn', lp = R.last.sc[R.sel[R.sel.length - 1]], g = S.ghost && !H && !K.live() && S.ghost.b !== lp ? S.ghost : null, Fo = S.focus === null ? null : +S.focus;
+  const sel = s < 1 ? [] : s < 4 ? R.sel.slice(0, 1) : s < 5 ? R.sel.slice(0, Math.min(2, R.sel.length)) : R.sel;
+  let h = `<text class="lab-t" x="64" y="20">${s < 1 ? 'relevance of each chunk' : 'chunks by relevance, MMR picks numbered'}</text>`;
+  h += chunkList(R, [34, 424, 30, 340], { sel: H ? [] : sel, focus: Fo });
+  const RX = 474, tx = (y, t, c = '#b0b4ba') => `<text class="tk" x="${RX}" y="${y}" style="fill:${c}">${GA.esc(t)}</text>`;
+  h += `<text class="lab-t" x="${RX}" y="20">coverage over ${NQ} questions</text>`;
+  if (s >= 7 && !H) h += lamCurve(R.st.k, R.lam, [RX, 806, 32, 170]);
+  h += tx(196, `"${R.q[0]}"`.slice(0, 50), '#edeef0');
+  h += tx(216, `needs: ${short(R.q[1])}`, Co.A); h += tx(232, `and: ${short(R.q[2])}`, Co.C);
+  if (s >= 6 && !H) h += tx(254, `λ = ${R.lam}, k = ${R.st.k}: ${R.cov} of 2 covered (plain search ${cover(R.plain, R.q)})`, R.cov === 2 ? Co.G : Co.R);
+  if (s >= 7 && !H) h += tx(274, `coverage over all ${NQ}: ${R.tot} of ${2 * NQ}`, Co.A);
+  if (s >= 7 && !H && sk) h += tx(294, 'cosine_similarity: the same picks', Co.A);
+  if (H) h += tx(256, 'what does the last pick score?', Co.A);
+  viz.innerHTML = h;
+  document.getElementById('ro1').textContent = K.hide(6) ? '?' : d4(lp);
+  document.getElementById('ro2').textContent = K.hide(6) ? '?' : R.cov;
+  document.getElementById('ro3').textContent = K.hide(7) ? '?' : R.tot;
+  ML.ghostLabel('ro1G', g ? 'was ' + d4(g.b) : '');
+  syncPick();
+  document.getElementById('codetab').textContent = sk ? 'with_sklearn.py' : 'mmr.py';
+  renderMath(R); renderTable(R); renderSheet(R); renderThumbs(R); renderCurve(); D.render(); renderTheory(R);
+  for (const sl of sliders) sl.sync();
+}
+function renderMath(R) {
+  const q = (st, v) => (K.hide(st) ? '?' : v), tap = i => `<span class="tm tap" data-f="${i}" role="button" tabindex="0" style="color:${secCol(R, CH[i][0]) || Co.W}">${i}</span>`, j = R.sel[R.sel.length - 1];
+  document.getElementById('math').innerHTML = `<div class="cap"><span>The math · step ${kNow() + 1} of 8</span><span>λ rel − (1 − λ) red (1)</span></div>` +
+    `<div class="row">picks: ${R.sel.map(tap).join(' ')}</div>` +
+    `<div class="row">last pick ${j}: ${R.lam} × ${d3(R.rel[j])} − ${d2(1 - R.lam)} × ${d3(R.last.red[j])}</div>` +
+    `<div class="row res">MMR score = <span class="tm hl" id="mathz">${q(6, d4(R.last.sc[j]))}</span></div>`;
+}
+function sentence(R) {
+  const n = v => `<span class="n">${v}</span>`, Fo = S.focus;
+  if (S.predicting) return `Your turn: what is the <mark>MMR score</mark> of the last pick?`;
+  if (Fo !== null && CH[+Fo]) { const i = +Fo; return `Chunk ${i} from "${GA.esc(short(CH[i][0]))}": relevance ${n(d3(R.rel[i]))}${R.sel.includes(i) ? `, picked ${n(R.sel.indexOf(i) + 1)}` : ''}.`; }
+  if (K.live()) { const s2 = R.steps[1], m = [`Score every chunk against the question (formula 2).`, `The first pick is the most relevant chunk (formula 4).`, `Every other chunk's <mark>redundancy</mark>: its closeness to that pick (formula 3).`, `MMR score = λ × relevance − (1 − λ) × redundancy (formula 1).`, s2 ? `The second pick: chunk ${n(s2.pick)} from "${GA.esc(short(CH[s2.pick][0]))}".` : `k = 1: there is no second pick.`, `Repeat until ${n(R.st.k)} chunks are picked (formula 5).`, `Needed sections covered: ${n(R.cov)} of 2 (formula 8).`]; if (S.step <= 6) return m[S.step]; }
+  return `With λ = ${n(R.lam)} and k = ${n(R.st.k)}, MMR covers ${n(R.cov)} of the 2 needed sections (plain search ${n(cover(R.plain, R.q))}); over ${NQ} questions, ${n(R.tot)} of ${n(2 * NQ)}.`;
+}
+const STEPS = [
+  ['Relevance', 'Formula 2.', R => [[`best ${d3(R.rel[R.order[0]])}`, '']]],
+  ['First pick', 'Formula 4.', R => [[`chunk ${R.sel[0]}`, '']]],
+  ['Redundancy', 'Formula 3.', R => [[R.steps[1] ? `max ${d2(Math.max(...R.steps[1].red))}` : '–', 'blue']]],
+  ['MMR score', 'Formula 1.', R => [[`λ ${R.lam}`, '']]],
+  ['Second pick', 'Formula 1.', R => [[R.steps[1] ? `chunk ${R.steps[1].pick}` : '–', 'pos']]],
+  ['Repeat', 'Formula 5.', R => [[`${R.st.k} picks`, '']]],
+  ['Coverage', 'Formula 8.', R => [[`${R.cov} of 2`, 'big']]],
+  ['All questions', 'Formulas 6, 7.', R => [[`${R.tot} of ${2 * NQ}`, 'mse']]],
+];
+
+// ---------- code ----------
+const K_ = w => T('k', w), fs = s => T('s', s);
+function code() {
+  const sk = S.impl === 'sklearn', L = [], add = (tags, ...tk) => L.push([tk, tags]);
+  add([], K_('import'), T('', ' re'));
+  add([], K_('import'), T('', ' numpy '), K_('as'), T('', ' np'));
+  add([], K_('from'), T('', ' sklearn.feature_extraction.text '), K_('import'), T('', ' TfidfVectorizer'));
+  if (sk) add([], K_('from'), T('', ' sklearn.metrics.pairwise '), K_('import'), T('', ' cosine_similarity'));
+  add([]);
+  add([0], T('', 'guide = ['));
+  GUIDE.forEach(g => add([0], T('', '    ('), fs(JSON.stringify(g[0])), T('', ', '), fs(JSON.stringify(g[1])), T('', ', '), fs(JSON.stringify(g[2])), T('', '),')));
+  add([0], T('', ']'));
+  add([6], T('', 'questions = ['), T('c', '  # each needs two sections'));
+  MQ.forEach(q => add([6], T('', '    ('), fs(JSON.stringify(q[0])), T('', `, ${q[1]}, ${q[2]}),`)));
+  add([6], T('', ']'));
+  add([3, 5], T('', `lam, k, qi = ${(+S.lam.toFixed(1)).toFixed(1)}, ${S.k}, ${S.q}`));
+  add([]);
+  add([0], T('', 'chunks = [(i, f'), fs('"{p} > {h}: {t}"'), T('', ') '), K_('for'), T('', ' i, (p, h, body) '), K_('in'), T('', ' enumerate(guide) '), K_('for'), T('', ' t '), K_('in'), T('', ' re.split(r'), fs('"(?<=[.?!])\\s+"'), T('', ', body)]'));
+  add([0], T('', 'sec = np.array([i '), K_('for'), T('', ' i, _ '), K_('in'), T('', ' chunks])'));
+  add([0], T('', 'vec = TfidfVectorizer().fit([t '), K_('for'), T('', ' _, t '), K_('in'), T('', ' chunks])'));
+  add([0], T('', 'X = vec.transform([t '), K_('for'), T('', ' _, t '), K_('in'), T('', ' chunks])'));
+  if (sk) {
+    add([2], T('', 'sim = cosine_similarity(X)'), T('c', '  # chunk-to-chunk'));
+    add([0], T('', 'relevance = '), K_('lambda'), T('', ' q: cosine_similarity(vec.transform([q]), X)[0]'), T('c', '  # formula 2'));
+  } else {
+    add([2], T('', 'sim = (X @ X.T).toarray()'), T('c', '  # rows have length 1: dot = cosine'));
+    add([0], T('', 'relevance = '), K_('lambda'), T('', ' q: (X @ vec.transform([q]).T).toarray().ravel()'), T('c', '  # formula 2'));
+  }
+  add([1, 3, 5], K_('def'), T('', ' mmr(rel, lam, k):'));
+  add([1, 5], T('', '    sel = []'));
+  add([5], T('', '    '), K_('for'), T('', ' _ '), K_('in'), T('', ' range(k):'), T('c', '  # formula 5'));
+  add([1, 2], T('', '        red = sim[:, sel].max(axis=1) '), K_('if'), T('', ' sel '), K_('else'), T('', ' np.zeros(len(rel))'), T('c', '  # formulas 3, 4'));
+  add([3], T('', '        score = lam * rel - (1 - lam) * red'), T('c', '  # formula 1'));
+  add([3], T('', '        score[sel] = -np.inf'));
+  add([4], T('', '        j = int(np.argmax(score))'));
+  add([4], T('', '        sel.append(j)'));
+  add([5], T('', '    '), K_('return'), T('', ' sel, score[j]'));
+  add([]);
+  add([6], T('', 'q, a, b = questions[qi]'));
+  add([6], T('', 'sel, last = mmr(relevance(q), lam, k)'));
+  add([6], T('', 'print('), fs('"picks:"'), T('', ', '), fs('" "'), T('', '.join(f'), fs('"{j}(s{sec[j]})"'), T('', ' '), K_('for'), T('', ' j '), K_('in'), T('', ' sel), f'), fs('"last score {last:.4f}"'), T('', ')'));
+  add([6], T('', 'covered = '), K_('lambda'), T('', ' sel, a, b: len({int(sec[j]) '), K_('for'), T('', ' j '), K_('in'), T('', ' sel} & {a, b})'), T('c', '  # formula 8'));
+  add([6], T('', 'print('), fs('"covered"'), T('', ', covered(sel, a, b), '), fs('"of 2"'), T('', ')'));
+  add([7], T('', 'total = sum(covered(mmr(relevance(q), lam, k)[0], a, b) '), K_('for'), T('', ' q, a, b '), K_('in'), T('', ' questions)'));
+  add([7], T('', 'print(f'), fs('"coverage over {len(questions)} questions: {total} of {2 * len(questions)}"'), T('', ')'));
+  return L;
+}
+const tagged = st => code().map((l, i) => (l[1].includes(+st) ? i : -1)).filter(i => i >= 0);
+const output = R => [`picks: ${R.sel.map(j => `${j}(s${CH[j][0]})`).join(' ')} last score ${pf(R.last.sc[R.sel[R.sel.length - 1]], 4)}`, `covered ${R.cov} of 2`, `coverage over ${NQ} questions: ${R.tot} of ${2 * NQ}`];
+const CX = {
+  numpy: [
+    ['f"{p} > {h}: {t}"', 'Sentence chunks with their heading path prepended (16.4).', '—'],
+    ['(X @ X.T).toarray()', 'Every chunk\'s cosine with every other chunk: the redundancy table.', '3'],
+    ['sim[:, sel].max(axis=1) if sel else np.zeros(...)', 'Each chunk\'s closeness to its most similar pick so far; zero before the first pick.', '3, 4'],
+    ['lam * rel - (1 - lam) * red', 'The MMR score of every chunk.', '1'],
+    ['score[sel] = -np.inf', 'Already-picked chunks cannot be picked again.', '5'],
+    ['int(np.argmax(score))', 'The best chunk; ties go to the earlier chunk.', '1'],
+    ['len({int(sec[j]) for j in sel} & {a, b})', 'How many of the two needed sections reached the picks.', '8'],
+  ],
+  sklearn: [
+    ['cosine_similarity(X)', 'The same chunk-to-chunk table.', '3'],
+    ['cosine_similarity(vec.transform([q]), X)[0]', 'The same relevance scores.', '2'],
+    ['in LangChain', 'vectorstore.max_marginal_relevance_search(q, k=3, fetch_k=20, lambda_mult=0.5) runs formula 1 on fetch_k candidates.', '1, 9'],
+    ['with embeddings', 'Replace the TF-IDF rows by embedding vectors; the loop is unchanged.', '2, 3'],
+  ],
+};
+function renderTable(R) {
+  const Fo = S.focus, q = (st, v) => (K.hide(st) ? '?' : v);
+  document.getElementById('tbl').innerHTML = `<tr><th>pick</th><th>chunk</th><th>rel</th><th>red</th><th>MMR</th></tr>` +
+    R.sel.map((j, k) => `<tr data-f="${j}"${Fo === String(j) ? ' class="focus"' : ''} style="cursor:pointer"><td>${k + 1}</td><td style="color:${secCol(R, CH[j][0]) || ''}">${j} ${GA.esc(short(CH[j][0]).slice(0, 20))}</td><td>${d3(R.rel[j])}</td><td>${d3(R.steps[k].red[j])}</td><td>${q(6, d3(R.steps[k].sc[j]))}</td></tr>`).join('') +
+    `<tr><td>last</td><td></td><td></td><td></td><td id="tblz">${q(6, d4(R.last.sc[R.sel[R.sel.length - 1]]))}</td></tr>`;
+}
+function renderSheet(R) {
+  const set = (id, v) => { document.getElementById(id).innerHTML = `with the lab's settings: ${v}`; }, j = R.sel[R.sel.length - 1];
+  set('fv1', `last pick ${j}: ${d4(R.last.sc[j])}`);
+  set('fv2', `best relevance ${d3(R.rel[R.order[0]])} (chunk ${R.order[0]})`);
+  set('fv3', `last pick's redundancy ${d3(R.last.red[j])}`);
+  set('fv4', `first pick ${R.sel[0]} = most relevant ${R.order[0]}`);
+  set('fv5', `${R.st.k} picks: ${R.sel.join(', ')}`);
+  set('fv6', `plain top ${R.st.k} ${R.plain.join(', ')}: covers ${cover(R.plain, R.q)}; all questions ${covAll(1, R.st.k)}`);
+  set('fv7', `λ = 0 covers ${covAll(0, R.st.k)} of ${2 * NQ}`);
+  set('fv8', `${R.cov} of 2 here, ${R.tot} of ${2 * NQ} over all`);
+  set('fv9', `here all ${NC} chunks are candidates`);
+}
+
+// ---------- section 3 ----------
+const stv = document.getElementById('stv'), S3 = { k: 3 };
+function renderCurve() {
+  stv.innerHTML = lamCurve(S3.k, null, [40, 380, 16, 256]) + `<text class="tk" x="210" y="290" text-anchor="middle" style="fill:#b0b4ba">λ · up: needed sections covered over ${NQ} questions</text>`;
+  const ls = Array.from({ length: 11 }, (_, j) => j / 10), best = ls.reduce((a, x) => (covAll(x, S3.k) > covAll(a, S3.k) ? x : a), 1), n = v => `<span class="n">${v}</span>`;
+  document.getElementById('stSentence').innerHTML = `With k = ${n(S3.k)}, plain search covers ${n(covAll(1, S3.k))} of 20, novelty only ${n(covAll(0, S3.k))}, and the best λ = ${n(best.toFixed(1))} covers ${n(covAll(best, S3.k))}.`;
+}
+document.getElementById('stLow').addEventListener('click', () => { S3.k = 2; K.render(); });
+document.getElementById('stHigh').addEventListener('click', () => { S3.k = 4; K.render(); });
+
+// ---------- section 4 ----------
+const D2 = { q: 0 };
+const DER = [
+  ['Score relevance', '2', 'rel(d) = sim(q, d)', 'relevance(q)', 'The 12 most relevant chunks for question i (slider); the two needed sections in amber and blue.'],
+  ['Take the best', '4', 'S = {argmax rel}', 'red = np.zeros(n)', 'The first pick, numbered 1: always the most relevant chunk.'],
+  ['Measure redundancy', '3', 'red(d) = max_{s ∈ S} sim(d, s)', 'sim[:, sel].max(axis=1)', 'Each chunk\'s closeness to the first pick. Chunks from the same section are close.'],
+  ['Score the balance', '1', 'λ rel − (1 − λ) red', 'lam * rel - (1 - lam) * red', 'The MMR scores before the second pick: redundant chunks drop.'],
+  ['Pick again', '1', 'd* = argmax MMR', 'int(np.argmax(score))', 'The second pick, numbered 2.'],
+  ['Repeat to k', '5', 'until |S| = k', 'for _ in range(k)', 'All k picks, numbered in order.'],
+  ['Count coverage', '8', 'cov = |sections(S) ∩ need|', 'covered(sel, a, b)', 'The picks again; amber and blue bars are the needed sections.'],
+  ['Sweep λ', '6, 7', 'coverage(λ) over 10 questions', 'for lam in ...', 'Coverage against λ for the lab\'s k.'],
+];
+const D = ML.derCard({ der: DER, words: 'lab', draw: k => {
+  const R = fit({ q: D2.q }), bx = [20, 392, 14, 270];
+  if (k === 0) return chunkList(R, bx, { sel: [] });
+  if (k === 1) return chunkList(R, bx, { sel: R.sel.slice(0, 1) });
+  if (k === 2) return chunkList(R, bx, { sel: R.sel.slice(0, 1), vals: R.steps[1] ? R.steps[1].red : R.rel });
+  if (k === 3) return chunkList(R, bx, { sel: R.sel.slice(0, 1), vals: R.steps[1] ? R.steps[1].sc : R.rel });
+  if (k === 4) return chunkList(R, bx, { sel: R.sel.slice(0, 2) });
+  if (k === 5 || k === 6) return chunkList(R, bx);
+  return lamCurve(R.st.k, R.lam, [40, 392, 20, 250]);
+}, rows: k => { const R = fit({ q: D2.q }), s2 = R.steps[1]; return [[['best rel', R.rel[R.order[0]], 3, 'mse']], [['first pick', R.sel[0], 0, 'mse']], [['max red', s2 ? Math.max(...s2.red) : 0, 3, 'mse']], [['best MMR', s2 ? s2.sc[s2.pick] : 0, 3, 'mse']], [['second pick', s2 ? s2.pick : -1, 0, 'mse']], [['picks', R.sel.length, 0, 'mse']], [['covered', R.cov, 0, 'mse']], [['coverage', R.tot, 0, 'mse']]][k]; } });
+
+function renderThumbs(R) {
+  const bx = [8, 160, 6, 94], m = { mini: true };
+  ML.thumbs([ML.noText(chunkList(R, bx, m)), ML.noText(chunkList(R, bx, { ...m, sel: [] })), ML.noText(chunkList(R, bx, { ...m, sel: R.sel.slice(0, 1) })), ML.noText(chunkList(R, bx, { ...m, sel: R.sel.slice(0, 1), vals: R.steps[1] ? R.steps[1].red : R.rel })), ML.noText(chunkList(R, bx, { ...m, sel: R.sel.slice(0, 1), vals: R.steps[1] ? R.steps[1].sc : R.rel })), ML.noText(chunkList(R, bx, { ...m, sel: R.sel.slice(0, 2) })), ML.noText(chunkList(R, bx, m)), ML.noText(chunkList(R, bx, m)), ML.noText(lamCurve(R.st.k, R.lam, bx, m))]);
+}
+function renderWex() {
+  const rows = [['A', 0.6, 0, Co.A, 'picked 1st'], ['B', 0.55, 0.8, Co.A, 'MMR 0.145'], ['C', 0.4, 0.1, Co.C, 'MMR 0.250, picked 2nd']], X0 = v => 60 + v * 260;
+  let h = `<text class="tk" x="20" y="26" style="fill:#b0b4ba">relevance (bar) · redundancy to A (outline)</text>`;
+  rows.forEach(([n, r, d, c, note], k) => { const y = 46 + k * 74; h += `<text class="tk" x="20" y="${y + 16}" style="fill:${c}">${n}</text><rect x="60" y="${y}" width="${f1(X0(r) - 60)}" height="22" fill="${c}" opacity=".8"/><text class="tk" x="${f1(X0(r) + 4)}" y="${y + 15}">${r.toFixed(2)}</text>`; if (d) h += `<rect x="60" y="${y + 28}" width="${f1(X0(d) - 60)}" height="14" fill="none" stroke="${Co.R}"/><text class="tk" x="${f1(X0(d) + 4)}" y="${y + 39}" style="fill:${Co.R}">${d.toFixed(2)}</text>`; h += `<text class="tk" x="320" y="${y + 58}" text-anchor="end" style="fill:${Co.G}">${note}</text>`; });
+  document.getElementById('wexfig').innerHTML = h;
+}
+function renderTheory(R) {
+  const set = (id, v) => { document.getElementById(id).textContent = v; }, ls = Array.from({ length: 11 }, (_, j) => j / 10), best = ls.reduce((a, x) => (covAll(x, 3) > covAll(a, 3) ? x : a), 1);
+  set('th-secs', new Set(R.order.slice(0, 3).map(i => CH[i][0])).size); set('th-red', R.steps[1] ? d3(R.steps[1].red[R.steps[1].pick]) : 'none (k = 1)'); set('th-best', covAll(best, 3)); set('th-picks', R.sel.map(j => `${j} (${short(CH[j][0])})`).join(', '));
+}
+
+// ---------- kit ----------
+const sliders = [], b1 = document.getElementById('sliders'), b2 = document.getElementById('sliders2'), b3 = document.getElementById('sliders3');
+const K = GA.labKit({
+  S, id: '16.8', get file() { return S.impl === 'sklearn' ? 'with_sklearn.py' : 'mmr.py'; }, nsteps: 8, compute, draw, sentence, steps: STEPS, stepMs: 1500,
+  summary: R => [[`${R.cov} of 2`, 'big']], codeLines: () => code().map(l => l[0]), codeHL: new Proxy({}, { get: (_, k) => tagged(k) }), focusHL: () => tagged(3),
+  output, get shown() { return [0, 0, 0, 0, 0, 0, 2, 99]; },
+  reset: () => { Object.assign(S, START); D.st.k = 0; D2.q = 0; S3.k = 3; },
+  atStart: () => KEYS.every(k => S[k] === START[k]) && D2.q === 0 && S3.k === 3,
+  ghost: () => { const R = compute(); return { b: R.last.sc[R.sel[R.sel.length - 1]] }; },
+  snap: () => Object.fromEntries(KEYS.map(k => [k, S[k]])), restore: s => Object.assign(S, s),
+  score: () => { const R = compute(); return [R.last.sc[R.sel[R.sel.length - 1]], 3, 'score', 'λ × relevance − (1 − λ) × redundancy against the earlier picks: formula 1.']; },
+  tol: [0.03, 0.08, 0.2], focusKey: f => f,
+  compare(out) { const m = out.match(/last score (\S+)/), v = m ? m[1] : '?', bad = []; for (const [k, id] of Object.entries({ formula: 'mathz', table: 'tblz', 'read-out': 'ro1' })) { const t = document.getElementById(id).textContent.replace('−', '-'); if (t !== '?' && t !== v) bad.push(`${k} shows ${t}, Python says ${v}`); } return bad; },
+});
+sliders.push(GA.slider({ box: b1, id: 's-lam', label: 'relevance weight λ', min: 0, max: 1, step: 0.1, get: () => S.lam, set: v => { S.lam = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-k', label: 'chunks to pick k', min: 1, max: 6, step: 1, get: () => S.k, set: v => { S.k = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-q', label: 'two-part question', min: 0, max: NQ - 1, step: 1, get: () => S.q, set: v => { S.q = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b2, id: 's-q2', label: 'question (steps)', min: 0, max: NQ - 1, step: 1, get: () => D2.q, set: v => { D2.q = v; K.render(); } }));
+sliders.push(GA.slider({ box: b3, id: 's-k3', label: 'k', min: 1, max: 6, step: 1, get: () => S3.k, set: v => { S3.k = v; K.render(); } }));
+const syncPick = ML.implPick(S, K);
+K.nudge(() => {
+  const R = compute(), R2 = fit({ lam: Math.min(1, +(S.lam + 0.1).toFixed(1)) }), a = R.last.sc[R.sel[R.sel.length - 1]], b = R2.last.sc[R2.sel[R2.sel.length - 1]];
+  return `<div class="nrow"><span>last pick at λ = ${R.lam}</span><b>${d4(a)}</b></div><div class="nrow"><span>at λ = ${R2.lam}</span><b>${d4(b)}</b></div><div class="nrow hl"><span>change</span><b>${show(b - a, 4)}</b></div>
+    <p>A discrete <b>derivative</b> of the last pick's score with respect to λ. For a fixed chunk the score is linear in λ with slope rel + red; but a change in λ can change which chunks are picked, and then the score jumps.</p>`;
+});
+K.breakIt('brkP', () => { S.lam = 1; }, (A, B) => `<b>Plain search.</b> λ = 1 ignores redundancy: coverage ${B.tot} of ${2 * NQ} against ${A.tot}. Similar chunks from one section fill the slots.`);
+K.breakIt('brkN', () => { S.lam = 0; }, (A, B) => `<b>Novelty only.</b> λ = 0: after the first pick, the least similar chunks win whatever they say. Coverage ${B.tot} of ${2 * NQ}.`);
+K.breakIt('brk1', () => { S.k = 1; }, (A, B) => `<b>k = 1.</b> One slot: MMR is just the top result, and no two-part question can be fully covered. Coverage ${B.tot} of ${2 * NQ}.`);
+ML.codex(CX); renderWex();
+K.start();
+</script>
+</body>
+</html>
