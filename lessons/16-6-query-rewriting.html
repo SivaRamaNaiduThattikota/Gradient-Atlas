@@ -1,0 +1,466 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>16.6 Query rewriting and follow-ups · Gradient Atlas</title>
+<meta name="description" content="Follow-up questions in a chat: why 'who gets it' retrieves nothing, adding the previous turn with a weight gamma, the topic-switch trade-off, and rewriting to a standalone question, measured with MRR on BM25, in NumPy and scikit-learn.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+<script src="../assets/boot.js"></script>
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <a class="brand" href="../index.html">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 5 Q13 34 24 5" fill="none" stroke="#ffc53d" stroke-width="2.2" stroke-linecap="round"/><circle cx="13" cy="15.6" r="3.4" fill="#edeef0"/></svg>
+    Gradient <em>Atlas</em>
+  </a>
+  <a class="crumb" href="../index.html#map">All lessons ›</a>
+</header>
+
+<section class="hero">
+  <div class="kicker">Part 16 · Finding the right text</div>
+  <h1>Query rewriting and <em>follow-ups</em></h1>
+  <p class="lede">In a chat, people do not repeat themselves. After "How do I submit a report for approval?" the next message is "who gets it". To a person that is obvious; to a retriever it is two common words and a pronoun. A chat assistant that searches with the latest message alone fails on most follow-ups. This lesson tries two fixes on 19 two-turn conversations about the Tally guide. The first adds the previous question's words at a weight γ. The second rewrites the follow-up into a standalone question, the job an LLM usually does in production. Then it measures both, including on the turns where the user changes the subject.</p>
+  <div class="meta">
+    <div><b>Time</b><span>35 min</span></div>
+    <div><b>Level</b><span>After 16.5</span></div>
+    <div class="wide"><b>You will be able to</b><span>explain why follow-ups fail retrieval, carry history into the query with a weight, spot the topic-switch problem, and design a standalone-question rewrite step</span></div>
+  </div>
+</section>
+
+<h2>1 · The <em>formulas</em></h2>
+<p class="muted">Every formula of conversational retrieval, numbered. u₁ is the previous user message, u₂ the follow-up, w_t the weight of word t in the search, part(t, d) its BM25 part (16.2). The last line of each card is its value for the lab's current settings, live.</p>
+<div class="fsheet" id="fsheet">
+  <div class="fcard"><div class="fn">1</div><div><h3>Follow-up alone</h3><p class="feq">score(d) = Σ_{t ∈ u₂} part(t, d)</p><p class="fw">What a chat that ignores history searches with. Pronouns and short phrases carry almost no idf.</p><div class="fcode"><span>NumPy</span><code>bm25({w: 1.0 for w in words(u2)})</code><span>scikit-learn</span><code>the same</code></div><p class="fv" id="fv1"></p></div></div>
+  <div class="fcard"><div class="fn">2</div><div><h3>Carry the history</h3><p class="feq">w_t = 1 for t ∈ u₂, &nbsp;w_t = γ for t ∈ u₁ \ u₂</p><p class="fw">Add the previous question's words at a reduced weight: the topic comes back, the latest message still leads.</p><div class="fcode"><span>NumPy</span><code>{w: gamma for w in words(u1)}</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv2"></p></div></div>
+  <div class="fcard"><div class="fn">3</div><div><h3>Weighted score</h3><p class="feq">score(d) = Σ_t w_t · part(t, d)</p><p class="fw">The weighted BM25 of 16.5, with history words in place of synonyms.</p><div class="fcode"><span>NumPy</span><code>s += wts[w] * idf[j] * tf * ...</code><span>scikit-learn</span><code>CountVectorizer() for tf</code></div><p class="fv" id="fv3"></p></div></div>
+  <div class="fcard"><div class="fn">4</div><div><h3>Older turns fade</h3><p class="feq">w_t = γ^k for a word from k turns back</p><p class="fw">With longer chats, each turn further back counts less; γ² for two turns back. The lab uses one turn of history.</p><div class="fcode"><span>NumPy</span><code>gamma ** k</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv4"></p></div></div>
+  <div class="fcard"><div class="fn">5</div><div><h3>The topic switch</h3><p class="feq">u₂ on a new topic ⇒ γ pulls towards the old one</p><p class="fw">When the user changes the subject, history words push the old section up. The larger γ, the worse the switch turns get.</p><div class="fcode"><span>NumPy</span><code>—</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv5"></p></div></div>
+  <div class="fcard"><div class="fn">6</div><div><h3>Standalone rewrite</h3><p class="feq">u₂′ = rewrite(u₁, u₂)</p><p class="fw">Turn the follow-up into a question that makes sense alone: "who gets it" → "who receives my report after I submit it". It resolves pronouns and drops the old topic on a switch.</p><div class="fcode"><span>NumPy</span><code>bm25({w: 1.0 for w in words(rewritten)})</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv6"></p></div></div>
+  <div class="fcard"><div class="fn">7</div><div><h3>The rewrite prompt</h3><p class="feq">"Given the chat, rewrite the last message as a standalone question."</p><p class="fw">One small, cheap LLM call before retrieval. It adds latency (17.7) and can itself be wrong, so it is evaluated like any other step.</p><div class="fcode"><span>NumPy</span><code>llm(REWRITE.format(history, msg))</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv7"></p></div></div>
+  <div class="fcard"><div class="fn">8</div><div><h3>Mean reciprocal rank</h3><p class="feq">MRR = (1/T) Σ 1 / rank_t</p><p class="fw">Over the 19 conversations: 16 follow-ups and 3 topic switches.</p><div class="fcode"><span>NumPy</span><code>np.mean([1 / r for r in ranks])</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv8"></p></div></div>
+  <div class="fcard"><div class="fn">9</div><div><h3>Search with both</h3><p class="feq">fuse(search(u₂′), search(u₁ ⊕ u₂))</p><p class="fw">When a rewrite might be wrong, search with it and with the history-weighted query and fuse the lists with RRF (16.3).</p><div class="fcode"><span>NumPy</span><code>1 / (60 + r1) + 1 / (60 + r2)</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv9"></p></div></div>
+</div>
+
+<h2>2 · Where it is <em>used</em></h2>
+<div class="uses">
+  <div class="card"><h3>Used for</h3><ul class="tight">
+    <li><b>Every chat-style RAG assistant</b>: LangChain's history-aware retriever and LlamaIndex's condense-question chat engine are formula 6.</li>
+    <li><b>Voice assistants</b>, where follow-ups are even shorter.</li>
+    <li><b>Search with sessions</b>: carrying the last query's words when the next one is short (formula 2).</li>
+    <li><b>Logging</b>: storing the rewritten question makes failures easy to read later (19.3).</li>
+  </ul></div>
+  <div class="card"><h3>Not for</h3><ul class="tight">
+    <li><b>Single-shot search boxes</b>, where every query is already standalone.</li>
+    <li><b>Long, drifting chats</b> with fixed history weights: old topics leak in (formula 5).</li>
+    <li><b>Hiding a weak retriever</b>: a rewrite that names the topic still needs a search that finds it.</li>
+    <li><b>Answering</b>: the rewrite is for retrieval; the answer prompt still gets the real chat history.</li>
+  </ul></div>
+</div>
+
+<h2>3 · The theory, <em>visually</em></h2>
+<p>The trade-off in one chart. The amber line is MRR on the 16 real follow-ups as the history weight γ goes from 0 to 1; the red line is MRR on the 3 topic switches. More history rescues follow-ups and damages switches. The dashed blue line is the standalone rewrite, which does not have to choose: it keeps the topic when the user means it and drops it when they change the subject. Move γ to see where a fixed weight lands.</p>
+<div class="card slope">
+  <p class="sentence" id="stSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="stv" viewBox="0 0 400 300" role="img" aria-label="MRR on follow-ups and on topic switches against the history weight"></svg>
+  <div class="sliders two" id="sliders3"></div>
+  <div class="vplay-row"><button class="primary" id="stLow">γ = 0</button><button class="ghost" id="stHigh">γ = 1</button></div>
+</div>
+<div class="th-bar" style="margin-top:18px"><button class="ghost xall" data-scope="th166">Expand all</button></div>
+<div class="theory" id="th166">
+<details class="th"><summary><b>Why follow-ups carry no signal</b><span>Pronouns and ellipsis</span></summary>
+<div class="thb">
+<p>Follow-ups lean on context: pronouns ("it", "they"), ellipsis ("and for a hotel") and vague verbs ("who does that"). Those words are either everywhere in the guide, so their idf is near 0, or nowhere. Searching with the follow-up alone, the right section is in the top 3 on only <span class="mono" id="th-alone"></span> of the 19 turns.</p>
+</div></details>
+<details class="th"><summary><b>What the rewrite costs</b><span>A model call before every search</span></summary>
+<div class="thb">
+<p>A rewrite needs an LLM call before retrieval can start, typically a small fast model with a short prompt: tens of milliseconds to a second, and a few hundred tokens. Many systems skip it on the first turn, or when the message is already long. The lab's rewrites were written by hand to stand in for a model; with them MRR is <span class="mono" id="th-rw"></span>.</p>
+</div></details>
+<details class="th"><summary><b>When history weighting is enough</b><span>No model needed</span></summary>
+<div class="thb">
+<p>If topic switches are rare, history at a moderate weight gets most of the gain with no model call. In this set the best fixed weight gives MRR <span class="mono" id="th-best"></span> at γ = <span class="mono" id="th-bg"></span>. A cheap guard helps too: if the new message alone already scores high, the user probably changed the subject, so drop the history.</p>
+</div></details>
+<details class="th"><summary><b>Evaluating a chat retriever</b><span>Conversations, not questions</span></summary>
+<div class="thb">
+<p>An evaluation set for a chat assistant needs whole conversations, including switches, corrections ("no, I meant the hotel") and long threads. Score each turn by where the right section ranks. The lab's set has 19 turns; in the lab's settings, the current turn finds its section at rank <span class="mono" id="th-rr"></span>.</p>
+</div></details>
+</div>
+
+<h2>4 · Derivation, step by <em>step</em></h2>
+<p>Eight steps: the conversation, the follow-up alone (formula 1), why it fails, history words (2), the weighted search (3), the switch problem (5), the rewrite (6) and the measurement (8). The slider picks a conversation.</p>
+<div class="card slope dcard">
+  <p class="sentence" id="cSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="der" viewBox="0 0 400 300" role="img" aria-label="A picture of the current derivation step"></svg>
+  <div class="dpills" id="dpills" role="group" aria-label="Go to a step"></div>
+  <div class="dstep" id="dstep" aria-live="polite"></div>
+  <div class="sliders two" id="sliders2"></div>
+  <div class="vplay-row"><button class="primary vplay" id="cPlay">▶ Play: derive it</button><button class="vstep" data-for="cPlay" data-dir="-1" aria-label="Step back">‹</button><button class="vstep" data-for="cPlay" data-dir="1" aria-label="Step forward">›</button><button class="ghost reset2" aria-label="Reset to the starting values">↺ Reset</button></div>
+</div>
+
+<h2>5 · A worked example, by <em>hand</em></h2>
+<p>u₁ = "How do I submit a report for approval?", u₂ = "who gets it", γ = 0.5. Made-up BM25 parts for two sections.</p>
+<div class="wex">
+<ol class="wsteps">
+  <li><b>Alone (formula 1).</b> "who" and "it" are too common or absent; "gets" occurs in <i>Sending a report back</i> ("the employee gets a notification"): part 2.1. <i>Submitting for approval</i> scores 0. The wrong section wins.</li>
+  <li><b>History words (formula 2).</b> submit, report, approval at γ = 0.5. Their parts in <i>Submitting</i>: 2.4, 0.8, 1.6. In <i>Sending back</i>: 1.9 (submit), 0.9 (report), 0.</li>
+  <li><b>Submitting (formula 3).</b> 0 + 0.5 × (2.4 + 0.8 + 1.6) = <b>2.40</b>.</li>
+  <li><b>Sending back.</b> 2.1 + 0.5 × (1.9 + 0.9) = <b>3.50</b>. Still wrong: "gets" at full weight outweighs the history.</li>
+  <li><b>γ = 1.</b> Submitting 4.80, Sending back 4.90: almost a tie. History alone cannot override a misleading follow-up word.</li>
+  <li><b>Rewrite (formula 6).</b> "who receives my report after I submit it" drops "gets" and adds "submit" at full weight: Submitting 2.4 + 0.8 = 3.2 against 1.9 + 0.9 = 2.8. Right.</li>
+</ol>
+<div class="card wex-fig"><svg class="plot" id="wexfig" viewBox="0 0 360 300" role="img" aria-label="Two sections' scores alone, with history and rewritten"></svg></div>
+</div>
+<p class="muted">The same in code: <code>0.5 * (2.4 + 0.8 + 1.6)</code> is <code>2.4</code> and <code>2.1 + 0.5 * (1.9 + 0.9)</code> is <code>3.5</code>.</p>
+
+<h2>6 · The <em>lab</em></h2>
+<p class="muted">19 two-turn conversations, searched with BM25 (k₁ = 1.2, b = 0.75). Left: the top sections, each bar split into the follow-up's words (blue) and the history's words (amber). Right: the conversation and, later, MRR against γ. Change γ, the method (0 follow-up alone, 1 with history, 2 rewritten) and the conversation; turns 15 to 17 are topic switches. The toggle switches between counting words in NumPy and with CountVectorizer.</p>
+<div id="labmount"></div>
+
+<h2>7 · The code, <em>line by line</em></h2>
+<p class="muted">Both versions of the lab's code, each line with what it does and the formula it computes.</p>
+<div class="codex">
+  <div class="card"><h3>NumPy, by hand</h3><table class="cx" id="cxNumpy"></table></div>
+  <div class="card"><h3>scikit-learn counts</h3><table class="cx" id="cxSklearn"></table></div>
+</div>
+
+<h2>8 · Interview <em>questions</em></h2>
+<details><summary>Your RAG chatbot answers the first question well and follow-ups badly. Why, and what do you do?</summary><div class="ans">It is probably retrieving with the latest message alone. Follow-ups like "who gets it" or "and for hotels" depend on the previous turn, so on their own they contain no topic words and the retriever returns unrelated or random chunks; the model then answers from the wrong context. The standard fix is a query-rewriting step: an LLM call that takes the recent chat history and the new message and produces a standalone question, which is used for retrieval while the answer prompt still gets the full chat. A cheaper alternative is to append the previous user turn to the search at a lower weight. Evaluate on full conversations, including topic switches.</div></details>
+<details><summary>Why not simply concatenate the whole chat history into the search query?</summary><div class="ans">Because older and unrelated turns dilute and redirect the search. When the user changes the subject, the old topic's words still dominate and pull back the previous section; in long chats the query becomes a bag of everything discussed. Weighting by recency helps but must pick one weight for both cases: high enough to resolve follow-ups, low enough not to damage switches. A rewrite resolves references selectively, keeping the old topic only when the new message refers to it, which is why it usually beats any fixed weighting.</div></details>
+<details><summary>How would you test the rewrite step itself?</summary><div class="ans">Build a set of conversations with the expected standalone question or, better, the expected source section for each turn. Measure retrieval with the model's rewrites against retrieval with gold rewrites and with no rewrite, so you see both the gain and the gap to perfect rewriting. Read failures: invented details, dropped constraints, rewrites that keep an old topic after a switch. Track latency and cost, and check that the step is skipped when it is not needed, for instance on first turns.</div></details>
+
+<h2>9 · <em>Recap</em></h2>
+<ul class="tight">
+  <li>Follow-ups alone carry no topic (1); carry the history at weight γ (2, 3), fading with age (4).</li>
+  <li>Fixed weights hurt topic switches (5); a standalone rewrite (6, 7) resolves references only where they exist.</li>
+  <li>Measure on whole conversations (8); fuse both searches when unsure (9). Next: re-ranking the candidates.</li>
+</ul>
+
+<nav class="lnav" id="lnav" aria-label="Lesson navigation"></nav>
+</div>
+
+<script src="../roadmap.js"></script>
+<script src="../assets/lab.js"></script>
+<script src="../assets/ml.js"></script>
+<script src="../assets/genai.js"></script>
+<script>
+const { tok: T, show } = GA, { f1, sh, pf, C: Co, npsum } = ML, { GUIDE, text, words, rank, bm25Index } = GENAI;
+const d2 = sh(2), d3 = sh(3), d4 = sh(4);
+const DOCS = GUIDE.map((_, i) => text(i)), N = DOCS.length, BM = bm25Index(DOCS), k1 = 1.2, bb = 0.75;
+const TURNS = [
+  ['How do I sign in to Tally?', 'what if it runs out', 'what if the sign-in code runs out', 0],
+  ['How do I capture a receipt?', 'what if it comes out unreadable', 'what if the receipt photo comes out unreadable', 3],
+  ['How do I submit a report for approval?', 'who gets it', 'who receives my report after I submit it', 6],
+  ['How do I approve a report as a manager?', 'and if something in it is wrong', 'what if an expense in a report I am approving is wrong', 8],
+  ['When do I get paid for approved reports?', 'which day of the week', 'which day of the week are approved reports paid', 9],
+  ['How do I change my bank account?', 'will my pending payment move too', 'will a payment in progress go to my new bank account', 10],
+  ['What are the spending limits?', 'and for a hotel', 'what is the spending limit for a hotel', 11],
+  ['How do I link my corporate card?', 'who does that', 'who links a corporate card', 13],
+  ['How do I dispute a charge on my card?', 'what happens next', 'what happens after I dispute a card charge', 14],
+  ['How do I add a new employee?', 'how do they get in', 'how does a new employee sign in', 15],
+  ['How do I export expenses to accounting?', 'in what format', 'in what file format are expenses exported to accounting', 16],
+  ['What does a sync error mean?', 'how do I retry', 'how do I retry after a sync error', 17],
+  ['How do I add mileage to a report?', 'who sets the rate', 'who sets the mileage rate', 5],
+  ['What are per diem rates?', 'does it change by country', 'do per diem rates change by country', 12],
+  ['How do I create a report?', 'can one expense go in two', 'can one expense go in two reports', 4],
+  ['How do I capture a receipt?', 'and the money for it', 'when do I get the money for an approved receipt', 9],
+  ['How do I submit a report for approval?', 'now my card shows a payment I never made', 'my card shows a payment I never made', 14],
+  ['What are the spending limits?', 'separately how do I export to accounting', 'how do I export to accounting', 16],
+  ['How do I set up my profile?', 'why does the manager matter', 'why does the manager field in my profile matter', 1],
+];
+const NT = TURNS.length, SWITCH = new Set([15, 16, 17]);
+const START = { g: 0.5, mode: 1, turn: 2, impl: 'numpy' };
+const S = { ...START };
+const KEYS = Object.keys(START);
+function score(wts) {
+  const s = Array(N).fill(0), parts = DOCS.map(() => []);
+  for (const w of Object.keys(wts).sort()) { if (!BM.col.has(w)) continue; const j = BM.col.get(w); for (let i = 0; i < N; i++) { const tf = BM.cnt[i].get(w) || 0, v = wts[w] * BM.idf[j] * tf * (k1 + 1) / (tf + k1 * (1 - bb + bb * BM.dl[i] / BM.avg)); s[i] += v; if (tf) parts[i].push([w, v]); } }
+  return { s, parts };
+}
+function query(t, mode, g) { const w = {}; if (mode === 1) words(t[0]).forEach(x => { w[x] = g; }); const cur = words(mode === 2 ? t[2] : t[1]); cur.forEach(x => { w[x] = 1; }); return { wts: w, cur: new Set(cur) }; }
+const MC = new Map();
+function meas(mode, g) { const key = `${mode}|${mode === 1 ? g : 0}`; if (!MC.has(key)) { const rs = TURNS.map(t => rank(score(query(t, mode, g).wts).s).indexOf(t[3]) + 1), sub = f => rs.filter((_, k) => f(k)); const mr = a => npsum(a.map(r => 1 / r)) / a.length; MC.set(key, { rs, mrr: mr(rs), h3: rs.filter(r => r <= 3).length, mF: mr(sub(k => !SWITCH.has(k))), mS: mr(sub(k => SWITCH.has(k))) }); } return MC.get(key); }
+function fit(o = {}) {
+  const st = { ...S, ...o }, g = +st.g.toFixed(1), t = TURNS[st.turn], Q = query(t, st.mode, g), Sc = score(Q.wts), order = rank(Sc.s), right = t[3], M = meas(st.mode, g);
+  return { st, g, t, ...Q, ...Sc, order, right, rr: order.indexOf(right) + 1, ...M };
+}
+const compute = () => fit();
+const LAST = 7, kNow = () => (K.live() ? S.step : LAST);
+const short = i => GUIDE[i][1];
+
+// ---------- pictures ----------
+function stacked(R, [l, r, t, b], o = {}) {
+  const top = R.order.slice(0, 8), mx = Math.max(...top.map(i => R.s[i]), 0.1) * 1.08, rh = (b - t) / top.length, off = o.mini ? 0 : Math.min(130, (r - l) * 0.35), X0 = v => l + off + v / mx * (r - l - off - 40);
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  top.forEach((i, k) => { const y = t + k * rh, dim = o.focus != null && o.focus !== i; let x = 0; if (!o.mini) h += `<text class="tk" x="${l + 4}" y="${f1(y + rh * 0.65)}" style="font-size:${Math.min(10, rh * 0.6)}px;fill:${i === R.right ? Co.A : '#b0b4ba'}" opacity="${dim ? 0.3 : 1}">${GA.esc(short(i).slice(0, 20))}</text>`;
+    R.parts[i].forEach(([w, v]) => { if (v <= 0) return; h += `<rect x="${f1(X0(x))}" y="${f1(y + 2)}" width="${f1(X0(x + v) - X0(x))}" height="${f1(Math.max(rh - 4, 0.6))}" fill="${R.cur.has(w) || o.plain ? Co.B : Co.A}" opacity="${dim ? 0.3 : 0.85}" stroke="#0d1520" stroke-width=".6"/>`; x += v; });
+    if (!o.mini) h += `<text class="tk" x="${f1(X0(x) + 4)}" y="${f1(y + rh * 0.65)}" style="font-size:9px">${d2(x)}</text>`;
+    if (i === R.right) h += `<rect x="${l + 1}" y="${f1(y + 1)}" width="${r - l - 2}" height="${f1(Math.max(rh - 2, 0.6))}" fill="none" stroke="${Co.A}" stroke-width="1.2"/>`; });
+  return h;
+}
+function chat(R, [l, r, t, b], o = {}) {
+  const bub = (y, txt, right, c) => { const w = Math.min(r - l - 30, txt.length * 6.1 + 18), x = right ? r - 8 - w : l + 8; return `<rect x="${f1(x)}" y="${y}" width="${f1(w)}" height="22" rx="9" fill="${c}" opacity=".25" stroke="${c}"/>${o.mini ? '' : `<text class="tk" x="${f1(x + 9)}" y="${y + 15}" style="font-size:10px;fill:#edeef0">${GA.esc(txt.slice(0, 48))}</text>`}`; };
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  h += bub(t + 8, R.t[0], false, Co.A) + bub(t + 36, '(answer)', true, '#5a6169') + bub(t + 64, R.t[1], false, Co.B);
+  if (R.st.mode === 2 || o.rw) h += (o.mini ? '' : `<text class="tk" x="${l + 8}" y="${t + 106}" style="fill:${Co.C};font-size:9px">rewritten for search:</text>`) + bub(t + 110, R.t[2], false, Co.C);
+  return h;
+}
+function gCurves(R, [l, r, t, b], o = {}) {
+  const gs = Array.from({ length: 11 }, (_, k) => k / 10), F = gs.map(g => meas(1, g).mF), Sw = gs.map(g => meas(1, g).mS), rw = meas(2, 0), X0 = g => l + g * (r - l), Y0 = v => b - v * (b - t), key = o.all ? 'mrr' : null;
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  if (key) { const A = gs.map(g => meas(1, g).mrr); h += `<line x1="${l}" x2="${r}" y1="${f1(Y0(rw.mrr))}" y2="${f1(Y0(rw.mrr))}" stroke="${Co.C}" stroke-dasharray="4 3"/><polyline points="${A.map((v, k) => `${f1(X0(gs[k]))},${f1(Y0(v))}`).join(' ')}" fill="none" stroke="${Co.A}" stroke-width="2.2"/>`; }
+  else { h += `<line x1="${l}" x2="${r}" y1="${f1(Y0(rw.mF))}" y2="${f1(Y0(rw.mF))}" stroke="${Co.C}" stroke-dasharray="4 3"/>`; [[F, Co.A], [Sw, Co.R]].forEach(([H, c]) => { h += `<polyline points="${H.map((v, k) => `${f1(X0(gs[k]))},${f1(Y0(v))}`).join(' ')}" fill="none" stroke="${c}" stroke-width="2.2"/>`; }); }
+  if (o.mark != null) h += `<line x1="${f1(X0(o.mark))}" x2="${f1(X0(o.mark))}" y1="${t}" y2="${b}" stroke="#b0b4ba" stroke-dasharray="3 3"/>`;
+  if (!o.mini) h += key ? `<text class="tk" x="${l + 4}" y="${t + 12}" style="fill:${Co.A}">with history, all 19</text><text class="tk" x="${r - 4}" y="${f1(Y0(rw.mrr) - 4)}" text-anchor="end" style="fill:${Co.C}">rewrite ${d3(rw.mrr)}</text>` : `<text class="tk" x="${l + 4}" y="${t + 12}" style="fill:${Co.A}">16 follow-ups</text><text class="tk" x="${l + 4}" y="${t + 26}" style="fill:${Co.R}">3 topic switches</text><text class="tk" x="${r - 4}" y="${f1(Y0(rw.mF) - 4)}" text-anchor="end" style="fill:${Co.C}">rewrite, follow-ups ${d3(rw.mF)}</text>`;
+  if (!o.mini) h += `<text class="tk" x="${l}" y="${b + 12}">γ = 0</text><text class="tk" x="${r}" y="${b + 12}" text-anchor="end">1</text>`;
+  return h;
+}
+document.getElementById('labmount').outerHTML = ML.labHTML({
+  vizLabel: 'The top sections\' scores split into follow-up and history words, and the conversation', mathLabel: 'The score of the best section with the current numbers',
+  readouts: [['right section rank', 'ro2'], ['MRR (19)', 'ro3'], ['best score', 'ro1']],
+  tools: ['<b>Predict, then reveal:</b> press "Hide the result and guess", estimate the best section\'s score, then press Reveal.', '<b>Tap to follow:</b> tap a section in the math or a row of the table to light it up.', '<b>Nudge:</b> raise γ by 0.1 and see how the best score changes.', '<b>Break it:</b> "No history", "Full history" and "Topic switch" show the failure, the trade-off and its victim.', '<b>Ghost trail:</b> while you slide, "was …" shows the old best score.'],
+  pred: { hint: 'Each rare word adds about its idf (1 to 2.5); history words add γ times that.', btn: 'Hide the result and guess', label: 'score' },
+  nudge: { hint: 'Raise γ by 0.1 and measure the change in the best score.', btn: 'Raise γ by 0.1' },
+  breakHint: 'Push the history to an extreme.', breaks: [['brkNo', 'No history'], ['brkAll', 'Full history'], ['brkSw', 'Topic switch']],
+  file: 'followup.py', tblTitle: 'The ranking', tblNote: 'Every section by score, with the words that matched (history words marked ^). The last row is the best score.',
+});
+const viz = document.getElementById('viz');
+function draw(R) {
+  const H = S.predicting, s = kNow(), sk = S.impl === 'sklearn', g = S.ghost && !H && !K.live() && S.ghost.b !== R.s[R.order[0]] ? S.ghost : null, Fo = S.focus === null ? null : +S.focus;
+  const RL = s < 3 ? fit({ mode: 0 }) : R;
+  let h = `<text class="lab-t" x="64" y="20">${s < 3 ? 'the follow-up alone' : ['the follow-up alone', 'follow-up + history at γ', 'the rewritten question'][R.st.mode]}</text>`;
+  h += stacked(RL, [34, 424, 30, 340], { focus: Fo, plain: H });
+  const RX = 474, tx = (y, t, c = '#b0b4ba') => `<text class="tk" x="${RX}" y="${y}" style="fill:${c}">${GA.esc(t)}</text>`;
+  h += `<text class="lab-t" x="${RX}" y="20">${s >= 7 && !H ? 'MRR against γ' : `conversation ${R.st.turn}${SWITCH.has(R.st.turn) ? ' (topic switch)' : ''}`}</text>`;
+  h += s >= 7 && !H ? gCurves(R, [RX, 806, 32, 170], { mark: R.g }) : chat(R, [RX, 806, 32, 170]);
+  h += tx(196, `right section: ${short(R.right)}`, Co.A);
+  h += tx(216, ['follow-up alone', `history at γ = ${R.g}`, 'standalone rewrite'][R.st.mode], Co.W);
+  if (s >= 4 && !H) h += tx(236, `right section at rank ${R.rr}`, R.rr <= 3 ? Co.G : Co.R);
+  if (s >= 7 && !H) h += tx(256, `MRR ${d3(R.mrr)}, hit@3 ${R.h3} of ${NT}`, Co.A);
+  if (s >= 7 && !H) h += tx(276, `follow-ups ${d3(R.mF)}, switches ${d3(R.mS)}`, Co.W);
+  if (s >= 7 && !H && sk) h += tx(296, 'CountVectorizer counts: the same scores', Co.A);
+  if (H) h += tx(256, 'what does the best section score?', Co.A);
+  viz.innerHTML = h;
+  document.getElementById('ro1').textContent = K.hide(6) ? '?' : d4(R.s[R.order[0]]);
+  document.getElementById('ro2').textContent = K.hide(6) ? '?' : R.rr;
+  document.getElementById('ro3').textContent = K.hide(7) ? '?' : d3(R.mrr);
+  ML.ghostLabel('ro1G', g ? 'was ' + d4(g.b) : '');
+  syncPick();
+  document.getElementById('codetab').textContent = sk ? 'with_sklearn.py' : 'followup.py';
+  renderMath(R); renderTable(R); renderSheet(R); renderThumbs(R); renderTrade(); D.render(); renderTheory(R);
+  for (const sl of sliders) sl.sync();
+}
+function renderMath(R) {
+  const q = (st, v) => (K.hide(st) ? '?' : v), tap = i => `<span class="tm tap" data-f="${i}" role="button" tabindex="0" style="color:${i === R.right ? Co.A : Co.W}">${i}</span>`, b = R.order[0];
+  document.getElementById('math').innerHTML = `<div class="cap"><span>The math · step ${kNow() + 1} of 8</span><span>Σ w_t · part(t, d) (3)</span></div>` +
+    `<div class="row">top: ${R.order.slice(0, 8).map(tap).join(' ')}</div>` +
+    `<div class="row">section ${b}: ${q(6, R.parts[b].filter(p => p[1] > 0).map(([w, v]) => `${R.cur.has(w) ? '' : '^'}${GA.esc(w)} ${d2(v)}`).join(' + ') || 'nothing')}</div>` +
+    `<div class="row res">best score = <span class="tm hl" id="mathz">${q(6, d4(R.s[b]))}</span></div>`;
+}
+function sentence(R) {
+  const n = v => `<span class="n">${v}</span>`, Fo = S.focus;
+  if (S.predicting) return `Your turn: what does the <mark>best section</mark> score for "${GA.esc(R.t[1])}"?`;
+  if (Fo !== null && GUIDE[+Fo]) { const i = +Fo; return `"${GA.esc(short(i))}" scores ${n(d3(R.s[i]))}.`; }
+  if (K.live()) { const R0 = fit({ mode: 0 }), m = [`The user asked "${GA.esc(R.t[0])}", then "${GA.esc(R.t[1])}".`, `Search with the follow-up alone (formula 1): the right section is at ${n(R0.rr)}.`, `Its words are pronouns and common verbs: almost no <mark>idf</mark>.`, `Add the previous question's words at weight <mark>γ</mark> (formula 2).`, `The weighted search (formula 3): rank ${n(fit({ mode: 1 }).rr)}.`, `On a topic switch the same history misleads (formula 5).`, `A <mark>standalone rewrite</mark> (formula 6): rank ${n(fit({ mode: 2 }).rr)}.`]; if (S.step <= 6) return m[S.step]; }
+  return `${['The follow-up alone', `With history at γ = ${n(R.g)}`, 'The rewrite'][R.st.mode]} puts the right section at ${n(R.rr)}; over 19 turns MRR is ${n(d3(R.mrr))}.`;
+}
+const STEPS = [
+  ['Conversation', 'Two turns.', R => [[`turn ${R.st.turn}`, '']]],
+  ['Alone', 'Formula 1.', R => [[`rank ${fit({ mode: 0 }).rr}`, '']]],
+  ['No signal', 'Pronouns.', R => [[`${words(R.t[1]).filter(w => BM.col.has(w)).length} known words`, 'blue']]],
+  ['History', 'Formula 2.', R => [[`γ ${R.g}`, '']]],
+  ['Weighted', 'Formula 3.', R => [[`rank ${fit({ mode: 1 }).rr}`, 'pos']]],
+  ['Switches', 'Formula 5.', R => [[`switch MRR ${d3(meas(1, R.g).mS)}`, '']]],
+  ['Rewrite', 'Formula 6.', R => [[`rank ${fit({ mode: 2 }).rr}`, 'big']]],
+  ['All turns', 'Formula 8.', R => [[`MRR ${d3(R.mrr)}`, 'mse']]],
+];
+
+// ---------- code ----------
+const K_ = w => T('k', w), fs = s => T('s', s);
+function code() {
+  const sk = S.impl === 'sklearn', L = [], add = (tags, ...tk) => L.push([tk, tags]);
+  add([], K_('import'), T('', ' re'));
+  add([], K_('import'), T('', ' numpy '), K_('as'), T('', ' np'));
+  if (sk) add([], K_('from'), T('', ' sklearn.feature_extraction.text '), K_('import'), T('', ' CountVectorizer'));
+  add([]);
+  add([1], T('', 'docs = ['));
+  DOCS.forEach(t => add([1], T('', '    '), fs(JSON.stringify(t)), T('', ',')));
+  add([1], T('', ']'));
+  add([0, 6], T('', 'chats = ['), T('c', '  # (previous message, follow-up, standalone rewrite, right section)'));
+  TURNS.forEach(t => add([0, 6], T('', '    ('), fs(JSON.stringify(t[0])), T('', ', '), fs(JSON.stringify(t[1])), T('', ', '), fs(JSON.stringify(t[2])), T('', `, ${t[3]}),`)));
+  add([0, 6], T('', ']'));
+  add([3], T('', `gamma, mode, ti = ${(+S.g.toFixed(1)).toFixed(1)}, ${S.mode}, ${S.turn}`), T('c', '  # mode 0 alone, 1 history, 2 rewrite'));
+  add([1], T('', 'k1, b = 1.2, 0.75'));
+  add([1], T('', 'words = '), K_('lambda'), T('', ' s: re.findall(r'), fs('"\\b\\w\\w+\\b"'), T('', ', s.lower())'));
+  add([]);
+  if (sk) {
+    add([1], T('', 'cv = CountVectorizer().fit(docs)'));
+    add([1], T('', 'C = cv.transform(docs).toarray().astype(float)'));
+    add([1], T('', 'col = cv.vocabulary_'));
+  } else {
+    add([1], T('', 'vocab = sorted({w '), K_('for'), T('', ' d '), K_('in'), T('', ' docs '), K_('for'), T('', ' w '), K_('in'), T('', ' words(d)})'));
+    add([1], T('', 'col = {w: j '), K_('for'), T('', ' j, w '), K_('in'), T('', ' enumerate(vocab)}'));
+    add([1], T('', 'C = np.zeros((len(docs), len(vocab)))'));
+    add([1], K_('for'), T('', ' i, d '), K_('in'), T('', ' enumerate(docs):'));
+    add([1], T('', '    '), K_('for'), T('', ' w '), K_('in'), T('', ' words(d):'));
+    add([1], T('', '        C[i, col[w]] += 1'));
+  }
+  add([1], T('', 'n, dl = len(docs), C.sum(axis=1)'));
+  add([2], T('', 'idf = np.log(1 + (n - (C > 0).sum(axis=0) + 0.5) / ((C > 0).sum(axis=0) + 0.5))'), T('c', '  # pronouns get almost none'));
+  add([4], K_('def'), T('', ' bm25(wts):'), T('c', '  # formula 3'));
+  add([4], T('', '    s = np.zeros(n)'));
+  add([4], T('', '    '), K_('for'), T('', ' w '), K_('in'), T('', ' sorted(wts):'));
+  add([2, 4], T('', '        '), K_('if'), T('', ' w '), K_('in'), T('', ' col:'));
+  add([4], T('', '            tf = C[:, col[w]]'));
+  add([4], T('', '            s += wts[w] * idf[col[w]] * tf * (k1 + 1) / (tf + k1 * (1 - b + b * dl / dl.mean()))'));
+  add([4], T('', '    '), K_('return'), T('', ' s'));
+  add([3, 6], K_('def'), T('', ' query(prev, msg, rewrite):'));
+  add([3], T('', '    wts = {w: gamma '), K_('for'), T('', ' w '), K_('in'), T('', ' words(prev)} '), K_('if'), T('', ' mode == 1 '), K_('else'), T('', ' {}'), T('c', '  # formula 2'));
+  add([1, 6], T('', '    wts.update({w: 1.0 '), K_('for'), T('', ' w '), K_('in'), T('', ' words(rewrite '), K_('if'), T('', ' mode == 2 '), K_('else'), T('', ' msg)})'), T('c', '  # formulas 1, 6'));
+  add([3], T('', '    '), K_('return'), T('', ' wts'));
+  add([5], K_('def'), T('', ' rank_of(c):'));
+  add([5], T('', '    '), K_('return'), T('', ' list(np.argsort(-bm25(query(*c[:3])), kind='), fs('"stable"'), T('', ')).index(c[3]) + 1'));
+  add([]);
+  add([4], T('', 's = bm25(query(*chats[ti][:3]))'));
+  add([4], T('', 'order = np.argsort(-s, kind='), fs('"stable"'), T('', ')'));
+  add([4], T('', 'print('), fs('"top 3:"'), T('', ', '), fs('" "'), T('', '.join(f'), fs('"{i}:{s[i]:.4f}"'), T('', ' '), K_('for'), T('', ' i '), K_('in'), T('', ' order[:3]))'));
+  add([4], T('', 'print('), fs('"right section at rank"'), T('', ', rank_of(chats[ti]))'));
+  add([7], T('', 'ranks = [rank_of(c) '), K_('for'), T('', ' c '), K_('in'), T('', ' chats]'));
+  add([5, 7], T('', 'switch = {15, 16, 17}'), T('c', '  # the turns where the user changes topic'));
+  add([7], T('', 'mrr = '), K_('lambda'), T('', ' rs: np.mean([1 / r '), K_('for'), T('', ' r '), K_('in'), T('', ' rs])'), T('c', '  # formula 8'));
+  add([7], T('', 'print(f'), fs('"MRR {mrr(ranks):.3f}, hit@3 {sum(r <= 3 for r in ranks)}"'), T('', ')'));
+  add([5, 7], T('', 'print(f'), fs('"follow-ups {mrr([r for k, r in enumerate(ranks) if k not in switch]):.3f}, switches {mrr([ranks[k] for k in sorted(switch)]):.3f}"'), T('', ')'));
+  return L;
+}
+const tagged = st => code().map((l, i) => (l[1].includes(+st) ? i : -1)).filter(i => i >= 0);
+const output = R => ['top 3: ' + R.order.slice(0, 3).map(i => `${i}:${pf(R.s[i], 4)}`).join(' '), `right section at rank ${R.rr}`, `MRR ${pf(R.mrr, 3)}, hit@3 ${R.h3}`, `follow-ups ${pf(R.mF, 3)}, switches ${pf(R.mS, 3)}`];
+const CX = {
+  numpy: [
+    ['chats = [...]', 'Each conversation: the previous message, the follow-up, a standalone rewrite written by hand in place of an LLM, and the right section.', '6'],
+    ['{w: gamma for w in words(prev)}', 'Mode 1: the previous message\'s words at weight γ.', '2'],
+    ['wts.update({w: 1.0 for w in ...})', 'The follow-up\'s (or the rewrite\'s) words at weight 1; a word in both keeps 1.', '1, 6'],
+    ['s += wts[w] * idf[col[w]] * tf * ...', 'Weighted BM25 (16.5).', '3'],
+    ['rank_of(c)', 'Where the right section lands for one conversation.', '8'],
+    ['switch = {15, 16, 17}', 'The three turns that change topic, scored separately.', '5'],
+    ['np.mean([1 / r for r in rs])', 'MRR over a list of ranks.', '8'],
+  ],
+  sklearn: [
+    ['CountVectorizer().fit(docs)', 'The same counts and vocabulary as words().', '3'],
+    ['.toarray().astype(float)', 'The counts as a float table.', '3'],
+    ['a real rewrite step', 'An LLM call such as llm("Rewrite the last message as a standalone question: ...") replaces the hand-written rewrites.', '6, 7'],
+    ['LangChain / LlamaIndex', 'create_history_aware_retriever and the condense-question chat engine wrap exactly this step.', '6'],
+  ],
+};
+function renderTable(R) {
+  const Fo = S.focus, q = (st, v) => (K.hide(st) ? '?' : v);
+  document.getElementById('tbl').innerHTML = `<tr><th>rank</th><th>section</th><th>score</th><th>matched</th></tr>` +
+    R.order.map((i, k) => `<tr data-f="${i}"${Fo === String(i) ? ' class="focus"' : ''} style="cursor:pointer"><td>${k + 1}</td><td style="color:${i === R.right ? Co.A : ''}">${i} ${GA.esc(short(i))}</td><td>${q(6, d3(R.s[i]))}</td><td>${GA.esc(R.parts[i].filter(p => p[1] > 0).map(p => (R.cur.has(p[0]) ? '' : '^') + p[0]).join(', '))}</td></tr>`).join('') +
+    `<tr><td>best</td><td></td><td id="tblz">${q(6, d4(R.s[R.order[0]]))}</td><td></td></tr>`;
+}
+function renderSheet(R) {
+  const set = (id, v) => { document.getElementById(id).innerHTML = `with the lab's settings: ${v}`; }, R0 = fit({ mode: 0 }), R1 = fit({ mode: 1 }), R2 = fit({ mode: 2 }), b = R.order[0];
+  set('fv1', `"${GA.esc(R.t[1])}" alone: right section at ${R0.rr}`);
+  set('fv2', `history words at γ = ${R.g}: ${GA.esc(words(R.t[0]).filter(w => !R1.cur.has(w)).join(', '))}`);
+  set('fv3', `best section ${b} scores ${d4(R.s[b])}`);
+  set('fv4', `two turns back would weigh γ² = ${d2(R.g * R.g)}`);
+  set('fv5', `switch-turn MRR ${d3(meas(1, R.g).mS)} with history against ${d3(meas(0, 0).mS)} without`);
+  set('fv6', `"${GA.esc(R.t[2])}": rank ${R2.rr}`);
+  set('fv7', 'here a hand-written rewrite per turn stands in for the model');
+  set('fv8', `MRR ${d3(R.mrr)} (alone ${d3(meas(0, 0).mrr)}, history ${d3(meas(1, R.g).mrr)}, rewrite ${d3(meas(2, 0).mrr)})`);
+  const f = R1.order.map(() => 0), rk1 = Array(N), rk2 = Array(N); R1.order.forEach((i, k) => { rk1[i] = k + 1; }); R2.order.forEach((i, k) => { rk2[i] = k + 1; }); const fused = f.map((_, i) => 1 / (60 + rk1[i]) + 1 / (60 + rk2[i]));
+  set('fv9', `fusing history and rewrite puts the right section at ${rank(fused).indexOf(R.right) + 1}`);
+}
+
+// ---------- section 3 ----------
+const stv = document.getElementById('stv'), S3 = { g: 0.5 };
+function renderTrade() {
+  stv.innerHTML = gCurves(fit(), [40, 380, 16, 256], { mark: S3.g }) + `<text class="tk" x="210" y="290" text-anchor="middle" style="fill:#b0b4ba">history weight γ · up: MRR</text>`;
+  const n = v => `<span class="n">${v}</span>`, M = meas(1, S3.g), rw = meas(2, 0);
+  document.getElementById('stSentence').innerHTML = `At γ = ${n(S3.g.toFixed(1))}, follow-ups reach MRR ${n(d3(M.mF))} and topic switches ${n(d3(M.mS))}; the rewrite gets ${n(d3(rw.mF))} and ${n(d3(rw.mS))}.`;
+}
+document.getElementById('stLow').addEventListener('click', () => { S3.g = 0; K.render(); });
+document.getElementById('stHigh').addEventListener('click', () => { S3.g = 1; K.render(); });
+
+// ---------- section 4 ----------
+const D2 = { turn: 2 };
+function idfList(R, [l, r, t, b]) {
+  const ws = [...new Set(words(R.t[1]))], rh = Math.min(24, (b - t - 8) / Math.max(ws.length, 1)), mx = Math.max(...BM.idf); let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  ws.forEach((w, k) => { const y = t + 6 + k * rh, known = BM.col.has(w), v = known ? BM.idf[BM.col.get(w)] : 0; h += `<text class="tk" x="${l + 8}" y="${f1(y + rh * 0.7)}" style="font-size:10px;fill:${known ? '#b0b4ba' : Co.R}">${GA.esc(w)}${known ? ` idf ${d2(v)}` : ' (not in the guide)'}</text>`; if (known) h += `<rect x="${f1(l + (r - l) * 0.5)}" y="${f1(y + 3)}" width="${f1(v / mx * (r - l) * 0.45)}" height="${f1(rh - 6)}" fill="${Co.C}"/>`; });
+  return h;
+}
+const DER = [
+  ['Read the conversation', '—', 'u₁, then u₂', 'chats[ti]', 'The two messages of conversation i (slider).'],
+  ['Search with u₂ alone', '1', 'score = Σ_{t ∈ u₂} part(t, d)', 'bm25({w: 1.0 for w in words(msg)})', 'The follow-up alone: the right section is outlined, usually far down.'],
+  ['See why', '—', 'idf(it), idf(who) ≈ 0', 'idf[col[w]]', 'The follow-up\'s words with their idf: common words, or words the guide never uses.'],
+  ['Bring back u₁', '2', 'w = γ for t ∈ u₁', '{w: gamma for w in words(prev)}', 'The scores with history: amber parts come from the previous question.'],
+  ['Score with weights', '3', 'score = Σ w_t part(t, d)', 'bm25(query(...))', 'MRR on all 19 turns as γ grows, with the rewrite dashed.'],
+  ['Watch the switches', '5', 'u₂ off-topic ⇒ history misleads', 'switch = {15, 16, 17}', 'Follow-ups (amber) against topic switches (red) as γ grows.'],
+  ['Rewrite instead', '6', 'u₂′ = rewrite(u₁, u₂)', 'words(rewrite)', 'The conversation with its standalone rewrite.'],
+  ['Measure all three', '8', 'MRR over 19 turns', 'np.mean([1 / r for r in ranks])', 'The rewritten search for conversation i.'],
+];
+const D = ML.derCard({ der: DER, words: 'lab', draw: k => {
+  const R = fit({ turn: D2.turn }), bx = [20, 392, 14, 270];
+  if (k === 0) return chat(fit({ turn: D2.turn, mode: 0 }), bx);
+  if (k === 1) return stacked(fit({ turn: D2.turn, mode: 0 }), bx);
+  if (k === 2) return idfList(R, bx);
+  if (k === 3) return stacked(fit({ turn: D2.turn, mode: 1 }), bx);
+  if (k === 4) return gCurves(R, [40, 392, 20, 250], { all: true, mark: R.g });
+  if (k === 5) return gCurves(R, [40, 392, 20, 250], { mark: R.g });
+  if (k === 6) return chat(R, bx, { rw: true });
+  return stacked(fit({ turn: D2.turn, mode: 2 }), bx);
+}, rows: k => { const t = D2.turn, R0 = fit({ turn: t, mode: 0 }), R1 = fit({ turn: t, mode: 1 }), R2 = fit({ turn: t, mode: 2 }); return [[['turn', t, 0, 'mse']], [['rank alone', R0.rr, 0, 'mse']], [['known words', words(R0.t[1]).filter(w => BM.col.has(w)).length, 0, 'mse']], [['rank with history', R1.rr, 0, 'mse']], [['MRR history', R1.mrr, 3, 'mse']], [['switch MRR', R1.mS, 3, 'mse']], [['rank rewritten', R2.rr, 0, 'mse']], [['MRR rewrite', R2.mrr, 3, 'mse']]][k]; } });
+
+function renderThumbs(R) {
+  const bx = [8, 160, 6, 94], m = { mini: true };
+  ML.thumbs([ML.noText(stacked(R, bx, m)), ML.noText(chat(R, bx, m)), ML.noText(stacked(fit({ mode: 0 }), bx, m)), ML.noText(gCurves(R, bx, m)), ML.noText(stacked(fit({ mode: 1 }), bx, m)), ML.noText(gCurves(R, bx, { ...m, all: true })), ML.noText(gCurves(R, bx, m)), ML.noText(chat(R, bx, { ...m, rw: true })), ML.noText(stacked(fit({ mode: 2 }), bx, m))]);
+}
+function renderWex() {
+  const X0 = v => 120 + v / 5.2 * 210, bar = (y, nm, segs, c0) => { let x = 0, h = `<text class="tk" x="16" y="${y + 14}" style="fill:${c0}">${nm}</text>`; segs.forEach(([v, c]) => { h += `<rect x="${f1(X0(x))}" y="${y}" width="${f1(X0(x + v) - X0(x))}" height="18" fill="${c}" opacity=".85" stroke="#0d1520"/>`; x += v; }); return h + `<text class="tk" x="${f1(X0(x) + 4)}" y="${y + 13}">${x.toFixed(2)}</text>`; };
+  let h = `<text class="tk" x="16" y="26" style="fill:#b0b4ba">"who gets it" alone</text>` + bar(34, 'Submitting', [], Co.A) + bar(56, 'Sending back', [[2.1, Co.B]], Co.W);
+  h += `<text class="tk" x="16" y="106" style="fill:#b0b4ba">+ history at γ = 0.5</text>` + bar(114, 'Submitting', [[1.2, Co.A], [0.4, Co.A], [0.8, Co.A]], Co.A) + bar(136, 'Sending back', [[2.1, Co.B], [0.95, Co.A], [0.45, Co.A]], Co.W);
+  h += `<text class="tk" x="16" y="186" style="fill:#b0b4ba">rewritten</text>` + bar(194, 'Submitting', [[2.4, Co.B], [0.8, Co.B]], Co.A) + bar(216, 'Sending back', [[1.9, Co.B], [0.9, Co.B]], Co.W);
+  h += `<text class="tk" x="16" y="262" style="fill:#b0b4ba">blue: the message searched · amber: history</text>`;
+  document.getElementById('wexfig').innerHTML = h;
+}
+function renderTheory(R) {
+  const set = (id, v) => { document.getElementById(id).textContent = v; }, gs = Array.from({ length: 11 }, (_, k) => k / 10), best = gs.reduce((a, g) => (meas(1, g).mrr > meas(1, a).mrr ? g : a), 0);
+  set('th-alone', meas(0, 0).h3); set('th-rw', d3(meas(2, 0).mrr)); set('th-best', d3(meas(1, best).mrr)); set('th-bg', best.toFixed(1)); set('th-rr', R.rr);
+}
+
+// ---------- kit ----------
+const sliders = [], b1 = document.getElementById('sliders'), b2 = document.getElementById('sliders2'), b3 = document.getElementById('sliders3');
+const K = GA.labKit({
+  S, id: '16.6', get file() { return S.impl === 'sklearn' ? 'with_sklearn.py' : 'followup.py'; }, nsteps: 8, compute, draw, sentence, steps: STEPS, stepMs: 1500,
+  summary: R => [[`best ${d4(R.s[R.order[0]])}`, 'big']], codeLines: () => code().map(l => l[0]), codeHL: new Proxy({}, { get: (_, k) => tagged(k) }), focusHL: () => tagged(3),
+  output, get shown() { return [0, 0, 0, 0, 0, 0, 2, 99]; },
+  reset: () => { Object.assign(S, START); D.st.k = 0; D2.turn = 2; S3.g = 0.5; },
+  atStart: () => KEYS.every(k => S[k] === START[k]) && D2.turn === 2 && S3.g === 0.5,
+  ghost: () => { const R = compute(); return { b: R.s[R.order[0]] }; },
+  snap: () => Object.fromEntries(KEYS.map(k => [k, S[k]])), restore: s => Object.assign(S, s),
+  score: () => { const R = compute(); return [R.s[R.order[0]], 2, 'score', 'Follow-up words count fully and history words γ times: formula 3.']; },
+  tol: [0.15, 0.5, 1.2], focusKey: f => f,
+  compare(out) { const m = out.match(/top 3: \d+:(\S+)/), v = m ? m[1] : '?', bad = []; for (const [k, id] of Object.entries({ formula: 'mathz', table: 'tblz', 'read-out': 'ro1' })) { const t = document.getElementById(id).textContent.replace('−', '-'); if (t !== '?' && t !== v) bad.push(`${k} shows ${t}, Python says ${v}`); } return bad; },
+});
+sliders.push(GA.slider({ box: b1, id: 's-g', label: 'history weight γ', min: 0, max: 1, step: 0.1, get: () => S.g, set: v => { S.g = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-m', label: 'method (0 alone, 1 history, 2 rewrite)', min: 0, max: 2, step: 1, get: () => S.mode, set: v => { S.mode = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-t', label: 'conversation', min: 0, max: NT - 1, step: 1, get: () => S.turn, set: v => { S.turn = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b2, id: 's-t2', label: 'conversation (steps)', min: 0, max: NT - 1, step: 1, get: () => D2.turn, set: v => { D2.turn = v; K.render(); } }));
+sliders.push(GA.slider({ box: b3, id: 's-g3', label: 'γ', min: 0, max: 1, step: 0.1, get: () => S3.g, set: v => { S3.g = +v.toFixed(1); K.render(); } }));
+const syncPick = ML.implPick(S, K);
+K.nudge(() => {
+  const R = fit({ mode: 1 }), R2 = fit({ mode: 1, g: Math.min(1, +(S.g + 0.1).toFixed(1)) });
+  return `<div class="nrow"><span>best at γ = ${R.g}</span><b>${d4(R.s[R.order[0]])}</b></div><div class="nrow"><span>at γ = ${R2.g}</span><b>${d4(R2.s[R2.order[0]])}</b></div><div class="nrow hl"><span>change</span><b>${show(R2.s[R2.order[0]] - R.s[R.order[0]], 4)}</b></div>
+    <p>A discrete <b>derivative</b> of the best score with respect to γ. For a fixed section the score is linear in γ, with slope equal to the sum of the history words' BM25 parts at weight 1.</p>`;
+});
+K.breakIt('brkNo', () => { S.mode = 0; }, (A, B) => `<b>No history.</b> The follow-up alone: MRR ${d3(B.mrr)}, hit@3 ${B.h3} of 19. Most follow-ups carry no topic word.`);
+K.breakIt('brkAll', () => { S.mode = 1; S.g = 1; }, (A, B) => `<b>Full history.</b> γ = 1: follow-ups reach ${d3(B.mF)}, but topic switches fall to ${d3(B.mS)} from ${d3(meas(0, 0).mS)}.`);
+K.breakIt('brkSw', () => { S.mode = 1; S.g = 1; S.turn = 16; }, (A, B) => `<b>Topic switch.</b> "${GA.esc(B.t[1])}" after a question about submitting: with full history the right section falls to rank ${B.rr}.`);
+ML.codex(CX); renderWex();
+K.start();
+</script>
+</body>
+</html>

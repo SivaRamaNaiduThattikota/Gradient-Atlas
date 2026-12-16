@@ -162,7 +162,7 @@ window.ROADMAP = [
     ['16.3', 'Hybrid search and RRF', 'Two rankings fused into one.', 'lessons/16-3-hybrid-rrf.html', 'Two ranked lists merging by reciprocal rank.'],
     ['16.4', 'Heading vectors', 'Searching titles as well as text.', 'lessons/16-4-heading-vectors.html', 'A question matching a section heading its text never says.'],
     ['16.5', 'Query expansion and synonyms', 'Adding the words a user did not type.', 'lessons/16-5-query-expansion.html', 'A short question growing synonyms until it finds its section.'],
-    ['16.6', 'Query rewriting and follow-ups', 'Carrying the topic of a conversation.', null, 'A follow-up question borrowing words from the one before.'],
+    ['16.6', 'Query rewriting and follow-ups', 'Carrying the topic of a conversation.', 'lessons/16-6-query-rewriting.html', 'A follow-up question borrowing words from the one before.'],
     ['16.7', 'Re-ranking', 'A second, closer look at the top few.', null, 'A shortlist reshuffled by a slower, sharper score.'],
     ['16.8', 'MMR: diverse results', 'Relevant, but not all the same.', null, 'Picks trading relevance for novelty as lambda slides.'],
     ['16.9', 'Vector search at scale', 'Flat scan, IVF and HNSW.', null, 'Cells and graph hops skipping most of the vectors.'],
