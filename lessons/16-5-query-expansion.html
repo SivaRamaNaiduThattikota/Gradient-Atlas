@@ -1,0 +1,467 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>16.5 Query expansion and synonyms · Gradient Atlas</title>
+<meta name="description" content="Query expansion: closing the vocabulary gap with a synonym list, down-weighting added words with beta, pseudo-relevance feedback and query drift, measured with MRR on BM25, in NumPy and scikit-learn.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+<script src="../assets/boot.js"></script>
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <a class="brand" href="../index.html">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 5 Q13 34 24 5" fill="none" stroke="#ffc53d" stroke-width="2.2" stroke-linecap="round"/><circle cx="13" cy="15.6" r="3.4" fill="#edeef0"/></svg>
+    Gradient <em>Atlas</em>
+  </a>
+  <a class="crumb" href="../index.html#map">All lessons ›</a>
+</header>
+
+<section class="hero">
+  <div class="kicker">Part 16 · Finding the right text</div>
+  <h1>Query expansion and <em>synonyms</em></h1>
+  <p class="lede">"Can I claim the km I drove" shares no useful word with the section on <i>Adding mileage</i>, so keyword search cannot find it. Embeddings are one fix (16.1). The older fix is to change the question rather than the index: add the words the documents use. A synonym list maps "km" to "mileage" and "distance". Pseudo-relevance feedback needs no list: it borrows words from the top results of a first search. This lesson builds both on BM25, weighs the added words with β, and shows when feedback helps and when it drifts away from the question.</p>
+  <div class="meta">
+    <div><b>Time</b><span>40 min</span></div>
+    <div><b>Level</b><span>After 16.2</span></div>
+    <div class="wide"><b>You will be able to</b><span>expand a query from a synonym list, weight the added terms, run pseudo-relevance feedback, explain query drift, and measure expansion with MRR</span></div>
+  </div>
+</section>
+
+<h2>1 · The <em>formulas</em></h2>
+<p class="muted">Every formula of query expansion, numbered. q is the question's word set, q′ the expanded set, w_t each word's weight, part(t, d) the BM25 part of word t in section d (16.2). The last line of each card is its value for the lab's current settings, live.</p>
+<div class="fsheet" id="fsheet">
+  <div class="fcard"><div class="fn">1</div><div><h3>Weighted BM25</h3><p class="feq">score(d) = Σ_{t ∈ q′} w_t · part(t, d)</p><p class="fw">BM25 with a weight per query word: the question's own words count 1, added words count β.</p><div class="fcode"><span>NumPy</span><code>s += wts[w] * idf[j] * tf * ...</code><span>scikit-learn</span><code>CountVectorizer() for tf</code></div><p class="fv" id="fv1"></p></div></div>
+  <div class="fcard"><div class="fn">2</div><div><h3>Synonym expansion</h3><p class="feq">q′ = q ∪ {s : s ∈ SYN(t), t ∈ q}</p><p class="fw">Look up every question word in a list of the documents' words for the same thing, and add them.</p><div class="fcode"><span>NumPy</span><code>SYN.get(w, [])</code><span>scikit-learn</span><code>the same dict</code></div><p class="fv" id="fv2"></p></div></div>
+  <div class="fcard"><div class="fn">3</div><div><h3>Down-weight what you add</h3><p class="feq">w_t = 1 for t ∈ q, &nbsp;w_t = β for t ∈ q′ \ q</p><p class="fw">A synonym is a guess; β &lt; 1 keeps it from outweighing what the user actually typed.</p><div class="fcode"><span>NumPy</span><code>wts.setdefault(x, beta)</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv3"></p></div></div>
+  <div class="fcard"><div class="fn">4</div><div><h3>Pseudo-relevance feedback</h3><p class="feq">F = top-m sections of a first search</p><p class="fw">Assume the first few results are relevant ("pseudo"), and learn words from them. No list, no labels.</p><div class="fcode"><span>NumPy</span><code>np.argsort(-bm25(wts), kind="stable")[:2]</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv4"></p></div></div>
+  <div class="fcard"><div class="fn">5</div><div><h3>Feedback term score</h3><p class="feq">fb(t) = idf(t) · Σ_{d ∈ F} tf(t, d)</p><p class="fw">Words that are frequent in the feedback sections and rare elsewhere; the top t of them are added with weight β.</p><div class="fcode"><span>NumPy</span><code>C[top].sum(axis=0) * idf</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv5"></p></div></div>
+  <div class="fcard"><div class="fn">6</div><div><h3>Query drift</h3><p class="feq">F wrong ⇒ q′ pulls further from the answer</p><p class="fw">If the first search was wrong, feedback adds the wrong section's words and makes it win harder. PRF helps good searches and hurts bad ones.</p><div class="fcode"><span>NumPy</span><code>—</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv6"></p></div></div>
+  <div class="fcard"><div class="fn">7</div><div><h3>Mean reciprocal rank</h3><p class="feq">MRR = (1/Q) Σ 1 / rank_q</p><p class="fw">The rank-sensitive measure of 16.4, over the guide's 16 questions.</p><div class="fcode"><span>NumPy</span><code>np.mean([1 / r for r in ranks])</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv7"></p></div></div>
+  <div class="fcard"><div class="fn">8</div><div><h3>Where the list comes from</h3><p class="feq">SYN ← failed searches in the logs</p><p class="fw">Teams read the questions that found nothing and write the mappings. Measured on those same questions, the list looks better than it will on new ones.</p><div class="fcode"><span>NumPy</span><code>len(SYN)</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv8"></p></div></div>
+  <div class="fcard"><div class="fn">9</div><div><h3>Expansion by an LLM</h3><p class="feq">q′ = q + LLM("other words for: q")</p><p class="fw">The modern version: ask a model for keywords or a hypothetical answer (HyDE) and search with those. Same weighting, same drift risk.</p><div class="fcode"><span>NumPy</span><code>q + " " + llm(q)</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv9"></p></div></div>
+</div>
+
+<h2>2 · Where it is <em>used</em></h2>
+<div class="uses">
+  <div class="card"><h3>Used for</h3><ul class="tight">
+    <li><b>Domain jargon</b>: "PTO" for "annual leave", "PO" for "purchase order", product nicknames.</li>
+    <li><b>Abbreviations and spellings</b>: "km" and "kilometre", "colour" and "color".</li>
+    <li><b>Elasticsearch synonym filters</b> and Solr synonym files: exactly formula 2 at query time.</li>
+    <li><b>LLM query rewriting</b> (16.6, formula 9): generated keywords added to the search.</li>
+  </ul></div>
+  <div class="card"><h3>Not for</h3><ul class="tight">
+    <li><b>Words with several meanings</b>: expanding "card" to "credit" also matches "credit note".</li>
+    <li><b>Feedback on poor first results</b>: PRF drifts (formula 6).</li>
+    <li><b>Lists nobody maintains</b>: new products and terms make a stale list miss.</li>
+    <li><b>Replacing embeddings</b> for open-ended paraphrase; a list only covers what someone wrote down.</li>
+  </ul></div>
+</div>
+
+<h2>3 · The theory, <em>visually</em></h2>
+<p>Each row is one of the 16 questions in user wording. Three dots show the right section's BM25 rank: grey with no expansion, amber with the synonym list, blue with pseudo-relevance feedback, all at the chosen β (log scale, rank 1 on the left). Synonyms pull most rows to rank 1. Feedback moves rows both ways: when the first search was right it can help, and when it was wrong it adds the wrong section's words and the rank gets worse.</p>
+<div class="card slope">
+  <p class="sentence" id="stSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="stv" viewBox="0 0 400 300" role="img" aria-label="Each question's rank with no expansion, synonyms and feedback"></svg>
+  <div class="sliders two" id="sliders3"></div>
+  <div class="vplay-row"><button class="primary" id="stLow">β = 0.3</button><button class="ghost" id="stHigh">β = 1</button></div>
+</div>
+<div class="th-bar" style="margin-top:18px"><button class="ghost xall" data-scope="th165">Expand all</button></div>
+<div class="theory" id="th165">
+<details class="th"><summary><b>The vocabulary gap</b><span>Users and writers use different words</span></summary>
+<div class="thb">
+<p>Studies of search logs since the 1980s found that two people choose the same word for the same thing less than 20% of the time. A guide written by the finance team says "mileage" and "return"; users say "km" and "reject". Of the user-wording questions here, <span class="mono" id="th-gap"></span> share no word with an idf above 1 with their right section.</p>
+</div></details>
+<details class="th"><summary><b>Rocchio and RM3</b><span>Where feedback comes from</span></summary>
+<div class="thb">
+<p>Rocchio (1971) moved the query vector towards relevant documents and away from irrelevant ones, using real user judgements. Pseudo-relevance feedback drops the judgements and trusts the top results; RM3, its standard form in Lucene and Pyserini, weights the new terms by a relevance model and mixes them with the original query, like β here. With the lab's settings feedback adds <span class="mono" id="th-fb"></span>.</p>
+</div></details>
+<details class="th"><summary><b>Why β matters</b><span>Trust in the added words</span></summary>
+<div class="thb">
+<p>With β = 1 an added word counts as much as a typed one. A good synonym then helps fully, but a poor one can take over a short query: a two-word question with three added words is mostly expansion. In the lab, the expansion words carry <span class="mono" id="th-share"></span> of the best section's score.</p>
+</div></details>
+<details class="th"><summary><b>An honest caveat</b><span>The list was written for these questions</span></summary>
+<div class="thb">
+<p>The lab's synonym list was written by reading the 16 user-wording questions, which is how such lists are made in practice: from failed searches. It is also why its score here, MRR <span class="mono" id="th-syn"></span>, is optimistic. New questions will use words nobody has mapped yet. Part 18 keeps a held-out set for exactly this reason.</p>
+</div></details>
+</div>
+
+<h2>4 · Derivation, step by <em>step</em></h2>
+<p>Eight steps: the question's words, the first search, the gap, the synonym lookup (formula 2), the weights (3), feedback (4, 5), the expanded search (1) and the measurement (7). The slider sets the feedback size m.</p>
+<div class="card slope dcard">
+  <p class="sentence" id="cSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="der" viewBox="0 0 400 300" role="img" aria-label="A picture of the current derivation step"></svg>
+  <div class="dpills" id="dpills" role="group" aria-label="Go to a step"></div>
+  <div class="dstep" id="dstep" aria-live="polite"></div>
+  <div class="sliders two" id="sliders2"></div>
+  <div class="vplay-row"><button class="primary vplay" id="cPlay">▶ Play: derive it</button><button class="vstep" data-for="cPlay" data-dir="-1" aria-label="Step back">‹</button><button class="vstep" data-for="cPlay" data-dir="1" aria-label="Step forward">›</button><button class="ghost reset2" aria-label="Reset to the starting values">↺ Reset</button></div>
+</div>
+
+<h2>5 · A worked example, by <em>hand</em></h2>
+<p>Question "claim km", β = 0.5. Two sections, with made-up BM25 parts.</p>
+<div class="wex">
+<ol class="wsteps">
+  <li><b>Words.</b> q = {claim, km}. "km" is in no section, so it adds nothing (16.2, formula 6).</li>
+  <li><b>First search.</b> "claim" appears in <i>Adding mileage</i> (part 1.10) and in <i>Per diem rates</i> (part 1.25). Per diem wins, wrongly.</li>
+  <li><b>Synonyms (formula 2).</b> SYN(km) = {mileage, distance}: q′ = {claim, km, mileage, distance}.</li>
+  <li><b>Weights (formula 3).</b> mileage and distance get β = 0.5. In <i>Adding mileage</i> their parts are 2.0 and 2.4.</li>
+  <li><b>Expanded scores (formula 1).</b> Mileage: 1.10 + 0.5 × 2.0 + 0.5 × 2.4 = <b>3.30</b>. Per diem: <b>1.25</b> (no mileage words). Mileage now wins.</li>
+  <li><b>Feedback instead (formulas 4 to 6).</b> With m = 1, PRF learns words from the wrong winner, <i>Per diem</i> ("diem", "allowance"), and its lead grows: query drift.</li>
+</ol>
+<div class="card wex-fig"><svg class="plot" id="wexfig" viewBox="0 0 360 300" role="img" aria-label="Two sections' scores before and after expansion"></svg></div>
+</div>
+<p class="muted">The same in code: <code>1.10 + 0.5 * 2.0 + 0.5 * 2.4</code> is <code>3.3</code> against <code>1.25</code>.</p>
+
+<h2>6 · The <em>lab</em></h2>
+<p class="muted">BM25 (k₁ = 1.2, b = 0.75) over the 18 sections, with the question expanded. Left: the top sections, each bar split into the parts of the typed words (blue) and the added words (amber). Right: MRR against β for synonyms and feedback, with no expansion as the grey line. Change β, the method (0 none, 1 synonyms, 2 feedback), the number of feedback words, the question and its wording. The toggle switches between counting words in NumPy and with CountVectorizer.</p>
+<div id="labmount"></div>
+
+<h2>7 · The code, <em>line by line</em></h2>
+<p class="muted">Both versions of the lab's code, each line with what it does and the formula it computes.</p>
+<div class="codex">
+  <div class="card"><h3>NumPy, by hand</h3><table class="cx" id="cxNumpy"></table></div>
+  <div class="card"><h3>scikit-learn counts</h3><table class="cx" id="cxSklearn"></table></div>
+</div>
+
+<h2>8 · Interview <em>questions</em></h2>
+<details><summary>What is query expansion, and what are its risks?</summary><div class="ans">Query expansion adds terms to the user's query so that keyword search can match documents written in different words: synonyms and abbreviations from a curated list, terms learned from the top results (pseudo-relevance feedback), or keywords generated by a language model. The risks are topic drift and precision loss: an ambiguous synonym matches unrelated documents, too many added terms outweigh the user's own words, and feedback from wrong first results reinforces the error. Mitigations are down-weighting expansions (β &lt; 1), limiting the number of added terms, expanding only words that are rare or unmatched, and measuring on a held-out query set.</div></details>
+<details><summary>Explain pseudo-relevance feedback and when it hurts.</summary><div class="ans">PRF runs the query once, assumes the top m results are relevant, extracts the terms that best characterise them (frequent there, rare overall), and re-runs the query with those terms added at a reduced weight. It improves average recall on collections where first results are usually right, because it adds vocabulary the user did not type. It hurts when the first results are wrong, because the added terms come from the wrong documents and push them further up. That is why it tends to help well-formed queries and hurt vague or mismatched ones, and why it is often applied selectively, for instance only when the top score is high.</div></details>
+<details><summary>Your synonym list raised MRR from 0.6 to 0.93 on your test set. Do you ship it?</summary><div class="ans">First check how the list was built. If it was written by looking at the same questions you tested on, the result is optimistic: the list is tuned to those exact words. Evaluate on fresh questions the list's author never saw, ideally sampled from recent logs. Also check for regressions on questions that already worked, since expansions can add noise. If it still helps on held-out data, ship it with a process to maintain the list, and consider combining it with embeddings so unseen paraphrases are still covered.</div></details>
+
+<h2>9 · <em>Recap</em></h2>
+<ul class="tight">
+  <li>Expansion adds words to the question and searches with weighted BM25 (1): from a synonym list (2) at weight β (3).</li>
+  <li>Feedback learns words from the first results (4, 5) and drifts when those were wrong (6).</li>
+  <li>Measure with MRR (7) on questions the list was not written from (8); LLM expansion (9) works the same way. Next: rewriting follow-up questions.</li>
+</ul>
+
+<nav class="lnav" id="lnav" aria-label="Lesson navigation"></nav>
+</div>
+
+<script src="../roadmap.js"></script>
+<script src="../assets/lab.js"></script>
+<script src="../assets/ml.js"></script>
+<script src="../assets/genai.js"></script>
+<script>
+const { tok: T, show } = GA, { f1, sh, pf, C: Co, npsum } = ML, { GUIDE, QS, text, words, rank, bm25Index } = GENAI;
+const d2 = sh(2), d3 = sh(3), d4 = sh(4);
+const DOCS = GUIDE.map((_, i) => text(i)), N = DOCS.length, BM = bm25Index(DOCS), k1 = 1.2, bb = 0.75;
+const SYN = { boss: ['manager'], send: ['submit'], fuzzy: ['blurry'], km: ['mileage', 'distance'], drove: ['driven'], money: ['paid', 'payment'], update: ['change'], spend: ['limit'], dinner: ['meals'], ok: ['approve'], reject: ['return'], connect: ['linked'], recognise: ['dispute'], onboard: ['employee'], books: ['accounting'], data: ['export'], upload: ['sync'], picture: ['photograph'], till: ['receipt'], slip: ['receipt'], log: ['sign'], allowance: ['diem'], travelling: ['trips'] };
+const START = { beta: 0.5, mode: 1, t: 5, q: 0, wording: 1, impl: 'numpy' };
+const S = { ...START };
+const KEYS = Object.keys(START);
+// formula 1, in the Python's order: sorted words, s += wts[w] * idf * tf * (k1 + 1) / (...)
+function score(wts) {
+  const s = Array(N).fill(0), parts = DOCS.map(() => []);
+  for (const w of Object.keys(wts).sort()) { if (!BM.col.has(w)) continue; const j = BM.col.get(w); for (let i = 0; i < N; i++) { const tf = BM.cnt[i].get(w) || 0, v = wts[w] * BM.idf[j] * tf * (k1 + 1) / (tf + k1 * (1 - bb + bb * BM.dl[i] / BM.avg)); s[i] += v; if (tf) parts[i].push([w, v]); } }
+  return { s, parts };
+}
+function expand(q, mode, beta, t, m = 2) {
+  const wts = {}, orig = words(q); orig.forEach(w => { wts[w] = 1; }); let top = [];
+  if (mode === 1) orig.forEach(w => (SYN[w] || []).forEach(x => { if (!(x in wts)) wts[x] = beta; }));
+  if (mode === 2) { top = rank(score(wts).s).slice(0, m); const fb = BM.vocab.map((w, j) => [top.reduce((a, d) => a + (BM.cnt[d].get(w) || 0), 0) * BM.idf[j], w]).filter(([v, w]) => v > 0 && !(w in wts)).sort((a, b) => b[0] - a[0] || (a[1] < b[1] ? -1 : 1)); fb.slice(0, t).forEach(([, w]) => { wts[w] = beta; }); }
+  return { wts, orig: new Set(orig), top };
+}
+const MC = new Map();
+function meas(w, mode, beta, t, m = 2) { const key = [w, mode, mode ? beta : 0, mode === 2 ? t : 0, m].join('|'); if (!MC.has(key)) { const rs = QS.map(q => rank(score(expand(q[w], mode, beta, t, m).wts).s).indexOf(q[2]) + 1); MC.set(key, { rs, mrr: npsum(rs.map(r => 1 / r)) / QS.length, h3: rs.filter(r => r <= 3).length }); } return MC.get(key); }
+function fit(o = {}) {
+  const st = { ...S, ...o }, beta = +st.beta.toFixed(1), qtext = QS[st.q][st.wording], X = expand(qtext, st.mode, beta, st.t, D2.m), Sc = score(X.wts), order = rank(Sc.s), right = QS[st.q][2], M = meas(st.wording, st.mode, beta, st.t, D2.m);
+  const added = Object.keys(X.wts).sort().filter(w => !X.orig.has(w));
+  return { st, beta, qtext, ...X, ...Sc, order, right, rr: order.indexOf(right) + 1, added, ...M };
+}
+const compute = () => fit();
+const LAST = 7, kNow = () => (K.live() ? S.step : LAST);
+const short = i => GUIDE[i][1];
+
+// ---------- pictures ----------
+function stacked(R, [l, r, t, b], o = {}) {
+  const top = R.order.slice(0, o.n || 8), mx = Math.max(...top.map(i => R.s[i]), 0.1) * 1.08, rh = (b - t) / top.length, off = o.mini ? 0 : Math.min(130, (r - l) * 0.35), X0 = v => l + off + v / mx * (r - l - off - 40);
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  top.forEach((i, k) => { const y = t + k * rh, dim = o.focus != null && o.focus !== i; let x = 0; if (!o.mini) h += `<text class="tk" x="${l + 4}" y="${f1(y + rh * 0.65)}" style="font-size:${Math.min(10, rh * 0.6)}px;fill:${i === R.right ? Co.A : '#b0b4ba'}" opacity="${dim ? 0.3 : 1}">${GA.esc(short(i).slice(0, 20))}</text>`;
+    R.parts[i].forEach(([w, v]) => { h += `<rect x="${f1(X0(x))}" y="${f1(y + 2)}" width="${f1(X0(x + v) - X0(x))}" height="${f1(Math.max(rh - 4, 0.6))}" fill="${R.orig.has(w) || o.plain ? Co.B : Co.A}" opacity="${dim ? 0.3 : 0.85}" stroke="#0d1520" stroke-width=".6"/>`; x += v; });
+    if (!o.mini) h += `<text class="tk" x="${f1(X0(x) + 4)}" y="${f1(y + rh * 0.65)}" style="font-size:9px">${d2(x)}</text>`;
+    if (i === R.right) h += `<rect x="${l + 1}" y="${f1(y + 1)}" width="${r - l - 2}" height="${f1(Math.max(rh - 2, 0.6))}" fill="none" stroke="${Co.A}" stroke-width="1.2"/>`; });
+  return h;
+}
+function betaCurves(R, [l, r, t, b], o = {}) {
+  const w = R.st.wording, bs = Array.from({ length: 11 }, (_, k) => k / 10), A = bs.map(x => meas(w, 1, x, R.st.t, D2.m).mrr), B = bs.map(x => meas(w, 2, x, R.st.t, D2.m).mrr), m0 = meas(w, 0, 0, 0).mrr, X0 = x => l + x * (r - l), Y0 = v => b - v * (b - t);
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/><line x1="${l}" x2="${r}" y1="${f1(Y0(m0))}" y2="${f1(Y0(m0))}" stroke="#5a6169" stroke-dasharray="4 3"/>`;
+  [[A, Co.A], [B, Co.B]].forEach(([H, c]) => { h += `<polyline points="${H.map((v, k) => `${f1(X0(bs[k]))},${f1(Y0(v))}`).join(' ')}" fill="none" stroke="${c}" stroke-width="2.2"/>`; });
+  if (R.st.mode) h += `<circle cx="${f1(X0(R.beta))}" cy="${f1(Y0(R.mrr))}" r="${o.mini ? 2.5 : 5}" fill="${R.st.mode === 1 ? Co.A : Co.B}"/>`;
+  if (!o.mini) h += `<text class="tk" x="${l + 4}" y="${t + 12}" style="fill:${Co.A}">synonyms</text><text class="tk" x="${l + 70}" y="${t + 12}" style="fill:${Co.B}">feedback (t = ${R.st.t})</text><text class="tk" x="${r - 4}" y="${f1(Y0(m0) - 4)}" text-anchor="end">none ${d3(m0)}</text><text class="tk" x="${l}" y="${b + 12}">β = 0</text><text class="tk" x="${r}" y="${b + 12}" text-anchor="end">1</text>`;
+  return h;
+}
+function dots(beta, t, [l, r, t0, b], o = {}) {
+  const A = meas(1, 0, 0, 0).rs, B = meas(1, 1, beta, t).rs, C = meas(1, 2, beta, t).rs, mx = Math.max(...A, ...B, ...C, 4), X0 = v => l + (o.mini ? 4 : 30) + Math.log(v) / Math.log(mx) * (r - l - (o.mini ? 8 : 40)), rh = (b - t0) / QS.length;
+  let h = `<rect x="${l}" y="${t0}" width="${r - l}" height="${b - t0}" fill="#0d1520" stroke="#26292e"/>`;
+  if (!o.mini) for (const v of [1, 2, 3, 5, 10, 18].filter(v => v <= mx)) h += `<line x1="${f1(X0(v))}" x2="${f1(X0(v))}" y1="${t0}" y2="${b}" stroke="#26292e"/><text class="tk" x="${f1(X0(v))}" y="${b + 12}" text-anchor="middle" style="font-size:9px">${v}</text>`;
+  QS.forEach((q, k) => { const y = t0 + (k + 0.5) * rh, lo = Math.min(A[k], B[k], C[k]), hi = Math.max(A[k], B[k], C[k]); h += `<line x1="${f1(X0(lo))}" x2="${f1(X0(hi))}" y1="${f1(y)}" y2="${f1(y)}" stroke="#26292e" stroke-width="2"/><circle cx="${f1(X0(A[k]))}" cy="${f1(y)}" r="${o.mini ? 1.6 : 3.6}" fill="#5a6169"/><circle cx="${f1(X0(C[k]))}" cy="${f1(y)}" r="${o.mini ? 1.6 : 3.6}" fill="${Co.B}"/><circle cx="${f1(X0(B[k]))}" cy="${f1(y)}" r="${o.mini ? 1.6 : 3.6}" fill="${Co.A}"/>`; });
+  return h;
+}
+function chips(R, [l, r, t, b], o = {}) {
+  const items = Object.keys(R.wts).sort().map(w => [w, R.wts[w], R.orig.has(w), BM.col.has(w)]); let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`, x = l + 8, y = t + 10;
+  for (const [w, v, og, known] of items) { const wd = o.mini ? 18 : w.length * 6.4 + 36; if (x + wd > r - 6) { x = l + 8; y += o.mini ? 10 : 24; } if (y + 18 > b) break; h += `<rect x="${f1(x)}" y="${f1(y)}" width="${f1(wd)}" height="${o.mini ? 7 : 18}" rx="4" fill="${og ? Co.B : Co.A}" opacity="${known ? 0.85 : 0.3}"/>`; if (!o.mini) h += `<text class="tk" x="${f1(x + 5)}" y="${f1(y + 13)}" style="fill:#0d1520;font-size:10px">${GA.esc(w)} ${og ? '1' : v.toFixed(1)}</text>`; x += wd + 6; }
+  return h;
+}
+document.getElementById('labmount').outerHTML = ML.labHTML({
+  vizLabel: 'The top sections\' BM25 scores split into typed and added words, and MRR against beta', mathLabel: 'The expanded score of the best section with the current numbers',
+  readouts: [['right section rank', 'ro2'], ['MRR (16)', 'ro3'], ['best score', 'ro1']],
+  tools: ['<b>Predict, then reveal:</b> press "Hide the result and guess", estimate the best section\'s score, then press Reveal.', '<b>Tap to follow:</b> tap a section in the math or a row of the table to light it up.', '<b>Nudge:</b> raise β by 0.1 and see how the best score changes.', '<b>Break it:</b> "No expansion", "Full weight" and "Big feedback" show the gap, untrusted synonyms and drift.', '<b>Ghost trail:</b> while you slide, "was …" shows the old best score.'],
+  pred: { hint: 'A typed rare word adds about its idf (1 to 2.5); each added word adds about β times that.', btn: 'Hide the result and guess', label: 'score' },
+  nudge: { hint: 'Raise β by 0.1 and measure the change in the best score.', btn: 'Raise β by 0.1' },
+  breakHint: 'Push the expansion to an extreme.', breaks: [['brkNone', 'No expansion'], ['brkFull', 'Full weight'], ['brkBig', 'Big feedback']],
+  file: 'expand.py', tblTitle: 'The ranking', tblNote: 'Every section by expanded BM25 score, with the words that matched (added words marked +). The last row is the best score.',
+});
+const viz = document.getElementById('viz');
+function draw(R) {
+  const H = S.predicting, s = kNow(), sk = S.impl === 'sklearn', g = S.ghost && !H && !K.live() && S.ghost.b !== R.s[R.order[0]] ? S.ghost : null, Fo = S.focus === null ? null : +S.focus;
+  const R0 = s < 4 ? fit({ mode: 0 }) : R;
+  let h = `<text class="lab-t" x="64" y="20">${s < 4 ? 'the first search: typed words only' : 'the expanded search'}</text>`;
+  h += stacked(R0, [34, 424, 30, 340], { focus: Fo, plain: H });
+  const RX = 474, tx = (y, t, c = '#b0b4ba') => `<text class="tk" x="${RX}" y="${y}" style="fill:${c}">${GA.esc(t)}</text>`;
+  h += `<text class="lab-t" x="${RX}" y="20">${s >= 6 && !H ? 'MRR against β' : 'the query words'}</text>`;
+  h += s >= 6 && !H ? betaCurves(R, [RX, 806, 32, 170]) : chips(H ? fit({ mode: 0 }) : R, [RX, 806, 32, 170]);
+  h += tx(196, `"${R.qtext}"`.slice(0, 46), Co.C);
+  h += tx(216, ['no expansion', `synonyms, β = ${R.beta}`, `feedback from top ${D2.m}, ${R.st.t} words, β = ${R.beta}`][R.st.mode], Co.W);
+  if (s >= 4 && !H) h += tx(236, `added: ${R.added.join(', ') || 'none'}`.slice(0, 52), Co.A);
+  if (s >= 5 && !H) h += tx(256, `right section at rank ${R.rr}`, R.rr <= 3 ? Co.G : Co.R);
+  if (s >= 7 && !H) h += tx(276, `MRR ${d3(R.mrr)}, hit@3 ${R.h3} of 16`, Co.A);
+  if (s >= 7 && !H && sk) h += tx(296, 'CountVectorizer counts: the same scores', Co.A);
+  if (H) h += tx(256, 'what does the best section score?', Co.A);
+  viz.innerHTML = h;
+  document.getElementById('ro1').textContent = K.hide(6) ? '?' : d4(R.s[R.order[0]]);
+  document.getElementById('ro2').textContent = K.hide(6) ? '?' : R.rr;
+  document.getElementById('ro3').textContent = K.hide(7) ? '?' : d3(R.mrr);
+  ML.ghostLabel('ro1G', g ? 'was ' + d4(g.b) : '');
+  syncPick();
+  document.getElementById('codetab').textContent = sk ? 'with_sklearn.py' : 'expand.py';
+  renderMath(R); renderTable(R); renderSheet(R); renderThumbs(R); renderDots(); D.render(); renderTheory(R);
+  for (const sl of sliders) sl.sync();
+}
+function renderMath(R) {
+  const q = (st, v) => (K.hide(st) ? '?' : v), tap = i => `<span class="tm tap" data-f="${i}" role="button" tabindex="0" style="color:${i === R.right ? Co.A : Co.W}">${i}</span>`, b = R.order[0];
+  document.getElementById('math').innerHTML = `<div class="cap"><span>The math · step ${kNow() + 1} of 8</span><span>Σ w_t · part(t, d) (1)</span></div>` +
+    `<div class="row">top: ${R.order.slice(0, 8).map(tap).join(' ')}</div>` +
+    `<div class="row">section ${b}: ${q(6, R.parts[b].map(([w, v]) => `${R.orig.has(w) ? '' : '+'}${GA.esc(w)} ${d2(v)}`).join(' + ') || 'nothing')}</div>` +
+    `<div class="row res">best score = <span class="tm hl" id="mathz">${q(6, d4(R.s[b]))}</span></div>`;
+}
+function sentence(R) {
+  const n = v => `<span class="n">${v}</span>`, Fo = S.focus;
+  if (S.predicting) return `Your turn: what does the <mark>best section</mark> score for "${GA.esc(R.qtext)}"?`;
+  if (Fo !== null && GUIDE[+Fo]) { const i = +Fo; return `"${GA.esc(short(i))}" scores ${n(d3(R.s[i]))} from ${R.parts[i].length ? R.parts[i].map(([w, v]) => `${R.orig.has(w) ? '' : '+'}${GA.esc(w)} (${n(d2(v))})`).join(', ') : 'no matching words'}.`; }
+  if (K.live()) { const R0 = fit({ mode: 0 }), m = [`The question's own words, each with weight 1.`, `A first search with only those: the right section is at ${n(R0.rr)}.`, `Words the guide never uses add nothing: the <mark>vocabulary gap</mark>.`, `Look up synonyms (formula 2).`, `Added words get weight <mark>β</mark> (formula 3).`, `Or learn words from the first results (formulas 4, 5).`, `Search again with the expanded query: rank ${n(R.rr)} (formula 1).`]; if (S.step <= 6) return m[S.step]; }
+  return `${['Without expansion', `With synonyms at β = ${n(R.beta)}`, `With feedback at β = ${n(R.beta)}`][R.st.mode]}, "${GA.esc(R.qtext)}" finds its section at ${n(R.rr)}; MRR over 16 questions is ${n(d3(R.mrr))}.`;
+}
+const STEPS = [
+  ['Typed words', 'Weight 1.', R => [[`${R.orig.size} words`, '']]],
+  ['First search', '16.2.', R => [[`rank ${fit({ mode: 0 }).rr}`, '']]],
+  ['The gap', 'Unknown words.', R => [[`${[...R.orig].filter(w => !BM.col.has(w)).length} unknown`, 'blue']]],
+  ['Synonyms', 'Formula 2.', R => [[`${fit({ mode: 1 }).added.length} added`, '']]],
+  ['Weights', 'Formula 3.', R => [[`β ${R.beta}`, '']]],
+  ['Feedback', 'Formulas 4, 5.', R => [[`${fit({ mode: 2 }).added.length} added`, '']]],
+  ['Expanded search', 'Formula 1.', R => [[`rank ${R.rr}`, 'big']]],
+  ['All questions', 'Formula 7.', R => [[`MRR ${d3(R.mrr)}`, 'mse']]],
+];
+
+// ---------- code ----------
+const K_ = w => T('k', w), fs = s => T('s', s);
+function code() {
+  const sk = S.impl === 'sklearn', L = [], add = (tags, ...tk) => L.push([tk, tags]);
+  add([], K_('import'), T('', ' re'));
+  add([], K_('import'), T('', ' numpy '), K_('as'), T('', ' np'));
+  if (sk) add([], K_('from'), T('', ' sklearn.feature_extraction.text '), K_('import'), T('', ' CountVectorizer'));
+  add([]);
+  add([0], T('', 'docs = ['));
+  DOCS.forEach(t => add([0], T('', '    '), fs(JSON.stringify(t)), T('', ',')));
+  add([0], T('', ']'));
+  add([0], T('', 'questions = ['));
+  QS.forEach(q => add([0], T('', '    ('), fs(JSON.stringify(q[S.wording])), T('', `, ${q[2]}),`)));
+  add([0], T('', ']'));
+  add([3], T('', 'SYN = {'), T('c', '  # everyday word -> the guide\'s words'));
+  const ks = Object.keys(SYN); for (let i = 0; i < ks.length; i += 3) add([3], T('', '    ' + ks.slice(i, i + 3).map(k => `${JSON.stringify(k)}: ${JSON.stringify(SYN[k]).replace(/,/g, ', ')}`).join(', ') + ','));
+  add([3], T('', '}'));
+  add([4], T('', `beta, mode, t, m, qi = ${(+S.beta.toFixed(1)).toFixed(1)}, ${S.mode}, ${S.t}, ${D2.m}, ${S.q}`), T('c', '  # mode 0 none, 1 synonyms, 2 feedback'));
+  add([0], T('', 'k1, b = 1.2, 0.75'));
+  add([0], T('', 'words = '), K_('lambda'), T('', ' s: re.findall(r'), fs('"\\b\\w\\w+\\b"'), T('', ', s.lower())'));
+  add([]);
+  if (sk) {
+    add([1], T('', 'cv = CountVectorizer().fit(docs)'));
+    add([1], T('', 'C = cv.transform(docs).toarray().astype(float)'));
+    add([1], T('', 'col = cv.vocabulary_'));
+  } else {
+    add([1], T('', 'vocab = sorted({w '), K_('for'), T('', ' d '), K_('in'), T('', ' docs '), K_('for'), T('', ' w '), K_('in'), T('', ' words(d)})'));
+    add([1], T('', 'col = {w: j '), K_('for'), T('', ' j, w '), K_('in'), T('', ' enumerate(vocab)}'));
+    add([1], T('', 'C = np.zeros((len(docs), len(vocab)))'));
+    add([1], K_('for'), T('', ' i, d '), K_('in'), T('', ' enumerate(docs):'));
+    add([1], T('', '    '), K_('for'), T('', ' w '), K_('in'), T('', ' words(d):'));
+    add([1], T('', '        C[i, col[w]] += 1'));
+  }
+  add([1], T('', 'n, dl = len(docs), C.sum(axis=1)'));
+  add([1], T('', 'idf = np.log(1 + (n - (C > 0).sum(axis=0) + 0.5) / ((C > 0).sum(axis=0) + 0.5))'));
+  add([1, 6], K_('def'), T('', ' bm25(wts):'), T('c', '  # formula 1'));
+  add([1, 6], T('', '    s = np.zeros(n)'));
+  add([1, 2, 6], T('', '    '), K_('for'), T('', ' w '), K_('in'), T('', ' sorted(wts):'));
+  add([2, 6], T('', '        '), K_('if'), T('', ' w '), K_('in'), T('', ' col:'), T('c', '  # unknown words add nothing'));
+  add([6], T('', '            tf = C[:, col[w]]'));
+  add([6], T('', '            s += wts[w] * idf[col[w]] * tf * (k1 + 1) / (tf + k1 * (1 - b + b * dl / dl.mean()))'));
+  add([1, 6], T('', '    '), K_('return'), T('', ' s'));
+  add([3, 4, 5], K_('def'), T('', ' expand(q):'));
+  add([0, 4], T('', '    wts = {w: 1.0 '), K_('for'), T('', ' w '), K_('in'), T('', ' words(q)}'), T('c', '  # typed words: weight 1'));
+  add([3], T('', '    '), K_('if'), T('', ' mode == 1:'));
+  add([3], T('', '        '), K_('for'), T('', ' w '), K_('in'), T('', ' words(q):'));
+  add([3, 4], T('', '            '), K_('for'), T('', ' x '), K_('in'), T('', ' SYN.get(w, []):'), T('c', '  # formula 2'));
+  add([4], T('', '                wts.setdefault(x, beta)'), T('c', '  # formula 3'));
+  add([5], T('', '    '), K_('elif'), T('', ' mode == 2:'));
+  add([5], T('', '        top = np.argsort(-bm25(wts), kind='), fs('"stable"'), T('', ')[:m]'), T('c', '  # formula 4'));
+  add([5], T('', '        fb = C[top].sum(axis=0) * idf'), T('c', '  # formula 5'));
+  add([5], T('', '        cand = sorted((w '), K_('for'), T('', ' w '), K_('in'), T('', ' col '), K_('if'), T('', ' fb[col[w]] > 0 '), K_('and'), T('', ' w '), K_('not'), T('', ' '), K_('in'), T('', ' wts), key='), K_('lambda'), T('', ' w: (-fb[col[w]], w))'));
+  add([5], T('', '        '), K_('for'), T('', ' w '), K_('in'), T('', ' cand[:t]:'));
+  add([5], T('', '            wts[w] = beta'));
+  add([3, 5], T('', '    '), K_('return'), T('', ' wts'));
+  add([]);
+  add([6], T('', 'q, right = questions[qi]'));
+  add([6], T('', 'wts = expand(q)'));
+  add([6], T('', 'print('), fs('"added:"'), T('', ', '), fs('" "'), T('', '.join(f'), fs('"{w}:{wts[w]:.1f}"'), T('', ' '), K_('for'), T('', ' w '), K_('in'), T('', ' sorted(wts) '), K_('if'), T('', ' w '), K_('not'), T('', ' '), K_('in'), T('', ' words(q)) '), K_('or'), T('', ' '), fs('"none"'), T('', ')'));
+  add([6], T('', 's = bm25(wts)'));
+  add([6], T('', 'order = np.argsort(-s, kind='), fs('"stable"'), T('', ')'));
+  add([6], T('', 'print('), fs('"top 5:"'), T('', ', '), fs('" "'), T('', '.join(f'), fs('"{i}:{s[i]:.4f}"'), T('', ' '), K_('for'), T('', ' i '), K_('in'), T('', ' order[:5]))'));
+  add([6], T('', 'print('), fs('"right section at rank"'), T('', ', list(order).index(right) + 1)'));
+  add([7], T('', 'ranks = [list(np.argsort(-bm25(expand(q)), kind='), fs('"stable"'), T('', ')).index(r) + 1 '), K_('for'), T('', ' q, r '), K_('in'), T('', ' questions]'));
+  add([7], T('', 'print(f'), fs('"MRR {np.mean([1 / r for r in ranks]):.3f}, hit@3 {sum(r <= 3 for r in ranks)}"'), T('', ')'), T('c', '  # formula 7'));
+  return L;
+}
+const tagged = st => code().map((l, i) => (l[1].includes(+st) ? i : -1)).filter(i => i >= 0);
+const output = R => ['added: ' + (R.added.map(w => `${w}:${R.wts[w].toFixed(1)}`).join(' ') || 'none'), 'top 5: ' + R.order.slice(0, 5).map(i => `${i}:${pf(R.s[i], 4)}`).join(' '), `right section at rank ${R.rr}`, `MRR ${pf(R.mrr, 3)}, hit@3 ${R.h3}`];
+const CX = {
+  numpy: [
+    ['SYN = {...}', 'The synonym list: each everyday word with the guide\'s words for it.', '2, 8'],
+    ['wts = {w: 1.0 for w in words(q)}', 'Every typed word with weight 1.', '3'],
+    ['wts.setdefault(x, beta)', 'Add a synonym at weight β, unless the user already typed it.', '2, 3'],
+    ['np.argsort(-bm25(wts), kind="stable")[:m]', 'The top m sections of the first search: the feedback set.', '4'],
+    ['C[top].sum(axis=0) * idf', 'Each word\'s count in the feedback set times its idf.', '5'],
+    ['sorted(..., key=lambda w: (-fb[col[w]], w))', 'Best feedback words first, ties alphabetical; the top t are added at weight β.', '5'],
+    ['s += wts[w] * idf[col[w]] * tf * ...', 'BM25 with each word\'s part multiplied by its weight.', '1'],
+    ['np.mean([1 / r for r in ranks])', 'MRR over the 16 questions.', '7'],
+  ],
+  sklearn: [
+    ['CountVectorizer().fit(docs)', 'The same tokens and alphabetical vocabulary as words().', '1'],
+    ['.toarray().astype(float)', 'Counts as floats, like the NumPy table.', '1'],
+    ['cv.vocabulary_', 'Word → column; sorted(...) keeps the order fixed.', '5'],
+    ['the expansion lines', 'scikit-learn has no query expansion; Elasticsearch synonym filters and Pyserini\'s RM3 do it inside the engine.', '2, 4'],
+  ],
+};
+function renderTable(R) {
+  const Fo = S.focus, q = (st, v) => (K.hide(st) ? '?' : v);
+  document.getElementById('tbl').innerHTML = `<tr><th>rank</th><th>section</th><th>score</th><th>matched</th></tr>` +
+    R.order.map((i, k) => `<tr data-f="${i}"${Fo === String(i) ? ' class="focus"' : ''} style="cursor:pointer"><td>${k + 1}</td><td style="color:${i === R.right ? Co.A : ''}">${i} ${GA.esc(short(i))}</td><td>${q(6, d3(R.s[i]))}</td><td>${GA.esc(R.parts[i].map(p => (R.orig.has(p[0]) ? '' : '+') + p[0]).join(', '))}</td></tr>`).join('') +
+    `<tr><td>best</td><td></td><td id="tblz">${q(6, d4(R.s[R.order[0]]))}</td><td></td></tr>`;
+}
+function renderSheet(R) {
+  const set = (id, v) => { document.getElementById(id).innerHTML = `with the lab's settings: ${v}`; }, b = R.order[0], R1 = fit({ mode: 1 }), R2 = fit({ mode: 2 }), w = R.st.wording, addShare = R.parts[b].filter(p => !R.orig.has(p[0])).reduce((a, p) => a + p[1], 0);
+  set('fv1', `best section ${b} scores ${d4(R.s[b])}`);
+  set('fv2', `synonyms add ${GA.esc(R1.added.join(', ') || 'nothing')}`);
+  set('fv3', `β = ${R.beta}; added words give ${d3(addShare)} of section ${b}'s score`);
+  set('fv4', `first-search top ${D2.m}: ${R2.top.join(', ')}`);
+  set('fv5', `feedback adds ${GA.esc(R2.added.join(', ') || 'nothing')}`);
+  set('fv6', `feedback MRR ${d3(meas(w, 2, R.beta, R.st.t, D2.m).mrr)} against ${d3(meas(w, 0, 0, 0).mrr)} without expansion`);
+  set('fv7', `MRR ${d3(R.mrr)}, hit@3 ${R.h3}`);
+  set('fv8', `${Object.keys(SYN).length} entries, written from the user-wording questions`);
+  set('fv9', `synonym MRR here ${d3(meas(w, 1, R.beta, R.st.t).mrr)}`);
+}
+
+// ---------- section 3 ----------
+const stv = document.getElementById('stv'), S3 = { beta: 0.5 };
+function renderDots() {
+  stv.innerHTML = dots(S3.beta, S.t, [20, 392, 10, 262]) + `<text class="tk" x="206" y="290" text-anchor="middle" style="fill:#b0b4ba">rank (log) · grey none · amber synonyms · blue feedback</text>`;
+  const n = v => `<span class="n">${v}</span>`, A = meas(1, 0, 0, 0), B = meas(1, 1, S3.beta, S.t), C = meas(1, 2, S3.beta, S.t), better = C.rs.filter((r, k) => r < A.rs[k]).length, worse = C.rs.filter((r, k) => r > A.rs[k]).length;
+  document.getElementById('stSentence').innerHTML = `At β = ${n(S3.beta.toFixed(1))}, MRR is ${n(d3(A.mrr))} with no expansion, ${n(d3(B.mrr))} with synonyms and ${n(d3(C.mrr))} with feedback, which helps ${n(better)} questions and hurts ${n(worse)}.`;
+}
+document.getElementById('stLow').addEventListener('click', () => { S3.beta = 0.3; K.render(); });
+document.getElementById('stHigh').addEventListener('click', () => { S3.beta = 1; K.render(); });
+
+// ---------- section 4 ----------
+const D2 = { m: 2 };
+function idfList(R, [l, r, t, b]) {
+  const ws = [...R.orig].sort(), rh = Math.min(22, (b - t - 8) / Math.max(ws.length, 1)), mx = Math.max(...BM.idf); let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  ws.forEach((w, k) => { const y = t + 6 + k * rh, known = BM.col.has(w), v = known ? BM.idf[BM.col.get(w)] : 0; h += `<text class="tk" x="${l + 8}" y="${f1(y + rh * 0.7)}" style="font-size:10px;fill:${known ? '#b0b4ba' : Co.R}">${GA.esc(w)}${known ? '' : ' (not in the guide)'}</text>`; if (known) h += `<rect x="${f1(l + (r - l) * 0.45)}" y="${f1(y + 3)}" width="${f1(v / mx * (r - l) * 0.45)}" height="${f1(rh - 6)}" fill="${Co.C}"/>`; });
+  return h;
+}
+const DER = [
+  ['Take the typed words', '3', 'q = words(question), w_t = 1', 'wts = {w: 1.0 for w in words(q)}', 'The question\'s words as weight-1 chips.'],
+  ['Search with them', '1', 'score(d) = Σ part(t, d)', 'bm25(wts)', 'The first search: the top sections with only the typed words.'],
+  ['Find the gap', '—', 'tf(t, d) = 0 for every d', 'w in col', 'Each typed word with its idf; red words occur nowhere in the guide and add nothing.'],
+  ['Look up synonyms', '2', 'q′ = q ∪ SYN(q)', 'SYN.get(w, [])', 'The query after the synonym lookup: amber chips are added words.'],
+  ['Weigh them', '3', 'w = β for added words', 'wts.setdefault(x, beta)', 'The synonym-expanded search: blue parts are typed words, amber parts added ones.'],
+  ['Or learn from results', '4, 5', 'fb(t) = idf(t) Σ_{d ∈ F} tf(t, d)', 'C[top].sum(axis=0) * idf', 'Feedback from the top m sections (slider): the words it adds.'],
+  ['Search again', '1, 6', 'score(d) = Σ w_t part(t, d)', 'bm25(expand(q))', 'The feedback-expanded search. If the first top sections were wrong, their words now push them higher.'],
+  ['Measure', '7', 'MRR over 16 questions', 'np.mean([1 / r for r in ranks])', 'MRR against β for synonyms (amber) and feedback (blue), with no expansion dashed.'],
+];
+const D = ML.derCard({ der: DER, words: 'lab', draw: k => {
+  const R = fit(), bx = [20, 392, 14, 270];
+  if (k === 0) return chips(fit({ mode: 0 }), bx);
+  if (k === 1) return stacked(fit({ mode: 0 }), bx);
+  if (k === 2) return idfList(R, bx);
+  if (k === 3) return chips(fit({ mode: 1 }), bx);
+  if (k === 4) return stacked(fit({ mode: 1 }), bx);
+  if (k === 5) return chips(fit({ mode: 2 }), bx);
+  if (k === 6) return stacked(fit({ mode: 2 }), bx);
+  return betaCurves(R, [40, 392, 20, 250]);
+}, rows: k => { const R = fit(); return [[['typed words', R.orig.size, 0, 'mse']], [['first rank', fit({ mode: 0 }).rr, 0, 'mse']], [['unknown words', [...R.orig].filter(w => !BM.col.has(w)).length, 0, 'mse']], [['synonyms added', fit({ mode: 1 }).added.length, 0, 'mse']], [['rank with synonyms', fit({ mode: 1 }).rr, 0, 'mse']], [['feedback added', fit({ mode: 2 }).added.length, 0, 'mse']], [['rank with feedback', fit({ mode: 2 }).rr, 0, 'mse']], [['MRR', R.mrr, 3, 'mse']]][k]; } });
+
+function renderThumbs(R) {
+  const bx = [8, 160, 6, 94], m = { mini: true }, R0 = fit({ mode: 0 }), R1 = fit({ mode: 1 }), R2 = fit({ mode: 2 });
+  ML.thumbs([ML.noText(stacked(R, bx, m)), ML.noText(chips(R0, bx, m)), ML.noText(stacked(R0, bx, m)), ML.noText(dots(0.5, 5, bx, m)), ML.noText(chips(R1, bx, m)), ML.noText(stacked(R1, bx, m)), ML.noText(chips(R2, bx, m)), ML.noText(stacked(R2, bx, m)), ML.noText(betaCurves(R, bx, m))]);
+}
+function renderWex() {
+  const X0 = v => 120 + v / 3.6 * 210, bar = (y, nm, segs, c0) => { let x = 0, h = `<text class="tk" x="16" y="${y + 14}" style="fill:${c0}">${nm}</text>`; segs.forEach(([v, c, w]) => { h += `<rect x="${f1(X0(x))}" y="${y}" width="${f1(X0(x + v) - X0(x))}" height="20" fill="${c}" opacity=".85" stroke="#0d1520"/>${v > 0.6 ? `<text class="tk" x="${f1(X0(x) + 3)}" y="${y + 14}" style="fill:#0d1520;font-size:9px">${w}</text>` : ''}`; x += v; }); return h + `<text class="tk" x="${f1(X0(x) + 4)}" y="${y + 14}">${x.toFixed(2)}</text>`; };
+  let h = `<text class="tk" x="16" y="30" style="fill:#b0b4ba">typed words only</text>` + bar(40, 'Mileage', [[1.1, Co.B, 'claim']], Co.A) + bar(66, 'Per diem', [[1.25, Co.B, 'claim']], Co.W);
+  h += `<text class="tk" x="16" y="130" style="fill:#b0b4ba">+ mileage, distance at β = 0.5</text>` + bar(140, 'Mileage', [[1.1, Co.B, 'claim'], [1.0, Co.A, 'mileage'], [1.2, Co.A, 'distance']], Co.A) + bar(166, 'Per diem', [[1.25, Co.B, 'claim']], Co.W);
+  h += `<text class="tk" x="16" y="240" style="fill:#b0b4ba">blue: typed words · amber: added words</text>`;
+  document.getElementById('wexfig').innerHTML = h;
+}
+function renderTheory(R) {
+  const set = (id, v) => { document.getElementById(id).textContent = v; }, b = R.order[0], tot = R.s[b] || 1, addv = R.parts[b].filter(p => !R.orig.has(p[0])).reduce((a, p) => a + p[1], 0);
+  const gap = QS.filter(q => { const tw = new Set(words(q[1])); return ![...tw].some(w => BM.col.has(w) && (BM.cnt[q[2]].get(w) || 0) > 0 && BM.idf[BM.col.get(w)] > 1); }).length;
+  set('th-gap', `${gap} of 16`); set('th-fb', fit({ mode: 2 }).added.join(', ') || 'nothing'); set('th-share', `${Math.round(addv / tot * 100)}%`); set('th-syn', d3(meas(1, 1, R.beta, R.st.t).mrr));
+}
+
+// ---------- kit ----------
+const sliders = [], b1 = document.getElementById('sliders'), b2 = document.getElementById('sliders2'), b3 = document.getElementById('sliders3');
+const K = GA.labKit({
+  S, id: '16.5', get file() { return S.impl === 'sklearn' ? 'with_sklearn.py' : 'expand.py'; }, nsteps: 8, compute, draw, sentence, steps: STEPS, stepMs: 1500,
+  summary: R => [[`best ${d4(R.s[R.order[0]])}`, 'big']], codeLines: () => code().map(l => l[0]), codeHL: new Proxy({}, { get: (_, k) => tagged(k) }), focusHL: () => tagged(6),
+  output, get shown() { return [0, 0, 0, 0, 0, 0, 3, 99]; },
+  reset: () => { Object.assign(S, START); D.st.k = 0; D2.m = 2; S3.beta = 0.5; },
+  atStart: () => KEYS.every(k => S[k] === START[k]) && D2.m === 2 && S3.beta === 0.5,
+  ghost: () => { const R = compute(); return { b: R.s[R.order[0]] }; },
+  snap: () => Object.fromEntries(KEYS.map(k => [k, S[k]])), restore: s => Object.assign(S, s),
+  score: () => { const R = compute(); return [R.s[R.order[0]], 2, 'score', 'Typed words count fully, added words β times their BM25 part: formula 1.']; },
+  tol: [0.15, 0.5, 1.2], focusKey: f => f,
+  compare(out) { const m = out.match(/top 5: \d+:(\S+)/), v = m ? m[1] : '?', bad = []; for (const [k, id] of Object.entries({ formula: 'mathz', table: 'tblz', 'read-out': 'ro1' })) { const t = document.getElementById(id).textContent.replace('−', '-'); if (t !== '?' && t !== v) bad.push(`${k} shows ${t}, Python says ${v}`); } return bad; },
+});
+sliders.push(GA.slider({ box: b1, id: 's-beta', label: 'added-word weight β', min: 0, max: 1, step: 0.1, get: () => S.beta, set: v => { S.beta = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-m', label: 'method (0 none, 1 synonyms, 2 feedback)', min: 0, max: 2, step: 1, get: () => S.mode, set: v => { S.mode = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-t', label: 'feedback words t', min: 1, max: 10, step: 1, get: () => S.t, set: v => { S.t = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-q', label: 'question', min: 0, max: 15, step: 1, get: () => S.q, set: v => { S.q = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-w', label: 'wording (0 guide, 1 user)', min: 0, max: 1, step: 1, get: () => S.wording, set: v => { S.wording = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b2, id: 's-m2', label: 'feedback sections m', min: 1, max: 5, step: 1, get: () => D2.m, set: v => { D2.m = v; K.changed(); } }));
+sliders.push(GA.slider({ box: b3, id: 's-b3', label: 'β', min: 0, max: 1, step: 0.1, get: () => S3.beta, set: v => { S3.beta = +v.toFixed(1); K.render(); } }));
+const syncPick = ML.implPick(S, K);
+K.nudge(() => {
+  const md = S.mode || 1, R = fit({ mode: md }), R2 = fit({ mode: md, beta: Math.min(1, +(S.beta + 0.1).toFixed(1)) });
+  return `<div class="nrow"><span>best at β = ${R.beta}</span><b>${d4(R.s[R.order[0]])}</b></div><div class="nrow"><span>at β = ${R2.beta}</span><b>${d4(R2.s[R2.order[0]])}</b></div><div class="nrow hl"><span>change</span><b>${show(R2.s[R2.order[0]] - R.s[R.order[0]], 4)}</b></div>
+    <p>A discrete <b>derivative</b> of the best score with respect to β. For a fixed section and fixed added words, the score is linear in β with slope equal to the sum of the added words' BM25 parts at weight 1.</p>`;
+});
+K.breakIt('brkNone', () => { S.mode = 0; }, (A, B) => `<b>No expansion.</b> Only the typed words: MRR ${d3(B.mrr)} against ${d3(A.mrr)}. In user wording many questions share no rare word with their section.`);
+K.breakIt('brkFull', () => { S.mode = 1; S.beta = 1; }, (A, B) => `<b>Full weight.</b> Synonyms count as much as typed words: MRR ${d3(B.mrr)}. With a list written for these questions full trust pays; with a noisy list it would not.`);
+K.breakIt('brkBig', () => { S.mode = 2; S.t = 10; S.beta = 1; }, (A, B) => `<b>Big feedback.</b> Ten feedback words at full weight: MRR ${d3(B.mrr)} against ${d3(A.mrr)}. The query is now mostly the first results' words: query drift.`);
+ML.codex(CX); renderWex();
+K.start();
+</script>
+</body>
+</html>
