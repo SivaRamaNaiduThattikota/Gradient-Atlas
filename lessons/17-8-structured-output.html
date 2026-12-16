@@ -1,0 +1,484 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>17.8 Structured output · Gradient Atlas</title>
+<meta name="description" content="Getting reliable JSON from a model: a schema, parsing, field-by-field validation, cheap repairs, retries with the error message, and the success rate and calls they cost, by hand and with pydantic.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+<script src="../assets/boot.js"></script>
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <a class="brand" href="../index.html">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 5 Q13 34 24 5" fill="none" stroke="#ffc53d" stroke-width="2.2" stroke-linecap="round"/><circle cx="13" cy="15.6" r="3.4" fill="#edeef0"/></svg>
+    Gradient <em>Atlas</em>
+  </a>
+  <a class="crumb" href="../index.html#map">All lessons ›</a>
+</header>
+
+<section class="hero">
+  <div class="kicker">Part 17 · Building the answer</div>
+  <h1>Structured <em>output</em></h1>
+  <p class="lede">The Tally app wants the model to read a receipt and return fields it can store: merchant, date, amount, currency, category. A program cannot use "The total was about eighteen euros". It needs <code>{"amount": 18.5, "currency": "EUR"}</code>, every time, with the right types. Models produce that most of the time. The rest of the time they wrap it in code fences, add a sentence in front, write "18,50" as text or invent a currency. This lesson defines a schema, checks 16 realistic model outputs against it field by field (by hand and with pydantic), repairs what is cheap to repair, and retries the rest with the error message, counting the success rate and the calls.</p>
+  <div class="meta">
+    <div><b>Time</b><span>35 min</span></div>
+    <div><b>Level</b><span>After 17.1</span></div>
+    <div class="wide"><b>You will be able to</b><span>write a schema, validate model output against it, classify the failures, add a safe repair step and a retry loop, and compute the expected success and cost</span></div>
+  </div>
+</section>
+
+<h2>1 · The <em>formulas</em></h2>
+<p class="muted">Every formula of structured output, numbered. An output is the model's raw text; the schema lists the fields, their types and their allowed values. p is the chance one retry fixes a failed output, r the maximum number of retries. The last line of each card is its value for the lab's current settings, live.</p>
+<div class="fsheet" id="fsheet">
+  <div class="fcard"><div class="fn">1</div><div><h3>The schema</h3><p class="feq">merchant: str, date: YYYY-MM-DD, amount: number &gt; 0, currency ∈ {EUR, USD, GBP}, category ∈ {meal, hotel, travel, other}</p><p class="fw">The contract between the model and the program: names, types and allowed values.</p><div class="fcode"><span>by hand</span><code>FIELDS = ["merchant", "date", ...]</code><span>pydantic</span><code>class Expense(BaseModel)</code></div><p class="fv" id="fv1"></p></div></div>
+  <div class="fcard"><div class="fn">2</div><div><h3>Parse</h3><p class="feq">json.loads(text) or "invalid JSON"</p><p class="fw">The first gate: is it JSON at all? Code fences, prefaces, single quotes and trailing commas all fail here.</p><div class="fcode"><span>by hand</span><code>json.loads(text)</code><span>pydantic</span><code>Expense.model_validate_json(text)</code></div><p class="fv" id="fv2"></p></div></div>
+  <div class="fcard"><div class="fn">3</div><div><h3>Validate field by field</h3><p class="feq">first failing field ⇒ missing field | wrong type | bad value</p><p class="fw">Check fields in schema order and report the first problem: absent, the wrong kind of value, or a value outside the rules.</p><div class="fcode"><span>by hand</span><code>if f not in obj: return "missing field"</code><span>pydantic</span><code>e.errors()[0]["type"]</code></div><p class="fv" id="fv3"></p></div></div>
+  <div class="fcard"><div class="fn">4</div><div><h3>Strict types</h3><p class="feq">"18,50" is a string, true is not a number</p><p class="fw">Strict validation refuses to guess: coercing "18,50" to 18.5 or 1850 silently stores a wrong amount.</p><div class="fcode"><span>by hand</span><code>isinstance(v, (int, float)) and not isinstance(v, bool)</code><span>pydantic</span><code>ConfigDict(strict=True)</code></div><p class="fv" id="fv4"></p></div></div>
+  <div class="fcard"><div class="fn">5</div><div><h3>A safe repair</h3><p class="feq">text → text[first "{" : last "}" + 1]</p><p class="fw">Cut away fences and prefaces around the object. Safe, because it never changes a value; anything more clever should be a retry.</p><div class="fcode"><span>by hand</span><code>text[text.find("{"):text.rfind("}") + 1]</code><span>pydantic</span><code>the same, before validating</code></div><p class="fv" id="fv5"></p></div></div>
+  <div class="fcard"><div class="fn">6</div><div><h3>Retry with the error</h3><p class="feq">prompt′ = prompt + output + "Fix: " + error</p><p class="fw">Send the failure back to the model with the validator's message. Most mistakes are fixed this way; each retry is another call.</p><div class="fcode"><span>by hand</span><code>llm(prompt + f"Error: {err}")</code><span>pydantic</span><code>str(e)</code></div><p class="fv" id="fv6"></p></div></div>
+  <div class="fcard"><div class="fn">7</div><div><h3>Success after r retries</h3><p class="feq">P(fixed) = 1 − (1 − p)^r</p><p class="fw">If each retry fixes a failure with chance p, independent of the last, the chance it is fixed within r retries.</p><div class="fcode"><span>by hand</span><code>1 - (1 - p) ** r</code><span>pydantic</span><code>—</code></div><p class="fv" id="fv7"></p></div></div>
+  <div class="fcard"><div class="fn">8</div><div><h3>Expected calls</h3><p class="feq">E[calls] = 1 + Σ_{k=0}^{r−1} (1 − p)^k for a failed output</p><p class="fw">The first call, plus every retry that happens because the previous one failed. Retries buy reliability with cost and latency.</p><div class="fcode"><span>by hand</span><code>1 + sum((1 - p) ** k for k in range(r))</code><span>pydantic</span><code>—</code></div><p class="fv" id="fv8"></p></div></div>
+  <div class="fcard"><div class="fn">9</div><div><h3>Constrained decoding</h3><p class="feq">only tokens that keep the output schema-valid</p><p class="fw">APIs with "structured outputs" or JSON mode restrict generation itself, so parse failures disappear; value rules (amount &gt; 0) still need checking.</p><div class="fcode"><span>by hand</span><code>response_format={"type": "json_schema", ...}</code><span>pydantic</span><code>Expense.model_json_schema()</code></div><p class="fv" id="fv9"></p></div></div>
+</div>
+
+<h2>2 · Where it is <em>used</em></h2>
+<div class="uses">
+  <div class="card"><h3>Used for</h3><ul class="tight">
+    <li><b>Extraction</b>: receipts, invoices, forms, emails into database rows.</li>
+    <li><b>Classification with reasons</b>: <code>{"label": ..., "confidence": ..., "evidence": ...}</code>.</li>
+    <li><b>Tool calls</b> (17.9): the arguments of every call are structured output.</li>
+    <li><b>Evaluation</b> (18.4): an LLM judge's verdict as a parseable object.</li>
+  </ul></div>
+  <div class="card"><h3>Not for</h3><ul class="tight">
+    <li><b>Free-form answers to people</b>, which read better as text.</li>
+    <li><b>Lenient coercion</b> of money and dates: "03/04" is March or April depending on the country.</li>
+    <li><b>Unlimited retries</b>: a model that fails three times usually needs a better prompt, not a fourth try.</li>
+    <li><b>Trusting valid JSON</b>: a well-formed object can still carry a wrong amount.</li>
+  </ul></div>
+</div>
+
+<h2>3 · The theory, <em>visually</em></h2>
+<p>What retries buy. The amber curve is the chance a failed output is fixed within r retries, 1 − (1 − p)^r, and the blue curve is the expected number of calls it costs, for a retry success rate p from 0 to 1. Even a weak retry (p = 0.5) fixes most failures within three tries, at about 2.75 calls. Each added retry lifts the success curve less and adds a little more cost. Change the maximum number of retries to move both curves.</p>
+<div class="card slope">
+  <p class="sentence" id="stSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="stv" viewBox="0 0 400 300" role="img" aria-label="Chance of fixing a failure and expected calls against the retry success rate"></svg>
+  <div class="sliders two" id="sliders3"></div>
+  <div class="vplay-row"><button class="primary" id="stLow">1 retry</button><button class="ghost" id="stHigh">3 retries</button></div>
+</div>
+<div class="th-bar" style="margin-top:18px"><button class="ghost xall" data-scope="th178">Expand all</button></div>
+<div class="theory" id="th178">
+<details class="th"><summary><b>Why models break the format</b><span>Text habits</span></summary>
+<div class="thb">
+<p>Models are trained mostly on prose and chat, where JSON appears inside code fences with an explanation around it, and numbers appear in local formats. Asked for JSON, they often add those habits. Of the lab's 16 outputs, <span class="mono" id="th-raw"></span> pass on the first try.</p>
+</div></details>
+<details class="th"><summary><b>What to repair and what not</b><span>Shape, never values</span></summary>
+<div class="thb">
+<p>Stripping fences and prefaces changes only the wrapping. Fixing quotes, commas or "18,50" means guessing at the model's intent, and a wrong guess stores a wrong value with no error. Those go back to the model as a retry. Here repair rescues <span class="mono" id="th-rep"></span> output(s).</p>
+</div></details>
+<details class="th"><summary><b>Retries are not independent</b><span>The formula is optimistic</span></summary>
+<div class="thb">
+<p>If a model misreads the receipt, it may misread it again: retries of the same input are correlated, so 1 − (1 − p)^r overstates the gain. Including the exact error message, an example of a valid object, or switching to a stronger model on the last retry helps. With the lab's settings, <span class="mono" id="th-fin"></span> of 16 end valid.</p>
+</div></details>
+<details class="th"><summary><b>Structured-output modes</b><span>Constrain, then still validate</span></summary>
+<div class="thb">
+<p>Constrained decoding masks tokens that would break the schema, so the output always parses and has the right fields and types. It cannot know that 2026-02-30 is not a date or that an amount should match the receipt, so validation stays. The lab's mean calls per output are <span class="mono" id="th-calls"></span>.</p>
+</div></details>
+</div>
+
+<h2>4 · Derivation, step by <em>step</em></h2>
+<p>Eight steps: the schema (formula 1), a raw output, parsing (2), validation (3, 4), repair (5), a retry (6), its chance of success (7), and the totals with their cost (8). The slider picks an output.</p>
+<div class="card slope dcard">
+  <p class="sentence" id="cSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="der" viewBox="0 0 400 300" role="img" aria-label="A picture of the current derivation step"></svg>
+  <div class="dpills" id="dpills" role="group" aria-label="Go to a step"></div>
+  <div class="dstep" id="dstep" aria-live="polite"></div>
+  <div class="sliders two" id="sliders2"></div>
+  <div class="vplay-row"><button class="primary vplay" id="cPlay">▶ Play: derive it</button><button class="vstep" data-for="cPlay" data-dir="-1" aria-label="Step back">‹</button><button class="vstep" data-for="cPlay" data-dir="1" aria-label="Step forward">›</button><button class="ghost reset2" aria-label="Reset to the starting values">↺ Reset</button></div>
+</div>
+
+<h2>5 · A worked example, by <em>hand</em></h2>
+<p>The output is: <code>Here is the JSON: {"merchant": "Cafe Roma", "date": "2026-03-04", "amount": "18,50", "currency": "EUR", "category": "meal"}</code>. Retries succeed with p = 0.6, at most 2.</p>
+<div class="wex">
+<ol class="wsteps">
+  <li><b>Parse (formula 2).</b> The text starts with "Here": <b>invalid JSON</b>.</li>
+  <li><b>Repair (formula 5).</b> From the first "{" to the last "}": now it parses.</li>
+  <li><b>Validate (formulas 3, 4).</b> merchant is a string, date matches the pattern, amount is the string "18,50": <b>wrong type</b>.</li>
+  <li><b>Retry (formula 6).</b> Send back "amount: Input should be a valid number". With p = 0.6 the first retry fixes it 60% of the time.</li>
+  <li><b>Within 2 retries (formula 7).</b> 1 − 0.4² = <b>0.84</b>.</li>
+  <li><b>Expected calls (formula 8).</b> 1 + 1 + 0.4 = <b>2.4</b>: the first call, the first retry always, the second only 40% of the time.</li>
+</ol>
+<div class="card wex-fig"><svg class="plot" id="wexfig" viewBox="0 0 360 300" role="img" aria-label="One output through parse, repair, validate and retry"></svg></div>
+</div>
+<p class="muted">The same in code: <code>1 - (1 - 0.6) ** 2</code> is <code>0.84</code>, and <code>1 + sum(0.4 ** k for k in range(2))</code> is <code>2.4</code>.</p>
+
+<h2>6 · The <em>lab</em></h2>
+<p class="muted">16 model outputs for receipt extraction, written to show the usual failures. Left: each output's status after parsing, after the safe repair and after retries; green is valid, and the colours mark the first failure. Right: outputs valid at the end against the retry success rate p for 0 to 3 retries. Each output's retries are drawn from RandomState(i), so the same settings always give the same result. Change p, the maximum number of retries, the repair step and the output. The toggle switches between validating by hand and with pydantic.</p>
+<div id="labmount"></div>
+
+<h2>7 · The code, <em>line by line</em></h2>
+<p class="muted">Both versions of the lab's code, each line with what it does and the formula it computes.</p>
+<div class="codex">
+  <div class="card"><h3>By hand</h3><table class="cx" id="cxNumpy"></table></div>
+  <div class="card"><h3>pydantic</h3><table class="cx" id="cxSklearn"></table></div>
+</div>
+
+<h2>8 · Interview <em>questions</em></h2>
+<details><summary>How do you get reliable structured output from an LLM?</summary><div class="ans">Define the schema explicitly (a Pydantic model or JSON Schema), give it to the model in the prompt or through the API's structured-output mode, and validate every response strictly: parse, check required fields, types and value rules. Apply only safe repairs that change the wrapping, such as stripping code fences. On failure, retry with the validation error in the prompt, with a small retry limit, and log failures. Prefer constrained decoding where available, since it removes parse failures, but keep the validation for value rules and business checks.</div></details>
+<details><summary>Why use strict validation instead of coercing values?</summary><div class="ans">Coercion guesses, and wrong guesses become silent data errors. "18,50" could be 18.5 in Germany or 1850 elsewhere; "03/04/2026" is March or April; "true" for an amount means the model misunderstood. A strict validator rejects these so the retry can ask the model to produce an unambiguous value, and the failure shows up in metrics instead of in the accounting system. Coercion is acceptable only for safe, unambiguous cases defined in the schema, such as an integer for a float field.</div></details>
+<details><summary>How many retries should you allow?</summary><div class="ans">Few, usually one or two. The expected gain falls quickly because each retry only helps the remaining failures, and in practice retries are correlated: a model that misread the input tends to repeat the mistake. Each retry adds a full model call of cost and latency. Measure on real traffic: first-try validity, validity after each retry, and calls per request; if many requests need retries, fix the prompt, the examples or the schema, or use a structured-output mode, rather than raising the limit.</div></details>
+
+<h2>9 · <em>Recap</em></h2>
+<ul class="tight">
+  <li>A schema (1) is checked by parsing (2) and field-by-field validation (3), strictly (4).</li>
+  <li>Repair only the wrapping (5); retry with the error (6): fixed with chance 1 − (1 − p)^r (7) at extra calls (8).</li>
+  <li>Constrained decoding removes parse errors, not value errors (9). Next: tool calls and a tiny agent.</li>
+</ul>
+
+<nav class="lnav" id="lnav" aria-label="Lesson navigation"></nav>
+</div>
+
+<script src="../roadmap.js"></script>
+<script src="../assets/lab.js"></script>
+<script src="../assets/ml.js"></script>
+<script>
+const { tok: T, show } = GA, { f1, sh, pf, C: Co, npsum } = ML;
+const d2 = sh(2), d3 = sh(3), d4 = sh(4);
+const V = (m, d, a, c, k, extra = '') => `{"merchant": ${JSON.stringify(m)}, "date": "${d}", "amount": ${a}, "currency": "${c}", "category": "${k}"${extra}}`;
+const OUTS = [
+  V('Cafe Roma', '2026-03-04', '18.5', 'EUR', 'meal'),
+  '```json\n' + V('Hotel Linden', '2026-03-05', '142.0', 'EUR', 'hotel') + '\n```',
+  'Here is the JSON: ' + V('Taxi Berlin', '2026-03-05', '23.4', 'EUR', 'travel'),
+  '{"merchant": "Pret", "date": "2026-03-06", "amount": 9.2, "category": "meal"}',
+  V('Cafe Roma', '2026-03-07', '"18,50"', 'EUR', 'meal'),
+  V('Bistro Nord', '2026-03-07', '31.0', 'euro', 'meal'),
+  V('Rail Co', '04/03/2026', '56.0', 'EUR', 'travel'),
+  V('Refund desk', '2026-03-08', '-12.0', 'EUR', 'other'),
+  '{"merchant": "Bakery", "date": "2026-03-08", "amount": 4.5, "currency": "EUR", "category": "meal",}',
+  "{'merchant': 'Kiosk', 'date': '2026-03-09', 'amount': 3.2, 'currency': 'EUR', 'category': 'meal'}",
+  V('Hotel Linden', '2026-03-09', '142.0', 'EUR', 'hotel'),
+  V('Noodle Bar', '2026-03-10', '14.9', 'GBP', 'Meals'),
+  V('Airport Express', '2026-03-10', '120', 'USD', 'travel'),
+  V('Parking', '2026-03-11', 'true', 'EUR', 'travel'),
+  '{"date": "2026-03-11", "amount": "7,80", "currency": "EUR", "category": "other"}',
+  V('Office Depot', '2026-03-12', '25.0', 'USD', 'other', ', "notes": "printer paper"'),
+];
+const NO = OUTS.length, FIELDS = ['merchant', 'date', 'amount', 'currency', 'category'], CUR = ['EUR', 'USD', 'GBP'], CAT = ['meal', 'hotel', 'travel', 'other'];
+// the same first-error rules as the Python check (and as pydantic's strict mode)
+function check(text) {
+  let o; try { o = JSON.parse(text); } catch { return 'invalid JSON'; }
+  for (const f of FIELDS) {
+    if (!(f in o)) return 'missing field';
+    const v = o[f];
+    if (f === 'amount') { if (typeof v !== 'number') return 'wrong type'; if (!(v > 0)) return 'bad value'; }
+    else if (f === 'currency' || f === 'category') { if (!(f === 'currency' ? CUR : CAT).includes(v)) return 'bad value'; }
+    else { if (typeof v !== 'string') return 'wrong type'; if (f === 'merchant' && v.length < 1) return 'bad value'; if (f === 'date' && !/^\d{4}-\d{2}-\d{2}$/.test(v)) return 'bad value'; }
+  }
+  return 'valid';
+}
+const repair = t => { const a = t.indexOf('{'), b = t.lastIndexOf('}'); return a >= 0 && b > a ? t.slice(a, b + 1) : t; };
+const RAW = OUTS.map(check), REP = OUTS.map(t => check(repair(t)));
+const START = { p: 0.6, r: 2, rep: 1, i: 4, impl: 'numpy' };
+const S = { ...START };
+const KEYS = Object.keys(START);
+function retries(i, p, r) { const rs = ML.RandomState(i); for (let k = 0; k < r; k++) if (rs.random() < p) return { ok: true, calls: k + 2 }; return { ok: false, calls: r + 1 }; }
+function runAll(p, r, rep) { return OUTS.map((t, i) => { const st = rep ? REP[i] : RAW[i]; if (st === 'valid') return { st, ok: true, calls: 1 }; const R = retries(i, p, r); return { st, ...R }; }); }
+const MC = new Map(), meas = (p, r, rep) => { const key = [p, r, rep].join('|'); if (!MC.has(key)) { const A = runAll(p, r, rep); MC.set(key, { A, fin: A.filter(x => x.ok).length, calls: npsum(A.map(x => x.calls)) / NO }); } return MC.get(key); };
+function fit(o = {}) { const st = { ...S, ...o }, p = +st.p.toFixed(1), M = meas(p, st.r, st.rep), cur = M.A[st.i]; return { st, p, ...M, cur, raw: RAW[st.i], repd: REP[st.i], first: RAW.filter(x => x === 'valid').length, afterRep: (st.rep ? REP : RAW).filter(x => x === 'valid').length }; }
+const compute = () => fit();
+const LAST = 7, kNow = () => (K.live() ? S.step : LAST);
+const SC = { valid: Co.G, 'invalid JSON': Co.R, 'missing field': Co.C, 'wrong type': Co.A, 'bad value': '#ff8b3e' };
+
+// ---------- pictures ----------
+function stages(R, [l, r, t, b], o = {}) {
+  const cols = o.cols || 3, rh = (b - t - (o.mini ? 0 : 18)) / NO, y0 = t + (o.mini ? 0 : 18), cw = (r - l - (o.mini ? 0 : 120)) / cols, x0 = l + (o.mini ? 0 : 120), names = ['parse', R.st.rep ? 'after repair' : 'no repair', `after ${R.st.r} retries`];
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  if (!o.mini) for (let c = 0; c < cols; c++) h += `<text class="tk" x="${f1(x0 + c * cw + cw / 2)}" y="${t + 12}" text-anchor="middle" style="font-size:9px;fill:#b0b4ba">${names[c]}</text>`;
+  OUTS.forEach((txt, i) => { const y = y0 + i * rh, sts = [RAW[i], R.st.rep ? REP[i] : RAW[i], R.A[i].ok ? 'valid' : R.A[i].st]; if (!o.mini) h += `<text class="tk" x="${l + 4}" y="${f1(y + rh * 0.68)}" style="font-size:8.5px;fill:${i === R.st.i ? Co.A : '#b0b4ba'}">${i}. ${GA.esc(txt.replace(/\s+/g, ' ').slice(0, 17))}</text>`;
+    for (let c = 0; c < cols; c++) { const s = sts[c]; h += `<rect x="${f1(x0 + c * cw + 3)}" y="${f1(y + 1)}" width="${f1(cw - 6)}" height="${f1(Math.max(rh - 2, 0.6))}" rx="3" fill="${SC[s]}" opacity="${s === 'valid' ? 0.85 : 0.7}"/>`; if (!o.mini && rh > 11) h += `<text class="tk" x="${f1(x0 + c * cw + cw / 2)}" y="${f1(y + rh * 0.7)}" text-anchor="middle" style="font-size:8px;fill:#0d1520">${c === 2 && s === 'valid' && sts[1] !== 'valid' ? `fixed, ${R.A[i].calls} calls` : c === 2 && s !== 'valid' ? `still ${s}` : s}</text>`; }
+    if (i === R.st.i && !o.mini) h += `<rect x="${l + 1}" y="${f1(y)}" width="${r - l - 2}" height="${f1(rh)}" fill="none" stroke="${Co.A}" stroke-width="1.2"/>`; });
+  return h;
+}
+function pCurves(rep, rNow, pNow, [l, r, t, b], o = {}) {
+  const ps = Array.from({ length: 11 }, (_, k) => k / 10), X0 = x => l + x * (r - l), Y0 = v => b - v / NO * (b - t), cl = ['#5a6169', Co.B, Co.C, Co.A];
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  [0, 1, 2, 3].forEach(rr => { const A = ps.map(x => meas(x, rr, rep).fin); h += `<polyline points="${A.map((v, k) => `${f1(X0(ps[k]))},${f1(Y0(v))}`).join(' ')}" fill="none" stroke="${cl[rr]}" stroke-width="${rr === rNow ? 2.6 : 1.4}"/>`; if (!o.mini) h += `<text class="tk" x="${r - 4}" y="${f1(Y0(A[10]) + (rr === 0 ? 12 : -4))}" text-anchor="end" style="font-size:9px;fill:${cl[rr]}">${rr} retr${rr === 1 ? 'y' : 'ies'}</text>`; });
+  if (pNow != null) h += `<line x1="${f1(X0(pNow))}" x2="${f1(X0(pNow))}" y1="${t}" y2="${b}" stroke="${Co.C}" stroke-dasharray="3 3"/>`;
+  if (!o.mini) h += `<text class="tk" x="${l + 4}" y="${t + 12}" style="fill:#b0b4ba">valid at the end (of ${NO})</text><text class="tk" x="${l}" y="${b + 12}">p = 0</text><text class="tk" x="${r}" y="${b + 12}" text-anchor="end">1</text>`;
+  return h;
+}
+function theory(rr, [l, r, t, b], o = {}) {
+  const ps = Array.from({ length: 101 }, (_, k) => k / 100), X0 = x => l + x * (r - l), Y0 = v => b - v * (b - t), Yc = v => b - (v - 1) / 3 * (b - t);
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/><polyline points="${ps.map(p => `${f1(X0(p))},${f1(Y0(1 - (1 - p) ** rr))}`).join(' ')}" fill="none" stroke="${Co.A}" stroke-width="2.4"/><polyline points="${ps.map(p => { let e = 1; for (let k = 0; k < rr; k++) e += (1 - p) ** k; return `${f1(X0(p))},${f1(Yc(e))}`; }).join(' ')}" fill="none" stroke="${Co.B}" stroke-width="2.2"/>`;
+  if (!o.mini) h += `<text class="tk" x="${l + 4}" y="${t + 12}" style="fill:${Co.A}">P(fixed within ${rr})</text><text class="tk" x="${l + 4}" y="${t + 26}" style="fill:${Co.B}">expected calls (1 to 4)</text><text class="tk" x="${l}" y="${b + 12}">p = 0</text><text class="tk" x="${r}" y="${b + 12}" text-anchor="end">1</text>`;
+  return h;
+}
+document.getElementById('labmount').outerHTML = ML.labHTML({
+  vizLabel: 'Each model output\'s status after parsing, repair and retries, and valid outputs against the retry success rate', mathLabel: 'The success count with the current numbers',
+  readouts: [['this output', 'ro2'], ['mean calls', 'ro3'], ['valid at the end', 'ro1']],
+  tools: ['<b>Predict, then reveal:</b> press "Hide the result and guess", estimate how many of 16 end valid, then press Reveal.', '<b>Tap to follow:</b> tap an output in the math or a row of the table to light it up.', '<b>Nudge:</b> raise p by 0.1 and see how many more outputs end valid.', '<b>Break it:</b> "No retries", "No repair" and "Perfect retries" show each part\'s contribution.', '<b>Ghost trail:</b> while you slide, "was …" shows the old count.'],
+  pred: { hint: 'Count the outputs valid after repair, then add roughly 1 − (1 − p)^r of the rest.', btn: 'Hide the result and guess', label: 'valid' },
+  nudge: { hint: 'Raise p by 0.1 and measure the change in valid outputs.', btn: 'Raise p by 0.1' },
+  breakHint: 'Remove one safeguard.', breaks: [['brkNoRetry', 'No retries'], ['brkNoRep', 'No repair'], ['brkPerfect', 'Perfect retries']],
+  file: 'structured.py', tblTitle: 'The outputs', tblNote: 'Each output with its first failure, its status after repair, and the result of retrying. The last row is the number valid at the end.',
+});
+const viz = document.getElementById('viz');
+function draw(R) {
+  const H = S.predicting, s = kNow(), sk = S.impl === 'sklearn', g = S.ghost && !H && !K.live() && S.ghost.b !== R.fin ? S.ghost : null;
+  let h = `<text class="lab-t" x="64" y="20">16 outputs: parse, repair, retry</text>`;
+  h += stages(R, [34, 424, 30, 340], { cols: H ? 2 : s < 3 ? 1 : s < 5 ? 2 : 3 });
+  const RX = 474, tx = (y, t, c = '#b0b4ba') => `<text class="tk" x="${RX}" y="${y}" style="fill:${c}">${GA.esc(t)}</text>`;
+  h += `<text class="lab-t" x="${RX}" y="20">valid at the end against p</text>`;
+  if (s >= 7 && !H) h += pCurves(R.st.rep, R.st.r, R.p, [RX, 806, 32, 170]);
+  h += tx(196, `output ${R.st.i}: ${OUTS[R.st.i].replace(/\s+/g, ' ')}`.slice(0, 54), Co.C);
+  if (s >= 2) h += tx(216, `parse and validate: ${R.raw}`, SC[R.raw]);
+  if (s >= 4) h += tx(236, R.st.rep ? `after repair: ${R.repd}` : 'repair off', R.st.rep ? SC[R.repd] : '#5a6169');
+  if (s >= 6 && !H) h += tx(256, R.cur.st === 'valid' ? 'no retry needed: 1 call' : R.cur.ok ? `fixed by retry: ${R.cur.calls} calls` : `still failing after ${R.st.r} retries: ${R.cur.calls} calls`, R.cur.ok ? Co.G : Co.R);
+  if (s >= 7 && !H) h += tx(276, `first try ${R.first}, after repair ${R.afterRep}, at the end ${R.fin} of 16; ${d2(R.calls)} calls each`, Co.A);
+  if (s >= 7 && !H && sk) h += tx(296, 'pydantic: the same verdicts', Co.A);
+  if (H) h += tx(256, 'how many of 16 end valid?', Co.A);
+  viz.innerHTML = h;
+  document.getElementById('ro1').textContent = K.hide(7) ? '?' : R.fin;
+  document.getElementById('ro2').textContent = K.hide(6) ? '?' : (R.cur.ok ? 'valid' : R.cur.st);
+  document.getElementById('ro3').textContent = K.hide(7) ? '?' : d4(R.calls);
+  ML.ghostLabel('ro1G', g ? 'was ' + g.b : '');
+  syncPick();
+  document.getElementById('codetab').textContent = sk ? 'with_pydantic.py' : 'structured.py';
+  renderMath(R); renderTable(R); renderSheet(R); renderThumbs(R); renderTheoryCard(); D.render(); renderTheory(R);
+  for (const sl of sliders) sl.sync();
+}
+function renderMath(R) {
+  const q = (st, v) => (K.hide(st) ? '?' : v), tap = i => `<span class="tm tap" data-f="${i}" role="button" tabindex="0" style="color:${SC[R.A[i].ok ? 'valid' : R.A[i].st]}">${i}</span>`;
+  document.getElementById('math').innerHTML = `<div class="cap"><span>The math · step ${kNow() + 1} of 8</span><span>P(fixed) = 1 − (1 − p)^r (7)</span></div>` +
+    `<div class="row">outputs: ${Array.from({ length: NO }, (_, i) => tap(i)).join(' ')}</div>` +
+    `<div class="row">${R.afterRep} valid before retries; ${NO - R.afterRep} retried with p = ${R.p}, r = ${R.st.r}</div>` +
+    `<div class="row">expected per failure: 1 − ${d1(1 - R.p)}^${R.st.r} = ${d3(1 - (1 - R.p) ** R.st.r)}</div>` +
+    `<div class="row res">valid at the end = <span class="tm hl" id="mathz">${q(7, R.fin)}</span></div>`;
+}
+const d1 = v => (+v.toFixed(1)).toString();
+function sentence(R) {
+  const n = v => `<span class="n">${v}</span>`, Fo = S.focus;
+  if (S.predicting) return `Your turn: how many of the 16 outputs are <mark>valid at the end</mark>?`;
+  if (Fo !== null && +Fo < NO) { const i = +Fo; return `Output ${n(i)}: ${GA.esc(RAW[i])} at first, ${GA.esc(REP[i])} after repair, ${R.A[i].ok ? `valid with ${n(R.A[i].calls)} call(s)` : '<mark>still failing</mark>'}.`; }
+  if (K.live()) { const m = [`The schema: five fields with types and rules (formula 1).`, `A raw output from the model: "${GA.esc(OUTS[R.st.i].replace(/\s+/g, ' ').slice(0, 40))}…".`, `Parse and validate: ${n(R.raw)} (formulas 2, 3).`, `Strict types refuse to guess (formula 4).`, `The safe repair cuts to the outer braces: ${n(R.repd)} (formula 5).`, `Failures go back with the error (formula 6).`, `Each retry succeeds with chance ${n(R.p)} (formula 7).`]; if (S.step <= 6) return m[S.step]; }
+  return `${n(R.first)} of 16 outputs are valid first time, ${n(R.afterRep)} after ${R.st.rep ? 'repair' : 'no repair'}, and ${n(R.fin)} after up to ${n(R.st.r)} retries at p = ${n(R.p)}, for ${n(d2(R.calls))} calls per output.`;
+}
+const STEPS = [
+  ['Schema', 'Formula 1.', R => [['5 fields', '']]],
+  ['Raw output', 'The model.', R => [[`output ${R.st.i}`, '']]],
+  ['Parse, validate', 'Formulas 2, 3.', R => [[R.raw, 'blue']]],
+  ['Strict', 'Formula 4.', R => [[`${R.first} valid`, '']]],
+  ['Repair', 'Formula 5.', R => [[R.st.rep ? R.repd : 'off', '']]],
+  ['Retry', 'Formula 6.', R => [[`${NO - R.afterRep} retried`, 'pos']]],
+  ['Chance', 'Formula 7.', R => [[d3(1 - (1 - R.p) ** R.st.r), 'big']]],
+  ['Totals', 'Formula 8.', R => [[`${R.fin} of 16`, 'mse']]],
+];
+
+// ---------- code ----------
+const K_ = w => T('k', w), fs = s => T('s', s);
+function code() {
+  const pyd = S.impl === 'sklearn', L = [], add = (tags, ...tk) => L.push([tk, tags]);
+  add([], K_('import'), T('', ' json'));
+  add([], K_('import'), T('', ' re'));
+  add([], K_('import'), T('', ' numpy '), K_('as'), T('', ' np'));
+  if (pyd) { add([], K_('from'), T('', ' typing '), K_('import'), T('', ' Literal')); add([], K_('from'), T('', ' pydantic '), K_('import'), T('', ' BaseModel, ConfigDict, Field, ValidationError')); }
+  add([]);
+  add([1], T('', 'outputs = ['), T('c', '  # what the model returned for 16 receipts'));
+  OUTS.forEach(t => add([1], T('', '    '), fs(JSON.stringify(t)), T('', ',')));
+  add([1], T('', ']'));
+  add([5, 6], T('', `p, r, use_repair, i = ${(+S.p.toFixed(1)).toFixed(1)}, ${S.r}, ${S.rep ? 'True' : 'False'}, ${S.i}`));
+  add([]);
+  if (pyd) {
+    add([0], K_('class'), T('', ' Expense(BaseModel):'), T('c', '  # formula 1'));
+    add([3], T('', '    model_config = ConfigDict(strict='), K_('True'), T('', ')'), T('c', '  # formula 4: no guessing'));
+    add([0], T('', '    merchant: str = Field(min_length=1)'));
+    add([0], T('', '    date: str = Field(pattern=r'), fs('"^\\d{4}-\\d{2}-\\d{2}$"'), T('', ')'));
+    add([0], T('', '    amount: float = Field(gt=0)'));
+    add([0], T('', '    currency: Literal['), fs('"EUR"'), T('', ', '), fs('"USD"'), T('', ', '), fs('"GBP"'), T('', ']'));
+    add([0], T('', '    category: Literal['), fs('"meal"'), T('', ', '), fs('"hotel"'), T('', ', '), fs('"travel"'), T('', ', '), fs('"other"'), T('', ']'));
+    add([2], K_('def'), T('', ' check(text):'));
+    add([2], T('', '    '), K_('try'), T('', ':'));
+    add([2], T('', '        Expense.model_validate_json(text)'), T('c', '  # formulas 2, 3'));
+    add([2], T('', '        '), K_('return'), T('', ' '), fs('"valid"'));
+    add([2], T('', '    '), K_('except'), T('', ' ValidationError '), K_('as'), T('', ' e:'));
+    add([2, 3], T('', '        kind = e.errors()[0]['), fs('"type"'), T('', ']'), T('c', '  # the first failing field'));
+    add([2], T('', '        '), K_('if'), T('', ' kind == '), fs('"json_invalid"'), T('', ': '), K_('return'), T('', ' '), fs('"invalid JSON"'));
+    add([2], T('', '        '), K_('if'), T('', ' kind == '), fs('"missing"'), T('', ': '), K_('return'), T('', ' '), fs('"missing field"'));
+    add([2, 3], T('', '        '), K_('return'), T('', ' '), fs('"wrong type"'), T('', ' '), K_('if'), T('', ' kind.endswith('), fs('"_type"'), T('', ') '), K_('else'), T('', ' '), fs('"bad value"'));
+  } else {
+    add([0], T('', 'FIELDS = ['), fs('"merchant"'), T('', ', '), fs('"date"'), T('', ', '), fs('"amount"'), T('', ', '), fs('"currency"'), T('', ', '), fs('"category"'), T('', ']'), T('c', '  # formula 1'));
+    add([0], T('', 'ALLOWED = {'), fs('"currency"'), T('', ': {'), fs('"EUR"'), T('', ', '), fs('"USD"'), T('', ', '), fs('"GBP"'), T('', '}, '), fs('"category"'), T('', ': {'), fs('"meal"'), T('', ', '), fs('"hotel"'), T('', ', '), fs('"travel"'), T('', ', '), fs('"other"'), T('', '}}'));
+    add([2], K_('def'), T('', ' check(text):'));
+    add([2], T('', '    '), K_('try'), T('', ':'));
+    add([2], T('', '        obj = json.loads(text)'), T('c', '  # formula 2'));
+    add([2], T('', '    '), K_('except'), T('', ' ValueError:'));
+    add([2], T('', '        '), K_('return'), T('', ' '), fs('"invalid JSON"'));
+    add([3], T('', '    '), K_('for'), T('', ' f '), K_('in'), T('', ' FIELDS:'), T('c', '  # formula 3: first failing field'));
+    add([3], T('', '        '), K_('if'), T('', ' f '), K_('not'), T('', ' '), K_('in'), T('', ' obj:'));
+    add([3], T('', '            '), K_('return'), T('', ' '), fs('"missing field"'));
+    add([3], T('', '        v = obj[f]'));
+    add([3], T('', '        '), K_('if'), T('', ' f == '), fs('"amount"'), T('', ':'));
+    add([3], T('', '            '), K_('if'), T('', ' '), K_('not'), T('', ' isinstance(v, (int, float)) '), K_('or'), T('', ' isinstance(v, bool):'), T('c', '  # formula 4'));
+    add([3], T('', '                '), K_('return'), T('', ' '), fs('"wrong type"'));
+    add([3], T('', '            '), K_('if'), T('', ' '), K_('not'), T('', ' v > 0:'));
+    add([3], T('', '                '), K_('return'), T('', ' '), fs('"bad value"'));
+    add([3], T('', '        '), K_('elif'), T('', ' f '), K_('in'), T('', ' ALLOWED:'));
+    add([3], T('', '            '), K_('if'), T('', ' v '), K_('not'), T('', ' '), K_('in'), T('', ' ALLOWED[f]:'));
+    add([3], T('', '                '), K_('return'), T('', ' '), fs('"bad value"'));
+    add([3], T('', '        '), K_('elif'), T('', ' '), K_('not'), T('', ' isinstance(v, str):'));
+    add([3], T('', '            '), K_('return'), T('', ' '), fs('"wrong type"'));
+    add([3], T('', '        '), K_('elif'), T('', ' f == '), fs('"merchant"'), T('', ' '), K_('and'), T('', ' '), K_('not'), T('', ' v '), K_('or'), T('', ' f == '), fs('"date"'), T('', ' '), K_('and'), T('', ' '), K_('not'), T('', ' re.fullmatch(r'), fs('"\\d{4}-\\d{2}-\\d{2}"'), T('', ', v):'));
+    add([3], T('', '            '), K_('return'), T('', ' '), fs('"bad value"'));
+    add([3], T('', '    '), K_('return'), T('', ' '), fs('"valid"'));
+  }
+  add([4], K_('def'), T('', ' repair(text):'), T('c', '  # formula 5: change the wrapping, never a value'));
+  add([4], T('', '    a, b = text.find('), fs('"{"'), T('', '), text.rfind('), fs('"}"'), T('', ')'));
+  add([4], T('', '    '), K_('return'), T('', ' text[a:b + 1] '), K_('if'), T('', ' a >= 0 '), K_('and'), T('', ' b > a '), K_('else'), T('', ' text'));
+  add([5, 6], K_('def'), T('', ' run(k, text):'));
+  add([4], T('', '    status = check(repair(text) '), K_('if'), T('', ' use_repair '), K_('else'), T('', ' text)'));
+  add([5], T('', '    '), K_('if'), T('', ' status == '), fs('"valid"'), T('', ':'));
+  add([5], T('', '        '), K_('return'), T('', ' status, '), K_('True'), T('', ', 1'));
+  add([6], T('', '    rs = np.random.RandomState(k)'), T('c', '  # a stand-in for the model\'s retries'));
+  add([6], T('', '    '), K_('for'), T('', ' a '), K_('in'), T('', ' range(r):'));
+  add([6], T('', '        '), K_('if'), T('', ' rs.random_sample() < p:'), T('c', '  # formulas 6, 7'));
+  add([6], T('', '            '), K_('return'), T('', ' status, '), K_('True'), T('', ', a + 2'));
+  add([6], T('', '    '), K_('return'), T('', ' status, '), K_('False'), T('', ', r + 1'));
+  add([]);
+  add([2], T('', 'print(f'), fs('"output {i}: {check(outputs[i])}; after repair: {check(repair(outputs[i]))}; result {run(i, outputs[i])}"'), T('', ')'));
+  add([7], T('', 'res = [run(k, t) '), K_('for'), T('', ' k, t '), K_('in'), T('', ' enumerate(outputs)]'));
+  add([7], T('', 'first = sum(check(t) == '), fs('"valid"'), T('', ' '), K_('for'), T('', ' t '), K_('in'), T('', ' outputs)'));
+  add([7], T('', 'print(f'), fs('"first try {first}/16, valid at the end {sum(ok for _, ok, _ in res)}/16, mean calls {np.mean([c for _, _, c in res]):.4f}"'), T('', ')'), T('c', '  # formula 8'));
+  return L;
+}
+const tagged = st => code().map((l, i) => (l[1].includes(+st) ? i : -1)).filter(i => i >= 0);
+const pyTuple = x => `('${x.st}', ${x.ok ? 'True' : 'False'}, ${x.calls})`;
+const output = R => [`output ${R.st.i}: ${R.raw}; after repair: ${R.repd}; result ${pyTuple(R.cur)}`, `first try ${R.first}/16, valid at the end ${R.fin}/16, mean calls ${pf(R.calls, 4)}`];
+const CX = {
+  numpy: [
+    ['outputs = [...]', 'Sixteen raw model outputs with the usual faults: fences, prefaces, local numbers, invented values.', '—'],
+    ['json.loads(text)', 'Parse; any syntax problem is "invalid JSON".', '2'],
+    ['for f in FIELDS: ...', 'Check fields in schema order and return the first problem.', '3'],
+    ['isinstance(v, (int, float)) and not isinstance(v, bool)', 'A number, but not true or false (Python counts bool as int).', '4'],
+    ['text[a:b + 1]', 'Cut to the outer braces: removes fences and prefaces only.', '5'],
+    ['rs.random_sample() < p', 'Each retry fixes the output with chance p; RandomState(k) makes it repeatable.', '6, 7'],
+    ['np.mean([c for _, _, c in res])', 'Calls per output, retries included.', '8'],
+  ],
+  sklearn: [
+    ['class Expense(BaseModel)', 'The schema as a pydantic model: the same five fields and rules.', '1'],
+    ['ConfigDict(strict=True)', 'No coercion: "18,50" and true are rejected, an integer amount is accepted.', '4'],
+    ['Expense.model_validate_json(text)', 'Parse and validate in one call.', '2, 3'],
+    ['e.errors()[0]["type"]', 'The first error\'s kind: json_invalid, missing, *_type, or a rule such as greater_than.', '3'],
+    ['Expense.model_json_schema()', 'The JSON Schema to hand to a structured-output API.', '9'],
+  ],
+};
+function renderTable(R) {
+  const Fo = S.focus, q = (st, v) => (K.hide(st) ? '?' : v);
+  document.getElementById('tbl').innerHTML = `<tr><th>#</th><th>first</th><th>repaired</th><th>end</th><th>calls</th></tr>` +
+    OUTS.map((_, i) => `<tr data-f="${i}"${Fo === String(i) ? ' class="focus"' : ''} style="cursor:pointer"><td>${i}</td><td style="color:${SC[RAW[i]]}">${RAW[i]}</td><td style="color:${SC[REP[i]]}">${R.st.rep ? REP[i] : '–'}</td><td style="color:${R.A[i].ok ? Co.G : Co.R}">${R.A[i].ok ? 'valid' : 'failed'}</td><td>${R.A[i].calls}</td></tr>`).join('') +
+    `<tr><td>end</td><td></td><td></td><td id="tblz">${q(7, R.fin)}</td><td></td></tr>`;
+}
+function renderSheet(R) {
+  const set = (id, v) => { document.getElementById(id).innerHTML = `with the lab's settings: ${v}`; }, cnt = k => RAW.filter(x => x === k).length;
+  set('fv1', 'five fields, strict types');
+  set('fv2', `${cnt('invalid JSON')} of 16 fail to parse`);
+  set('fv3', `missing ${cnt('missing field')}, wrong type ${cnt('wrong type')}, bad value ${cnt('bad value')}`);
+  set('fv4', `output 4's "18,50" and output 13's true are wrong types`);
+  set('fv5', `repair rescues ${REP.filter((x, i) => x === 'valid' && RAW[i] !== 'valid').length}`);
+  set('fv6', `${NO - R.afterRep} outputs go back for a retry`);
+  set('fv7', `1 − (1 − ${R.p})^${R.st.r} = ${d3(1 - (1 - R.p) ** R.st.r)}`);
+  let e = 1; for (let k = 0; k < R.st.r; k++) e += (1 - R.p) ** k;
+  set('fv8', `expected ${d2(e)} calls per failed output; here ${d2(R.calls)} per output overall`);
+  set('fv9', 'would prevent the parse, missing-field, wrong-type and enum failures here; amount &gt; 0 and the date still need checking');
+}
+
+// ---------- section 3 ----------
+const stv = document.getElementById('stv'), S3 = { r: 3 };
+function renderTheoryCard() {
+  stv.innerHTML = theory(S3.r, [40, 380, 16, 256]) + `<text class="tk" x="210" y="290" text-anchor="middle" style="fill:#b0b4ba">retry success rate p · up to ${S3.r} retr${S3.r === 1 ? 'y' : 'ies'}</text>`;
+  let e = 1; for (let k = 0; k < S3.r; k++) e += 0.5 ** k; const n = v => `<span class="n">${v}</span>`;
+  document.getElementById('stSentence').innerHTML = `With up to ${n(S3.r)} retries and p = 0.5, a failure is fixed with probability ${n(d3(1 - 0.5 ** S3.r))} at ${n(d2(e))} calls on average.`;
+}
+document.getElementById('stLow').addEventListener('click', () => { S3.r = 1; K.render(); });
+document.getElementById('stHigh').addEventListener('click', () => { S3.r = 3; K.render(); });
+
+// ---------- section 4 ----------
+const D2 = { i: 4 };
+function textBox(lines, [l, r, t, b]) { let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`; lines.forEach(([s, c], k) => { h += `<text class="tk" x="${l + 10}" y="${t + 20 + k * 19}" style="font-size:10px;fill:${c || '#b0b4ba'}">${GA.esc(s.slice(0, 60))}</text>`; }); return h; }
+const wrap = s => { const out = []; let cur = ''; s.replace(/\s+/g, ' ').split(' ').forEach(w => { if ((cur + ' ' + w).length > 56) { out.push(cur); cur = w; } else cur = cur ? cur + ' ' + w : w; }); out.push(cur); return out; };
+const DER = [
+  ['Write the schema', '1', 'five typed fields', 'class Expense(BaseModel)', 'The schema the program needs.'],
+  ['Read the output', '—', 'raw text', 'outputs[i]', 'Output i (slider) as the model wrote it.'],
+  ['Parse it', '2', 'json.loads(text)', 'json.loads', 'The output with its verdict from parsing and validating.'],
+  ['Validate strictly', '3, 4', 'first failing field', 'for f in FIELDS', 'Every output\'s first verdict.'],
+  ['Repair the wrapping', '5', 'text[first "{" : last "}"]', 'repair(text)', 'Before and after the safe repair.'],
+  ['Retry with the error', '6', 'prompt + error', 'llm(prompt + err)', 'All three stages: green outputs are valid at the end.'],
+  ['Chance of a fix', '7', '1 − (1 − p)^r', 'rs.random_sample() < p', 'Fixed within r retries and the expected calls, against p.'],
+  ['Count and cost', '8', 'valid at the end, mean calls', 'np.mean(calls)', 'Valid outputs at the end against p for 0 to 3 retries.'],
+];
+const D = ML.derCard({ der: DER, words: 'lab', draw: k => {
+  const R = fit({ i: D2.i }), bx = [20, 392, 14, 280], t = OUTS[D2.i];
+  if (k === 0) return textBox([['merchant: string, at least 1 character', Co.W], ['date: string like 2026-03-04', Co.W], ['amount: number greater than 0', Co.W], ['currency: one of EUR, USD, GBP', Co.W], ['category: one of meal, hotel, travel, other', Co.W], ['', null], ['strict: no guessing at types', Co.A]], bx);
+  if (k === 1) return textBox(wrap(t).map(s => [s, Co.C]), bx);
+  if (k === 2) return textBox([...wrap(t).map(s => [s, Co.C]), ['', null], [`verdict: ${RAW[D2.i]}`, SC[RAW[D2.i]]]], bx);
+  if (k === 3) return stages(R, bx, { cols: 1 });
+  if (k === 4) return textBox([['before:', '#b0b4ba'], ...wrap(t).slice(0, 4).map(s => [s, Co.C]), ['after repair:', '#b0b4ba'], ...wrap(repair(t)).slice(0, 4).map(s => [s, Co.G]), [`verdict: ${REP[D2.i]}`, SC[REP[D2.i]]]], bx);
+  if (k === 5) return stages(R, bx);
+  if (k === 6) return theory(R.st.r, [40, 392, 20, 250]);
+  return pCurves(R.st.rep, R.st.r, R.p, [40, 392, 20, 250]);
+}, rows: k => { const R = fit({ i: D2.i }); return [[['fields', 5, 0, 'mse']], [['characters', OUTS[D2.i].length, 0, 'mse']], [['first valid', R.first, 0, 'mse']], [['invalid JSON', RAW.filter(x => x === 'invalid JSON').length, 0, 'mse']], [['after repair', R.afterRep, 0, 'mse']], [['retried', NO - R.afterRep, 0, 'mse']], [['P(fixed)', 1 - (1 - R.p) ** R.st.r, 3, 'mse']], [['valid at end', R.fin, 0, 'mse']]][k]; } });
+
+function renderThumbs(R) {
+  const bx = [8, 160, 6, 94], m = { mini: true };
+  ML.thumbs([ML.noText(stages(R, bx, m)), ML.noText(stages(R, bx, { ...m, cols: 1 })), ML.noText(stages(R, bx, { ...m, cols: 1 })), ML.noText(stages(R, bx, { ...m, cols: 1 })), ML.noText(stages(R, bx, { ...m, cols: 1 })), ML.noText(stages(R, bx, { ...m, cols: 2 })), ML.noText(stages(R, bx, m)), ML.noText(theory(R.st.r, bx, m)), ML.noText(pCurves(R.st.rep, R.st.r, R.p, bx, m))]);
+}
+function renderWex() {
+  const steps = [['raw text', 'invalid JSON', Co.R], ['repair', 'parses', Co.G], ['validate', 'amount: wrong type', Co.A], ['retry 1 (p = 0.6)', 'fixed 60%', Co.B], ['retry 2', 'fixed 84% in total', Co.G]];
+  let h = '';
+  steps.forEach(([a, b, c], k) => { const y = 24 + k * 54; h += `<rect x="30" y="${y}" width="300" height="40" rx="8" fill="${c}" opacity=".2" stroke="${c}"/><text class="tk" x="44" y="${y + 17}" style="fill:#edeef0">${a}</text><text class="tk" x="44" y="${y + 32}" style="fill:${c}">${b}</text>`; if (k < steps.length - 1) h += `<line x1="180" x2="180" y1="${y + 40}" y2="${y + 54}" stroke="#5a6169"/>`; });
+  document.getElementById('wexfig').innerHTML = h;
+}
+function renderTheory(R) {
+  const set = (id, v) => { document.getElementById(id).textContent = v; };
+  set('th-raw', R.first); set('th-rep', REP.filter((x, i) => x === 'valid' && RAW[i] !== 'valid').length); set('th-fin', R.fin); set('th-calls', d2(R.calls));
+}
+
+// ---------- kit ----------
+const sliders = [], b1 = document.getElementById('sliders'), b2 = document.getElementById('sliders2'), b3 = document.getElementById('sliders3');
+const K = GA.labKit({
+  S, id: '17.8', get file() { return S.impl === 'sklearn' ? 'with_pydantic.py' : 'structured.py'; }, nsteps: 8, compute, draw, sentence, steps: STEPS, stepMs: 1500,
+  summary: R => [[`${R.fin} of 16`, 'big']], codeLines: () => code().map(l => l[0]), codeHL: new Proxy({}, { get: (_, k) => tagged(k) }), focusHL: () => tagged(6),
+  output, get shown() { return [0, 0, 1, 1, 1, 1, 1, 99]; },
+  reset: () => { Object.assign(S, START); D.st.k = 0; D2.i = 4; S3.r = 3; },
+  atStart: () => KEYS.every(k => S[k] === START[k]) && D2.i === 4 && S3.r === 3,
+  ghost: () => { const R = compute(); return { b: R.fin }; },
+  snap: () => Object.fromEntries(KEYS.map(k => [k, S[k]])), restore: s => Object.assign(S, s),
+  score: () => { const R = compute(); return [R.fin, 0, 'valid', 'Valid after repair, plus the failures a retry fixed: formulas 5 to 7.']; },
+  tol: [1, 2, 4], focusKey: f => f,
+  compare(out) { const m = out.match(/valid at the end (\d+)\//), v = m ? m[1] : '?', bad = []; for (const [k, id] of Object.entries({ formula: 'mathz', table: 'tblz', 'read-out': 'ro1' })) { const t = document.getElementById(id).textContent; if (t !== '?' && t !== v) bad.push(`${k} shows ${t}, Python says ${v}`); } return bad; },
+});
+sliders.push(GA.slider({ box: b1, id: 's-p', label: 'retry success rate p', min: 0, max: 1, step: 0.1, get: () => S.p, set: v => { S.p = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-r', label: 'max retries r', min: 0, max: 3, step: 1, get: () => S.r, set: v => { S.r = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-rep', label: 'safe repair (0 off, 1 on)', min: 0, max: 1, step: 1, get: () => S.rep, set: v => { S.rep = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-i', label: 'output', min: 0, max: NO - 1, step: 1, get: () => S.i, set: v => { S.i = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b2, id: 's-i2', label: 'output (steps)', min: 0, max: NO - 1, step: 1, get: () => D2.i, set: v => { D2.i = v; K.render(); } }));
+sliders.push(GA.slider({ box: b3, id: 's-r3', label: 'max retries', min: 1, max: 3, step: 1, get: () => S3.r, set: v => { S3.r = v; K.render(); } }));
+const syncPick = ML.implPick(S, K, 'impl', 'fpick', [['numpy', 'by hand'], ['sklearn', 'pydantic']]);
+K.nudge(() => {
+  const R = compute(), R2 = fit({ p: Math.min(1, +(S.p + 0.1).toFixed(1)) });
+  return `<div class="nrow"><span>valid at p = ${R.p}</span><b>${R.fin}</b></div><div class="nrow"><span>at p = ${R2.p}</span><b>${R2.fin}</b></div><div class="nrow hl"><span>change</span><b>${R2.fin - R.fin}</b></div>
+    <p>A discrete <b>derivative</b> of the valid count with respect to p. In expectation it is ${NO - R.afterRep} × r(1 − p)^(r−1) × 0.1 (the derivative of formula 7 times the failures); with only ${NO - R.afterRep} seeded failures it moves in whole steps.</p>`;
+});
+K.breakIt('brkNoRetry', () => { S.r = 0; }, (A, B) => `<b>No retries.</b> Only outputs valid after repair count: ${B.fin} of 16, 1 call each.`);
+K.breakIt('brkNoRep', () => { S.rep = 0; }, (A, B) => `<b>No repair.</b> Fenced and prefaced outputs now need retries too: ${B.fin} of 16 at the end, ${d2(B.calls)} calls each against ${d2(A.calls)}.`);
+K.breakIt('brkPerfect', () => { S.p = 1; }, (A, B) => r_text(B));
+function r_text(B) { return `<b>Perfect retries.</b> p = 1: ${B.st.r ? `every failure is fixed by the first retry, ${B.fin} of 16 valid at ${d2(B.calls)} calls each` : 'but with 0 retries nothing is retried'}. Real retries are far from perfect, and correlated.`; }
+ML.codex(CX); renderWex();
+K.start();
+</script>
+</body>
+</html>
