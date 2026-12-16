@@ -1,0 +1,429 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>15.1 RAG end to end · Gradient Atlas</title>
+<meta name="description" content="Retrieval-augmented generation end to end: sections as chunks, TF-IDF vectors, cosine scores, top-k with a threshold, a grounded prompt and a cited answer, in NumPy and scikit-learn.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+<script src="../assets/boot.js"></script>
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <a class="brand" href="../index.html">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 5 Q13 34 24 5" fill="none" stroke="#ffc53d" stroke-width="2.2" stroke-linecap="round"/><circle cx="13" cy="15.6" r="3.4" fill="#edeef0"/></svg>
+    Gradient <em>Atlas</em>
+  </a>
+  <a class="crumb" href="../index.html#map">All lessons ›</a>
+</header>
+
+<section class="hero">
+  <div class="kicker">Part 15 · Documents and chunks</div>
+  <h1>RAG <em>end to end</em></h1>
+  <p class="lede">A language model knows a lot, but not your company's help guide, and when it does not know it may make something up. Retrieval-augmented generation fixes both: before the model answers, find the few passages of your own documents that answer the question, put them in the prompt, and tell the model to answer only from them. This lesson follows one question through every step, from the guide to a cited answer, with real numbers. The guide is a made-up help guide for an expense app called Tally, used in every lesson of Parts 15 to 19.</p>
+  <div class="meta">
+    <div><b>Time</b><span>40 min</span></div>
+    <div><b>Level</b><span>After 9.1 and 13.1</span></div>
+    <div class="wide"><b>You will be able to</b><span>name the stages of a RAG system, turn text into TF-IDF vectors, rank sections by cosine similarity, choose top-k and a score threshold, build a grounded prompt, and explain why everyday wording breaks keyword retrieval</span></div>
+  </div>
+</section>
+
+<h2>1 · The <em>formulas</em></h2>
+<p class="muted">Every formula of the pipeline, numbered. A chunk dᵢ is one section of the guide, q the question, tf(t, d) how often term t occurs in d, df(t) in how many chunks it occurs, n the number of chunks and k how many chunks go into the prompt. The last line of each card is its value for the lab's current settings, live.</p>
+<div class="fsheet" id="fsheet">
+  <div class="fcard"><div class="fn">1</div><div><h3>The pipeline</h3><p class="feq">answer = LLM(prompt(q, top_k(score(q, d₁ … dₙ))))</p><p class="fw">Retrieve the k best chunks for the question, augment a prompt with them, generate an answer. Everything else in Parts 15 to 19 improves one of these three steps.</p><div class="fcode"><span>NumPy</span><code>top = np.argsort(-scores, kind="stable")[:k]</code><span>scikit-learn</span><code>cosine_similarity(q, X)</code></div><p class="fv" id="fv1"></p></div></div>
+  <div class="fcard"><div class="fn">2</div><div><h3>Term frequency</h3><p class="feq">tf(t, d) = number of times t occurs in d</p><p class="fw">Lower-case the text and split it into words of two or more letters or digits. Count them. Word order is thrown away: a bag of words.</p><div class="fcode"><span>NumPy</span><code>re.findall(r"\b\w\w+\b", s.lower())</code><span>scikit-learn</span><code>CountVectorizer()</code></div><p class="fv" id="fv2"></p></div></div>
+  <div class="fcard"><div class="fn">3</div><div><h3>Inverse document frequency</h3><p class="feq">idf(t) = ln((1 + n) / (1 + df(t))) + 1</p><p class="fw">A word in every chunk ("the") tells you nothing; a word in one chunk ("mileage") tells you a lot. The +1s keep it finite and positive.</p><div class="fcode"><span>NumPy</span><code>np.log((n + 1) / (df + 1)) + 1</code><span>scikit-learn</span><code>vec.idf_</code></div><p class="fv" id="fv3"></p></div></div>
+  <div class="fcard"><div class="fn">4</div><div><h3>The TF-IDF vector</h3><p class="feq">vᵢ = tf · idf / ‖tf · idf‖</p><p class="fw">One number per vocabulary word, scaled to length 1 so that long and short chunks compare fairly.</p><div class="fcode"><span>NumPy</span><code>X / np.linalg.norm(X, axis=1, keepdims=True)</code><span>scikit-learn</span><code>TfidfVectorizer()</code></div><p class="fv" id="fv4"></p></div></div>
+  <div class="fcard"><div class="fn">5</div><div><h3>Cosine similarity</h3><p class="feq">score(q, d) = cos θ = (q · d) / (‖q‖ ‖d‖) = q · d for unit vectors</p><p class="fw">How much the question and the chunk point the same way: 1 for the same words in the same proportions, 0 for no word in common.</p><div class="fcode"><span>NumPy</span><code>X @ qv</code><span>scikit-learn</span><code>cosine_similarity(qv, X)</code></div><p class="fv" id="fv5"></p></div></div>
+  <div class="fcard"><div class="fn">6</div><div><h3>Top-k and a threshold</h3><p class="feq">keep dᵢ among the k best with score(q, dᵢ) ≥ s_min</p><p class="fw">k limits the prompt's length; s_min drops chunks that only share a common word. If nothing passes, the honest answer is "not covered" (17.3).</p><div class="fcode"><span>NumPy</span><code>[i for i in top if scores[i] &gt;= s_min]</code><span>scikit-learn</span><code>the same lines</code></div><p class="fv" id="fv6"></p></div></div>
+  <div class="fcard"><div class="fn">7</div><div><h3>Did retrieval work?</h3><p class="feq">hit@k = 1 if the right chunk is among the kept ones</p><p class="fw">The first number to measure. If the right text never reaches the prompt, no model can answer correctly from it (18.2).</p><div class="fcode"><span>NumPy</span><code>right in kept</code><span>scikit-learn</span><code>top_k_accuracy_score</code></div><p class="fv" id="fv7"></p></div></div>
+  <div class="fcard"><div class="fn">8</div><div><h3>The prompt</h3><p class="feq">system rules + [1] chunk + [2] chunk + … + question</p><p class="fw">Number the chunks so the answer can cite them. Its length, in tokens (15.3), drives cost and latency (17.7).</p><div class="fcode"><span>NumPy</span><code>"\n".join(f"[{j}] {docs[i]}" ...)</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv8"></p></div></div>
+  <div class="fcard"><div class="fn">9</div><div><h3>Grounding</h3><p class="feq">answer only from [1] … [k]; cite them; say "not covered" otherwise</p><p class="fw">The rule that turns a model that knows things into one that reports what your documents say. 17.3 measures how well it holds.</p><div class="fcode"><span>NumPy</span><code>SYSTEM = "Answer only from the sources..."</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv9"></p></div></div>
+</div>
+
+<h2>2 · Where it is <em>used</em></h2>
+<div class="uses">
+  <div class="card"><h3>Used for</h3><ul class="tight">
+    <li><b>Help desks and internal assistants</b> that answer from manuals, policies and guides.</li>
+    <li><b>Search over company knowledge</b> where the answer must quote its source.</li>
+    <li><b>Keeping answers current</b>: change a document and the next answer uses it, with no retraining.</li>
+    <li><b>Reducing invented answers</b>: the model is told to stay inside the retrieved text.</li>
+  </ul></div>
+  <div class="card"><h3>Not for</h3><ul class="tight">
+    <li><b>Questions whose answer is spread across the whole corpus</b> ("summarise every policy"); retrieval sees only the top few chunks.</li>
+    <li><b>Teaching a model a new skill or style</b>; that is fine-tuning (19.4).</li>
+    <li><b>Arithmetic over tables</b>, which needs tools (17.9), not text.</li>
+    <li><b>Documents nobody wrote down</b>: RAG can only find what exists.</li>
+  </ul></div>
+</div>
+
+<h2>3 · The theory, <em>visually</em></h2>
+<p>Why retrieval is the hard part. Each row is one of the 16 test questions about the guide, asked two ways: in the guide's own words (white) and in everyday words a user would type (orange). The dot shows at which rank TF-IDF retrieval puts the section that answers it. Guide wording lands almost every time at rank 1. Everyday wording ("send my expenses to my boss" for "submit for approval") often shares no word with the right section and falls far down the list. Move k to see how many questions would get their answer into the prompt. Most of Parts 15 and 16 are about closing this gap.</p>
+<div class="card slope">
+  <p class="sentence" id="rkSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="rkv" viewBox="0 0 400 300" role="img" aria-label="The rank of the right section for every question, in two wordings"></svg>
+  <div class="sliders two" id="sliders3"></div>
+  <div class="vplay-row"><button class="primary" id="rkOne">k = 1</button><button class="ghost" id="rkThree">k = 3</button></div>
+</div>
+<div class="th-bar" style="margin-top:18px"><button class="ghost xall" data-scope="th151">Expand all</button></div>
+<div class="theory" id="th151">
+<details class="th"><summary><b>Why not just ask the model?</b><span>Closed book against open book</span></summary>
+<div class="thb">
+<p>A model answers from what it absorbed in training: general knowledge, not your guide, and nothing written after its cut-off. Asked about Tally's meal limit, it can only guess, and a fluent guess looks like a fact. With retrieval it becomes an open-book exam: the relevant page is on the desk. The guide used here has <span class="mono" id="th-n"></span> sections and <span class="mono" id="th-v"></span> distinct words.</p>
+</div></details>
+<details class="th"><summary><b>Why vectors</b><span>Search as geometry</span></summary>
+<div class="thb">
+<p>Turning every chunk into a vector of the same length makes search a geometry problem: the best chunk is the one whose arrow points most nearly the same way as the question's. TF-IDF arrows have one axis per word, so they only agree on shared words; embeddings (16.1) have axes that capture meaning, so "boss" and "manager" can point the same way. For the lab's question, <span class="mono" id="th-shared"></span> of its words occur in the guide at all.</p>
+</div></details>
+<details class="th"><summary><b>k against the threshold</b><span>Two different limits</span></summary>
+<div class="thb">
+<p>Top-k always returns k chunks, however poor; a threshold returns only good ones, however many. In practice both are used: k caps the prompt length, the threshold avoids filling it with noise and lets the system say "not covered" when nothing fits. With the lab's settings, <span class="mono" id="th-kept"></span> chunks pass.</p>
+</div></details>
+<details class="th"><summary><b>Where the time and money go</b><span>The model call dominates</span></summary>
+<div class="thb">
+<p>Scoring 18 chunks is microseconds; a model call is seconds and costs per token. So the prompt's length matters more than the search's speed, and that is why chunk size (15.4), k and caching (17.5) are worth tuning. The lab's prompt is about <span class="mono" id="th-words"></span> words.</p>
+</div></details>
+</div>
+
+<h2>4 · Derivation, step by <em>step</em></h2>
+<p>Eight steps from the guide to an answer: chunks, words, weights, unit vectors, scores, the cut, the prompt and the grounded reply. Each step has its own picture from the lab's data. The slider picks a section of the guide.</p>
+<div class="card slope dcard">
+  <p class="sentence" id="cSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="der" viewBox="0 0 400 300" role="img" aria-label="A picture of the current derivation step"></svg>
+  <div class="dpills" id="dpills" role="group" aria-label="Go to a step"></div>
+  <div class="dstep" id="dstep" aria-live="polite"></div>
+  <div class="sliders two" id="sliders2"></div>
+  <div class="vplay-row"><button class="primary vplay" id="cPlay">▶ Play: derive it</button><button class="vstep" data-for="cPlay" data-dir="-1" aria-label="Step back">‹</button><button class="vstep" data-for="cPlay" data-dir="1" aria-label="Step forward">›</button><button class="ghost reset2" aria-label="Reset to the starting values">↺ Reset</button></div>
+</div>
+
+<h2>5 · A worked example, by <em>hand</em></h2>
+<p>Three tiny chunks: A "submit the report", B "approve the report", C "fix the receipt". The question: "submit report".</p>
+<div class="wex">
+<ol class="wsteps">
+  <li><b>Vocabulary (formula 2).</b> approve, fix, receipt, report, submit, the. Counts: A = (0, 0, 0, 1, 1, 1), B = (1, 0, 0, 1, 0, 1), C = (0, 1, 1, 0, 0, 1).</li>
+  <li><b>idf (formula 3), n = 3.</b> "the" is in all three: ln(4/4) + 1 = <b>1</b>. "report" in two: ln(4/3) + 1 = <b>1.288</b>. The others in one: ln(4/2) + 1 = <b>1.693</b>.</li>
+  <li><b>Vector A (formula 4).</b> (report 1.288, submit 1.693, the 1) has length √(1.659 + 2.867 + 1) = 2.351, so A = (0.548, 0.720, 0.425) on those three words.</li>
+  <li><b>The question.</b> "submit report": (1.288, 1.693)/2.127 = (report 0.605, submit 0.796).</li>
+  <li><b>Scores (formula 5).</b> A: 0.605 × 0.548 + 0.796 × 0.720 = <b>0.905</b>. B: only "report" in common, about <b>0.35</b>. C: nothing in common, <b>0</b>.</li>
+  <li><b>Prompt (formulas 6, 8).</b> With k = 1: "[1] submit the report", then the question. The model answers from [1] and cites it.</li>
+</ol>
+<div class="card wex-fig"><svg class="plot" id="wexfig" viewBox="0 0 360 300" role="img" aria-label="The three chunks' scores for the question"></svg></div>
+</div>
+<p class="muted">The same in code: <code>cosine_similarity(TfidfVectorizer().fit(docs).transform(["submit report"]), ...)</code> with the three chunks gives <code>[0.9046, 0.3466, 0.0]</code>.</p>
+
+<h2>6 · The <em>lab</em></h2>
+<p class="muted">The 18 sections of the Tally guide are the chunks. Pick a question and its wording; the pipeline scores every section, keeps the top k above the threshold and builds the prompt. Left: every section's score, the right section ringed. Right: the prompt that would be sent, and an answer taken from the best source (a stand-in for the model). The toggle switches between TF-IDF in NumPy and scikit-learn's TfidfVectorizer.</p>
+<div id="labmount"></div>
+
+<h2>7 · The code, <em>line by line</em></h2>
+<p class="muted">Both versions of the lab's code, each line with what it does and the formula it computes.</p>
+<div class="codex">
+  <div class="card"><h3>NumPy, by hand</h3><table class="cx" id="cxNumpy"></table></div>
+  <div class="card"><h3>scikit-learn</h3><table class="cx" id="cxSklearn"></table></div>
+</div>
+
+<h2>8 · Interview <em>questions</em></h2>
+<details><summary>Explain retrieval-augmented generation and why it is used.</summary><div class="ans">RAG answers a question in two stages. Retrieval: the documents are split into chunks, each chunk is turned into a vector (keyword weights like TF-IDF or BM25, or a learned embedding), and the question is scored against all of them to pick the top few. Generation: those chunks are placed in the prompt with instructions to answer only from them and cite them, and the language model writes the answer. It is used because the model's own knowledge is general, frozen at training time and unverifiable, while RAG grounds answers in current, private documents, allows citations, and can be updated by changing documents rather than retraining. Its quality is capped by retrieval: if the right chunk is not retrieved, the answer cannot be right.</div></details>
+<details><summary>What are the main failure modes of a RAG system?</summary><div class="ans">Retrieval misses: the user's wording does not match the document's (vocabulary mismatch), chunks split the answer, contents pages or boilerplate crowd out real text, or k is too small. Context problems: too many weakly related chunks dilute the prompt, or the context exceeds the budget. Generation problems: the model ignores the context, mixes in outside knowledge, misreads it, or fails to say "not covered" when nothing fits. Operational issues: stale indexes after document changes, slow or expensive calls, and unsafe handling of retrieved text (prompt injection). Each needs its own measurement: retrieval hit rate, answer correctness and faithfulness, latency and cost.</div></details>
+<details><summary>How would you choose k and a score threshold?</summary><div class="ans">Measure. On an evaluation set with labelled right chunks, compute hit@k (or recall@k) for several k: it rises with k and then levels off. Pick the smallest k that captures most hits, then check answer quality, since more chunks also add noise and tokens. For the threshold, look at the score distribution of right chunks against unrelated ones and of questions with no answer in the corpus; set it where unanswerable questions mostly fall below it, so the system can decline. Both depend on the scoring method, so they must be re-measured whenever retrieval changes, for example after adding query rewriting or switching to embeddings.</div></details>
+
+<h2>9 · <em>Recap</em></h2>
+<ul class="tight">
+  <li>RAG = retrieve, augment, generate (1). Retrieval here: word counts (2) weighted by rarity (3), made into unit vectors (4) and compared by cosine (5).</li>
+  <li>Keep the top k above a threshold (6), check that the right chunk made it (7), and build a numbered prompt (8) with a grounding rule (9).</li>
+  <li>Guide wording retrieves well; everyday wording often does not. Next: how documents are read into sections in the first place.</li>
+</ul>
+
+<nav class="lnav" id="lnav" aria-label="Lesson navigation"></nav>
+</div>
+
+<script src="../roadmap.js"></script>
+<script src="../assets/lab.js"></script>
+<script src="../assets/ml.js"></script>
+<script src="../assets/genai.js"></script>
+<script>
+const { tok: T, show } = GA, { f1, sh, pf, C: Co, npsum } = ML, { GUIDE, QS, text, words, tfidf, dotSparse, rank } = GENAI;
+const d2 = sh(2), d3 = sh(3), d4 = sh(4);
+const DOCS = GUIDE.map((_, i) => text(i)), N = DOCS.length, TF = tfidf(DOCS);
+const START = { smin: 0.1, q: 0, wording: 1, k: 3, impl: 'numpy' };
+const S = { ...START };
+const KEYS = Object.keys(START);
+function fit(o = {}) {
+  const st = { ...S, ...o }, qtext = QS[st.q][st.wording], right = QS[st.q][2], qv = TF.vec(qtext), scores = TF.rows.map(r => dotSparse(qv, r)), order = rank(scores);
+  const top = order.slice(0, st.k), kept = top.filter(i => scores[i] >= st.smin), hit = kept.includes(right);
+  const prompt = ['Answer only from the numbered sources. Cite them. If they do not answer the question, say it is not covered.', ...kept.map((i, j) => `[${j + 1}] ${DOCS[i]}`), `Question: ${qtext}`].join('\n');
+  const nw = prompt.split(/\s+/).filter(Boolean).length, best = kept[0], ans = best === undefined ? 'Not covered by the guide.' : `${GUIDE[best][2].split('. ')[0]}. [1]`;
+  return { st, qtext, right, qv, scores, order, top, kept, hit, prompt, nw, best, ans, rr: order.indexOf(right) + 1 };
+}
+const compute = () => fit();
+const LAST = 7, kNow = () => (K.live() ? S.step : LAST);
+
+// ---------- pictures ----------
+const short = i => GUIDE[i][1];
+function bars(R, [l, r, t, b], o = {}) {
+  const top = Math.max(0.3, ...R.scores) * 1.08, rh = (b - t) / N, X0 = v => l + 120 + v / top * (r - l - 126);
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  if (o.cut !== false) h += `<line x1="${f1(X0(R.st.smin))}" x2="${f1(X0(R.st.smin))}" y1="${t}" y2="${b}" stroke="${Co.R}" stroke-dasharray="4 3"/>`;
+  for (let i = 0; i < N; i++) { const y = t + i * rh, v = o.zero ? 0 : R.scores[i], kept = R.kept.includes(i) && o.kept !== false, dim = o.focus != null && o.focus !== i; h += `<text class="tk" x="${l + 4}" y="${f1(y + rh * 0.72)}" style="font-size:9px;fill:${i === R.right ? Co.A : '#b0b4ba'}" opacity="${dim ? 0.35 : 1}">${short(i).slice(0, 20)}</text><rect x="${f1(X0(0))}" y="${f1(y + 2)}" width="${f1(X0(v) - X0(0))}" height="${f1(rh - 4)}" fill="${kept ? Co.B : '#5a6169'}" opacity="${dim ? 0.3 : 0.9}"/>`; if (i === R.right && !o.noRing) h += `<rect x="${l + 1}" y="${f1(y + 1)}" width="${r - l - 2}" height="${f1(rh - 2)}" fill="none" stroke="${Co.A}" stroke-width="1.5"/>`; }
+  return h;
+}
+function promptBox(R, [l, r, t, b], o = {}) {
+  const lines = R.prompt.split('\n'), cw = 6.2, maxc = Math.floor((r - l - 12) / cw);
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" rx="6" fill="#0d1520" stroke="#26292e"/>`, y = t + 14;
+  lines.forEach((ln, k) => { const col = k === 0 ? Co.C : k === lines.length - 1 ? Co.A : Co.W; let s = ln; while (s.length && y < b - 4) { h += `<text class="tk" x="${l + 6}" y="${y}" style="font-size:10px;fill:${col}">${GA.esc(s.slice(0, maxc))}</text>`; s = s.slice(maxc); y += 12; if (o.oneLine) break; } });
+  return h;
+}
+function wordsView(R, i, [l, r, t, b]) {
+  const tk = words(DOCS[i]), cnt = {}; tk.forEach(w => { cnt[w] = (cnt[w] || 0) + 1; }); const top = Object.entries(cnt).sort((a, c) => c[1] - a[1] || (a[0] < c[0] ? -1 : 1)).slice(0, 14), mx = top[0][1], bh = (b - t - 16) / top.length;
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  top.forEach(([w, c], k) => { const y = t + 8 + k * bh; h += `<text class="tk" x="${l + 6}" y="${f1(y + bh * 0.72)}" style="font-size:10px">${w}</text><rect x="${l + 90}" y="${f1(y + 2)}" width="${f1(c / mx * (r - l - 130))}" height="${f1(bh - 4)}" fill="${Co.B}"/><text class="tk" x="${r - 6}" y="${f1(y + bh * 0.72)}" text-anchor="end" style="font-size:10px">${c}</text>`; });
+  return h;
+}
+function idfView(R, i, [l, r, t, b]) {
+  const tk = [...new Set(words(DOCS[i]))].sort((a, c) => TF.idf[TF.idx.get(c)] - TF.idf[TF.idx.get(a)] || (a < c ? -1 : 1)), pick = [...tk.slice(0, 7), ...tk.slice(-7)], mx = Math.max(...TF.idf), bh = (b - t - 16) / pick.length;
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  pick.forEach((w, k) => { const v = TF.idf[TF.idx.get(w)], y = t + 8 + k * bh; h += `<text class="tk" x="${l + 6}" y="${f1(y + bh * 0.72)}" style="font-size:10px">${w}</text><rect x="${l + 90}" y="${f1(y + 2)}" width="${f1(v / mx * (r - l - 140))}" height="${f1(bh - 4)}" fill="${k < 7 ? Co.A : '#5a6169'}"/><text class="tk" x="${r - 6}" y="${f1(y + bh * 0.72)}" text-anchor="end" style="font-size:10px">${d2(v)}</text>`; });
+  return h;
+}
+function rankDots(k, [l, r, t, b], o = {}) {
+  const rows = QS.map(q => [0, 1].map(w => { const v = TF.vec(q[w]), s = TF.rows.map(rr => dotSparse(v, rr)); return rank(s).indexOf(q[2]) + 1; })), rh = (b - t) / QS.length, X0 = v => l + (v - 0.5) / N * (r - l);
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/><rect x="${l}" y="${t}" width="${f1(X0(k + 0.5) - l)}" height="${b - t}" fill="${Co.G}" opacity=".1"/>`;
+  rows.forEach(([g, u], q) => { const y = t + (q + 0.5) * rh; h += `<line x1="${f1(X0(g))}" x2="${f1(X0(u))}" y1="${f1(y)}" y2="${f1(y)}" stroke="#5a6169"/><circle cx="${f1(X0(g))}" cy="${f1(y)}" r="${o.mini ? 2 : 4}" fill="${Co.W}"/><circle cx="${f1(X0(u))}" cy="${f1(y)}" r="${o.mini ? 2 : 4}" fill="${Co.A}"/>`; });
+  if (!o.mini) for (const v of [1, 5, 10, 15, 18]) h += `<text class="tk" x="${f1(X0(v))}" y="${b + 13}" text-anchor="middle">${v}</text>`;
+  return { h, rows };
+}
+document.getElementById('labmount').outerHTML = ML.labHTML({
+  vizLabel: 'Every section\'s similarity to the question with the threshold, and the prompt that would be sent', mathLabel: 'The cosine score with the current numbers',
+  readouts: [['right section rank', 'ro2'], ['prompt words', 'ro3'], ['best score', 'ro1']],
+  tools: ['<b>Predict, then reveal:</b> press "Hide the result and guess", estimate the best section\'s score, then press Reveal.', '<b>Tap to follow:</b> tap a section in the math or a row of the table to light it up.', '<b>Nudge:</b> raise the threshold by 0.1 and see how many sections survive.', '<b>Break it:</b> "User wording", "Threshold 0.5" and "k = 1" show the vocabulary gap, an empty prompt, and a single source.', '<b>Ghost trail:</b> while you slide, "was …" shows the old best score.'],
+  pred: { hint: 'Count the question\'s words that also appear in its best section, then guess the cosine.', btn: 'Hide the result and guess', label: 'score' },
+  nudge: { hint: 'Raise the threshold by 0.1 and measure how many sections are kept.', btn: 'Raise the threshold' },
+  breakHint: 'Push the pipeline to an extreme.', breaks: [['brkUser', 'User wording'], ['brkHigh', 'Threshold 0.5'], ['brkOne', 'k = 1']],
+  file: 'rag.py', tblTitle: 'The ranking', tblNote: 'Every section by score, highest first. The last row is the best score.',
+});
+const viz = document.getElementById('viz');
+function draw(R) {
+  const H = S.predicting, s = kNow(), sk = S.impl === 'sklearn', g = S.ghost && !H && !K.live() && S.ghost.b !== R.scores[R.order[0]] ? S.ghost : null, Fo = S.focus === null ? null : +S.focus;
+  let h = `<text class="lab-t" x="64" y="20">${s === 0 ? 'the 18 sections of the guide' : s <= 3 ? 'scoring every section' : 'scores, threshold and the kept sections'}</text>`;
+  h += bars(R, [34, 424, 30, 340], { zero: s < 3 || H, cut: s >= 4 && !H, kept: s >= 5 && !H, focus: Fo, noRing: H });
+  const RX = 474, tx = (y, t, c = '#b0b4ba') => `<text class="tk" x="${RX}" y="${y}" style="fill:${c}">${GA.esc(t)}</text>`;
+  h += `<text class="lab-t" x="${RX}" y="20">the prompt</text>`;
+  if (s >= 6 && !H) h += promptBox(R, [RX, 806, 30, 236]);
+  h += tx(256, `"${R.qtext}"`.slice(0, 46), Co.A);
+  h += tx(276, `k = ${R.st.k}, threshold ${R.st.smin.toFixed(1)}, ${R.st.wording ? 'user' : 'guide'} wording`, Co.W);
+  if (s >= 5 && !H) h += tx(296, `kept ${R.kept.length}; right section at rank ${R.rr}${R.hit ? ' (in the prompt)' : ' (missed)'}`, R.hit ? Co.G : Co.R);
+  if (s >= 7 && !H) h += tx(316, `answer: ${R.ans}`.slice(0, 46) + "…", Co.W);
+  if (s >= 7 && !H && sk) h += tx(336, 'TfidfVectorizer: the same scores', Co.A);
+  if (H) h += tx(296, 'what is the best section\'s score?', Co.A);
+  viz.innerHTML = h;
+  document.getElementById('ro1').textContent = K.hide(3) ? '?' : d4(R.scores[R.order[0]]);
+  document.getElementById('ro2').textContent = K.hide(5) ? '?' : R.rr;
+  document.getElementById('ro3').textContent = K.hide(6) ? '?' : R.nw;
+  ML.ghostLabel('ro1G', g ? 'was ' + d4(g.b) : '');
+  syncPick();
+  document.getElementById('codetab').textContent = sk ? 'with_sklearn.py' : 'rag.py';
+  renderMath(R); renderTable(R); renderSheet(R); renderThumbs(R); renderRanks(); D.render(); renderTheory(R);
+  for (const sl of sliders) sl.sync();
+}
+function renderMath(R) {
+  const q = (st, v) => (K.hide(st) ? '?' : v), tap = i => `<span class="tm tap" data-f="${i}" role="button" tabindex="0" style="color:${i === R.right ? Co.A : Co.W}">${i}</span>`, b = R.order[0], shared = [...R.qv.keys()].filter(j => TF.rows[b].has(j)).map(j => TF.vocab[j]);
+  document.getElementById('math').innerHTML = `<div class="cap"><span>The math · step ${kNow() + 1} of 8</span><span>score = q · d (5)</span></div>` +
+    `<div class="row">top: ${R.order.slice(0, 8).map(tap).join(' ')}</div>` +
+    `<div class="row">shared words with ${b}: ${q(3, shared.join(', ') || 'none')}</div>` +
+    `<div class="row">kept ${q(5, R.kept.length)} · right section rank ${q(5, R.rr)}</div>` +
+    `<div class="row res">best score = <span class="tm hl" id="mathz">${q(3, d4(R.scores[b]))}</span></div>`;
+}
+function sentence(R) {
+  const n = v => `<span class="n">${v}</span>`, Fo = S.focus;
+  if (S.predicting) return `Your turn: how similar is the <mark>best section</mark> to "${GA.esc(R.qtext)}"?`;
+  if (Fo !== null && GUIDE[+Fo]) { const i = +Fo; return `Section ${n(i)}, "${GA.esc(short(i))}": score ${n(d3(R.scores[i]))}, rank ${n(R.order.indexOf(i) + 1)}${i === R.right ? ', the section that answers it' : ''}.`; }
+  if (K.live()) { const m = [`The guide as ${n(N)} sections, each one chunk.`, `Split every chunk and the question into <mark>words</mark> (formula 2).`, `Weight each word by how <mark>rare</mark> it is (formula 3).`, `Unit vectors compared by <mark>cosine</mark> (formulas 4, 5): best ${n(d3(R.scores[R.order[0]]))}.`, `Cut at the threshold ${n(R.st.smin.toFixed(1))} (formula 6).`, `Keep the top ${n(R.st.k)}: ${R.hit ? 'the right section is <mark>in</mark>' : 'the right section is <mark>missing</mark>'} (formula 7).`, `Number them in a <mark>prompt</mark> (formula 8): ${n(R.nw)} words.`]; if (S.step <= 6) return m[S.step]; }
+  return `"${GA.esc(R.qtext)}": the right section is at rank ${n(R.rr)}, ${R.hit ? 'so it reaches the prompt' : '<mark>so it never reaches the prompt</mark>'}; ${n(R.kept.length)} sources, ${n(R.nw)} words.`;
+}
+const STEPS = [
+  ['Chunks', '18 sections.', R => [['18 chunks', '']]],
+  ['Words', 'Formula 2.', R => [[`${TF.vocab.length} words`, '']]],
+  ['Weights', 'Formula 3.', R => [['idf', 'blue']]],
+  ['Scores', 'Formulas 4, 5.', R => [[`best ${d3(R.scores[R.order[0]])}`, 'big']]],
+  ['Threshold', 'Formula 6.', R => [[`≥ ${R.st.smin.toFixed(1)}`, '']]],
+  ['Top k', 'Formula 7.', R => [[R.hit ? 'hit' : 'miss', 'pos']]],
+  ['Prompt', 'Formula 8.', R => [[`${R.nw} words`, '']]],
+  ['Answer', 'Formula 9.', R => [[R.best === undefined ? 'not covered' : `from ${R.best}`, 'mse']]],
+];
+
+// ---------- code ----------
+const K_ = w => T('k', w), fs = s => T('s', s);
+function code() {
+  const sk = S.impl === 'sklearn', L = [], add = (tags, ...tk) => L.push([tk, tags]);
+  add([], K_('import'), T('', ' numpy '), K_('as'), T('', ' np'));
+  if (sk) { add([], K_('from'), T('', ' sklearn.feature_extraction.text '), K_('import'), T('', ' TfidfVectorizer')); add([], K_('from'), T('', ' sklearn.metrics.pairwise '), K_('import'), T('', ' cosine_similarity')); }
+  else add([], K_('import'), T('', ' re'));
+  add([]);
+  add([0], T('', 'GUIDE = ['), T('c', '  # (part, title, text) of every section'));
+  GUIDE.forEach(g => add([0], T('', '    ['), fs(JSON.stringify(g[0])), T('', ', '), fs(JSON.stringify(g[1])), T('', ', '), fs(JSON.stringify(g[2])), T('', '],')));
+  add([0], T('', ']'));
+  add([0], T('', 'docs = [f'), fs('"{title}. {body}"'), T('', ' '), K_('for'), T('', ' part, title, body '), K_('in'), T('', ' GUIDE]'));
+  add([0], T('', 'question, k, s_min = '), fs(JSON.stringify(QS[S.q][S.wording])), T('', `, ${S.k}, ${S.smin.toFixed(1)}`));
+  add([]);
+  if (sk) {
+    add([1, 2, 3], T('', 'vec = TfidfVectorizer().fit(docs)'), T('c', '  # formulas 2, 3, 4'));
+    add([3], T('', 'scores = cosine_similarity(vec.transform([question]), vec.transform(docs))[0]'), T('c', '  # formula 5'));
+  } else {
+    add([1], T('', 'words = '), K_('lambda'), T('', ' s: re.findall(r'), fs('"\\b\\w\\w+\\b"'), T('', ', s.lower())'), T('c', '  # formula 2'));
+    add([1], T('', 'vocab = sorted({w '), K_('for'), T('', ' d '), K_('in'), T('', ' docs '), K_('for'), T('', ' w '), K_('in'), T('', ' words(d)})'));
+    add([1], T('', 'col = {w: j '), K_('for'), T('', ' j, w '), K_('in'), T('', ' enumerate(vocab)}'));
+    add([1], K_('def'), T('', ' counts(s):'));
+    add([1], T('', '    v = np.zeros(len(vocab))'));
+    add([1], T('', '    '), K_('for'), T('', ' w '), K_('in'), T('', ' words(s):'));
+    add([1], T('', '        '), K_('if'), T('', ' w '), K_('in'), T('', ' col:'));
+    add([1], T('', '            v[col[w]] += 1'));
+    add([1], T('', '    '), K_('return'), T('', ' v'));
+    add([2], T('', 'C = np.array([counts(d) '), K_('for'), T('', ' d '), K_('in'), T('', ' docs])'));
+    add([2], T('', 'idf = np.log((len(docs) + 1) / ((C > 0).sum(axis=0) + 1)) + 1'), T('c', '  # formula 3'));
+    add([2], T('', 'X = C * idf'));
+    add([2], T('', 'X = X / np.linalg.norm(X, axis=1, keepdims='), K_('True'), T('', ')'), T('c', '  # formula 4'));
+    add([3], T('', 'qv = counts(question) * idf'));
+    add([3], T('', 'qv = qv / np.linalg.norm(qv)'));
+    add([3], T('', 'scores = X @ qv'), T('c', '  # formula 5'));
+  }
+  add([4, 5], T('', 'top = np.argsort(-scores, kind='), fs('"stable"'), T('', ')[:k]'));
+  add([4, 5], T('', 'kept = [int(i) '), K_('for'), T('', ' i '), K_('in'), T('', ' top '), K_('if'), T('', ' scores[i] >= s_min]'), T('c', '  # formula 6'));
+  add([3, 5], T('', 'print('), fs('"scores of the top 5:"'), T('', ', '), fs('" "'), T('', '.join(f'), fs('"{i}:{scores[i]:.4f}"'), T('', ' '), K_('for'), T('', ' i '), K_('in'), T('', ' np.argsort(-scores, kind='), fs('"stable"'), T('', ')[:5]))'));
+  add([5], T('', 'print('), fs('"kept:"'), T('', ', kept)'));
+  add([6], T('', 'prompt = '), fs('"\\n"'), T('', '.join(['), fs('"Answer only from the numbered sources. Cite them. If they do not answer the question, say it is not covered."'), T('', ','));
+  add([6], T('', '                    *[f'), fs('"[{j + 1}] {docs[i]}"'), T('', ' '), K_('for'), T('', ' j, i '), K_('in'), T('', ' enumerate(kept)], f'), fs('"Question: {question}"'), T('', '])'), T('c', '  # formula 8'));
+  add([6], T('', 'print('), fs('"prompt words:"'), T('', ', len(prompt.split()))'));
+  return L;
+}
+const tagged = st => code().map((l, i) => (l[1].includes(+st) ? i : -1)).filter(i => i >= 0);
+const output = R => ['scores of the top 5: ' + R.order.slice(0, 5).map(i => `${i}:${pf(R.scores[i], 4)}`).join(' '), `kept: [${R.kept.join(', ')}]`, `prompt words: ${R.nw}`];
+const CX = {
+  numpy: [
+    ['re.findall(r"\\b\\w\\w+\\b", s.lower())', 'Words of two or more letters or digits, lower-cased: the same rule as scikit-learn.', '2'],
+    ['vocab = sorted({...})', 'Every distinct word of the guide, in alphabetical order; one vector axis each.', '2'],
+    ['C = np.array([counts(d) for d in docs])', 'An 18 × vocabulary table of word counts.', '2'],
+    ['np.log((len(docs) + 1) / ((C > 0).sum(axis=0) + 1)) + 1', 'The smoothed idf: rare words weigh more.', '3'],
+    ['X / np.linalg.norm(X, axis=1, keepdims=True)', 'Every row scaled to length 1.', '4'],
+    ['scores = X @ qv', 'One dot product per section: the cosine, since both are unit length.', '5'],
+    ['np.argsort(-scores, kind="stable")[:k]', 'The k best sections; ties keep the guide\'s order.', '6'],
+    ['prompt = "\\n".join([...])', 'Rules, numbered sources and the question, in one text.', '8, 9'],
+  ],
+  sklearn: [
+    ['TfidfVectorizer().fit(docs)', 'Learns the vocabulary and idf from the guide, with the same tokenizer and smoothing.', '2, 3'],
+    ['vec.transform(docs)', 'The sparse 18 × vocabulary TF-IDF matrix, rows of length 1.', '4'],
+    ['vec.transform([question])', 'The question in the same space; words the guide never uses are dropped.', '4'],
+    ['cosine_similarity(q, X)', 'Cosine of the question with every section.', '5'],
+    ['the rest', 'Ranking, cutting and the prompt are plain Python either way.', '6, 8'],
+  ],
+};
+function renderTable(R) {
+  const Fo = S.focus, q = (st, v) => (K.hide(st) ? '?' : v);
+  document.getElementById('tbl').innerHTML = `<tr><th>rank</th><th>section</th><th>score</th></tr>` +
+    R.order.map((i, k) => `<tr data-f="${i}"${Fo === String(i) ? ' class="focus"' : ''} style="cursor:pointer"><td>${k + 1}</td><td style="color:${i === R.right ? Co.A : ''}">${i} ${GA.esc(short(i))}</td><td>${q(3, d3(R.scores[i]))}</td></tr>`).join('') +
+    `<tr><td>best</td><td></td><td id="tblz">${q(3, d4(R.scores[R.order[0]]))}</td></tr>`;
+}
+function renderSheet(R) {
+  const set = (id, v) => { document.getElementById(id).innerHTML = `with the lab's settings: ${v}`; }, b = R.order[0], qw = words(R.qtext);
+  set('fv1', `best section ${b}, "${GA.esc(short(b))}"`);
+  set('fv2', `the question has ${qw.length} words: ${GA.esc(qw.join(', '))}`);
+  const rare = TF.vocab.map((w, j) => [TF.idf[j], w]).sort((a, c) => c[0] - a[0])[0];
+  set('fv3', `idf("report") = ${d3(TF.idf[TF.idx.get('report')])}, idf("${rare[1]}") = ${d3(rare[0])}`);
+  set('fv4', `section ${b} has ${TF.rows[b].size} non-zero entries of ${TF.vocab.length}`);
+  set('fv5', `score(q, ${b}) = ${d4(R.scores[b])}`);
+  set('fv6', `top ${R.st.k} above ${R.st.smin.toFixed(1)}: [${R.kept.join(', ')}]`);
+  set('fv7', R.hit ? `hit: section ${R.right} is kept` : `miss: section ${R.right} is at rank ${R.rr}`);
+  set('fv8', `${R.nw} words`);
+  set('fv9', R.kept.length ? `the stand-in answers from [1]` : 'nothing kept: "not covered"');
+}
+
+// ---------- section 3 ----------
+const rkv = document.getElementById('rkv'), S3 = { k: 3 };
+function renderRanks() {
+  const { h, rows } = rankDots(S3.k, [20, 390, 14, 250]);
+  rkv.innerHTML = h + `<text class="tk" x="205" y="282" text-anchor="middle" style="fill:#b0b4ba">rank of the right section (white: guide wording, orange: user wording)</text>`;
+  const n = v => `<span class="n">${v}</span>`, g = rows.filter(r => r[0] <= S3.k).length, u = rows.filter(r => r[1] <= S3.k).length;
+  document.getElementById('rkSentence').innerHTML = `With k = ${n(S3.k)}: guide wording gets the right section into the prompt for ${n(g)} of 16 questions, user wording for ${n(u)}.`;
+}
+document.getElementById('rkOne').addEventListener('click', () => { S3.k = 1; K.render(); });
+document.getElementById('rkThree').addEventListener('click', () => { S3.k = 3; K.render(); });
+
+// ---------- section 4 ----------
+const D2 = { i: 6 };
+const DER = [
+  ['Cut the guide into chunks', '1', 'corpus → d₁, …, dₙ (here one section each, n = 18)', 'docs = [f"{title}. {body}" ...]', 'Every section of the guide as one bar, empty for now. Each is a chunk: the unit that will be scored and, if chosen, pasted into the prompt.'],
+  ['Count the words', '2', 'tf(t, d) = #occurrences of t in d', 'counts(d)', 'The most frequent words of section i (slider). Common words like "the" and "to" dominate raw counts, though they say nothing about the topic.'],
+  ['Weigh them by rarity', '3', 'idf(t) = ln((1 + n)/(1 + df(t))) + 1', 'np.log((len(docs) + 1) / ((C > 0).sum(axis=0) + 1)) + 1', 'The rarest (orange) and the commonest (grey) words of section i, with their idf. Words found in only this section get the largest weight.'],
+  ['Score by angle', '4, 5', 'cos(q, d) = Σₜ qₜ dₜ for unit vectors', 'scores = X @ qv', 'The question scored against every section. Only words shared with the question contribute; the right section is ringed.'],
+  ['Cut weak matches', '6', 'keep d if score(q, d) ≥ s_min', 'scores[i] >= s_min', 'The threshold (red dashes). Sections left of it share at most a common word with the question.'],
+  ['Keep the best k', '6, 7', 'top_k = the k highest scores; hit = right ∈ top_k', 'np.argsort(-scores, kind="stable")[:k]', 'Kept sections in blue. If the ringed section is not blue, retrieval has failed and the model will not see the answer.'],
+  ['Build the prompt', '8', 'prompt = rules + [1] d₍₁₎ + … + [k] d₍ₖ₎ + question', '"\\n".join([...])', 'The prompt as it would be sent: rules (purple), the numbered sources, the question (orange). Its length is what the model pays for.'],
+  ['Answer from the sources', '9', 'answer ⊆ sources, cite [j], else "not covered"', 'SYSTEM = "Answer only from the sources..."', 'The first line of the prompt is the grounding rule. Here a stand-in answers with the first sentence of source [1]; a real model would write it and cite [1].'],
+];
+const D = ML.derCard({ der: DER, words: 'lab', draw: k => {
+  const R = fit(), i = Math.min(D2.i, N - 1), bx = [20, 392, 14, 260];
+  if (k === 0) return bars(R, bx, { zero: true, cut: false, kept: false, noRing: true });
+  if (k === 1) return wordsView(R, i, [40, 380, 14, 260]);
+  if (k === 2) return idfView(R, i, [40, 380, 14, 260]);
+  if (k === 3) return bars(R, bx, { cut: false, kept: false });
+  if (k === 4) return bars(R, bx, { kept: false });
+  if (k === 5) return bars(R, bx);
+  if (k === 6) return promptBox(R, [20, 392, 14, 260]);
+  return promptBox(R, [20, 392, 14, 200]) + `<rect x="20" y="212" width="372" height="48" rx="6" fill="#0d1520" stroke="${Co.G}"/><text class="tk" x="28" y="230" style="fill:${Co.G}">answer (stand-in): ${GA.esc(R.ans.slice(0, 44))}</text><text class="tk" x="28" y="248" style="fill:${Co.G}">${GA.esc(R.ans.slice(44, 92))}</text>`;
+}, rows: k => { const R = fit(), i = Math.min(D2.i, N - 1); return [[['chunks', N, 0, 'mse']], [['words in i', words(DOCS[i]).length, 0, 'mse']], [['vocabulary', TF.vocab.length, 0, 'mse']], [['best score', R.scores[R.order[0]], 3, 'mse']], [['s_min', R.st.smin, 1, 'mse']], [['right rank', R.rr, 0, 'mse']], [['prompt words', R.nw, 0, 'mse']], [['sources', R.kept.length, 0, 'mse']]][k]; } });
+
+function renderThumbs(R) {
+  const bx = [8, 160, 6, 94], m = { mini: true };
+  ML.thumbs([ML.noText(bars(R, bx, { kept: true })), ML.noText(wordsView(R, 6, bx)), ML.noText(idfView(R, 6, bx)), ML.noText(bars(R, bx, { cut: false, kept: false })), ML.noText(bars(R, bx, { cut: false })), ML.noText(bars(R, bx)), ML.noText(rankDots(3, bx, m).h), ML.noText(promptBox(R, bx)), ML.noText(promptBox(R, bx, { oneLine: true }))]);
+}
+function renderWex() {
+  const l = 40, r = 330, t = 30, b = 230, rows = [['A  submit the report', 0.9046], ['B  approve the report', 0.3466], ['C  fix the receipt', 0]], bh = (b - t) / 3;
+  let h = `<text class="tk" x="${l}" y="${t - 10}" style="fill:${Co.A}">question: "submit report"</text>`;
+  rows.forEach(([nm, v], k) => { const y = t + k * bh; h += `<text class="tk" x="${l}" y="${f1(y + 18)}" style="fill:${Co.W}">${nm}</text><rect x="${l}" y="${f1(y + 26)}" width="${f1(v * (r - l))}" height="16" fill="${k ? '#5a6169' : Co.B}"/><text class="tk" x="${f1(l + v * (r - l) + 6)}" y="${f1(y + 39)}">${v.toFixed(4)}</text>`; });
+  h += `<text class="tk" x="${l}" y="${b + 30}" style="fill:#b0b4ba">k = 1 keeps A; the prompt cites it as [1]</text>`;
+  document.getElementById('wexfig').innerHTML = h;
+}
+function renderTheory(R) {
+  const set = (id, v) => { document.getElementById(id).textContent = v; }, qw = words(R.qtext);
+  set('th-n', N); set('th-v', TF.vocab.length); set('th-shared', `${qw.filter(w => TF.idx.has(w)).length} of ${qw.length}`); set('th-kept', R.kept.length); set('th-words', R.nw);
+}
+
+// ---------- kit ----------
+const sliders = [], b1 = document.getElementById('sliders'), b2 = document.getElementById('sliders2'), b3 = document.getElementById('sliders3');
+const K = GA.labKit({
+  S, id: '15.1', get file() { return S.impl === 'sklearn' ? 'with_sklearn.py' : 'rag.py'; }, nsteps: 8, compute, draw, sentence, steps: STEPS, stepMs: 1500,
+  summary: R => [[`best ${d4(R.scores[R.order[0]])}`, 'big']], codeLines: () => code().map(l => l[0]), codeHL: new Proxy({}, { get: (_, k) => tagged(k) }), focusHL: () => tagged(3),
+  output, get shown() { return [0, 0, 0, 1, 1, 2, 3, 99]; },
+  reset: () => { Object.assign(S, START); D.st.k = 0; D2.i = 6; S3.k = 3; },
+  atStart: () => KEYS.every(k => S[k] === START[k]) && D2.i === 6 && S3.k === 3,
+  ghost: () => { const R = compute(); return { b: R.scores[R.order[0]] }; },
+  snap: () => Object.fromEntries(KEYS.map(k => [k, S[k]])), restore: s => Object.assign(S, s),
+  score: () => { const R = compute(); return [R.scores[R.order[0]], 2, 'score', 'The cosine of the question\'s TF-IDF vector with the best section\'s: formula 5.']; },
+  tol: [0.02, 0.08, 0.2], focusKey: f => f,
+  compare(out) { const m = out.match(/top 5: \d+:(\S+)/), v = m ? m[1] : '?', bad = []; for (const [k, id] of Object.entries({ formula: 'mathz', table: 'tblz', 'read-out': 'ro1' })) { const t = document.getElementById(id).textContent.replace('−', '-'); if (t !== '?' && t !== v) bad.push(`${k} shows ${t}, Python says ${v}`); } return bad; },
+});
+sliders.push(GA.slider({ box: b1, id: 's-sm', label: 'threshold s_min', min: 0, max: 0.6, step: 0.1, get: () => S.smin, set: v => { S.smin = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-q', label: 'question', min: 0, max: 15, step: 1, get: () => S.q, set: v => { S.q = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-w', label: 'wording (0 guide, 1 user)', min: 0, max: 1, step: 1, get: () => S.wording, set: v => { S.wording = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-k', label: 'top k', min: 1, max: 5, step: 1, get: () => S.k, set: v => { S.k = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b2, id: 's-i2', label: 'section i (steps 2 and 3)', min: 0, max: 17, step: 1, get: () => D2.i, set: v => { D2.i = v; K.render(); } }));
+sliders.push(GA.slider({ box: b3, id: 's-k3', label: 'k', min: 1, max: 10, step: 1, get: () => S3.k, set: v => { S3.k = v; K.render(); } }));
+const syncPick = ML.implPick(S, K);
+K.nudge(() => {
+  const R = compute(), R2 = fit({ smin: Math.min(0.6, +(S.smin + 0.1).toFixed(1)) });
+  return `<div class="nrow"><span>kept at ${R.st.smin.toFixed(1)}</span><b>${R.kept.length}</b></div><div class="nrow"><span>at ${R2.st.smin.toFixed(1)}</span><b>${R2.kept.length}</b></div><div class="nrow hl"><span>change</span><b>${show(R2.kept.length - R.kept.length, 0)}</b></div>
+    <p>A discrete <b>derivative</b> of the number of kept sections with respect to the threshold. It can only fall or stay: a stricter threshold never admits more. The right section ${R2.hit ? 'is still kept' : 'is no longer kept'} at ${R2.st.smin.toFixed(1)}.</p>`;
+});
+K.breakIt('brkUser', () => { S.q = 0; S.wording = 1; S.smin = 0.1; S.k = 3; }, (A, B) => `<b>User wording.</b> "${B.qtext}" shares few words with "Submitting for approval": the right section is at rank ${B.rr}, ${B.hit ? 'just inside' : 'outside'} the top 3. The guide wording put it at rank ${fit({ q: 0, wording: 0, k: 3, smin: 0.1 }).rr}.`);
+K.breakIt('brkHigh', () => { S.smin = 0.5; }, (A, B) => `<b>Threshold 0.5.</b> Only ${B.kept.length} section${B.kept.length === 1 ? '' : 's'} pass${B.kept.length === 1 ? 'es' : ''}. ${B.kept.length ? '' : 'The prompt has no sources, and the honest answer is "not covered".'} A threshold must be set on the score scale of the method in use.`);
+K.breakIt('brkOne', () => { S.k = 1; }, (A, B) => `<b>k = 1.</b> One source, ${B.nw} words. Cheap, but if the best-scoring section is not the right one the answer is lost: here the right section is at rank ${B.rr}.`);
+ML.codex(CX); renderWex();
+K.start();
+</script>
+</body>
+</html>
