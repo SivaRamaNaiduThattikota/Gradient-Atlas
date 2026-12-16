@@ -109,9 +109,9 @@
   <li><b>Blocks (formula 1).</b> (h2, Payments), (h3, When you get paid), (p, Every Thursday.), (h3, Bank), (p, Update it in your profile.).</li>
   <li><b>Split at L = 3 (formula 3).</b> Three sections start: "Payments" (no text of its own), "When you get paid", "Bank".</li>
   <li><b>Paths (formula 4).</b> "Payments", "Payments › When you get paid", "Payments › Bank".</li>
-  <li><b>Lengths (formula 5).</b> 1, 2 and 5 words of body... "Payments" has 0 words under it.</li>
+  <li><b>Lengths (formula 5).</b> "Payments" has 0 words of its own, "When you get paid" 2, "Bank" 5.</li>
   <li><b>Merge with m = 3 (formula 7).</b> "Payments" has nothing before it, so it stays as a header for what follows; "When you get paid" (2 words) is merged into it: "Payments › When you get paid: Every Thursday." Two sections remain.</li>
-  <li><b>Split at L = 2 instead.</b> One section: "Payments", holding both topics, 7 words: fewer, larger chunks that mix two answers.</li>
+  <li><b>Split at L = 2 instead.</b> One section: "Payments", with the two h3 titles now inside its text, 10 words: fewer, larger chunks that mix two answers.</li>
 </ol>
 <div class="card wex-fig"><svg class="plot" id="wexfig" viewBox="0 0 360 300" role="img" aria-label="The short page as a tree, split at two levels"></svg></div>
 </div>
@@ -436,7 +436,7 @@ function renderWex() {
   let h = '';
   rows.forEach(([tg, tx, ind], k) => { const y = 30 + k * 34; h += `<rect x="${20 + ind * 22}" y="${y}" width="${200 - ind * 22}" height="26" rx="4" fill="${k < 3 ? Co.B : Co.G}" opacity="${tg === 'p' ? 0.35 : 0.85}"/><text class="tk" x="${28 + ind * 22}" y="${y + 17}" style="fill:${Co.W}">${tg}: ${tx}</text>`; });
   h += `<text class="tk" x="240" y="60" style="fill:${Co.B}">section 1</text><text class="tk" x="240" y="60" dy="16" style="fill:#b0b4ba">(m = 3 merges</text><text class="tk" x="240" y="92" style="fill:#b0b4ba">"When you get paid")</text><text class="tk" x="240" y="146" style="fill:${Co.G}">section 2</text>`;
-  h += `<text class="tk" x="20" y="226" style="fill:#b0b4ba">split at L = 3: two sections after merging</text><text class="tk" x="20" y="244" style="fill:#b0b4ba">split at L = 2: one section, 7 words, two topics</text>`;
+  h += `<text class="tk" x="20" y="226" style="fill:#b0b4ba">split at L = 3: two sections after merging</text><text class="tk" x="20" y="244" style="fill:#b0b4ba">split at L = 2: one section, 10 words, two topics</text>`;
   document.getElementById('wexfig').innerHTML = h;
 }
 function renderTheory(R) {
