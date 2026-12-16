@@ -1,0 +1,433 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>19.3 Monitoring and drift · Gradient Atlas</title>
+<meta name="description" content="Watching a RAG assistant after launch: weekly retrieval scores, refusal rates and unknown-word shares, the population stability index against a baseline week, and an alert threshold that notices when users start asking about something new, in NumPy and scikit-learn.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+<script src="../assets/boot.js"></script>
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <a class="brand" href="../index.html">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 5 Q13 34 24 5" fill="none" stroke="#ffc53d" stroke-width="2.2" stroke-linecap="round"/><circle cx="13" cy="15.6" r="3.4" fill="#edeef0"/></svg>
+    Gradient <em>Atlas</em>
+  </a>
+  <a class="crumb" href="../index.html#map">All lessons ›</a>
+</header>
+
+<section class="hero">
+  <div class="kicker">Part 19 · Running it safely</div>
+  <h1>Monitoring and <em>drift</em></h1>
+  <p class="lede">An evaluation set describes the questions of launch day. Then the company releases Tally Travel, and users start asking about train tickets and flight changes, which the guide never mentions. Nothing crashes. The retriever still returns its best chunks and the model still answers, a little worse each week. Monitoring is how a team finds out before the complaints arrive. The useful signals are the ones you can compute on every request without labels: how well the best chunk matched, how often the assistant refused, and how many words it had never seen. This lesson simulates eight weeks of questions with a growing share about the new feature and watches the signals move. A population stability index, measured against a baseline week, decides when to raise an alert.</p>
+  <div class="meta">
+    <div><b>Time</b><span>35 min</span></div>
+    <div><b>Level</b><span>After 17.3 and 18.1</span></div>
+    <div class="wide"><b>You will be able to</b><span>choose label-free monitoring signals for RAG, compute the population stability index, set an alert threshold, and say what to do when drift is detected</span></div>
+  </div>
+</section>
+
+<h2>1 · The <em>formulas</em></h2>
+<p class="muted">Every formula of drift monitoring, numbered. Each week brings 200 questions; s is a question's best BM25 score over the guide's sections (16.2); week 0 is the baseline. The population stability index uses five fixed bins of s: [0, 2), [2, 4), [4, 6), [6, 8) and 8 or more. The last line of each card is its value for the lab's current settings, live.</p>
+<div class="fsheet" id="fsheet">
+  <div class="fcard"><div class="fn">1</div><div><h3>Retrieval strength</h3><p class="feq">mean_w = (1/n) Σ s(q) over week w</p><p class="fw">How well the guide matches what users ask. It falls when questions move to topics the guide does not cover.</p><div class="fcode"><span>NumPy</span><code>tops[week].mean()</code><span>scikit-learn</span><code>CountVectorizer for BM25</code></div><p class="fv" id="fv1"></p></div></div>
+  <div class="fcard"><div class="fn">2</div><div><h3>Refusal rate</h3><p class="feq">refused_w = share of questions with s &lt; τ</p><p class="fw">The "not covered" answers of 17.3. A rising rate means either new topics or a broken index.</p><div class="fcode"><span>NumPy</span><code>np.mean(tops &lt; 4.0)</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv2"></p></div></div>
+  <div class="fcard"><div class="fn">3</div><div><h3>Unknown words</h3><p class="feq">oov_w = words not in the guide's vocabulary / all words</p><p class="fw">New product names and terms show up as unknown words before anything else changes.</p><div class="fcode"><span>NumPy</span><code>sum(w not in col ...) / total</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv3"></p></div></div>
+  <div class="fcard"><div class="fn">4</div><div><h3>Binned shares</h3><p class="feq">p_i = share of week-w scores in bin i; q_i the same for week 0</p><p class="fw">The distribution of scores, not just its mean: a drift can change the shape while the mean barely moves.</p><div class="fcode"><span>NumPy</span><code>np.histogram(s, bins=EDGES)[0] / n</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv4"></p></div></div>
+  <div class="fcard"><div class="fn">5</div><div><h3>Population stability index</h3><p class="feq">PSI = Σ_i (p_i − q_i) · ln(p_i / q_i)</p><p class="fw">A symmetric distance between two distributions. Common reading: below 0.1 stable, 0.1 to 0.25 shifting, above 0.25 a real change.</p><div class="fcode"><span>NumPy</span><code>np.sum((p - q) * np.log(p / q))</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv5"></p></div></div>
+  <div class="fcard"><div class="fn">6</div><div><h3>Empty bins</h3><p class="feq">p_i, q_i ← max(·, ε), ε = 0.0001</p><p class="fw">A bin empty in one week would make ln(p/q) infinite; a small floor keeps PSI finite.</p><div class="fcode"><span>NumPy</span><code>np.maximum(p, 1e-4)</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv6"></p></div></div>
+  <div class="fcard"><div class="fn">7</div><div><h3>An alert</h3><p class="feq">alert in the first week with PSI ≥ a</p><p class="fw">A threshold on the drift signal, set high enough to ignore week-to-week noise and low enough to catch a real shift early.</p><div class="fcode"><span>NumPy</span><code>next(w for w, v in enumerate(psi) if v &gt;= a)</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv7"></p></div></div>
+  <div class="fcard"><div class="fn">8</div><div><h3>Noise floor</h3><p class="feq">PSI &gt; 0 even with no drift</p><p class="fw">Two samples of 200 from the same questions still differ. The alert threshold must sit above the PSI of drift-free weeks.</p><div class="fcode"><span>NumPy</span><code>psi with drift = 0</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv8"></p></div></div>
+  <div class="fcard"><div class="fn">9</div><div><h3>Drift to work</h3><p class="feq">alert → read refused questions → add documents → re-evaluate</p><p class="fw">Monitoring only helps if it leads to action: the refused questions are the to-do list for the documentation, and they become new evaluation items (18.1).</p><div class="fcode"><span>NumPy</span><code>refused_questions[week]</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv9"></p></div></div>
+</div>
+
+<h2>2 · Where it is <em>used</em></h2>
+<div class="uses">
+  <div class="card"><h3>Used for</h3><ul class="tight">
+    <li><b>Dashboards</b> of every production RAG system: scores, refusals, latency (17.7), cost and feedback per day.</li>
+    <li><b>Release checks</b>: comparing a week after a change with a week before.</li>
+    <li><b>Content planning</b>: refused questions show what documentation is missing.</li>
+    <li><b>Credit scoring and classical ML</b>, where PSI comes from: feature drift checks.</li>
+  </ul></div>
+  <div class="card"><h3>Not for</h3><ul class="tight">
+    <li><b>Proving quality fell</b>: drift signals say the inputs changed, not that answers got worse.</li>
+    <li><b>Tiny weekly samples</b>, where PSI is dominated by noise (formula 8).</li>
+    <li><b>Ignoring feedback</b>: thumbs, escalations and complaints are the ground truth when available.</li>
+    <li><b>Alerting on every wobble</b>: too many alerts and people stop reading them.</li>
+  </ul></div>
+</div>
+
+<h2>3 · The theory, <em>visually</em></h2>
+<p>Where PSI comes from. The paired bars are the baseline week's and the chosen week's shares of questions in each score bin. The line below them is each bin's contribution, (p − q) · ln(p / q), which is always zero or positive. As questions about the new feature arrive, mass moves into the lowest bin, where the guide matches badly, and that bin's contribution dominates the index. Move the week to watch the low bin grow.</p>
+<div class="card slope">
+  <p class="sentence" id="stSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="stv" viewBox="0 0 400 300" role="img" aria-label="Score shares per bin for the baseline and a later week, with PSI contributions"></svg>
+  <div class="sliders two" id="sliders3"></div>
+  <div class="vplay-row"><button class="primary" id="stLow">week 1</button><button class="ghost" id="stHigh">week 7</button></div>
+</div>
+<div class="th-bar" style="margin-top:18px"><button class="ghost xall" data-scope="th193">Expand all</button></div>
+<div class="theory" id="th193">
+<details class="th"><summary><b>Signals without labels</b><span>What you can compute on every request</span></summary>
+<div class="thb">
+<p>Correctness needs labels, which production traffic does not have. Retrieval scores, refusal rates, unknown-word shares, answer lengths, latency and user feedback are available on every request. In the lab's last week the share of unknown words is <span class="mono" id="th-oov"></span> against <span class="mono" id="th-oov0"></span> in week 0.</p>
+</div></details>
+<details class="th"><summary><b>PSI and KL divergence</b><span>A symmetrised cousin</span></summary>
+<div class="thb">
+<p>PSI equals KL(p‖q) + KL(q‖p), the Kullback–Leibler divergence taken both ways. It is zero only for identical distributions and grows with both kinds of change, mass appearing and mass disappearing. In the lab, the PSI of week <span class="mono" id="th-w"></span> is <span class="mono" id="th-psi"></span>.</p>
+</div></details>
+<details class="th"><summary><b>Choosing the threshold</b><span>Above the noise</span></summary>
+<div class="thb">
+<p>Run the same calculation on weeks with no drift: their PSI is the noise floor. Here, with no drift, the largest weekly PSI over the 8 weeks is <span class="mono" id="th-floor"></span>; an alert threshold below that would fire on noise alone. The common 0.1 and 0.25 rules of thumb assume samples of thousands.</p>
+</div></details>
+<details class="th"><summary><b>After the alert</b><span>Close the loop</span></summary>
+<div class="thb">
+<p>Read the refused and low-score questions of the alert week, write or index the missing documentation, add those questions to the evaluation set, re-run the evaluation and redeploy. With the lab's settings the alert fires in week <span class="mono" id="th-alert"></span>.</p>
+</div></details>
+</div>
+
+<h2>4 · Derivation, step by <em>step</em></h2>
+<p>Eight steps: the weekly samples, the retrieval score (formula 1), refusals (2), unknown words (3), binning (4), PSI (5, 6), the alert (7) and the noise floor (8). The slider picks a week.</p>
+<div class="card slope dcard">
+  <p class="sentence" id="cSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="der" viewBox="0 0 400 300" role="img" aria-label="A picture of the current derivation step"></svg>
+  <div class="dpills" id="dpills" role="group" aria-label="Go to a step"></div>
+  <div class="dstep" id="dstep" aria-live="polite"></div>
+  <div class="sliders two" id="sliders2"></div>
+  <div class="vplay-row"><button class="primary vplay" id="cPlay">▶ Play: derive it</button><button class="vstep" data-for="cPlay" data-dir="-1" aria-label="Step back">‹</button><button class="vstep" data-for="cPlay" data-dir="1" aria-label="Step forward">›</button><button class="ghost reset2" aria-label="Reset to the starting values">↺ Reset</button></div>
+</div>
+
+<h2>5 · A worked example, by <em>hand</em></h2>
+<p>Three bins. Baseline shares q = (0.2, 0.5, 0.3); this week p = (0.4, 0.4, 0.2).</p>
+<div class="wex">
+<ol class="wsteps">
+  <li><b>Bin 1 (formula 5).</b> (0.4 − 0.2) · ln(0.4 / 0.2) = 0.2 × 0.693 = <b>0.139</b>.</li>
+  <li><b>Bin 2.</b> (0.4 − 0.5) · ln(0.4 / 0.5) = (−0.1) × (−0.223) = <b>0.022</b>.</li>
+  <li><b>Bin 3.</b> (0.2 − 0.3) · ln(0.2 / 0.3) = (−0.1) × (−0.405) = <b>0.041</b>.</li>
+  <li><b>PSI.</b> 0.139 + 0.022 + 0.041 = <b>0.202</b>: "shifting" by the usual reading; most of it from the low bin doubling.</li>
+  <li><b>An empty bin (formula 6).</b> If this week had p₃ = 0, ln(0 / 0.3) is −∞; with ε = 0.0001, (0.0001 − 0.3) · ln(0.0001 / 0.3) = 2.40: one empty bin can dominate.</li>
+  <li><b>The alert (formula 7).</b> With a = 0.2 this week fires; with a = 0.25 it waits for more evidence.</li>
+</ol>
+<div class="card wex-fig"><svg class="plot" id="wexfig" viewBox="0 0 360 300" role="img" aria-label="Two distributions over three bins and their PSI contributions"></svg></div>
+</div>
+<p class="muted">The same in code: <code>np.sum((p - q) * np.log(p / q))</code> with <code>p = [0.4, 0.4, 0.2]</code>, <code>q = [0.2, 0.5, 0.3]</code> gives <code>0.2018</code>.</p>
+
+<h2>6 · The <em>lab</em></h2>
+<p class="muted">Eight weeks of 200 questions from <code>np.random.RandomState(seed)</code>. Each question comes from the 32 known items or, with a share rising from 0 to the drift setting, from 12 questions about a new Tally Travel feature. Left: the weekly mean score, refusal rate, unknown-word share and PSI against week 0, with the alert threshold. Right: the chosen week's score histogram against week 0. Change the drift, the alert threshold, the week and the seed. The toggle switches between counting words in NumPy and with CountVectorizer.</p>
+<div id="labmount"></div>
+
+<h2>7 · The code, <em>line by line</em></h2>
+<p class="muted">Both versions of the lab's code, each line with what it does and the formula it computes.</p>
+<div class="codex">
+  <div class="card"><h3>NumPy, by hand</h3><table class="cx" id="cxNumpy"></table></div>
+  <div class="card"><h3>scikit-learn counts</h3><table class="cx" id="cxSklearn"></table></div>
+</div>
+
+<h2>8 · Interview <em>questions</em></h2>
+<details><summary>What would you monitor for a RAG system in production?</summary><div class="ans">Inputs: question volume, topics and the share of unknown words, to see drift. Retrieval: the best retrieval or re-ranker score and its distribution, the share of refusals or low-confidence answers. Outputs: answer length, citation rate, faithfulness on a sampled subset (18.3), guardrail triggers (19.2). Operations: latency percentiles, token use and cost (17.7), error rates. Users: feedback, escalations, repeated questions. Compare each against a baseline period with a distribution measure such as PSI or a statistical test, alert on sustained changes, and route alerts to someone who reads the underlying questions.</div></details>
+<details><summary>Explain the population stability index.</summary><div class="ans">PSI compares the distribution of a variable in a current period with a baseline. Bin the variable with fixed edges, compute the share of observations in each bin for both periods, and sum (p − q) times ln(p / q) over the bins, flooring empty bins at a small value. It is zero for identical distributions and grows with any shift; it equals the sum of the two Kullback–Leibler divergences. Typical rules: below 0.1 stable, 0.1 to 0.25 moderate change, above 0.25 significant. Its noise level depends on sample size and bin count, so thresholds should be checked against drift-free periods.</div></details>
+<details><summary>Users suddenly ask about a new product the documents do not cover. How would you notice and respond?</summary><div class="ans">Signals: a rising share of unknown words (product names), falling best-retrieval scores, more "not covered" refusals, a PSI jump in the score distribution, and possibly more negative feedback. Respond by reviewing the low-score and refused questions of the period, adding or indexing documentation for the new product, adding those questions with their sources to the evaluation set, re-running evaluation, and updating any synonym lists or routing rules. Meanwhile, make sure the assistant refuses gracefully and points to the right team instead of guessing.</div></details>
+
+<h2>9 · <em>Recap</em></h2>
+<ul class="tight">
+  <li>Watch label-free signals: retrieval strength (1), refusals (2) and unknown words (3).</li>
+  <li>Compare distributions with PSI (4, 5), flooring empty bins (6), and alert above the noise floor (7, 8).</li>
+  <li>Turn alerts into documents and evaluation items (9). Next: when to fine-tune instead.</li>
+</ul>
+
+<nav class="lnav" id="lnav" aria-label="Lesson navigation"></nav>
+</div>
+
+<script src="../roadmap.js"></script>
+<script src="../assets/lab.js"></script>
+<script src="../assets/ml.js"></script>
+<script src="../assets/genai.js"></script>
+<script>
+const { tok: T, show } = GA, { f1, sh, pf, C: Co, npsum } = ML, { GUIDE, QS, text, words, rank, bm25Index } = GENAI;
+const d2 = sh(2), d3 = sh(3), d4 = sh(4);
+const DOCS = GUIDE.map((_, i) => text(i)), BM = bm25Index(DOCS);
+const KNOWN = [...QS.map(q => q[0]), ...QS.map(q => q[1])];
+const NEW = ['how do I book a train ticket in Tally', 'can I change my flight booking', 'where do I see my hotel reservation', 'how do I cancel a trip booking', 'does Tally book rental cars', 'how do I add a frequent flyer number', 'can I choose a window seat', 'how do I get a refund for a cancelled flight', 'where is my e-ticket', 'how do I book a taxi to the airport', 'can I pay for a booking with my company card', 'how do I share my itinerary with my manager'];
+const NW = 8, PER = 200, EDGES = [0, 2, 4, 6, 8], TAU = 4.0, EPS = 1e-4;
+const TOPK = KNOWN.map(q => Math.max(...BM.score(q))), TOPN = NEW.map(q => Math.max(...BM.score(q)));
+const oovOf = q => { const w = words(q); return [w.filter(x => !BM.col.has(x)).length, w.length]; };
+const OK = KNOWN.map(oovOf), ON = NEW.map(oovOf);
+const binOf = s => { let k = 0; while (k < EDGES.length - 1 && s >= EDGES[k + 1]) k++; return k; };
+function psi(p, q) { let s = 0; for (let i = 0; i < p.length; i++) { const a = Math.max(p[i], EPS), b = Math.max(q[i], EPS); s += (a - b) * Math.log(a / b); } return s; }
+const MC = new Map();
+function simulate(drift, seed) { const key = drift + '|' + seed; if (!MC.has(key)) { const rs = ML.RandomState(seed), weeks = []; for (let w = 0; w < NW; w++) { const share = drift * w / (NW - 1), qs = []; for (let k = 0; k < PER; k++) { const isNew = rs.random() < share, idx = isNew ? rs.randint(0, NEW.length) : rs.randint(0, KNOWN.length); qs.push([isNew ? 1 : 0, idx]); } const tops = qs.map(([nw, i]) => (nw ? TOPN[i] : TOPK[i])), oo = qs.map(([nw, i]) => (nw ? ON[i] : OK[i])), cnt = Array(EDGES.length).fill(0); tops.forEach(s => cnt[binOf(s)]++); weeks.push({ qs, tops, nNew: qs.filter(x => x[0]).length, mean: npsum(tops) / PER, refused: tops.filter(s => s < TAU).length / PER, oov: oo.reduce((a, x) => a + x[0], 0) / oo.reduce((a, x) => a + x[1], 0), share: cnt.map(c => c / PER) }); } weeks.forEach(wk => { wk.psi = psi(wk.share, weeks[0].share); }); MC.set(key, weeks); } return MC.get(key); }
+const START = { drift: 0.6, alert: 0.2, week: 7, seed: 0, impl: 'numpy' };
+const S = { ...START };
+const KEYS = Object.keys(START);
+function fit(o = {}) { const st = { ...S, ...o }, drift = +st.drift.toFixed(1), alert = +st.alert.toFixed(2), W = simulate(drift, st.seed), A = W.findIndex(w => w.psi >= alert), floorW = simulate(0, st.seed); return { st, drift, alert, W, wk: W[st.week], fire: A, floor: Math.max(...floorW.map(w => w.psi)) }; }
+const compute = () => fit();
+const LAST = 7, kNow = () => (K.live() ? S.step : LAST);
+
+// ---------- pictures ----------
+function series(R, [l, r, t, b], o = {}) {
+  const X0 = w => l + 20 + w / (NW - 1) * (r - l - 40), lines = o.lines || ['mean', 'refused', 'oov', 'psi'], spec = { mean: [Co.B, v => v / 10, 'mean top score / 10'], refused: [Co.R, v => v, 'refused'], oov: [Co.C, v => v, 'unknown words'], psi: [Co.A, v => Math.min(v, 1.5) / 1.5, 'PSI (÷ 1.5)'] }, Y0 = v => b - 18 - v * (b - t - 36);
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  if (lines.includes('psi')) h += `<line x1="${l}" x2="${r}" y1="${f1(Y0(R.alert / 1.5))}" y2="${f1(Y0(R.alert / 1.5))}" stroke="${Co.A}" stroke-dasharray="5 3" opacity=".7"/>`;
+  lines.forEach((k, j) => { const [c, f, nm] = spec[k], pts = R.W.map((w, i) => [X0(i), Y0(f(w[k]))]); h += `<polyline points="${pts.map(([x, y]) => `${f1(x)},${f1(y)}`).join(' ')}" fill="none" stroke="${c}" stroke-width="2.2"/>`; pts.forEach(([x, y], i) => { h += `<circle cx="${f1(x)}" cy="${f1(y)}" r="${o.mini ? 1.4 : i === R.st.week ? 4.5 : 2.6}" fill="${c}"/>`; }); if (!o.mini) h += `<text class="tk" x="${l + 6 + j * 92}" y="${t + 12}" style="fill:${c};font-size:9px">${nm}</text>`; });
+  if (R.fire >= 0 && lines.includes('psi')) h += `<line x1="${f1(X0(R.fire))}" x2="${f1(X0(R.fire))}" y1="${t + 16}" y2="${b - 18}" stroke="${Co.R}" stroke-width="1.6"/>${o.mini ? '' : `<text class="tk" x="${f1(X0(R.fire) + 3)}" y="${b - 22}" style="fill:${Co.R};font-size:9px">alert</text>`}`;
+  if (!o.mini) R.W.forEach((_, i) => { h += `<text class="tk" x="${f1(X0(i))}" y="${b - 4}" text-anchor="middle" style="font-size:9px">w${i}</text>`; });
+  return h;
+}
+function hist(R, w, [l, r, t, b], o = {}) {
+  const p = R.W[w].share, q = R.W[0].share, nb = p.length, gw = (r - l - 20) / nb, Y0 = v => b - 40 - v * (b - t - 70), contrib = p.map((a, i) => { const x = Math.max(a, EPS), y = Math.max(q[i], EPS); return (x - y) * Math.log(x / y); }), cm = Math.max(...contrib, 0.05);
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  for (let i = 0; i < nb; i++) { const x = l + 10 + i * gw; h += `<rect x="${f1(x + 4)}" y="${f1(Y0(q[i]))}" width="${f1(gw / 2 - 6)}" height="${f1(Y0(0) - Y0(q[i]))}" fill="#5a6169"/><rect x="${f1(x + gw / 2)}" y="${f1(Y0(p[i]))}" width="${f1(gw / 2 - 6)}" height="${f1(Y0(0) - Y0(p[i]))}" fill="${Co.B}"/>`; if (!o.noContrib) h += `<rect x="${f1(x + 4)}" y="${f1(b - 34)}" width="${f1(Math.max(contrib[i] / cm * (gw - 10), 0.5))}" height="8" fill="${Co.A}"/>`; if (!o.mini) h += `<text class="tk" x="${f1(x + gw / 2)}" y="${f1(Y0(0) + 11)}" text-anchor="middle" style="font-size:8.5px">${i < nb - 1 ? `${EDGES[i]}–${EDGES[i + 1]}` : `${EDGES[i]}+`}</text>${o.noContrib ? '' : `<text class="tk" x="${f1(x + 4)}" y="${b - 8}" style="font-size:8px;fill:${Co.A}">${d3(contrib[i])}</text>`}`; }
+  if (!o.mini) h += `<text class="tk" x="${l + 6}" y="${t + 12}" style="fill:#b0b4ba;font-size:9px">week 0 (grey) vs week ${w} (blue)</text>`;
+  return h;
+}
+document.getElementById('labmount').outerHTML = ML.labHTML({
+  vizLabel: 'Weekly monitoring signals with the alert threshold, and the chosen week\'s score histogram against the baseline week', mathLabel: 'The PSI with the current numbers',
+  readouts: [['refused this week', 'ro2'], ['alert in week', 'ro3'], ['PSI this week', 'ro1']],
+  tools: ['<b>Predict, then reveal:</b> press "Hide the result and guess", estimate this week\'s PSI, then press Reveal.', '<b>Tap to follow:</b> tap a week in the math or a row of the table to light it up.', '<b>Nudge:</b> raise the drift by 0.1 and see how the PSI changes.', '<b>Break it:</b> "No drift", "Twitchy alert" and "Sleepy alert" show the noise floor and two bad thresholds.', '<b>Ghost trail:</b> while you slide, "was …" shows the old PSI.'],
+  pred: { hint: 'New-feature questions mostly score below 2; each one moves 1/200 of the mass into the lowest bin.', btn: 'Hide the result and guess', label: 'PSI' },
+  nudge: { hint: 'Raise the drift by 0.1 and measure the change in this week\'s PSI.', btn: 'Raise drift by 0.1' },
+  breakHint: 'Change the drift or the alert.', breaks: [['brkNone', 'No drift'], ['brkTwitch', 'Twitchy alert'], ['brkSleep', 'Sleepy alert']],
+  file: 'drift.py', tblTitle: 'The weeks', tblNote: 'Every week with its new-feature questions, mean score, refusals, unknown words and PSI. The last row is the chosen week\'s PSI.',
+});
+const viz = document.getElementById('viz');
+function draw(R) {
+  const H = S.predicting, s = kNow(), sk = S.impl === 'sklearn', g = S.ghost && !H && !K.live() && S.ghost.b !== R.wk.psi ? S.ghost : null, ln = s < 1 ? ['mean'] : s < 2 ? ['mean', 'refused'] : s < 4 ? ['mean', 'refused', 'oov'] : ['mean', 'refused', 'oov', 'psi'];
+  let h = `<text class="lab-t" x="64" y="20">weekly signals over 8 weeks</text>`;
+  h += series(R, [34, 424, 30, 340], { lines: H ? ['mean', 'refused', 'oov'] : ln });
+  const RX = 474, tx = (y, t, c = '#b0b4ba') => `<text class="tk" x="${RX}" y="${y}" style="fill:${c}">${GA.esc(t)}</text>`;
+  h += `<text class="lab-t" x="${RX}" y="20">score bins, week ${R.st.week} vs week 0</text>`;
+  if (s >= 4 && !H) h += hist(R, R.st.week, [RX, 806, 32, 170], { noContrib: s < 5 });
+  h += tx(196, `week ${R.st.week}: ${R.wk.nNew} of 200 about the new feature (drift ${R.drift})`, Co.W);
+  h += tx(216, `mean top score ${d2(R.wk.mean)}, refused ${d2(R.wk.refused)}, unknown words ${d2(R.wk.oov)}`, Co.B);
+  if (s >= 5 && !H) h += tx(236, `PSI against week 0: ${d3(R.wk.psi)}`, R.wk.psi >= R.alert ? Co.R : Co.G);
+  if (s >= 6 && !H) h += tx(256, R.fire >= 0 ? `alert at PSI ≥ ${R.alert}: first fires in week ${R.fire}` : `alert at PSI ≥ ${R.alert}: never fires`, R.fire >= 0 ? Co.A : '#b0b4ba');
+  if (s >= 7 && !H) h += tx(276, `no-drift noise floor: max weekly PSI ${d3(R.floor)}`, R.floor >= R.alert ? Co.R : Co.W);
+  if (s >= 7 && !H && sk) h += tx(296, 'CountVectorizer counts: the same scores', Co.A);
+  if (H) h += tx(256, 'what is this week\'s PSI?', Co.A);
+  viz.innerHTML = h;
+  document.getElementById('ro1').textContent = K.hide(5) ? '?' : d4(R.wk.psi);
+  document.getElementById('ro2').textContent = K.hide(1) ? '?' : d2(R.wk.refused);
+  document.getElementById('ro3').textContent = K.hide(6) ? '?' : (R.fire >= 0 ? R.fire : 'none');
+  ML.ghostLabel('ro1G', g ? 'was ' + d4(g.b) : '');
+  syncPick();
+  document.getElementById('codetab').textContent = sk ? 'with_sklearn.py' : 'drift.py';
+  renderMath(R); renderTable(R); renderSheet(R); renderThumbs(R); renderHist(); D.render(); renderTheory(R);
+  for (const sl of sliders) sl.sync();
+}
+function renderMath(R) {
+  const q = (st, v) => (K.hide(st) ? '?' : v), tap = w => `<span class="tm tap" data-f="${w}" role="button" tabindex="0" style="color:${R.W[w].psi >= R.alert ? Co.R : Co.W}">w${w}</span>`, p = R.wk.share, q0 = R.W[0].share;
+  document.getElementById('math').innerHTML = `<div class="cap"><span>The math · step ${kNow() + 1} of 8</span><span>PSI = Σ (p − q) ln(p/q) (5)</span></div>` +
+    `<div class="row">weeks: ${R.W.map((_, w) => tap(w)).join(' ')}</div>` +
+    `<div class="row">p = ${p.map(d2).join(', ')}</div>` +
+    `<div class="row">q = ${q0.map(d2).join(', ')}</div>` +
+    `<div class="row res">PSI = <span class="tm hl" id="mathz">${q(5, d4(R.wk.psi))}</span></div>`;
+}
+function sentence(R) {
+  const n = v => `<span class="n">${v}</span>`, Fo = S.focus;
+  if (S.predicting) return `Your turn: what is the <mark>PSI</mark> of week ${R.st.week}?`;
+  if (Fo !== null && R.W[+Fo]) { const w = R.W[+Fo]; return `Week ${n(+Fo)}: ${n(w.nNew)} new-feature questions, mean score ${n(d2(w.mean))}, PSI ${n(d3(w.psi))}.`; }
+  if (K.live()) { const m = [`Each week's mean best retrieval score (formula 1).`, `The share of refusals below τ = 4 (formula 2).`, `The share of words the guide has never seen (formula 3).`, `Bin the scores of week ${n(R.st.week)} and week 0 (formula 4).`, `PSI: ${n(d3(R.wk.psi))} (formulas 5, 6).`, `Alert at PSI ≥ ${n(R.alert)}: ${R.fire >= 0 ? `first in week ${n(R.fire)}` : 'never'} (formula 7).`, `With no drift the PSI still reaches ${n(d3(R.floor))} (formula 8).`]; if (S.step <= 6) return m[S.step]; }
+  return `By week ${n(R.st.week)}, ${n(R.wk.nNew)} of 200 questions are about the new feature: mean score ${n(d2(R.wk.mean))}, refusals ${n(d2(R.wk.refused))}, PSI ${n(d3(R.wk.psi))}. The alert ${R.fire >= 0 ? `fires in week ${n(R.fire)}` : 'never fires'}.`;
+}
+const STEPS = [
+  ['Mean score', 'Formula 1.', R => [[d2(R.wk.mean), '']]],
+  ['Refusals', 'Formula 2.', R => [[d2(R.wk.refused), '']]],
+  ['Unknown words', 'Formula 3.', R => [[d2(R.wk.oov), 'blue']]],
+  ['Bins', 'Formula 4.', R => [['5 bins', '']]],
+  ['PSI', 'Formulas 5, 6.', R => [[d3(R.wk.psi), '']]],
+  ['Contributions', 'Formula 5.', R => [['per bin', 'pos']]],
+  ['Alert', 'Formula 7.', R => [[R.fire >= 0 ? `week ${R.fire}` : 'none', 'big']]],
+  ['Noise floor', 'Formula 8.', R => [[d3(R.floor), 'mse']]],
+];
+
+// ---------- code ----------
+const K_ = w => T('k', w), fs = s => T('s', s);
+function code() {
+  const sk = S.impl === 'sklearn', L = [], add = (tags, ...tk) => L.push([tk, tags]);
+  add([], K_('import'), T('', ' re'));
+  add([], K_('import'), T('', ' numpy '), K_('as'), T('', ' np'));
+  if (sk) add([], K_('from'), T('', ' sklearn.feature_extraction.text '), K_('import'), T('', ' CountVectorizer'));
+  add([]);
+  add([0], T('', 'docs = ['));
+  DOCS.forEach(t => add([0], T('', '    '), fs(JSON.stringify(t)), T('', ',')));
+  add([0], T('', ']'));
+  add([0], T('', 'known = ['), T('c', '  # the 32 questions of the evaluation set'));
+  for (let i = 0; i < KNOWN.length; i += 2) add([0], T('', '    ' + KNOWN.slice(i, i + 2).map(x => JSON.stringify(x)).join(', ') + ','));
+  add([0], T('', ']'));
+  add([0], T('', 'new = ['), T('c', '  # questions about Tally Travel, which the guide does not cover'));
+  for (let i = 0; i < NEW.length; i += 2) add([0], T('', '    ' + NEW.slice(i, i + 2).map(x => JSON.stringify(x)).join(', ') + ','));
+  add([0], T('', ']'));
+  add([5, 6], T('', `drift, alert, week, seed = ${(+S.drift.toFixed(1)).toFixed(1)}, ${(+S.alert.toFixed(2))}, ${S.week}, ${S.seed}`));
+  add([0], T('', 'words = '), K_('lambda'), T('', ' s: re.findall(r'), fs('"\\b\\w\\w+\\b"'), T('', ', s.lower())'));
+  if (sk) {
+    add([0], T('', 'cv = CountVectorizer().fit(docs)'));
+    add([0], T('', 'C, col = cv.transform(docs).toarray().astype(float), cv.vocabulary_'));
+  } else {
+    add([0], T('', 'col = {w: j '), K_('for'), T('', ' j, w '), K_('in'), T('', ' enumerate(sorted({w '), K_('for'), T('', ' d '), K_('in'), T('', ' docs '), K_('for'), T('', ' w '), K_('in'), T('', ' words(d)}))}'));
+    add([0], T('', 'C = np.zeros((len(docs), len(col)))'));
+    add([0], K_('for'), T('', ' i, d '), K_('in'), T('', ' enumerate(docs):'));
+    add([0], T('', '    '), K_('for'), T('', ' w '), K_('in'), T('', ' words(d):'));
+    add([0], T('', '        C[i, col[w]] += 1'));
+  }
+  add([0], T('', 'n, dl = len(docs), C.sum(axis=1)'));
+  add([0], T('', 'idf = np.log(1 + (n - (C > 0).sum(axis=0) + 0.5) / ((C > 0).sum(axis=0) + 0.5))'));
+  add([0], K_('def'), T('', ' top(q, k1=1.2, b=0.75):'), T('c', '  # formula 1: the best BM25 score of 16.2'));
+  add([0], T('', '    s = np.zeros(n)'));
+  add([0], T('', '    '), K_('for'), T('', ' w '), K_('in'), T('', ' sorted(set(words(q))):'));
+  add([0], T('', '        '), K_('if'), T('', ' w '), K_('in'), T('', ' col:'));
+  add([0], T('', '            tf = C[:, col[w]]'));
+  add([0], T('', '            s += idf[col[w]] * tf * (k1 + 1) / (tf + k1 * (1 - b + b * dl / dl.mean()))'));
+  add([0], T('', '    '), K_('return'), T('', ' s.max()'));
+  add([4], T('', 'EDGES = [0, 2, 4, 6, 8, np.inf]'), T('c', '  # formula 4'));
+  add([4, 5], K_('def'), T('', ' psi(p, q):'), T('c', '  # formulas 5, 6'));
+  add([4], T('', '    p, q = np.maximum(p, 1e-4), np.maximum(q, 1e-4)'));
+  add([5], T('', '    '), K_('return'), T('', ' float(np.sum((p - q) * np.log(p / q)))'));
+  add([]);
+  add([0, 1, 2], K_('def'), T('', ' simulate(drift):'));
+  add([0], T('', '    rs, weeks = np.random.RandomState(seed), []'));
+  add([0], T('', '    '), K_('for'), T('', ' w '), K_('in'), T('', ' range(8):'));
+  add([0], T('', '        share, qs = drift * w / 7, []'), T('c', '  # the new feature\'s share grows each week'));
+  add([0], T('', '        '), K_('for'), T('', ' _ '), K_('in'), T('', ' range(200):'));
+  add([0], T('', '            pool = new '), K_('if'), T('', ' rs.random_sample() < share '), K_('else'), T('', ' known'));
+  add([0], T('', '            qs.append(pool[rs.randint(0, len(pool))])'));
+  add([0, 1], T('', '        tops = np.array([top(q) '), K_('for'), T('', ' q '), K_('in'), T('', ' qs])'));
+  add([2], T('', '        ww = [w '), K_('for'), T('', ' q '), K_('in'), T('', ' qs '), K_('for'), T('', ' w '), K_('in'), T('', ' words(q)]'));
+  add([2], T('', '        oov = sum(w '), K_('not'), T('', ' '), K_('in'), T('', ' col '), K_('for'), T('', ' w '), K_('in'), T('', ' ww) / len(ww)'), T('c', '  # formula 3'));
+  add([4], T('', '        shares = np.histogram(tops, bins=EDGES)[0] / 200'));
+  add([1, 2], T('', '        weeks.append((sum(q '), K_('in'), T('', ' new '), K_('for'), T('', ' q '), K_('in'), T('', ' qs), tops.mean(), np.mean(tops < 4.0), oov, shares))'), T('c', '  # formulas 1, 2'));
+  add([5], T('', '    '), K_('return'), T('', ' [(*wk[:4], psi(wk[4], weeks[0][4])) '), K_('for'), T('', ' wk '), K_('in'), T('', ' weeks]'));
+  add([]);
+  add([1, 2, 5], T('', 'W = simulate(drift)'));
+  add([1, 2, 5], T('', 'n_new, mean, refused, oov, p = W[week]'));
+  add([5], T('', 'print(f'), fs('"week {week}: {n_new} new-feature questions, mean {mean:.4f}, refused {refused:.4f}, unknown {oov:.4f}, PSI {p:.4f}"'), T('', ')'));
+  add([6], T('', 'fire = next((w '), K_('for'), T('', ' w, wk '), K_('in'), T('', ' enumerate(W) '), K_('if'), T('', ' wk[4] >= alert), '), K_('None'), T('', ')'), T('c', '  # formula 7'));
+  add([7], T('', 'floor = max(wk[4] '), K_('for'), T('', ' wk '), K_('in'), T('', ' simulate(0.0))'), T('c', '  # formula 8'));
+  add([6, 7], T('', 'print(f'), fs('"alert fires in week {fire}, no-drift noise floor {floor:.4f}"'), T('', ')'));
+  return L;
+}
+const tagged = st => code().map((l, i) => (l[1].includes(+st) ? i : -1)).filter(i => i >= 0);
+const output = R => [`week ${R.st.week}: ${R.wk.nNew} new-feature questions, mean ${pf(R.wk.mean, 4)}, refused ${pf(R.wk.refused, 4)}, unknown ${pf(R.wk.oov, 4)}, PSI ${pf(R.wk.psi, 4)}`, `alert fires in week ${R.fire >= 0 ? R.fire : 'None'}, no-drift noise floor ${pf(R.floor, 4)}`];
+const CX = {
+  numpy: [
+    ['known, new', 'The questions of the evaluation set, and questions about a feature the guide does not cover.', '—'],
+    ['top(q)', 'The best BM25 score of a question over the guide\'s sections.', '1'],
+    ['pool = new if rs.random_sample() < share else known', 'Each question comes from the new topic with a probability that rises every week.', '—'],
+    ['np.mean(tops < 4.0)', 'The share of refusals at the "not covered" threshold of 17.3.', '2'],
+    ['sum(w not in col for w in ww) / len(ww)', 'The share of words the guide has never seen.', '3'],
+    ['np.histogram(tops, bins=EDGES)[0] / 200', 'The week\'s scores as shares of five fixed bins.', '4'],
+    ['np.sum((p - q) * np.log(p / q))', 'The population stability index, empty bins floored at 0.0001.', '5, 6'],
+    ['next((w for ... if wk[4] >= alert), None)', 'The first week whose PSI reaches the alert threshold.', '7'],
+    ['simulate(0.0)', 'The same weeks without drift: the PSI that noise alone produces.', '8'],
+  ],
+  sklearn: [
+    ['CountVectorizer().fit(docs)', 'The same counts for BM25.', '1'],
+    ['scipy.stats.ks_2samp(a, b)', 'A two-sample test on the raw scores instead of binned shares.', '5'],
+    ['evidently / whylogs', 'Monitoring libraries that compute PSI and other drift metrics per column and per day.', '5, 7'],
+    ['a dashboard', 'Plot every signal per day with its threshold; route alerts to an owner.', '7, 9'],
+  ],
+};
+function renderTable(R) {
+  const Fo = S.focus, q = (st, v) => (K.hide(st) ? '?' : v);
+  document.getElementById('tbl').innerHTML = `<tr><th>week</th><th>new</th><th>mean</th><th>refused</th><th>unknown</th><th>PSI</th></tr>` +
+    R.W.map((w, i) => `<tr data-f="${i}"${Fo === String(i) ? ' class="focus"' : ''} style="cursor:pointer${i === R.st.week ? ';color:' + Co.A : ''}"><td>${i}</td><td>${w.nNew}</td><td>${d2(w.mean)}</td><td>${d2(w.refused)}</td><td>${d2(w.oov)}</td><td style="color:${w.psi >= R.alert ? Co.R : ''}">${d3(w.psi)}</td></tr>`).join('') +
+    `<tr><td>PSI</td><td></td><td></td><td></td><td></td><td id="tblz">${q(5, d4(R.wk.psi))}</td></tr>`;
+}
+function renderSheet(R) {
+  const set = (id, v) => { document.getElementById(id).innerHTML = `with the lab's settings: ${v}`; };
+  set('fv1', `week 0 ${d2(R.W[0].mean)} → week ${R.st.week} ${d2(R.wk.mean)}`);
+  set('fv2', `${d2(R.W[0].refused)} → ${d2(R.wk.refused)}`);
+  set('fv3', `${d2(R.W[0].oov)} → ${d2(R.wk.oov)}`);
+  set('fv4', `p = ${R.wk.share.map(d2).join(', ')}`);
+  set('fv5', `PSI ${d3(R.wk.psi)}`);
+  set('fv6', `${R.wk.share.filter(x => x === 0).length + R.W[0].share.filter(x => x === 0).length} empty bin(s) floored`);
+  set('fv7', R.fire >= 0 ? `fires in week ${R.fire}` : 'never fires');
+  set('fv8', `no-drift max PSI ${d3(R.floor)}`);
+  set('fv9', `week ${R.st.week} has ${Math.round(R.wk.refused * 200)} refused questions to read`);
+}
+
+// ---------- section 3 ----------
+const stv = document.getElementById('stv'), S3 = { w: 7 };
+function renderHist() {
+  const R = fit(); stv.innerHTML = hist(R, S3.w, [20, 392, 10, 290]);
+  const n = v => `<span class="n">${v}</span>`, w = R.W[S3.w];
+  document.getElementById('stSentence').innerHTML = `Week ${n(S3.w)} puts ${n(Math.round(w.share[0] * 200))} of 200 questions in the lowest bin against ${n(Math.round(R.W[0].share[0] * 200))} in week 0: PSI ${n(d3(w.psi))}.`;
+}
+document.getElementById('stLow').addEventListener('click', () => { S3.w = 1; K.render(); });
+document.getElementById('stHigh').addEventListener('click', () => { S3.w = 7; K.render(); });
+
+// ---------- section 4 ----------
+const D2 = { w: 7 };
+const DER = [
+  ['Watch the score', '1', 'mean best score per week', 'tops.mean()', 'The weekly mean of the best retrieval score.'],
+  ['Watch refusals', '2', 'share below τ', 'np.mean(tops < 4.0)', 'Plus the refusal rate.'],
+  ['Watch the words', '3', 'share of unknown words', 'sum(w not in col ...) / len(ww)', 'Plus the unknown-word share.'],
+  ['Bin the scores', '4', 'shares in 5 fixed bins', 'np.histogram(tops, bins=EDGES)', 'Week i (slider) against week 0, bin by bin.'],
+  ['Compute PSI', '5, 6', 'Σ (p − q) ln(p/q)', 'psi(p, q)', 'The same bins with each bin\'s contribution below.'],
+  ['See where it comes from', '5', 'contributions per bin', '(p - q) * np.log(p / q)', 'All signals with PSI and the alert threshold.'],
+  ['Raise the alert', '7', 'first week with PSI ≥ a', 'next(...)', 'The same: the red line marks the alert week.'],
+  ['Check the noise floor', '8', 'PSI with no drift', 'simulate(0.0)', 'The bins of week i with drift set to 0: what noise alone does.'],
+];
+const D = ML.derCard({ der: DER, words: 'lab', draw: k => {
+  const R = fit(), bx = [20, 392, 14, 280];
+  if (k <= 2) return series(R, bx, { lines: ['mean', 'refused', 'oov'].slice(0, k + 1) });
+  if (k === 3) return hist(R, D2.w, bx, { noContrib: true });
+  if (k === 4) return hist(R, D2.w, bx);
+  if (k <= 6) return series(R, bx);
+  return hist(fit({ drift: 0 }), D2.w, bx);
+}, rows: k => { const R = fit(), w = R.W[D2.w]; return [[['mean', w.mean, 2, 'mse']], [['refused', w.refused, 2, 'mse']], [['unknown', w.oov, 2, 'mse']], [['low-bin share', w.share[0], 2, 'mse']], [['PSI', w.psi, 3, 'mse']], [['max bin part', Math.max(...w.share.map((a, i) => { const x = Math.max(a, EPS), y = Math.max(R.W[0].share[i], EPS); return (x - y) * Math.log(x / y); })), 3, 'mse']], [['alert week', R.fire, 0, 'mse']], [['floor', R.floor, 3, 'mse']]][k]; } });
+
+function renderThumbs(R) {
+  const bx = [8, 160, 6, 94], m = { mini: true };
+  ML.thumbs([ML.noText(series(R, bx, m)), ML.noText(series(R, bx, { ...m, lines: ['mean'] })), ML.noText(series(R, bx, { ...m, lines: ['mean', 'refused'] })), ML.noText(series(R, bx, { ...m, lines: ['mean', 'refused', 'oov'] })), ML.noText(hist(R, R.st.week, bx, { ...m, noContrib: true })), ML.noText(hist(R, R.st.week, bx, m)), ML.noText(hist(R, R.st.week, bx, m)), ML.noText(series(R, bx, m)), ML.noText(series(fit({ drift: 0 }), bx, m))]);
+}
+function renderWex() {
+  const p = [0.4, 0.4, 0.2], q = [0.2, 0.5, 0.3], c = p.map((a, i) => (a - q[i]) * Math.log(a / q[i]));
+  let h = `<text class="tk" x="20" y="22" style="fill:#b0b4ba">baseline q (grey), this week p (blue)</text>`;
+  p.forEach((a, i) => { const x = 40 + i * 105; h += `<rect x="${x}" y="${f1(200 - q[i] * 300)}" width="40" height="${f1(q[i] * 300)}" fill="#5a6169"/><rect x="${x + 44}" y="${f1(200 - a * 300)}" width="40" height="${f1(a * 300)}" fill="${Co.B}"/><rect x="${x}" y="226" width="${f1(c[i] / 0.14 * 84)}" height="12" fill="${Co.A}"/><text class="tk" x="${x}" y="256" style="fill:${Co.A}">${c[i].toFixed(3)}</text>`; });
+  h += `<text class="tk" x="20" y="285" style="fill:${Co.A}">PSI = 0.139 + 0.022 + 0.041 = 0.202</text>`;
+  document.getElementById('wexfig').innerHTML = h;
+}
+function renderTheory(R) {
+  const set = (id, v) => { document.getElementById(id).textContent = v; };
+  set('th-oov', d2(R.W[NW - 1].oov)); set('th-oov0', d2(R.W[0].oov)); set('th-w', R.st.week); set('th-psi', d3(R.wk.psi)); set('th-floor', d3(R.floor)); set('th-alert', R.fire >= 0 ? R.fire : 'none (never)');
+}
+
+// ---------- kit ----------
+const sliders = [], b1 = document.getElementById('sliders'), b2 = document.getElementById('sliders2'), b3 = document.getElementById('sliders3');
+const K = GA.labKit({
+  S, id: '19.3', get file() { return S.impl === 'sklearn' ? 'with_sklearn.py' : 'drift.py'; }, nsteps: 8, compute, draw, sentence, steps: STEPS, stepMs: 1500,
+  summary: R => [[`PSI ${d3(R.wk.psi)}`, 'big']], codeLines: () => code().map(l => l[0]), codeHL: new Proxy({}, { get: (_, k) => tagged(k) }), focusHL: () => tagged(5),
+  output, get shown() { return [0, 0, 0, 0, 0, 1, 2, 99]; },
+  reset: () => { Object.assign(S, START); D.st.k = 0; D2.w = 7; S3.w = 7; },
+  atStart: () => KEYS.every(k => S[k] === START[k]) && D2.w === 7 && S3.w === 7,
+  ghost: () => { const R = compute(); return { b: R.wk.psi }; },
+  snap: () => Object.fromEntries(KEYS.map(k => [k, S[k]])), restore: s => Object.assign(S, s),
+  score: () => { const R = compute(); return [R.wk.psi, 2, 'PSI', 'The sum over bins of (p − q) ln(p/q) against week 0: formula 5.']; },
+  tol: [0.05, 0.15, 0.4], focusKey: f => f,
+  compare(out) { const m = out.match(/PSI (\S+)$/m), v = m ? m[1] : '?', bad = []; for (const [k, id] of Object.entries({ formula: 'mathz', table: 'tblz', 'read-out': 'ro1' })) { const t = document.getElementById(id).textContent.replace('−', '-'); if (t !== '?' && t !== v) bad.push(`${k} shows ${t}, Python says ${v}`); } return bad; },
+});
+sliders.push(GA.slider({ box: b1, id: 's-drift', label: 'drift (share of new questions by week 7)', min: 0, max: 1, step: 0.1, get: () => S.drift, set: v => { S.drift = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-alert', label: 'alert threshold a', min: 0.05, max: 0.5, step: 0.05, get: () => S.alert, set: v => { S.alert = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-week', label: 'week', min: 0, max: NW - 1, step: 1, get: () => S.week, set: v => { S.week = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-seed', label: 'seed', min: 0, max: 9, step: 1, get: () => S.seed, set: v => { S.seed = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b2, id: 's-w2', label: 'week (steps)', min: 0, max: NW - 1, step: 1, get: () => D2.w, set: v => { D2.w = v; K.render(); } }));
+sliders.push(GA.slider({ box: b3, id: 's-w3', label: 'week', min: 0, max: NW - 1, step: 1, get: () => S3.w, set: v => { S3.w = v; K.render(); } }));
+const syncPick = ML.implPick(S, K);
+K.nudge(() => {
+  const R = compute(), R2 = fit({ drift: Math.min(1, +(S.drift + 0.1).toFixed(1)) });
+  return `<div class="nrow"><span>PSI at drift ${R.drift}</span><b>${d4(R.wk.psi)}</b></div><div class="nrow"><span>at drift ${R2.drift}</span><b>${d4(R2.wk.psi)}</b></div><div class="nrow hl"><span>change</span><b>${show(R2.wk.psi - R.wk.psi, 4)}</b></div>
+    <p>A discrete <b>derivative</b> of PSI with respect to the drift. PSI grows faster than linearly in the shift, since both (p − q) and ln(p/q) grow; with a seeded sample of 200 it also jumps as individual questions change pool.</p>`;
+});
+K.breakIt('brkNone', () => { S.drift = 0; }, (A, B) => `<b>No drift.</b> The same questions every week: PSI still reaches ${d3(B.floor)} from sampling noise alone. Week ${B.st.week}: ${d3(B.wk.psi)}.`);
+K.breakIt('brkTwitch', () => { S.alert = 0.05; }, (A, B) => `<b>Twitchy alert.</b> a = 0.05 fires in week ${B.fire >= 0 ? B.fire : 'none'}, below the no-drift floor of ${d3(B.floor)}: it would fire on noise.`);
+K.breakIt('brkSleep', () => { S.alert = 0.5; }, (A, B) => `<b>Sleepy alert.</b> a = 0.5 fires ${B.fire >= 0 ? `only in week ${B.fire}` : 'never'}; by week 7, ${B.W[NW - 1].nNew} of 200 questions are about the new feature.`);
+ML.codex(CX); renderWex();
+K.start();
+</script>
+</body>
+</html>

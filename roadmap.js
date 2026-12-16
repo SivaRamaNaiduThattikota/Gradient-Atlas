@@ -191,7 +191,7 @@ window.ROADMAP = [
   { part: 19, title: 'Running it', accent: 'safely', blurb: 'Security, guardrails, monitoring and the big decisions.', lessons: [
     ['19.1', 'Prompt injection and output escaping', 'Treat model text as untrusted.', 'lessons/19-1-prompt-injection.html', 'An instruction hidden in a document, and the escaping that defuses its output.'],
     ['19.2', 'Guardrails', 'PII masking and topic filters.', 'lessons/19-2-guardrails.html', 'Names and card numbers masked before the model sees them.'],
-    ['19.3', 'Monitoring and drift', 'When questions change.', null, 'A drift score rising as new kinds of questions arrive.'],
+    ['19.3', 'Monitoring and drift', 'When questions change.', 'lessons/19-3-monitoring-drift.html', 'A drift score rising as new kinds of questions arrive.'],
     ['19.4', 'Fine-tune or RAG', 'Which one pays off when.', null, 'Cost and accuracy curves crossing as the knowledge changes.'],
     ['19.5', 'Capstone: the whole system', 'A RAG design, end to end.', null, 'Every part of the pipeline with its measured contribution.'],
   ]},
