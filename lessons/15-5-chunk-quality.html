@@ -165,10 +165,12 @@ const KEYS = Object.keys(START);
 // zlib.crc32
 const CRC = (() => { const tb = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; tb[n] = c >>> 0; } return s => { let c = 0xffffffff; for (const b of new TextEncoder().encode(s)) c = tb[(c ^ b) & 0xff] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; }; })();
 const powmod = (b, e) => { let r = 1n, x = BigInt(b) % P, k = BigInt(e); while (k > 0n) { if (k & 1n) r = r * x % P; x = x * x % P; k >>= 1n; } return r; };
-const AB = Array.from({ length: 128 }, (_, i) => [powmod(48271, i + 1), powmod(16807, i + 1)]);
+const ABC = new Map();
+// a and b as np.random.RandomState(0).randint(1, p, size=h), then randint(0, p, size=h)
+function ABof(h) { if (!ABC.has(h)) { const rs = ML.RandomState(0), a = Array.from({ length: h }, () => BigInt(rs.randint(1, PN))), b = Array.from({ length: h }, () => BigInt(rs.randint(0, PN))); ABC.set(h, a.map((x, i) => [x, b[i]])); } return ABC.get(h); }
 function shingles(s, w) { const ws = words(s); const out = new Set(); for (let i = 0; i + w <= ws.length; i++) out.add(ws.slice(i, i + w).join(' ')); return out; }
 const SIGC = new Map();
-function signature(set, h, key) { const k = key + ':' + h; if (SIGC.has(k)) return SIGC.get(k); const xs = [...set].sort().map(s => BigInt(CRC(s)) % P); const sig = AB.slice(0, h).map(([a, b]) => { let m = null; for (const x of xs) { const v = (a * x + b) % P; if (m === null || v < m) m = v; } return m; }); SIGC.set(k, sig); return sig; }
+function signature(set, h, key) { const k = key + ':' + h; if (SIGC.has(k)) return SIGC.get(k); const xs = [...set].sort().map(s => BigInt(CRC(s)) % P); const sig = ABof(h).map(([a, b]) => { let m = null; for (const x of xs) { const v = (a * x + b) % P; if (m === null || v < m) m = v; } return m; }); SIGC.set(k, sig); return sig; }
 function fit(o = {}) {
   const st = { ...S, ...o }, t = +st.t.toFixed(1), sets = CH.map(c => shingles(c, st.w)), sigs = sets.map((s, i) => signature(s, st.h, st.w + '|' + i));
   const J = (i, j) => { let n = 0; for (const x of sets[i]) if (sets[j].has(x)) n++; const u = sets[i].size + sets[j].size - n; return u ? 1 - (u - n) / u : 1; };
@@ -296,8 +298,9 @@ function code() {
     add([6], T('', 'pairs = [(i, j) '), K_('for'), T('', ' i '), K_('in'), T('', ' range(n) '), K_('for'), T('', ' j '), K_('in'), T('', ' range(i + 1, n) '), K_('if'), T('', ' J[i, j] >= t]'));
   } else {
     add([3], T('', 'p = 2 ** 31 - 1'));
-    add([4], T('', 'a = np.array([pow(48271, i + 1, p) '), K_('for'), T('', ' i '), K_('in'), T('', ' range(h)], dtype=np.int64)'), T('c', '  # formula 4'));
-    add([4], T('', 'b = np.array([pow(16807, i + 1, p) '), K_('for'), T('', ' i '), K_('in'), T('', ' range(h)], dtype=np.int64)'));
+    add([4], T('', 'rng = np.random.RandomState(0)'));
+    add([4], T('', 'a = rng.randint(1, p, size=h).astype(np.int64)'), T('c', '  # formula 4: h random permutations'));
+    add([4], T('', 'b = rng.randint(0, p, size=h).astype(np.int64)'));
     add([1], K_('def'), T('', ' shingles(s):'), T('c', '  # formula 1'));
     add([1], T('', '    ws = re.findall(r'), fs('"\\b\\w\\w+\\b"'), T('', ', s.lower())'));
     add([1], T('', '    '), K_('return'), T('', ' {'), fs('" "'), T('', '.join(ws[i:i + w]) '), K_('for'), T('', ' i '), K_('in'), T('', ' range(len(ws) - w + 1)}'));
@@ -320,7 +323,7 @@ const CX = {
     ['re.findall(r"\\b\\w\\w+\\b", s.lower())', 'The same words as scikit-learn\'s tokenizer, so both versions build the same shingles.', '1'],
     ['{" ".join(ws[i:i + w]) for i in range(len(ws) - w + 1)}', 'Every run of w words, as a set.', '1'],
     ['zlib.crc32(s.encode()) % p', 'A fixed hash of each shingle, reduced below the prime p.', '3'],
-    ['pow(48271, i + 1, p), pow(16807, i + 1, p)', 'h fixed (a, b) pairs; any distinct values below p work.', '4'],
+    ['rng.randint(1, p, size=h)', 'h random (a, b) pairs from a seeded generator. They must be independent: related pairs give correlated hashes and a biased estimate.', '4'],
     ['((a[:, None] * x[None, :] + b[:, None]) % p).min(axis=1)', 'All h permutations of all shingles at once, then the minimum of each: the signature.', '4, 5'],
     ['np.mean(sig[i] == sig[j])', 'The share of positions where two signatures agree: the estimate of J.', '6, 7'],
     ['drop = {j for i, j in pairs}', 'The later chunk of every similar pair goes; the first copy stays.', '8'],
@@ -344,7 +347,7 @@ function renderSheet(R) {
   set('fv1', `chunk 6 has ${A.size} shingles, e.g. "${GA.esc([...A][0])}"`);
   set('fv2', `J(6, 19) = ${n} / ${A.size + B.size - n} = ${d3(R.ex[6][19])}`);
   set('fv3', `crc32("${GA.esc([...A].sort()[0])}") mod p = ${(BigInt(CRC([...A].sort()[0])) % P).toString()}`);
-  set('fv4', `π₁ uses a = 48271, b = 16807`);
+  set('fv4', `π₁ uses a = ${ABof(R.st.h)[0][0]}, b = ${ABof(R.st.h)[0][1]}`);
   set('fv5', `sig₁(chunk 6) = ${R.sigs[6][0].toString()}`);
   set('fv6', `chunks 20 and 21 are identical: every position agrees`);
   set('fv7', `Ĵ(6, 19) = ${d3(R.es[6][19])}, sd ≈ ${d3(Math.sqrt(R.ex[6][19] * (1 - R.ex[6][19]) / R.st.h))}`);
