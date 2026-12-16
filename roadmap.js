@@ -175,7 +175,7 @@ window.ROADMAP = [
     ['17.4', 'Citations', 'Which source said it.', 'lessons/17-4-citations.html', 'Answer sentences linked to the chunks they overlap most.'],
     ['17.5', 'Semantic answer cache', 'Same question, same answer, no model call.', 'lessons/17-5-semantic-cache.html', 'Similar questions landing on one cached answer.'],
     ['17.6', 'Confidence and calibration', 'Does 0.8 mean 80%?', 'lessons/17-6-calibration.html', 'A reliability diagram bending back to the diagonal.'],
-    ['17.7', 'Tokens, cost and latency', 'Prefill, decode and the p90.', null, 'A timeline of one answer, token by token.'],
+    ['17.7', 'Tokens, cost and latency', 'Prefill, decode and the p90.', 'lessons/17-7-cost-latency.html', 'A timeline of one answer, token by token.'],
     ['17.8', 'Structured output', 'JSON, schemas and retries.', null, 'An answer checked field by field against a schema.'],
     ['17.9', 'Tool calling and a tiny agent', 'Decide, act, observe, repeat.', null, 'An agent loop calling tools until it can answer.'],
   ]},

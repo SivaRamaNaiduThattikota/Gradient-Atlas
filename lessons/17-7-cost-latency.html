@@ -1,0 +1,446 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>17.7 Tokens, cost and latency · Gradient Atlas</title>
+<meta name="description" content="What one RAG answer costs: input and output tokens, prefill and decode time, time to first token, price per request, and the p50, p90 and p99 latency of 200 simulated requests, in NumPy and scikit-learn.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+<script src="../assets/boot.js"></script>
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <a class="brand" href="../index.html">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 5 Q13 34 24 5" fill="none" stroke="#ffc53d" stroke-width="2.2" stroke-linecap="round"/><circle cx="13" cy="15.6" r="3.4" fill="#edeef0"/></svg>
+    Gradient <em>Atlas</em>
+  </a>
+  <a class="crumb" href="../index.html#map">All lessons ›</a>
+</header>
+
+<section class="hero">
+  <div class="kicker">Part 17 · Building the answer</div>
+  <h1>Tokens, cost and <em>latency</em></h1>
+  <p class="lede">Every answer has a bill and a wait. The bill counts tokens: the whole prompt goes in, the answer comes out, and output tokens usually cost several times more than input. The wait has two phases. Prefill reads the prompt in parallel and is fast. Decode writes the answer one token at a time and is slow. A user feels the time to the first token if the answer streams, and the time to the last token if it does not. And a service is judged by its slow requests, the 90th and 99th percentiles, not by the average. This lesson simulates 200 requests to the Tally assistant with the prompts of 17.1 and measures all of it.</p>
+  <div class="meta">
+    <div><b>Time</b><span>35 min</span></div>
+    <div><b>Level</b><span>After 17.1</span></div>
+    <div class="wide"><b>You will be able to</b><span>estimate the cost and latency of a request, separate prefill from decode, explain time to first token and streaming, compute p50, p90 and p99, and say which knob moves which number</span></div>
+  </div>
+</section>
+
+<h2>1 · The <em>formulas</em></h2>
+<p class="muted">Every formula of cost and latency, numbered. P is the prompt's tokens (17.1), A the answer's tokens, r_p and r_d the prefill and decode speeds in tokens per second, o a fixed overhead. Prices are examples, per million tokens: 0.50 in, 1.50 out. The last line of each card is its value for the lab's current settings, live.</p>
+<div class="fsheet" id="fsheet">
+  <div class="fcard"><div class="fn">1</div><div><h3>Cost of a request</h3><p class="feq">cost = P · price_in + A · price_out</p><p class="fw">Both directions are billed per token; the prompt is paid in full on every request.</p><div class="fcode"><span>NumPy</span><code>(P * 0.5 + A * 1.5) / 1e6</code><span>scikit-learn</span><code>the same</code></div><p class="fv" id="fv1"></p></div></div>
+  <div class="fcard"><div class="fn">2</div><div><h3>Prefill</h3><p class="feq">t_prefill = P / r_p</p><p class="fw">The model reads the whole prompt in one parallel pass. Fast per token: thousands of tokens per second.</p><div class="fcode"><span>NumPy</span><code>prompt / 2000</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv2"></p></div></div>
+  <div class="fcard"><div class="fn">3</div><div><h3>Decode</h3><p class="feq">t_decode = A / r_d</p><p class="fw">One forward pass per output token, each waiting for the last. Slow: tens of tokens per second per request.</p><div class="fcode"><span>NumPy</span><code>out / rate</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv3"></p></div></div>
+  <div class="fcard"><div class="fn">4</div><div><h3>Time to first token</h3><p class="feq">TTFT = o + P / r_p + jitter</p><p class="fw">Overhead (network, retrieval, queueing), prefill and random delay. With streaming, the user starts reading here.</p><div class="fcode"><span>NumPy</span><code>0.2 + prompt / 2000 + jit</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv4"></p></div></div>
+  <div class="fcard"><div class="fn">5</div><div><h3>Total latency</h3><p class="feq">t = TTFT + A / r_d</p><p class="fw">When the last token arrives. Without streaming, the user waits all of it.</p><div class="fcode"><span>NumPy</span><code>ttft + outc / rate</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv5"></p></div></div>
+  <div class="fcard"><div class="fn">6</div><div><h3>Capping the answer</h3><p class="feq">A = min(A_wanted, max_tokens)</p><p class="fw">max_tokens bounds both cost and the worst decode time; too low a cap cuts answers off mid-sentence.</p><div class="fcode"><span>NumPy</span><code>np.minimum(out, cap)</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv6"></p></div></div>
+  <div class="fcard"><div class="fn">7</div><div><h3>Percentiles</h3><p class="feq">p_q = the value below which q% of requests fall</p><p class="fw">p50 is the typical request, p90 and p99 the slow ones. Averages hide the tail that users complain about.</p><div class="fcode"><span>NumPy</span><code>np.percentile(total, [50, 90, 99])</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv7"></p></div></div>
+  <div class="fcard"><div class="fn">8</div><div><h3>Linear interpolation</h3><p class="feq">h = (n − 1) q / 100; p = x_⌊h⌋ + (h − ⌊h⌋)(x_⌊h⌋+1 − x_⌊h⌋)</p><p class="fw">NumPy's default: sort, find the fractional position, interpolate between the two neighbours.</p><div class="fcode"><span>NumPy</span><code>method="linear"</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv8"></p></div></div>
+  <div class="fcard"><div class="fn">9</div><div><h3>Cost at scale</h3><p class="feq">monthly = cost per request × requests per month</p><p class="fw">A tenth of a cent per answer is $1,000 per million answers. Context size (17.1) is usually the biggest lever.</p><div class="fcode"><span>NumPy</span><code>cost.mean() * 1_000_000</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv9"></p></div></div>
+</div>
+
+<h2>2 · Where it is <em>used</em></h2>
+<div class="uses">
+  <div class="card"><h3>Used for</h3><ul class="tight">
+    <li><b>Budgeting</b> a RAG product before launch, and choosing a model tier.</li>
+    <li><b>Service-level targets</b>: "p90 under 3 seconds" is a number teams are held to.</li>
+    <li><b>Choosing knobs</b>: context size, max_tokens, model size, caching (17.5), streaming.</li>
+    <li><b>Monitoring</b> (19.3): tokens and percentiles per day show regressions at once.</li>
+  </ul></div>
+  <div class="card"><h3>Not for</h3><ul class="tight">
+    <li><b>Exact production numbers</b>: the lab's speeds and prices are illustrative.</li>
+    <li><b>Judging by the average</b>: one slow request in ten is what users remember.</li>
+    <li><b>Ignoring the other steps</b>: retrieval, re-ranking (16.7) and rewriting (16.6) add their own time.</li>
+    <li><b>Comparing models by price alone</b>: a cheaper model that needs a longer prompt can cost more.</li>
+  </ul></div>
+</div>
+
+<h2>3 · The theory, <em>visually</em></h2>
+<p>Where the time goes. Each bar is the median request at one context budget, from 60 to 600 tokens, split into overhead and jitter (grey), prefill (blue) and decode (amber). Prefill grows with the budget but stays small, because reading is parallel. Decode does not depend on the prompt at all and dominates. So the fastest way to cut latency is to write shorter answers or decode faster, and the fastest way to cut cost is a smaller prompt. Move the decode speed to see the amber part shrink.</p>
+<div class="card slope">
+  <p class="sentence" id="stSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="stv" viewBox="0 0 400 300" role="img" aria-label="Latency split into overhead, prefill and decode for each budget"></svg>
+  <div class="sliders two" id="sliders3"></div>
+  <div class="vplay-row"><button class="primary" id="stLow">20 tokens/s</button><button class="ghost" id="stHigh">100 tokens/s</button></div>
+</div>
+<div class="th-bar" style="margin-top:18px"><button class="ghost xall" data-scope="th177">Expand all</button></div>
+<div class="theory" id="th177">
+<details class="th"><summary><b>Why decode is slow</b><span>One token at a time</span></summary>
+<div class="thb">
+<p>Each new token depends on the previous one, so decoding is sequential and limited by reading the model's weights from memory for every step. Prefill processes all prompt tokens at once and is limited by computation, which GPUs do well. That is why output tokens cost more and why a long answer is slower than a long prompt. In the lab, decode is <span class="mono" id="th-share"></span> of the median request's time.</p>
+</div></details>
+<details class="th"><summary><b>Streaming</b><span>Time to first token</span></summary>
+<div class="thb">
+<p>Sending tokens as they are produced lets the user start reading after TTFT instead of waiting for the whole answer. The total does not change, but the perceived wait does. In the lab the median TTFT is <span class="mono" id="th-ttft"></span> s against a median total of <span class="mono" id="th-tot"></span> s.</p>
+</div></details>
+<details class="th"><summary><b>The tail</b><span>p90 and p99</span></summary>
+<div class="thb">
+<p>Slow requests come from long answers, long prompts, queueing behind other users and network delays. The tail grows with load, so percentiles are measured under realistic traffic. With the lab's settings p99 is <span class="mono" id="th-p99"></span> times the median.</p>
+</div></details>
+<details class="th"><summary><b>Levers on cost</b><span>Ranked by effect</span></summary>
+<div class="thb">
+<p>A smaller model tier, a smaller context, prompt caching of the fixed instruction (17.1), an answer cache (17.5) and shorter answers. At the lab's prices the prompt is <span class="mono" id="th-in"></span> of the cost, the answer the rest.</p>
+</div></details>
+</div>
+
+<h2>4 · Derivation, step by <em>step</em></h2>
+<p>Eight steps: tokens in (from 17.1), tokens out (6), prefill (2), decode (3), first and last token (4, 5), cost (1), 200 requests, and their percentiles (7, 8). The slider picks a request.</p>
+<div class="card slope dcard">
+  <p class="sentence" id="cSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="der" viewBox="0 0 400 300" role="img" aria-label="A picture of the current derivation step"></svg>
+  <div class="dpills" id="dpills" role="group" aria-label="Go to a step"></div>
+  <div class="dstep" id="dstep" aria-live="polite"></div>
+  <div class="sliders two" id="sliders2"></div>
+  <div class="vplay-row"><button class="primary vplay" id="cPlay">▶ Play: derive it</button><button class="vstep" data-for="cPlay" data-dir="-1" aria-label="Step back">‹</button><button class="vstep" data-for="cPlay" data-dir="1" aria-label="Step forward">›</button><button class="ghost reset2" aria-label="Reset to the starting values">↺ Reset</button></div>
+</div>
+
+<h2>5 · A worked example, by <em>hand</em></h2>
+<p>A prompt of 1,500 tokens and an answer of 200, with prefill at 2,000 tokens/s, decode at 50 tokens/s, 0.2 s overhead and the example prices.</p>
+<div class="wex">
+<ol class="wsteps">
+  <li><b>Prefill (formula 2).</b> 1,500 / 2,000 = <b>0.75 s</b>.</li>
+  <li><b>TTFT (formula 4).</b> 0.2 + 0.75 = <b>0.95 s</b> (no jitter).</li>
+  <li><b>Decode (formula 3).</b> 200 / 50 = <b>4.0 s</b>.</li>
+  <li><b>Total (formula 5).</b> 0.95 + 4.0 = <b>4.95 s</b>. Decode is 81% of it.</li>
+  <li><b>Cost (formula 1).</b> 1,500 × 0.50 / 10⁶ + 200 × 1.50 / 10⁶ = 0.00075 + 0.0003 = <b>$0.00105</b>. The prompt is 71% of the cost.</li>
+  <li><b>Halve each.</b> A 750-token prompt saves $0.000375 and 0.375 s; a 100-token answer saves $0.00015 and 2.0 s. The prompt drives cost, the answer drives time.</li>
+</ol>
+<div class="card wex-fig"><svg class="plot" id="wexfig" viewBox="0 0 360 300" role="img" aria-label="One request's timeline and cost split"></svg></div>
+</div>
+<p class="muted">The same in code: <code>0.2 + 1500 / 2000 + 200 / 50</code> is <code>4.95</code>, and <code>(1500 * 0.5 + 200 * 1.5) / 1e6</code> is <code>0.00105</code>.</p>
+
+<h2>6 · The <em>lab</em></h2>
+<p class="muted">200 simulated requests from <code>np.random.RandomState(0)</code>: each picks one of the 16 user-wording questions, whose prompt is packed as in 17.1 at budget B, wants an answer of 30 to 179 tokens and gets up to 0.3 s of random delay. Left: one request's timeline, then the histogram of all 200 totals with p50, p90 and p99. Right: p90 and cost per 1,000 requests against the budget. Change the budget, the decode speed, max_tokens and the request. The toggle switches between NumPy's percentile and scikit-learn-style counts for the prompts.</p>
+<div id="labmount"></div>
+
+<h2>7 · The code, <em>line by line</em></h2>
+<p class="muted">Both versions of the lab's code, each line with what it does and the formula it computes.</p>
+<div class="codex">
+  <div class="card"><h3>NumPy, by hand</h3><table class="cx" id="cxNumpy"></table></div>
+  <div class="card"><h3>scikit-learn counts</h3><table class="cx" id="cxSklearn"></table></div>
+</div>
+
+<h2>8 · Interview <em>questions</em></h2>
+<details><summary>Why do output tokens cost more and take longer than input tokens?</summary><div class="ans">Input tokens are processed in a single parallel prefill pass: the GPU computes attention and feed-forward layers for all of them at once, which uses its compute efficiently. Output tokens are generated one at a time, each needing a full forward pass that mostly waits on reading the model weights and the growing key-value cache from memory, so the hardware is underused per token. Providers price output higher to reflect that cost, and latency is dominated by the number of generated tokens. Shorter answers, or faster decoding through smaller models, batching or speculative decoding, are the main latency levers.</div></details>
+<details><summary>Your RAG assistant's p90 latency doubled after a release. Where do you look?</summary><div class="ans">Break the request into stages with timing logs: retrieval, re-ranking, query rewriting, prompt size, time to first token, output length and decode speed. A longer prompt (more chunks, longer history) raises prefill and cost; longer answers (a prompt change that made the model more verbose, a raised max_tokens) raise decode time, which usually dominates; a new rewriting or re-ranking call adds a whole step; and higher traffic adds queueing. Compare the distributions of each component before and after, not just averages, since the tail is often caused by a subset such as long conversations.</div></details>
+<details><summary>Why report percentiles instead of average latency?</summary><div class="ans">Latency distributions are skewed: most requests are fast and a few are very slow. The mean mixes them and moves little when the tail gets worse, while users remember the slow ones. p50 describes the typical experience, p90 and p99 the bad ones, and service-level objectives are written on percentiles. Percentiles must be computed on enough requests under realistic load, and per segment (question type, region, model), because an average over everything can hide one group that is consistently slow.</div></details>
+
+<h2>9 · <em>Recap</em></h2>
+<ul class="tight">
+  <li>Cost counts prompt and answer tokens (1); prefill reads the prompt fast (2), decode writes the answer slowly (3).</li>
+  <li>Users feel TTFT when streaming (4) and the total otherwise (5); max_tokens caps the answer (6).</li>
+  <li>Judge by percentiles (7, 8) and plan cost at scale (9). Next: asking for structured output.</li>
+</ul>
+
+<nav class="lnav" id="lnav" aria-label="Lesson navigation"></nav>
+</div>
+
+<script src="../roadmap.js"></script>
+<script src="../assets/lab.js"></script>
+<script src="../assets/ml.js"></script>
+<script src="../assets/genai.js"></script>
+<script>
+const { tok: T, show } = GA, { f1, sh, pf, C: Co, npsum } = ML, { GUIDE, QS, rank, bm25Index } = GENAI;
+const d2 = sh(2), d3 = sh(3), d4 = sh(4);
+const CH = []; GUIDE.forEach((g, i) => g[2].split(/(?<=[.?!])\s+/).forEach(t => CH.push([i, `${g[0]} > ${g[1]}: ${t}`])));
+const BM = bm25Index(CH.map(c => c[1])), count = s => (s.match(/\w+|[^\w\s]/g) || []).length;
+const SYSTEM = 'Answer using only the context below. If the answer is not in the context, say it is not covered. Cite sections as [n].';
+const NR = 200, PRE = 2000, OVH = 0.2, PIN = 0.5, POUT = 1.5;
+function promptTokens(q, B, reserve) { const s = BM.score(q), head = `${SYSTEM}\n\nQuestion: ${q}\n\nContext:\n`; let room = B - count(head) - reserve, k = 0, tok = count(head); for (const i of rank(s)) { if (s[i] <= 0) break; const c = count(`[${k + 1}] ${CH[i][1]}\n`); if (c <= room) { k++; room -= c; tok += c; } } return tok; }
+// requests from RandomState(0): randint(0, 16, 200), 30 + randint(0, 150, 200), random_sample(200) * 0.3
+const rs = ML.RandomState(0), RQ = Array.from({ length: NR }, () => rs.randint(0, 16)), ROUT = Array.from({ length: NR }, () => 30 + rs.randint(0, 150)), RJ = Array.from({ length: NR }, () => rs.random() * 0.3);
+function percentile(a, q) { const x = [...a].sort((u, v) => u - v), n = x.length, qq = q / 100, vi = n * qq + (1 + qq * (1 - 1 - 1)) - 1, lo = Math.floor(vi), g = vi - lo, A = x[Math.max(0, Math.min(lo, n - 1))], B = x[Math.max(0, Math.min(lo + 1, n - 1))], diff = B - A; return g >= 0.5 ? B - diff * (1 - g) : A + diff * g; }
+const START = { f: 0.3, rate: 50, cap: 150, r: 0, impl: 'numpy' };
+const S = { ...START };
+const KEYS = Object.keys(START);
+const PT = new Map(), ptoks = B => { if (!PT.has(B)) PT.set(B, QS.map(q => promptTokens(q[1], B, 50))); return PT.get(B); };
+const MC = new Map();
+function sim(B, rate, cap) { const key = [B, rate, cap].join('|'); if (!MC.has(key)) { const P = ptoks(B), pr = RQ.map(q => P[q]), oc = ROUT.map(o => Math.min(o, cap)), ttft = pr.map((p, i) => OVH + p / PRE + RJ[i]), tot = ttft.map((t, i) => t + oc[i] / rate), cost = (npsum(pr) * PIN + npsum(oc) * POUT) / 1e6 * (1000 / NR); MC.set(key, { pr, oc, ttft, tot, cost, p50: percentile(tot, 50), p90: percentile(tot, 90), p99: percentile(tot, 99), t50: percentile(ttft, 50), inShare: npsum(pr) * PIN / (npsum(pr) * PIN + npsum(oc) * POUT) }); } return MC.get(key); }
+function fit(o = {}) { const st = { ...S, ...o }, f = +st.f.toFixed(1), B = Math.round(f * 600), M = sim(B, st.rate, st.cap), r = st.r; return { st, f, B, ...M, P: M.pr[r], A: M.oc[r], want: ROUT[r], q: RQ[r], jit: RJ[r], tt: M.ttft[r], total: M.tot[r] }; }
+const compute = () => fit();
+const LAST = 7, kNow = () => (K.live() ? S.step : LAST);
+
+// ---------- pictures ----------
+function timeline(R, [l, r, t, b], o = {}) {
+  const mx = Math.max(R.total, 1) * 1.08, X0 = v => l + 8 + v / mx * (r - l - 16), y = (t + b) / 2 - 12, segs = [[OVH, '#5a6169', 'overhead'], [R.P / PRE, Co.B, 'prefill'], [R.jit, '#26292e', 'jitter'], [R.A / R.st.rate, Co.A, 'decode']].slice(0, o.upto ?? 4);
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`, x = 0;
+  segs.forEach(([w, c, nm]) => { h += `<rect x="${f1(X0(x))}" y="${f1(y)}" width="${f1(Math.max(X0(x + w) - X0(x), 0.5))}" height="24" fill="${c}" opacity=".9" stroke="#0d1520"/>`; if (!o.mini && X0(x + w) - X0(x) > 40) h += `<text class="tk" x="${f1(X0(x) + 4)}" y="${f1(y + 16)}" style="font-size:9px;fill:#0d1520">${nm}</text>`; x += w; });
+  if ((o.upto ?? 4) >= 4 && !o.mini) { const nt = Math.min(R.A, 60); for (let k = 0; k < nt; k++) { const xx = X0(OVH + R.P / PRE + R.jit + (k + 1) * (R.A / R.st.rate) / nt); h += `<line x1="${f1(xx)}" x2="${f1(xx)}" y1="${f1(y + 26)}" y2="${f1(y + 32)}" stroke="${Co.A}" stroke-width=".8"/>`; } h += `<line x1="${f1(X0(R.tt))}" x2="${f1(X0(R.tt))}" y1="${f1(y - 14)}" y2="${f1(y + 40)}" stroke="${Co.C}" stroke-dasharray="3 3"/><text class="tk" x="${f1(X0(R.tt))}" y="${f1(y - 18)}" text-anchor="middle" style="fill:${Co.C}">first token ${d2(R.tt)} s</text><text class="tk" x="${f1(X0(R.total))}" y="${f1(y + 54)}" text-anchor="end" style="fill:${Co.A}">last token ${d2(R.total)} s</text>`; }
+  if (!o.mini) for (let s = 0; s <= mx; s += mx > 6 ? 2 : 1) h += `<text class="tk" x="${f1(X0(s))}" y="${b - 6}" text-anchor="middle" style="font-size:9px;fill:#5a6169">${s} s</text>`;
+  return h;
+}
+function hist(R, [l, r, t, b], o = {}) {
+  const mx = Math.max(...R.tot) * 1.05, nb = 24, cnt = Array(nb).fill(0); R.tot.forEach(v => { cnt[Math.min(Math.floor(v / mx * nb), nb - 1)]++; }); const cm = Math.max(...cnt), X0 = v => l + 8 + v / mx * (r - l - 16), bw = (r - l - 16) / nb;
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  cnt.forEach((c, k) => { const hh = c / cm * (b - t - 30); h += `<rect x="${f1(l + 8 + k * bw + 1)}" y="${f1(b - 14 - hh)}" width="${f1(Math.max(bw - 2, 0.4))}" height="${f1(hh)}" fill="${Co.B}" opacity=".8"/>`; });
+  if (!o.noP) [[R.p50, 'p50', '#b0b4ba'], [R.p90, 'p90', Co.A], [R.p99, 'p99', Co.R]].forEach(([v, nm, c], k) => { h += `<line x1="${f1(X0(v))}" x2="${f1(X0(v))}" y1="${t + 4}" y2="${b - 14}" stroke="${c}" stroke-width="2" stroke-dasharray="4 3"/>`; if (!o.mini) h += `<text class="tk" x="${f1(X0(v) + 3)}" y="${t + 14 + k * 12}" style="fill:${c};font-size:9px">${nm} ${d2(v)} s</text>`; });
+  if (!o.mini) h += `<text class="tk" x="${r - 6}" y="${b - 2}" text-anchor="end" style="font-size:9px;fill:#5a6169">total latency of 200 requests</text>`;
+  return h;
+}
+function budgetCurves(rate, cap, fNow, [l, r, t, b], o = {}) {
+  const fs = Array.from({ length: 10 }, (_, k) => (k + 1) / 10), M = fs.map(x => sim(Math.round(x * 600), rate, cap)), pm = Math.max(...M.map(m => m.p90)) * 1.1, cm = Math.max(...M.map(m => m.cost)) * 1.1, X0 = x => l + (x - 0.1) / 0.9 * (r - l);
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/><polyline points="${M.map((m, k) => `${f1(X0(fs[k]))},${f1(b - m.p90 / pm * (b - t))}`).join(' ')}" fill="none" stroke="${Co.A}" stroke-width="2.4"/><polyline points="${M.map((m, k) => `${f1(X0(fs[k]))},${f1(b - m.cost / cm * (b - t))}`).join(' ')}" fill="none" stroke="${Co.G}" stroke-width="2.2"/>`;
+  if (fNow != null) h += `<line x1="${f1(X0(fNow))}" x2="${f1(X0(fNow))}" y1="${t}" y2="${b}" stroke="${Co.C}" stroke-dasharray="3 3"/>`;
+  if (!o.mini) h += `<text class="tk" x="${l + 4}" y="${t + 12}" style="fill:${Co.A}">p90 latency (max ${d2(pm / 1.1)} s)</text><text class="tk" x="${l + 4}" y="${t + 26}" style="fill:${Co.G}">cost per 1,000 (max $${d3(cm / 1.1)})</text><text class="tk" x="${l}" y="${b + 12}">B = 60</text><text class="tk" x="${r}" y="${b + 12}" text-anchor="end">600</text>`;
+  return h;
+}
+function stack(rate, [l, r, t, b], o = {}) {
+  const fs = Array.from({ length: 10 }, (_, k) => (k + 1) / 10), med = fs.map(x => { const B = Math.round(x * 600), P = ptoks(B), pr = RQ.map(q => P[q]); return [OVH + percentile(RJ, 50), percentile(pr, 50) / PRE, percentile(ROUT.map(v => Math.min(v, S.cap)), 50) / rate]; }), mx = Math.max(...med.map(m => m[0] + m[1] + m[2])) * 1.1, bw = (r - l) / fs.length;
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  med.forEach((m, k) => { let y = b; [['#5a6169', m[0]], [Co.B, m[1]], [Co.A, m[2]]].forEach(([c, v]) => { const hh = v / mx * (b - t); h += `<rect x="${f1(l + k * bw + 4)}" y="${f1(y - hh)}" width="${f1(bw - 8)}" height="${f1(hh)}" fill="${c}" opacity=".9"/>`; y -= hh; }); if (!o.mini) h += `<text class="tk" x="${f1(l + k * bw + bw / 2)}" y="${b + 12}" text-anchor="middle" style="font-size:8px">${Math.round(fs[k] * 600)}</text>`; });
+  return h;
+}
+document.getElementById('labmount').outerHTML = ML.labHTML({
+  vizLabel: 'One request\'s timeline from overhead to last token, and the histogram of 200 request latencies with percentiles', mathLabel: 'The latency percentiles with the current numbers',
+  readouts: [['this request', 'ro2'], ['cost per 1,000', 'ro3'], ['p90 latency (s)', 'ro1']],
+  tools: ['<b>Predict, then reveal:</b> press "Hide the result and guess", estimate the p90 latency, then press Reveal.', '<b>Tap to follow:</b> tap a request in the math or a row of the table to light it up.', '<b>Nudge:</b> raise the budget by 0.1 and see how p90 changes.', '<b>Break it:</b> "Slow decode", "Huge context" and "Short answers" show which knob moves which number.', '<b>Ghost trail:</b> while you slide, "was …" shows the old p90.'],
+  pred: { hint: 'Decode dominates: the slow requests want about 160 tokens; divide by the decode speed and add about a second.', btn: 'Hide the result and guess', label: 'seconds' },
+  nudge: { hint: 'Raise the budget by 0.1 × 600 tokens and measure the change in p90.', btn: 'Raise budget by 0.1' },
+  breakHint: 'Push one knob to an extreme.', breaks: [['brkSlow', 'Slow decode'], ['brkHuge', 'Huge context'], ['brkShort', 'Short answers']],
+  file: 'latency.py', tblTitle: 'The requests', tblNote: 'The first 20 requests with prompt and answer tokens, first token and total. The last row is p90.',
+});
+const viz = document.getElementById('viz');
+function draw(R) {
+  const H = S.predicting, s = kNow(), sk = S.impl === 'sklearn', g = S.ghost && !H && !K.live() && S.ghost.b !== R.p90 ? S.ghost : null;
+  let h = `<text class="lab-t" x="64" y="20">request ${R.st.r}: ${R.P} tokens in, ${R.A} out</text>`;
+  h += timeline(R, [34, 424, 30, 140], { upto: s < 2 ? 1 : s < 3 ? 2 : s < 4 ? 3 : 4 });
+  h += `<text class="lab-t" x="64" y="162">${s >= 6 ? 'all 200 requests' : 'all 200 requests (later)'}</text>`;
+  if (s >= 6) h += hist(R, [34, 424, 170, 340], { noP: H || s < 7 });
+  const RX = 474, tx = (y, t, c = '#b0b4ba') => `<text class="tk" x="${RX}" y="${y}" style="fill:${c}">${GA.esc(t)}</text>`;
+  h += `<text class="lab-t" x="${RX}" y="20">p90 and cost against the budget</text>`;
+  if (s >= 7 && !H) h += budgetCurves(R.st.rate, R.st.cap, R.f, [RX, 806, 32, 170]);
+  h += tx(196, `question ${R.q}: "${QS[R.q][1]}"`.slice(0, 50), Co.C);
+  h += tx(216, `B = ${R.B}, decode ${R.st.rate} tok/s, max_tokens ${R.st.cap}`, Co.W);
+  if (s >= 4 && !H) h += tx(236, `first token ${d2(R.tt)} s, last token ${d2(R.total)} s${R.want > R.st.cap ? ' (answer cut)' : ''}`, R.want > R.st.cap ? Co.R : Co.W);
+  if (s >= 5 && !H) h += tx(256, `cost of this request $${(((R.P * PIN + R.A * POUT) / 1e6)).toFixed(6)}`, Co.G);
+  if (s >= 7 && !H) h += tx(276, `p50 ${d2(R.p50)} s, p90 ${d2(R.p90)} s, p99 ${d2(R.p99)} s; $${d4(R.cost)} per 1,000`, Co.A);
+  if (s >= 7 && !H && sk) h += tx(296, 'CountVectorizer counts: the same prompts', Co.A);
+  if (H) h += tx(256, 'what is the p90 latency?', Co.A);
+  viz.innerHTML = h;
+  document.getElementById('ro1').textContent = K.hide(7) ? '?' : d4(R.p90);
+  document.getElementById('ro2').textContent = K.hide(4) ? '?' : `${d2(R.total)} s`;
+  document.getElementById('ro3').textContent = K.hide(5) ? '?' : `$${d4(R.cost)}`;
+  ML.ghostLabel('ro1G', g ? 'was ' + d4(g.b) : '');
+  syncPick();
+  document.getElementById('codetab').textContent = sk ? 'with_sklearn.py' : 'latency.py';
+  renderMath(R); renderTable(R); renderSheet(R); renderThumbs(R); renderStack(); D.render(); renderTheory(R);
+  for (const sl of sliders) sl.sync();
+}
+function renderMath(R) {
+  const q = (st, v) => (K.hide(st) ? '?' : v), tap = i => `<span class="tm tap" data-f="${i}" role="button" tabindex="0" style="color:${Co.W}">${i}</span>`;
+  document.getElementById('math').innerHTML = `<div class="cap"><span>The math · step ${kNow() + 1} of 8</span><span>t = o + P/r_p + jitter + A/r_d (5)</span></div>` +
+    `<div class="row">requests: ${Array.from({ length: 10 }, (_, i) => tap(i)).join(' ')} …</div>` +
+    `<div class="row">request ${R.st.r}: ${OVH} + ${R.P}/${PRE} + ${d3(R.jit)} + ${R.A}/${R.st.rate} = ${d3(R.total)}</div>` +
+    `<div class="row">p50 ${d3(R.p50)}, p99 ${d3(R.p99)}</div>` +
+    `<div class="row res">p90 = <span class="tm hl" id="mathz">${q(7, d4(R.p90))}</span></div>`;
+}
+function sentence(R) {
+  const n = v => `<span class="n">${v}</span>`, Fo = S.focus;
+  if (S.predicting) return `Your turn: what is the <mark>p90 latency</mark> of the 200 requests?`;
+  if (Fo !== null && +Fo < NR) { const k = +Fo; return `Request ${n(k)}: ${n(R.pr[k])} tokens in, ${n(R.oc[k])} out, first token ${n(d2(R.ttft[k]))} s, done ${n(d2(R.tot[k]))} s.`; }
+  if (K.live()) { const m = [`The prompt from 17.1: ${n(R.P)} tokens in.`, `The answer: ${n(R.A)} tokens out${R.want > R.st.cap ? ', cut by max_tokens' : ''} (formula 6).`, `Prefill reads the prompt in ${n(d3(R.P / PRE))} s (formula 2).`, `Plus overhead and ${n(d3(R.jit))} s of random delay: first token at ${n(d2(R.tt))} s (formula 4).`, `Decode writes ${n(R.A)} tokens in ${n(d2(R.A / R.st.rate))} s (formulas 3, 5).`, `This request costs $${n((((R.P * PIN + R.A * POUT) / 1e6)).toFixed(6))} (formula 1).`, `Now all 200 requests.`]; if (S.step <= 6) return m[S.step]; }
+  return `With B = ${n(R.B)}, decode at ${n(R.st.rate)} tokens/s and max_tokens ${n(R.st.cap)}: p50 ${n(d2(R.p50))} s, p90 ${n(d2(R.p90))} s, p99 ${n(d2(R.p99))} s, and $${n(d4(R.cost))} per 1,000 answers.`;
+}
+const STEPS = [
+  ['Tokens in', '17.1.', R => [[`${R.P}`, '']]],
+  ['Tokens out', 'Formula 6.', R => [[`${R.A}`, '']]],
+  ['Prefill', 'Formula 2.', R => [[`${d3(R.P / PRE)} s`, 'blue']]],
+  ['First token', 'Formula 4.', R => [[`${d2(R.tt)} s`, '']]],
+  ['Decode', 'Formulas 3, 5.', R => [[`${d2(R.total)} s`, 'pos']]],
+  ['Cost', 'Formula 1.', R => [[`$${(((R.P * PIN + R.A * POUT) / 1e6)).toFixed(5)}`, '']]],
+  ['200 requests', 'Histogram.', R => [[`${NR}`, 'big']]],
+  ['Percentiles', 'Formulas 7, 8.', R => [[`p90 ${d2(R.p90)}`, 'mse']]],
+];
+
+// ---------- code ----------
+const K_ = w => T('k', w), fs = s => T('s', s);
+function code() {
+  const sk = S.impl === 'sklearn', L = [], add = (tags, ...tk) => L.push([tk, tags]);
+  add([], K_('import'), T('', ' re'));
+  add([], K_('import'), T('', ' numpy '), K_('as'), T('', ' np'));
+  if (sk) add([], K_('from'), T('', ' sklearn.feature_extraction.text '), K_('import'), T('', ' CountVectorizer'));
+  add([]);
+  add([0], T('', 'guide = ['));
+  GUIDE.forEach(g => add([0], T('', '    ('), fs(JSON.stringify(g[0])), T('', ', '), fs(JSON.stringify(g[1])), T('', ', '), fs(JSON.stringify(g[2])), T('', '),')));
+  add([0], T('', ']'));
+  add([0], T('', 'questions = ['));
+  QS.forEach(q => add([0], T('', '    '), fs(JSON.stringify(q[1])), T('', ',')));
+  add([0], T('', ']'));
+  add([0, 1, 4], T('', `B, rate, cap, ri = round(${(+S.f.toFixed(1)).toFixed(1)} * 600), ${S.rate}, ${S.cap}, ${S.r}`));
+  add([0], T('', 'SYSTEM = '), fs(JSON.stringify(SYSTEM)));
+  add([0], T('', 'count = '), K_('lambda'), T('', ' s: len(re.findall(r'), fs('"\\w+|[^\\w\\s]"'), T('', ', s))'));
+  add([]);
+  add([0], T('', 'chunks = [f'), fs('"{p} > {h}: {t}"'), T('', ' '), K_('for'), T('', ' p, h, body '), K_('in'), T('', ' guide '), K_('for'), T('', ' t '), K_('in'), T('', ' re.split(r'), fs('"(?<=[.?!])\\s+"'), T('', ', body)]'));
+  add([0], T('', 'words = '), K_('lambda'), T('', ' s: re.findall(r'), fs('"\\b\\w\\w+\\b"'), T('', ', s.lower())'));
+  if (sk) {
+    add([0], T('', 'cv = CountVectorizer().fit(chunks)'));
+    add([0], T('', 'C, col = cv.transform(chunks).toarray().astype(float), cv.vocabulary_'));
+  } else {
+    add([0], T('', 'col = {w: j '), K_('for'), T('', ' j, w '), K_('in'), T('', ' enumerate(sorted({w '), K_('for'), T('', ' t '), K_('in'), T('', ' chunks '), K_('for'), T('', ' w '), K_('in'), T('', ' words(t)}))}'));
+    add([0], T('', 'C = np.zeros((len(chunks), len(col)))'));
+    add([0], K_('for'), T('', ' i, t '), K_('in'), T('', ' enumerate(chunks):'));
+    add([0], T('', '    '), K_('for'), T('', ' w '), K_('in'), T('', ' words(t):'));
+    add([0], T('', '        C[i, col[w]] += 1'));
+  }
+  add([0], T('', 'n, dl = len(chunks), C.sum(axis=1)'));
+  add([0], T('', 'idf = np.log(1 + (n - (C > 0).sum(axis=0) + 0.5) / ((C > 0).sum(axis=0) + 0.5))'));
+  add([0], K_('def'), T('', ' bm25(q, k1=1.2, b=0.75):'));
+  add([0], T('', '    s = np.zeros(n)'));
+  add([0], T('', '    '), K_('for'), T('', ' w '), K_('in'), T('', ' sorted(set(words(q))):'));
+  add([0], T('', '        '), K_('if'), T('', ' w '), K_('in'), T('', ' col:'));
+  add([0], T('', '            tf = C[:, col[w]]'));
+  add([0], T('', '            s += idf[col[w]] * tf * (k1 + 1) / (tf + k1 * (1 - b + b * dl / dl.mean()))'));
+  add([0], T('', '    '), K_('return'), T('', ' s'));
+  add([0], K_('def'), T('', ' prompt_tokens(q, reserve=50):'), T('c', '  # the packing of 17.1'));
+  add([0], T('', '    s, head = bm25(q), f'), fs('"{SYSTEM}\\n\\nQuestion: {q}\\n\\nContext:\\n"'));
+  add([0], T('', '    room, k, tok = B - count(head) - reserve, 0, count(head)'));
+  add([0], T('', '    '), K_('for'), T('', ' i '), K_('in'), T('', ' np.argsort(-s, kind='), fs('"stable"'), T('', '):'));
+  add([0], T('', '        '), K_('if'), T('', ' s[i] <= 0:'));
+  add([0], T('', '            '), K_('break'));
+  add([0], T('', '        c = count(f'), fs('"[{k + 1}] {chunks[i]}\\n"'), T('', ')'));
+  add([0], T('', '        '), K_('if'), T('', ' c <= room:'));
+  add([0], T('', '            k, room, tok = k + 1, room - c, tok + c'));
+  add([0], T('', '    '), K_('return'), T('', ' tok'));
+  add([]);
+  add([6], T('', 'rs = np.random.RandomState(0)'));
+  add([6], T('', 'q = rs.randint(0, 16, size=200)'), T('c', '  # which question each request asks'));
+  add([1, 6], T('', 'want = 30 + rs.randint(0, 150, size=200)'), T('c', '  # answer tokens the model would write'));
+  add([3, 6], T('', 'jit = rs.random_sample(200) * 0.3'), T('c', '  # random network and queue delay'));
+  add([0], T('', 'prompt = np.array([prompt_tokens(x) '), K_('for'), T('', ' x '), K_('in'), T('', ' questions])[q]'));
+  add([1], T('', 'out = np.minimum(want, cap)'), T('c', '  # formula 6'));
+  add([2, 3], T('', 'ttft = 0.2 + prompt / 2000 + jit'), T('c', '  # formulas 2, 4'));
+  add([4], T('', 'total = ttft + out / rate'), T('c', '  # formulas 3, 5'));
+  add([5], T('', 'cost = (prompt.sum() * 0.5 + out.sum() * 1.5) / 1e6 * (1000 / 200)'), T('c', '  # formula 1, per 1,000 requests'));
+  add([4], T('', 'print(f'), fs('"request {ri}: {prompt[ri]} in, {out[ri]} out, first token {ttft[ri]:.2f} s, last token {total[ri]:.2f} s"'), T('', ')'));
+  add([7], T('', 'p50, p90, p99 = np.percentile(total, [50, 90, 99])'), T('c', '  # formulas 7, 8'));
+  add([5, 7], T('', 'print(f'), fs('"p50 {p50:.4f} s, p90 {p90:.4f} s, p99 {p99:.4f} s, cost per 1000 requests ${cost:.4f}"'), T('', ')'));
+  return L;
+}
+const tagged = st => code().map((l, i) => (l[1].includes(+st) ? i : -1)).filter(i => i >= 0);
+const output = R => [`request ${R.st.r}: ${R.P} in, ${R.A} out, first token ${pf(R.tt, 2)} s, last token ${pf(R.total, 2)} s`, `p50 ${pf(R.p50, 4)} s, p90 ${pf(R.p90, 4)} s, p99 ${pf(R.p99, 4)} s, cost per 1000 requests $${pf(R.cost, 4)}`];
+const CX = {
+  numpy: [
+    ['prompt_tokens(q)', 'The tokens of the packed prompt of 17.1 for each question at budget B.', '1'],
+    ['rs.randint(...), rs.random_sample(200) * 0.3', 'The same 200 requests in every run: question, wanted answer length, random delay.', '—'],
+    ['np.minimum(want, cap)', 'max_tokens cuts long answers.', '6'],
+    ['0.2 + prompt / 2000 + jit', 'Overhead, prefill at 2,000 tokens/s, and delay: time to first token.', '2, 4'],
+    ['ttft + out / rate', 'Plus decode at the chosen speed: when the last token arrives.', '3, 5'],
+    ['(prompt.sum() * 0.5 + out.sum() * 1.5) / 1e6 * (1000 / 200)', 'Cost of the 200 requests at example prices, scaled to 1,000.', '1, 9'],
+    ['np.percentile(total, [50, 90, 99])', 'The median and the slow tail, by linear interpolation.', '7, 8'],
+  ],
+  sklearn: [
+    ['CountVectorizer().fit(chunks)', 'The same counts for BM25, so the same prompts.', '1'],
+    ['real token counts', 'Use the model\'s tokenizer or the usage field returned by the API (prompt_tokens, completion_tokens).', '1'],
+    ['real timings', 'Log time to first byte and to last byte for every request; compute percentiles per day and per route.', '7'],
+    ['stream=True', 'Streaming APIs return tokens as they are made; the user sees text at TTFT.', '4'],
+  ],
+};
+function renderTable(R) {
+  const Fo = S.focus, q = (st, v) => (K.hide(st) ? '?' : v);
+  document.getElementById('tbl').innerHTML = `<tr><th>#</th><th>in</th><th>out</th><th>first</th><th>total</th></tr>` +
+    Array.from({ length: 20 }, (_, k) => `<tr data-f="${k}"${Fo === String(k) ? ' class="focus"' : ''} style="cursor:pointer"><td>${k}</td><td>${R.pr[k]}</td><td>${R.oc[k]}</td><td>${d2(R.ttft[k])}</td><td>${d2(R.tot[k])}</td></tr>`).join('') +
+    `<tr><td>p90</td><td></td><td></td><td></td><td id="tblz">${q(7, d4(R.p90))}</td></tr>`;
+}
+function renderSheet(R) {
+  const set = (id, v) => { document.getElementById(id).innerHTML = `with the lab's settings: ${v}`; };
+  set('fv1', `request ${R.st.r}: $${(((R.P * PIN + R.A * POUT) / 1e6)).toFixed(6)}`);
+  set('fv2', `${R.P} / ${PRE} = ${d3(R.P / PRE)} s`);
+  set('fv3', `${R.A} / ${R.st.rate} = ${d2(R.A / R.st.rate)} s`);
+  set('fv4', `TTFT ${d2(R.tt)} s`);
+  set('fv5', `total ${d2(R.total)} s`);
+  set('fv6', `${R.oc.filter((v, k) => ROUT[k] > R.st.cap).length} of 200 answers cut at ${R.st.cap} tokens`);
+  set('fv7', `p50 ${d2(R.p50)}, p90 ${d2(R.p90)}, p99 ${d2(R.p99)} s`);
+  set('fv8', `p90 sits at position (200 − 1) × 0.9 = 179.1 of the sorted list`);
+  set('fv9', `$${d2(R.cost * 1000)} per million answers`);
+}
+
+// ---------- section 3 ----------
+const stv = document.getElementById('stv'), S3 = { rate: 50 };
+function renderStack() {
+  stv.innerHTML = stack(S3.rate, [30, 390, 16, 256]) + `<text class="tk" x="210" y="290" text-anchor="middle" style="fill:#b0b4ba">budget B · grey overhead · blue prefill · amber decode</text>`;
+  const m = (() => { const B = 180, P = ptoks(B), pr = RQ.map(q => P[q]); return [OVH + percentile(RJ, 50), percentile(pr, 50) / PRE, percentile(ROUT.map(v => Math.min(v, S.cap)), 50) / S3.rate]; })(), tot = m[0] + m[1] + m[2], n = v => `<span class="n">${v}</span>`;
+  document.getElementById('stSentence').innerHTML = `At ${n(S3.rate)} tokens/s and B = 180, a median request spends ${n(d2(m[1]))} s on prefill and ${n(d2(m[2]))} s on decode: decode is ${n(Math.round(m[2] / tot * 100) + '%')} of the time.`;
+}
+document.getElementById('stLow').addEventListener('click', () => { S3.rate = 20; K.render(); });
+document.getElementById('stHigh').addEventListener('click', () => { S3.rate = 100; K.render(); });
+
+// ---------- section 4 ----------
+const D2 = { r: 0 };
+function costBar(R, [l, r, t, b]) { const ci = R.P * PIN / 1e6, co = R.A * POUT / 1e6, tot = ci + co, X0 = v => l + 10 + v / tot * (r - l - 20); return `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/><rect x="${f1(X0(0))}" y="${f1((t + b) / 2 - 15)}" width="${f1(X0(ci) - X0(0))}" height="30" fill="${Co.B}"/><rect x="${f1(X0(ci))}" y="${f1((t + b) / 2 - 15)}" width="${f1(X0(tot) - X0(ci))}" height="30" fill="${Co.A}"/><text class="tk" x="${l + 10}" y="${f1((t + b) / 2 - 22)}" style="fill:${Co.B}">input $${ci.toFixed(6)} (${R.P} × 0.50 / 10⁶)</text><text class="tk" x="${r - 10}" y="${f1((t + b) / 2 + 32)}" text-anchor="end" style="fill:${Co.A}">output $${co.toFixed(6)} (${R.A} × 1.50 / 10⁶)</text>`; }
+const DER = [
+  ['Count tokens in', '1', 'P = |prompt| (17.1)', 'prompt_tokens(q)', 'Request i (slider): the timeline so far, overhead only.'],
+  ['Count tokens out', '6', 'A = min(wanted, max_tokens)', 'np.minimum(want, cap)', 'The same timeline with prefill added.'],
+  ['Time the prefill', '2', 'P / r_p', 'prompt / 2000', 'Plus the random delay.'],
+  ['Reach the first token', '4', 'TTFT = o + P/r_p + jitter', '0.2 + prompt / 2000 + jit', 'The whole timeline: decode in amber, one tick per token, first and last token marked.'],
+  ['Decode the answer', '3, 5', 't = TTFT + A / r_d', 'ttft + out / rate', 'The request\'s cost split into input and output.'],
+  ['Price the request', '1', 'P · in + A · out', '(prompt * 0.5 + out * 1.5) / 1e6', 'The histogram of all 200 totals.'],
+  ['Simulate 200 requests', '—', 'RandomState(0)', 'rs.randint(...)', 'The histogram with p50, p90 and p99.'],
+  ['Read the percentiles', '7, 8', 'p90 at position 179.1', 'np.percentile(total, 90)', 'p90 and cost against the budget.'],
+];
+const D = ML.derCard({ der: DER, words: 'lab', draw: k => {
+  const R = fit({ r: D2.r }), bx = [20, 392, 60, 230];
+  if (k <= 3) return timeline(R, bx, { upto: k + 1 });
+  if (k === 4) return costBar(R, bx);
+  if (k === 5) return hist(R, [20, 392, 14, 270], { noP: true });
+  if (k === 6) return hist(R, [20, 392, 14, 270]);
+  return budgetCurves(R.st.rate, R.st.cap, R.f, [40, 392, 20, 250]);
+}, rows: k => { const R = fit({ r: D2.r }); return [[['prompt', R.P, 0, 'mse']], [['answer', R.A, 0, 'mse']], [['prefill s', R.P / PRE, 3, 'mse']], [['TTFT s', R.tt, 2, 'mse']], [['total s', R.total, 2, 'mse']], [['cost $', (R.P * PIN + R.A * POUT) / 1e6, 6, 'mse']], [['requests', NR, 0, 'mse']], [['p90 s', R.p90, 2, 'mse']]][k]; } });
+
+function renderThumbs(R) {
+  const bx = [8, 160, 6, 94], m = { mini: true };
+  ML.thumbs([ML.noText(timeline(R, bx, m)), ML.noText(timeline(R, bx, { ...m, upto: 1 })), ML.noText(timeline(R, bx, { ...m, upto: 2 })), ML.noText(timeline(R, bx, { ...m, upto: 3 })), ML.noText(timeline(R, bx, m)), ML.noText(timeline(R, bx, m)), ML.noText(hist(R, bx, { ...m, noP: true })), ML.noText(hist(R, bx, m)), ML.noText(budgetCurves(R.st.rate, R.st.cap, R.f, bx, m))]);
+}
+function renderWex() {
+  const X0 = v => 20 + v / 5.2 * 320;
+  let h = `<text class="tk" x="20" y="30" style="fill:#b0b4ba">timeline (seconds)</text><rect x="${X0(0)}" y="44" width="${f1(X0(0.2) - X0(0))}" height="26" fill="#5a6169"/><rect x="${X0(0.2)}" y="44" width="${f1(X0(0.95) - X0(0.2))}" height="26" fill="${Co.B}"/><rect x="${X0(0.95)}" y="44" width="${f1(X0(4.95) - X0(0.95))}" height="26" fill="${Co.A}"/><text class="tk" x="${f1(X0(0.95))}" y="88" text-anchor="middle" style="fill:${Co.C}">0.95</text><text class="tk" x="${f1(X0(4.95))}" y="88" text-anchor="end" style="fill:${Co.A}">4.95 s</text>`;
+  h += `<text class="tk" x="20" y="140" style="fill:#b0b4ba">cost ($)</text><rect x="20" y="154" width="${f1(320 * 0.75 / 1.05)}" height="26" fill="${Co.B}"/><rect x="${f1(20 + 320 * 0.75 / 1.05)}" y="154" width="${f1(320 * 0.3 / 1.05)}" height="26" fill="${Co.A}"/><text class="tk" x="24" y="172" style="fill:#0d1520">in 0.00075</text><text class="tk" x="336" y="198" text-anchor="end" style="fill:${Co.A}">out 0.0003</text>`;
+  h += `<text class="tk" x="20" y="250" style="fill:#b0b4ba">the prompt drives cost, the answer drives time</text>`;
+  document.getElementById('wexfig').innerHTML = h;
+}
+function renderTheory(R) {
+  const set = (id, v) => { document.getElementById(id).textContent = v; }, decMed = percentile(R.oc, 50) / R.st.rate;
+  set('th-share', `${Math.round(decMed / R.p50 * 100)}%`); set('th-ttft', d2(R.t50)); set('th-tot', d2(R.p50)); set('th-p99', d2(R.p99 / R.p50)); set('th-in', `${Math.round(R.inShare * 100)}%`);
+}
+
+// ---------- kit ----------
+const sliders = [], b1 = document.getElementById('sliders'), b2 = document.getElementById('sliders2'), b3 = document.getElementById('sliders3');
+const K = GA.labKit({
+  S, id: '17.7', get file() { return S.impl === 'sklearn' ? 'with_sklearn.py' : 'latency.py'; }, nsteps: 8, compute, draw, sentence, steps: STEPS, stepMs: 1500,
+  summary: R => [[`p90 ${d2(R.p90)} s`, 'big']], codeLines: () => code().map(l => l[0]), codeHL: new Proxy({}, { get: (_, k) => tagged(k) }), focusHL: () => tagged(4),
+  output, get shown() { return [0, 0, 0, 0, 1, 1, 1, 99]; },
+  reset: () => { Object.assign(S, START); D.st.k = 0; D2.r = 0; S3.rate = 50; },
+  atStart: () => KEYS.every(k => S[k] === START[k]) && D2.r === 0 && S3.rate === 50,
+  ghost: () => { const R = compute(); return { b: R.p90 }; },
+  snap: () => Object.fromEntries(KEYS.map(k => [k, S[k]])), restore: s => Object.assign(S, s),
+  score: () => { const R = compute(); return [R.p90, 2, 'seconds', 'The 90th percentile of the 200 totals, by linear interpolation: formulas 7 and 8.']; },
+  tol: [0.2, 0.6, 1.5], focusKey: f => f,
+  compare(out) { const m = out.match(/p90 (\S+) s/), v = m ? m[1] : '?', bad = []; for (const [k, id] of Object.entries({ formula: 'mathz', table: 'tblz', 'read-out': 'ro1' })) { const t = document.getElementById(id).textContent.replace('−', '-'); if (t !== '?' && t !== v) bad.push(`${k} shows ${t}, Python says ${v}`); } return bad; },
+});
+sliders.push(GA.slider({ box: b1, id: 's-f', label: 'context budget B (× 600)', min: 0.1, max: 1, step: 0.1, get: () => S.f, set: v => { S.f = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-rate', label: 'decode speed (tokens/s)', min: 20, max: 100, step: 10, get: () => S.rate, set: v => { S.rate = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-cap', label: 'max_tokens', min: 50, max: 200, step: 25, get: () => S.cap, set: v => { S.cap = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-r', label: 'request', min: 0, max: NR - 1, step: 1, get: () => S.r, set: v => { S.r = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b2, id: 's-r2', label: 'request (steps)', min: 0, max: NR - 1, step: 1, get: () => D2.r, set: v => { D2.r = v; K.render(); } }));
+sliders.push(GA.slider({ box: b3, id: 's-rate3', label: 'decode tokens/s', min: 20, max: 100, step: 10, get: () => S3.rate, set: v => { S3.rate = v; K.render(); } }));
+const syncPick = ML.implPick(S, K);
+K.nudge(() => {
+  const R = compute(), R2 = fit({ f: Math.min(1, +(S.f + 0.1).toFixed(1)) });
+  return `<div class="nrow"><span>p90 at B = ${R.B}</span><b>${d4(R.p90)}</b></div><div class="nrow"><span>at B = ${R2.B}</span><b>${d4(R2.p90)}</b></div><div class="nrow hl"><span>change</span><b>${show(R2.p90 - R.p90, 4)}</b></div>
+    <p>A discrete <b>derivative</b> of p90 with respect to the budget. At most 60 more tokens of prefill at 2,000 tokens/s: about 0.03 s. The prompt barely moves latency; it moves cost.</p>`;
+});
+K.breakIt('brkSlow', () => { S.rate = 20; }, (A, B) => `<b>Slow decode.</b> 20 tokens/s: p90 ${d2(B.p90)} s against ${d2(A.p90)} s. The cost does not change at all: $${d4(B.cost)} per 1,000.`);
+K.breakIt('brkHuge', () => { S.f = 1; }, (A, B) => `<b>Huge context.</b> B = 600: cost $${d4(B.cost)} per 1,000 against $${d4(A.cost)}, while p90 moves only to ${d2(B.p90)} s.`);
+K.breakIt('brkShort', () => { S.cap = 50; }, (A, B) => `<b>Short answers.</b> max_tokens 50: p90 ${d2(B.p90)} s and $${d4(B.cost)} per 1,000, but ${B.oc.filter((v, k) => ROUT[k] > 50).length} of 200 answers are cut off mid-sentence.`);
+ML.codex(CX); renderWex();
+K.start();
+</script>
+</body>
+</html>
