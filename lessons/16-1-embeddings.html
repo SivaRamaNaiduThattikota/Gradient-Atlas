@@ -1,0 +1,424 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>16.1 Embeddings and cosine · Gradient Atlas</title>
+<meta name="description" content="Embeddings for retrieval: vectors, norms and cosine similarity, dense embeddings from TF-IDF and the SVD (latent semantic analysis), how co-occurrence links different words, and nearest-neighbour search, in NumPy and scikit-learn.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+<script src="../assets/boot.js"></script>
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <a class="brand" href="../index.html">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 5 Q13 34 24 5" fill="none" stroke="#ffc53d" stroke-width="2.2" stroke-linecap="round"/><circle cx="13" cy="15.6" r="3.4" fill="#edeef0"/></svg>
+    Gradient <em>Atlas</em>
+  </a>
+  <a class="crumb" href="../index.html#map">All lessons ›</a>
+</header>
+
+<section class="hero">
+  <div class="kicker">Part 16 · Finding the right text</div>
+  <h1>Embeddings and <em>cosine</em></h1>
+  <p class="lede">TF-IDF only matches words that are literally the same: "boss" never meets "manager". An embedding gives every text a short vector of numbers in which texts that mean similar things point in similar directions, so the closest section by angle can be found even when no word is shared. Production embedding models are neural networks trained on huge amounts of text. The oldest working version of the idea fits in a few lines and shows exactly why it works: take TF-IDF vectors and keep only their main directions with the SVD (13.2). This is latent semantic analysis, and the lab builds it from the Tally guide.</p>
+  <div class="meta">
+    <div><b>Time</b><span>45 min</span></div>
+    <div><b>Level</b><span>After 15.1 and 13.2</span></div>
+    <div class="wide"><b>You will be able to</b><span>compute norms and cosine similarity, build LSA embeddings from a TF-IDF matrix and its SVD, project a question into the same space, explain how co-occurrence links different words, and measure the gain over keyword search</span></div>
+  </div>
+</section>
+
+<h2>1 · The <em>formulas</em></h2>
+<p class="muted">Every formula of embedding search, numbered. X is the TF-IDF matrix of the fitting texts (one row per text), X = UΣVᵀ its SVD, d the number of dimensions kept, x a text's TF-IDF vector and e = x V_d its embedding. The last line of each card is its value for the lab's current settings, live.</p>
+<div class="fsheet" id="fsheet">
+  <div class="fcard"><div class="fn">1</div><div><h3>A vector and its length</h3><p class="feq">‖e‖ = √(Σⱼ eⱼ²)</p><p class="fw">Any text becomes a list of d numbers. Its length says nothing about meaning; only its direction is used.</p><div class="fcode"><span>NumPy</span><code>np.linalg.norm(e)</code><span>scikit-learn</span><code>normalize(E)</code></div><p class="fv" id="fv1"></p></div></div>
+  <div class="fcard"><div class="fn">2</div><div><h3>Cosine similarity</h3><p class="feq">cos(a, b) = a · b / (‖a‖ ‖b‖)</p><p class="fw">The cosine of the angle between two arrows: 1 same direction, 0 at right angles, −1 opposite. 15.1 used it on TF-IDF vectors.</p><div class="fcode"><span>NumPy</span><code>E @ q / (np.linalg.norm(E, axis=1) * np.linalg.norm(q))</code><span>scikit-learn</span><code>cosine_similarity(q, E)</code></div><p class="fv" id="fv2"></p></div></div>
+  <div class="fcard"><div class="fn">3</div><div><h3>Distance and cosine agree</h3><p class="feq">‖â − b̂‖² = 2 − 2 cos(a, b) for unit vectors</p><p class="fw">On normalised vectors, the nearest by Euclidean distance is the most similar by cosine, so vector databases can use either.</p><div class="fcode"><span>NumPy</span><code>2 - 2 * cos</code><span>scikit-learn</span><code>NearestNeighbors(metric="cosine")</code></div><p class="fv" id="fv3"></p></div></div>
+  <div class="fcard"><div class="fn">4</div><div><h3>The term matrix</h3><p class="feq">X ∈ ℝ^{n × V}: TF-IDF of n texts over V words</p><p class="fw">Fitted on the guide plus background text, standing in for the much larger text a real embedding model learns from.</p><div class="fcode"><span>NumPy</span><code>X = tfidf(guide + background)</code><span>scikit-learn</span><code>TfidfVectorizer().fit(guide + background)</code></div><p class="fv" id="fv4"></p></div></div>
+  <div class="fcard"><div class="fn">5</div><div><h3>The SVD of it</h3><p class="feq">X = U Σ Vᵀ, &nbsp;σ₁ ≥ σ₂ ≥ …</p><p class="fw">The right singular vectors are directions in word space; the first ones capture the strongest patterns of which words occur together.</p><div class="fcode"><span>NumPy</span><code>U, S, Vt = np.linalg.svd(X, full_matrices=False)</code><span>scikit-learn</span><code>TruncatedSVD(n_components=d)</code></div><p class="fv" id="fv5"></p></div></div>
+  <div class="fcard"><div class="fn">6</div><div><h3>The embedding</h3><p class="feq">e(x) = x V_d ∈ ℝᵈ</p><p class="fw">Project a TF-IDF vector onto the first d directions. A section and a question land in the same small space, whatever their words.</p><div class="fcode"><span>NumPy</span><code>x @ Vt[:d].T</code><span>scikit-learn</span><code>svd.transform(vec.transform([x]))</code></div><p class="fv" id="fv6"></p></div></div>
+  <div class="fcard"><div class="fn">7</div><div><h3>Why different words meet</h3><p class="feq">words that co-occur load on the same directions</p><p class="fw">If "boss" and "manager" appear in the same sentences, both point along the same singular vectors, so a question with "boss" gets a component that a section with "manager" also has.</p><div class="fcode"><span>NumPy</span><code>Vt[k, col["boss"]], Vt[k, col["manager"]]</code><span>scikit-learn</span><code>svd.components_</code></div><p class="fv" id="fv7"></p></div></div>
+  <div class="fcard"><div class="fn">8</div><div><h3>Nearest neighbours</h3><p class="feq">top_k(q) = the k sections with the largest cos(e(q), e(dᵢ))</p><p class="fw">The same ranking as 15.1, in the new space.</p><div class="fcode"><span>NumPy</span><code>np.argsort(-cos, kind="stable")[:k]</code><span>scikit-learn</span><code>the same</code></div><p class="fv" id="fv8"></p></div></div>
+  <div class="fcard"><div class="fn">9</div><div><h3>How many dimensions</h3><p class="feq">d small: themes blur together; d large: back to keywords</p><p class="fw">Too few dimensions merge topics; too many keep every word separate again. Neural embeddings use 384 to 3,072.</p><div class="fcode"><span>NumPy</span><code>d = 8</code><span>scikit-learn</span><code>n_components=d</code></div><p class="fv" id="fv9"></p></div></div>
+</div>
+
+<h2>2 · Where it is <em>used</em></h2>
+<div class="uses">
+  <div class="card"><h3>Used for</h3><ul class="tight">
+    <li><b>Semantic search</b> in RAG: questions in everyday words find sections written in the guide's words.</li>
+    <li><b>Clustering and de-duplication</b> by meaning (12.1, 15.5), recommendations (13.4), classification features.</li>
+    <li><b>The answer cache</b> (17.5): two differently worded questions with the same meaning share an answer.</li>
+    <li><b>Monitoring</b> (19.3): drift in what users ask shows up as drift in their embeddings.</li>
+  </ul></div>
+  <div class="card"><h3>Not for</h3><ul class="tight">
+    <li><b>Exact terms</b>: codes, names and numbers ("INV-2041"), where keyword search (16.2) is sharper.</li>
+    <li><b>Words the model never saw together</b>: an embedding knows only the links in its training text.</li>
+    <li><b>Mixing models</b>: vectors from two embedding models live in different spaces and cannot be compared.</li>
+    <li><b>Negation and fine logic</b>: "can" and "cannot" sentences often embed close together.</li>
+  </ul></div>
+</div>
+
+<h2>3 · The theory, <em>visually</em></h2>
+<p>What the embedding buys. For each of the 16 questions in everyday wording, two bars: the cosine of the question with its right section under TF-IDF (grey) and under the embedding (blue). TF-IDF only sees shared words, so "send my expenses to my boss" scores low against "Submitting for approval". The embedding gives the question a component along the "manager, approval" direction, because the background text uses "boss" and "manager" together. Cosines in a small space are higher for every pair, wrong sections included, so the fair comparison is the rank: the sentence gives how many questions get their section into the top 3 each way. A real embedding model learns millions of such links from the web; here the background text was written to contain them, so the size of the gain is not a benchmark, only the mechanism.</p>
+<div class="card slope">
+  <p class="sentence" id="gnSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="gnv" viewBox="0 0 400 300" role="img" aria-label="Cosine with the right section under TF-IDF and under the embedding, for every question"></svg>
+  <div class="sliders two" id="sliders3"></div>
+  <div class="vplay-row"><button class="primary" id="gnLow">d = 2</button><button class="ghost" id="gnHigh">d = 10</button></div>
+</div>
+<div class="th-bar" style="margin-top:18px"><button class="ghost xall" data-scope="th161">Expand all</button></div>
+<div class="theory" id="th161">
+<details class="th"><summary><b>From LSA to neural embeddings</b><span>Same goal, more text, more structure</span></summary>
+<div class="thb">
+<p>LSA finds directions from one matrix of word counts. Neural embedding models (sentence transformers, OpenAI's text-embedding models) are trained on billions of sentence pairs to put texts that mean the same close together, and they read word order, so "the manager approves the report" and "approve the report as a manager" land near each other. The interface is identical: text in, d numbers out, compare by cosine. The lab's LSA space has <span class="mono" id="th-d"></span> dimensions.</p>
+</div></details>
+<details class="th"><summary><b>Why only the direction</b><span>Long texts have big vectors</span></summary>
+<div class="thb">
+<p>A long section has more words and a longer vector, but not more meaning about any one topic. Dividing by the lengths (cosine) compares only the mix of topics. Many models return vectors already scaled to length 1, which turns cosine into a plain dot product. In the lab the section vectors' lengths range from <span class="mono" id="th-len"></span>.</p>
+</div></details>
+<details class="th"><summary><b>What a direction means</b><span>Reading the singular vectors</span></summary>
+<div class="thb">
+<p>Each kept direction is a weighted mix of words. Listing the words with the largest weights shows what it groups: one direction might gather "report, approval, manager, submit", another "card, transaction, dispute". In the lab the first direction's top words are <span class="mono" id="th-top"></span>.</p>
+</div></details>
+<details class="th"><summary><b>The cost of embeddings</b><span>Compute once, store, compare</span></summary>
+<div class="thb">
+<p>Every chunk is embedded once at indexing time and stored; each question costs one embedding call plus a comparison with every stored vector, or a fast approximate search (16.9). When the embedding model changes, every chunk must be embedded again. With the lab's d, the guide's 18 embeddings take <span class="mono" id="th-bytes"></span> bytes as float32.</p>
+</div></details>
+</div>
+
+<h2>4 · Derivation, step by <em>step</em></h2>
+<p>Eight steps from vectors (formula 1) and cosine (2, 3) through the term matrix (4) and its SVD (5) to embeddings (6), why different words meet (7) and nearest-neighbour search (8). The slider picks a singular direction.</p>
+<div class="card slope dcard">
+  <p class="sentence" id="cSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="der" viewBox="0 0 400 300" role="img" aria-label="A picture of the current derivation step"></svg>
+  <div class="dpills" id="dpills" role="group" aria-label="Go to a step"></div>
+  <div class="dstep" id="dstep" aria-live="polite"></div>
+  <div class="sliders two" id="sliders2"></div>
+  <div class="vplay-row"><button class="primary vplay" id="cPlay">▶ Play: derive it</button><button class="vstep" data-for="cPlay" data-dir="-1" aria-label="Step back">‹</button><button class="vstep" data-for="cPlay" data-dir="1" aria-label="Step forward">›</button><button class="ghost reset2" aria-label="Reset to the starting values">↺ Reset</button></div>
+</div>
+
+<h2>5 · A worked example, by <em>hand</em></h2>
+<p>Three texts over the words (boss, manager, approve, card): T1 = "boss manager" (1, 1, 0, 0), T2 = "manager approve" (0, 1, 1, 0), T3 = "card" (0, 0, 0, 1). Question: "boss" (1, 0, 0, 0); section: "approve" (0, 0, 1, 0).</p>
+<div class="wex">
+<ol class="wsteps">
+  <li><b>Keyword cosine (formula 2).</b> "boss" · "approve" = 0: no shared word, similarity <b>0</b>.</li>
+  <li><b>The matrix (formula 4).</b> X has rows T1, T2, T3. XᵀX links boss to manager (both in T1) and manager to approve (both in T2).</li>
+  <li><b>The first direction (formula 5).</b> The top singular vector of X is about (0.41, 0.82, 0.41, 0): boss, manager and approve together, card left out.</li>
+  <li><b>Embed with d = 1 (formula 6).</b> "boss" → 0.41; "approve" → 0.41; "card" → 0.</li>
+  <li><b>New cosine.</b> In one dimension both are positive multiples of the same direction: cos = <b>1</b>. Through "manager", the question and the section now agree.</li>
+  <li><b>What happened.</b> The two words never occur in the same text; they share a neighbour. The SVD turns chains of co-occurrence into shared directions, the reason embeddings help with everyday wording, and also why they can link things that should stay apart.</li>
+</ol>
+<div class="card wex-fig"><svg class="plot" id="wexfig" viewBox="0 0 360 300" role="img" aria-label="Words as points on the first singular direction"></svg></div>
+</div>
+<p class="muted">The same in code: <code>np.linalg.svd(np.array([[1, 1, 0, 0], [0, 1, 1, 0], [0, 0, 0, 1]]))[2][0]</code> gives the first direction <code>±[0.408, 0.816, 0.408, 0]</code>.</p>
+
+<h2>6 · The <em>lab</em></h2>
+<p class="muted">LSA embeddings fitted on the 18 guide sections plus 16 background sentences; only the guide sections are searched. Left: the sections and the question on the first two embedding directions (the question as an arrow, the right section ringed). Right: every section's cosine with the question. Change the threshold, the number of dimensions d, the question and its wording. The toggle switches between the SVD in NumPy and scikit-learn's TruncatedSVD.</p>
+<div id="labmount"></div>
+
+<h2>7 · The code, <em>line by line</em></h2>
+<p class="muted">Both versions of the lab's code, each line with what it does and the formula it computes.</p>
+<div class="codex">
+  <div class="card"><h3>NumPy, by hand</h3><table class="cx" id="cxNumpy"></table></div>
+  <div class="card"><h3>scikit-learn</h3><table class="cx" id="cxSklearn"></table></div>
+</div>
+
+<h2>8 · Interview <em>questions</em></h2>
+<details><summary>What is an embedding, and why use cosine similarity?</summary><div class="ans">An embedding maps a piece of text (or an image, or a user) to a dense vector of fixed length, typically a few hundred to a few thousand numbers, trained so that semantically similar inputs have nearby vectors. Cosine similarity compares the directions of two vectors and ignores their lengths, which mostly reflect text length or frequency rather than meaning. For normalised vectors cosine is the dot product, and ranking by cosine equals ranking by Euclidean distance, so vector indexes can use whichever is fastest. Embeddings let retrieval match paraphrases and synonyms that keyword search misses.</div></details>
+<details><summary>How does latent semantic analysis relate to modern embeddings?</summary><div class="ans">LSA builds a term-document matrix (often TF-IDF), takes its truncated SVD and represents documents and queries by their coordinates on the top singular vectors. Words that co-occur load on the same directions, so documents can match queries without shared words. Modern embedding models pursue the same goal, a low-dimensional space where similar meaning means nearby vectors, but learn it with neural networks trained on far larger corpora, with contrastive objectives on paired texts and with word order and context taken into account, which makes them much better at paraphrase, multilingual text and nuance. Both produce vectors compared by cosine.</div></details>
+<details><summary>When would embedding search fail where keyword search succeeds?</summary><div class="ans">With rare exact terms: product codes, error numbers, names, acronyms and identifiers that the embedding model never learnt well, or that embed close to many similar-looking codes. Also with very short queries, out-of-domain jargon, and negation or other distinctions that embeddings blur. Keyword search (BM25) matches the exact string and wins there. That is why production systems usually combine both, with hybrid search and rank fusion (16.3), and why the evaluation set should include such queries.</div></details>
+
+<h2>9 · <em>Recap</em></h2>
+<ul class="tight">
+  <li>Vectors have length (1); cosine compares directions (2) and agrees with distance on unit vectors (3).</li>
+  <li>LSA: a TF-IDF matrix (4), its SVD (5), and the projection on the top d directions as the embedding (6).</li>
+  <li>Co-occurrence links different words (7); search is nearest neighbours by cosine (8), and d trades blur for keywords (9). Next: BM25, the strongest keyword score.</li>
+</ul>
+
+<nav class="lnav" id="lnav" aria-label="Lesson navigation"></nav>
+</div>
+
+<script src="../roadmap.js"></script>
+<script src="../assets/lab.js"></script>
+<script src="../assets/ml.js"></script>
+<script src="../assets/genai.js"></script>
+<script>
+const { tok: T, show } = GA, { f1, sh, pf, C: Co, npsum } = ML, { GUIDE, QS, BACKGROUND, text, tfidf, dotSparse, cosine, rank, lsa } = GENAI;
+const d2 = sh(2), d3 = sh(3), d4 = sh(4);
+const DOCS = GUIDE.map((_, i) => text(i)), N = DOCS.length, LS = lsa([...DOCS, ...BACKGROUND]), TF0 = tfidf(DOCS);
+const START = { smin: 0.3, d: 8, q: 0, wording: 1, impl: 'numpy' };
+const S = { ...START };
+const KEYS = Object.keys(START);
+function fit(o = {}) {
+  const st = { ...S, ...o }, E = DOCS.map((_, i) => LS.embedRow(i, st.d)), qtext = QS[st.q][st.wording], qe = LS.embed(qtext, st.d), cos = E.map(e => cosine(qe, e)), order = rank(cos), right = QS[st.q][2];
+  const hits = QS.filter(q => { const v = LS.embed(q[st.wording], st.d); return rank(E.map(e => cosine(v, e))).slice(0, 3).includes(q[2]); }).length;
+  return { st, E, qtext, qe, cos, order, right, rr: order.indexOf(right) + 1, kept: order.slice(0, 3).filter(i => cos[i] >= +st.smin.toFixed(1)), hits };
+}
+const compute = () => fit();
+const LAST = 7, kNow = () => (K.live() ? S.step : LAST);
+const short = i => GUIDE[i][1];
+
+// ---------- pictures ----------
+function plane(R, [l, r, t, b], o = {}) {
+  const P = R.E.map(e => [e[0], e[1] ?? 0]), q = [R.qe[0], R.qe[1] ?? 0], all = [...P, q, [0, 0]], xs = all.map(p => p[0]), ys = all.map(p => p[1]), span = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) * 1.2 || 1, mx = (Math.max(...xs) + Math.min(...xs)) / 2, my = (Math.max(...ys) + Math.min(...ys)) / 2, sc = Math.min(r - l, b - t) / span, X0 = v => (l + r) / 2 + (v - mx) * sc, Y0 = v => (t + b) / 2 - (v - my) * sc;
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/><line x1="${l}" x2="${r}" y1="${f1(Y0(0))}" y2="${f1(Y0(0))}" stroke="#26292e"/><line x1="${f1(X0(0))}" x2="${f1(X0(0))}" y1="${t}" y2="${b}" stroke="#26292e"/>`;
+  P.forEach((p, i) => { const dim = o.focus != null && o.focus !== i; h += `<line x1="${f1(X0(0))}" y1="${f1(Y0(0))}" x2="${f1(X0(p[0]))}" y2="${f1(Y0(p[1]))}" stroke="#5a6169" opacity="${o.rays ? 0.4 : 0}"/><circle cx="${f1(X0(p[0]))}" cy="${f1(Y0(p[1]))}" r="${o.mini ? 2.2 : 4.5}" fill="${i === R.right && !o.noRight ? Co.A : Co.B}" opacity="${dim ? 0.3 : 0.85}"/>`; if (!o.mini && o.labels) h += `<text class="tk" x="${f1(X0(p[0]) + 6)}" y="${f1(Y0(p[1]) - 4)}" style="font-size:8px" opacity="${dim ? 0.3 : 0.8}">${GA.esc(short(i).slice(0, 14))}</text>`; });
+  if (o.query !== false) h += `<line x1="${f1(X0(0))}" y1="${f1(Y0(0))}" x2="${f1(X0(q[0]))}" y2="${f1(Y0(q[1]))}" stroke="${Co.C}" stroke-width="2.5"/><circle cx="${f1(X0(q[0]))}" cy="${f1(Y0(q[1]))}" r="${o.mini ? 2.5 : 5}" fill="${Co.C}"/>`;
+  if (!o.noRight) { const p = P[R.right]; h += `<circle cx="${f1(X0(p[0]))}" cy="${f1(Y0(p[1]))}" r="${o.mini ? 4 : 9}" fill="none" stroke="${Co.A}" stroke-width="2"/>`; }
+  return `<clipPath id="em${l}_${t}"><rect x="${l}" y="${t}" width="${r - l}" height="${b - t}"/></clipPath><g clip-path="url(#em${l}_${t})">${h}</g>`;
+}
+function bars(R, [l, r, t, b], o = {}) {
+  const rh = (b - t) / N, off = Math.min(120, (r - l) * 0.35), X0 = v => l + off + Math.max(v, 0) * (r - l - off - 6);
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/><line x1="${f1(X0(R.st.smin))}" x2="${f1(X0(R.st.smin))}" y1="${t}" y2="${b}" stroke="${Co.R}" stroke-dasharray="4 3"/>`;
+  for (let i = 0; i < N; i++) { const y = t + i * rh, v = o.vals ? o.vals[i] : R.cos[i]; if (!o.mini) h += `<text class="tk" x="${l + 4}" y="${f1(y + rh * 0.72)}" style="font-size:9px;fill:${i === R.right ? Co.A : '#b0b4ba'}">${GA.esc(short(i).slice(0, 19))}</text>`; h += `<rect x="${f1(X0(0))}" y="${f1(y + 1)}" width="${f1(X0(v) - X0(0))}" height="${f1(Math.max(rh - 2, 0.6))}" fill="${R.order.slice(0, 3).includes(i) && !o.vals ? Co.B : o.vals ? '#5a6169' : '#5a6169'}" opacity=".9"/>`; if (i === R.right) h += `<rect x="${l + 1}" y="${f1(y)}" width="${r - l - 2}" height="${f1(rh)}" fill="none" stroke="${Co.A}" stroke-width="1.2"/>`; }
+  return h;
+}
+function svBars([l, r, t, b], d, o = {}) {
+  const sv = LS.sv.slice(0, 20), mx = sv[0], bw = (r - l) / sv.length;
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  sv.forEach((v, k) => { const hh = v / mx * (b - t - 20); h += `<rect x="${f1(l + k * bw + 1)}" y="${f1(b - hh)}" width="${f1(bw - 2)}" height="${f1(hh)}" fill="${k < d ? Co.B : '#5a6169'}"/>`; });
+  if (!o.mini) h += `<text class="tk" x="${l + 4}" y="${t + 12}" style="fill:${Co.B}">singular values; kept: first ${d}</text>`;
+  return h;
+}
+function loadings(k, [l, r, t, b], o = {}) {
+  const v = LS.Vr[k], idx = [...v.keys()].sort((a, c) => Math.abs(v[c]) - Math.abs(v[a])).slice(0, 12), mx = Math.abs(v[idx[0]]) || 1, rh = (b - t - 8) / 12, mid = l + (r - l) * 0.55;
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/><line x1="${f1(mid)}" x2="${f1(mid)}" y1="${t}" y2="${b}" stroke="#5a6169"/>`;
+  idx.forEach((j, q) => { const y = t + 4 + q * rh, val = v[j]; if (!o.mini) h += `<text class="tk" x="${l + 6}" y="${f1(y + rh * 0.72)}" style="font-size:10px">${GA.esc(LS.T.vocab[j])}</text>`; h += `<rect x="${f1(val < 0 ? mid + val / mx * (r - mid - 8) : mid)}" y="${f1(y + 1)}" width="${f1(Math.abs(val) / mx * (r - mid - 8))}" height="${f1(Math.max(rh - 3, 0.6))}" fill="${val < 0 ? Co.R : Co.B}"/>`; });
+  if (!o.mini) h += `<text class="tk" x="${r - 4}" y="${b - 6}" text-anchor="end">direction ${k + 1}: its largest word weights</text>`;
+  return h;
+}
+const GC = new Map();
+function gains(d) { if (!GC.has(d)) { const E = DOCS.map((_, i) => LS.embedRow(i, d)); GC.set(d, QS.map(q => { const v = TF0.vec(q[1]), tf = dotSparse(v, TF0.rows[q[2]]), e = cosine(LS.embed(q[1], d), E[q[2]]); return [tf, e]; })); } return GC.get(d); }
+function gainPlot(d, [l, r, t, b], o = {}) {
+  const G = gains(d), bw = (r - l) / G.length, Y0 = v => b - Math.max(v, 0) * (b - t - 14);
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  G.forEach(([a, c], q) => { h += `<rect x="${f1(l + q * bw + 2)}" y="${f1(Y0(a))}" width="${f1(bw / 2 - 2)}" height="${f1(b - Y0(a))}" fill="#5a6169"/><rect x="${f1(l + q * bw + bw / 2)}" y="${f1(Y0(c))}" width="${f1(bw / 2 - 2)}" height="${f1(b - Y0(c))}" fill="${Co.B}"/>`; if (!o.mini) h += `<text class="tk" x="${f1(l + q * bw + bw / 2)}" y="${b + 12}" text-anchor="middle" style="font-size:9px">${q}</text>`; });
+  return { h, G };
+}
+document.getElementById('labmount').outerHTML = ML.labHTML({
+  vizLabel: 'The sections and the question on the first two embedding directions, and every section\'s cosine with the question', mathLabel: 'The cosine with the current numbers',
+  readouts: [['right section rank', 'ro2'], ['hit@3 (16)', 'ro3'], ['best cosine', 'ro1']],
+  tools: ['<b>Predict, then reveal:</b> press "Hide the result and guess", estimate the best section\'s cosine, then press Reveal.', '<b>Tap to follow:</b> tap a section in the math or a row of the table to light it up.', '<b>Nudge:</b> add one dimension and see how the best cosine changes.', '<b>Break it:</b> "d = 2", "Guide wording" and "Many dimensions" blur topics together, remove the need for meaning, and drift back towards keywords.', '<b>Ghost trail:</b> while you slide, "was …" shows the old best cosine.'],
+  pred: { hint: 'In a few dimensions sections on the same theme point almost the same way; guess how close the best one is.', btn: 'Hide the result and guess', label: 'cosine' },
+  nudge: { hint: 'Add one dimension and measure the change in the best cosine.', btn: 'Add one dimension' },
+  breakHint: 'Push the embedding to an extreme.', breaks: [['brkTwo', 'd = 2'], ['brkGuide', 'Guide wording'], ['brkMany', 'Many dimensions']],
+  file: 'lsa.py', tblTitle: 'The ranking', tblNote: 'Every section by cosine with the question, highest first. The last row is the best cosine.',
+});
+const viz = document.getElementById('viz');
+function draw(R) {
+  const H = S.predicting, s = kNow(), sk = S.impl === 'sklearn', g = S.ghost && !H && !K.live() && S.ghost.b !== R.cos[R.order[0]] ? S.ghost : null, Fo = S.focus === null ? null : +S.focus;
+  let h = `<text class="lab-t" x="64" y="20">${s <= 2 ? 'the singular values' : 'sections on directions 1 and 2'}</text>`;
+  h += s <= 2 ? svBars([34, 424, 30, 340], R.st.d) : plane(R, [34, 424, 30, 340], { query: s >= 4 && !H, labels: true, noRight: H, focus: Fo, rays: s >= 5 });
+  const RX = 474, tx = (y, t, c = '#b0b4ba') => `<text class="tk" x="${RX}" y="${y}" style="fill:${c}">${GA.esc(t)}</text>`;
+  h += `<text class="lab-t" x="${RX}" y="20">cosine with the question</text>`;
+  if (s >= 5 && !H) h += bars(R, [RX, 806, 30, 236]);
+  h += tx(256, `"${R.qtext}"`.slice(0, 46), Co.C);
+  h += tx(276, `d = ${R.st.d}, threshold ${R.st.smin.toFixed(1)}, ${R.st.wording ? 'user' : 'guide'} wording`, Co.W);
+  if (s >= 6 && !H) h += tx(296, `right section at rank ${R.rr}; hit@3 over 16: ${R.hits}`, R.rr <= 3 ? Co.G : Co.R);
+  if (s >= 7 && !H && sk) h += tx(316, 'TruncatedSVD: the same space', Co.A);
+  if (H) h += tx(296, 'how close is the best section?', Co.A);
+  viz.innerHTML = h;
+  document.getElementById('ro1').textContent = K.hide(5) ? '?' : d4(R.cos[R.order[0]]);
+  document.getElementById('ro2').textContent = K.hide(6) ? '?' : R.rr;
+  document.getElementById('ro3').textContent = K.hide(6) ? '?' : R.hits;
+  ML.ghostLabel('ro1G', g ? 'was ' + d4(g.b) : '');
+  syncPick();
+  document.getElementById('codetab').textContent = sk ? 'with_sklearn.py' : 'lsa.py';
+  renderMath(R); renderTable(R); renderSheet(R); renderThumbs(R); renderGain(); D.render(); renderTheory(R);
+  for (const sl of sliders) sl.sync();
+}
+function renderMath(R) {
+  const q = (st, v) => (K.hide(st) ? '?' : v), tap = i => `<span class="tm tap" data-f="${i}" role="button" tabindex="0" style="color:${i === R.right ? Co.A : Co.W}">${i}</span>`, b = R.order[0], nq = Math.hypot(...R.qe), nb = Math.hypot(...R.E[b]), dot = R.qe.reduce((a, x, k) => a + x * R.E[b][k], 0);
+  document.getElementById('math').innerHTML = `<div class="cap"><span>The math · step ${kNow() + 1} of 8</span><span>cos = a · b / (‖a‖ ‖b‖) (2)</span></div>` +
+    `<div class="row">top: ${R.order.slice(0, 8).map(tap).join(' ')}</div>` +
+    `<div class="row">e(q) · e(${b}) = ${q(5, d3(dot))}</div>` +
+    `<div class="row">‖e(q)‖ ${d3(nq)} · ‖e(${b})‖ ${d3(nb)}</div>` +
+    `<div class="row res">best cosine = <span class="tm hl" id="mathz">${q(5, d4(R.cos[b]))}</span></div>`;
+}
+function sentence(R) {
+  const n = v => `<span class="n">${v}</span>`, Fo = S.focus;
+  if (S.predicting) return `Your turn: how close is the <mark>best section</mark> to "${GA.esc(R.qtext)}"?`;
+  if (Fo !== null && GUIDE[+Fo]) { const i = +Fo; return `"${GA.esc(short(i))}": cosine ${n(d3(R.cos[i]))}, rank ${n(R.order.indexOf(i) + 1)}${i === R.right ? ', the right section' : ''}.`; }
+  if (K.live()) { const m = [`TF-IDF of the guide and the background text (formula 4).`, `Its <mark>SVD</mark> (formula 5): directions ranked by strength.`, `Keep the first ${n(R.st.d)} (formula 9).`, `Every section as a point on <mark>directions 1 and 2</mark> (formula 6).`, `The question, projected the same way: the purple arrow.`, `Compare by <mark>cosine</mark> (formula 2): best ${n(d3(R.cos[R.order[0]]))}.`, `The right section is at rank ${n(R.rr)} (formula 8).`]; if (S.step <= 6) return m[S.step]; }
+  return `With ${n(R.st.d)} dimensions, "${GA.esc(R.qtext)}" finds its section at rank ${n(R.rr)}; over all 16 questions in this wording, hit@3 is ${n(R.hits)}.`;
+}
+const STEPS = [
+  ['Term matrix', 'Formula 4.', R => [[`${LS.T.vocab.length} words`, '']]],
+  ['SVD', 'Formula 5.', R => [[`σ₁ ${d2(LS.sv[0])}`, '']]],
+  ['Keep d', 'Formula 9.', R => [[`d = ${R.st.d}`, 'blue']]],
+  ['Embed sections', 'Formula 6.', R => [['18 points', 'pos']]],
+  ['Embed question', 'Formula 6.', R => [['one arrow', '']]],
+  ['Cosine', 'Formula 2.', R => [[`best ${d3(R.cos[R.order[0]])}`, 'big']]],
+  ['Rank', 'Formula 8.', R => [[`rank ${R.rr}`, '']]],
+  ['All questions', 'hit@3.', R => [[`${R.hits} of 16`, 'mse']]],
+];
+
+// ---------- code ----------
+const K_ = w => T('k', w), fs = s => T('s', s);
+function code() {
+  const sk = S.impl === 'sklearn', L = [], add = (tags, ...tk) => L.push([tk, tags]);
+  add([], K_('import'), T('', ' numpy '), K_('as'), T('', ' np'));
+  add([], K_('from'), T('', ' sklearn.feature_extraction.text '), K_('import'), T('', ' TfidfVectorizer'));
+  if (sk) { add([], K_('from'), T('', ' sklearn.decomposition '), K_('import'), T('', ' TruncatedSVD')); add([], K_('from'), T('', ' sklearn.metrics.pairwise '), K_('import'), T('', ' cosine_similarity')); }
+  add([]);
+  add([0], T('', 'guide = ['));
+  DOCS.forEach(t => add([0], T('', '    '), fs(JSON.stringify(t)), T('', ',')));
+  add([0], T('', ']'));
+  add([0], T('', 'background = ['), T('c', '  # stands in for the text an embedding model learns from'));
+  BACKGROUND.forEach(t => add([0], T('', '    '), fs(JSON.stringify(t)), T('', ',')));
+  add([0], T('', ']'));
+  add([0], T('', 'questions = ['));
+  QS.forEach(q => add([0], T('', '    ('), fs(JSON.stringify(q[S.wording])), T('', `, ${q[2]}),`)));
+  add([0], T('', ']'));
+  add([0], T('', `s_min, d, qi = ${S.smin.toFixed(1)}, ${S.d}, ${S.q}`));
+  add([]);
+  add([0], T('', 'vec = TfidfVectorizer().fit(guide + background)'), T('c', '  # formula 4 (the TF-IDF of 15.1)'));
+  if (sk) {
+    add([1, 2], T('', 'svd = TruncatedSVD(n_components=d, algorithm='), fs('"arpack"'), T('', ', random_state=0).fit(vec.transform(guide + background))'), T('c', '  # formula 5'));
+    add([3], T('', 'E = svd.transform(vec.transform(guide))'), T('c', '  # formula 6'));
+    add([4, 5], T('', 'cos_of = '), K_('lambda'), T('', ' q: cosine_similarity(svd.transform(vec.transform([q])), E)[0]'), T('c', '  # formula 2'));
+  } else {
+    add([1], T('', 'U, S, Vt = np.linalg.svd(vec.transform(guide + background).toarray(), full_matrices='), K_('False'), T('', ')'), T('c', '  # formula 5'));
+    add([2, 3], T('', 'V = Vt[:d].T'), T('c', '  # the first d directions'));
+    add([3], T('', 'E = vec.transform(guide).toarray() @ V'), T('c', '  # formula 6'));
+    add([4], K_('def'), T('', ' cos_of(q):'));
+    add([4], T('', '    e = vec.transform([q]).toarray()[0] @ V'));
+    add([5], T('', '    '), K_('return'), T('', ' E @ e / (np.linalg.norm(E, axis=1) * np.linalg.norm(e))'), T('c', '  # formula 2'));
+  }
+  add([5, 6], T('', 'cos = cos_of(questions[qi][0])'));
+  add([6], T('', 'order = np.argsort(-cos, kind='), fs('"stable"'), T('', ')'), T('c', '  # formula 8'));
+  add([5, 6], T('', 'print('), fs('"top 5:"'), T('', ', '), fs('" "'), T('', '.join(f'), fs('"{i}:{cos[i]:.4f}"'), T('', ' '), K_('for'), T('', ' i '), K_('in'), T('', ' order[:5]))'));
+  add([6], T('', 'print('), fs('"right section at rank"'), T('', ', list(order).index(questions[qi][1]) + 1)'));
+  add([7], T('', 'hits = sum(r '), K_('in'), T('', ' np.argsort(-cos_of(q), kind='), fs('"stable"'), T('', ')[:3] '), K_('for'), T('', ' q, r '), K_('in'), T('', ' questions)'));
+  add([7], T('', 'print(f'), fs('"hit@3 over all {len(questions)} questions: {hits}, kept above {s_min}: {sum(cos[order[:3]] >= s_min)}"'), T('', ')'));
+  return L;
+}
+const tagged = st => code().map((l, i) => (l[1].includes(+st) ? i : -1)).filter(i => i >= 0);
+const output = R => ['top 5: ' + R.order.slice(0, 5).map(i => `${i}:${pf(R.cos[i], 4)}`).join(' '), `right section at rank ${R.rr}`, `hit@3 over all 16 questions: ${R.hits}, kept above ${R.st.smin.toFixed(1)}: ${R.kept.length}`];
+const CX = {
+  numpy: [
+    ['TfidfVectorizer().fit(guide + background)', 'The term weights of 15.1, learned from the guide and the background text.', '4'],
+    ['np.linalg.svd(..., full_matrices=False)', 'The SVD of the 34 × vocabulary matrix; Vt holds the directions in word space.', '5'],
+    ['V = Vt[:d].T', 'Keep the first d directions, the strongest co-occurrence patterns.', '5, 9'],
+    ['E = vec.transform(guide).toarray() @ V', 'Each section\'s TF-IDF vector projected to d numbers: its embedding.', '6'],
+    ['vec.transform([q]).toarray()[0] @ V', 'The question projected into the same space; words it shares with no text are dropped.', '6, 7'],
+    ['E @ e / (norms)', 'Cosine with every section.', '1, 2'],
+    ['np.argsort(-cos, kind="stable")', 'Sections from most to least similar.', '8'],
+  ],
+  sklearn: [
+    ['TruncatedSVD(n_components=d, algorithm="arpack")', 'Only the top d singular vectors, without the full SVD; "arpack" computes them exactly.', '5'],
+    ['svd.transform(X)', 'X @ components_.T: the embedding.', '6'],
+    ['cosine_similarity(q, E)', 'Cosine of the question with every section.', '2'],
+    ['the signs of the directions', 'An SVD can flip any direction; cosines do not change, so both versions rank identically.', '5'],
+    ['a real model', 'In production, embeddings come from a trained model (an API or sentence-transformers); the search code stays the same.', '6'],
+  ],
+};
+function renderTable(R) {
+  const Fo = S.focus, q = (st, v) => (K.hide(st) ? '?' : v);
+  document.getElementById('tbl').innerHTML = `<tr><th>rank</th><th>section</th><th>cosine</th></tr>` +
+    R.order.map((i, k) => `<tr data-f="${i}"${Fo === String(i) ? ' class="focus"' : ''} style="cursor:pointer"><td>${k + 1}</td><td style="color:${i === R.right ? Co.A : ''}">${i} ${GA.esc(short(i))}</td><td>${q(5, d3(R.cos[i]))}</td></tr>`).join('') +
+    `<tr><td>best</td><td></td><td id="tblz">${q(5, d4(R.cos[R.order[0]]))}</td></tr>`;
+}
+function renderSheet(R) {
+  const set = (id, v) => { document.getElementById(id).innerHTML = `with the lab's settings: ${v}`; }, b = R.order[0], col = w => LS.T.idx.get(w);
+  set('fv1', `‖e(question)‖ = ${d3(Math.hypot(...R.qe))}`);
+  set('fv2', `cos(question, section ${b}) = ${d4(R.cos[b])}`);
+  set('fv3', `2 − 2 × ${d3(R.cos[b])} = ${d3(2 - 2 * R.cos[b])}, the squared distance of the unit vectors`);
+  set('fv4', `X is ${DOCS.length + BACKGROUND.length} × ${LS.T.vocab.length}`);
+  set('fv5', `σ₁ = ${d3(LS.sv[0])}, σ₂ = ${d3(LS.sv[1])}, σ${R.st.d} = ${d3(LS.sv[R.st.d - 1])}`);
+  set('fv6', `the question becomes ${R.st.d} numbers: (${R.qe.slice(0, 3).map(d2).join(', ')}, …)`);
+  const vb = [...Array(Math.min(R.st.d, 6)).keys()].reduce((a, k) => a + LS.Vr[k][col('boss')] * LS.Vr[k][col('manager')], 0);
+  set('fv7', `Σ over the first directions of boss × manager weights: ${d3(vb)}`);
+  set('fv8', `top 3: [${R.order.slice(0, 3).join(', ')}]`);
+  set('fv9', `d = ${R.st.d} of ${DOCS.length + BACKGROUND.length} possible`);
+}
+
+// ---------- section 3 ----------
+const gnv = document.getElementById('gnv'), S3 = { d: 6 };
+function renderGain() {
+  const { h, G } = gainPlot(S3.d, [30, 390, 16, 250]);
+  gnv.innerHTML = h + `<text class="tk" x="210" y="280" text-anchor="middle" style="fill:#b0b4ba">one pair per question: grey TF-IDF, blue embedding</text>`;
+  const n = v => `<span class="n">${v}</span>`, mt = npsum(G.map(g => g[0])) / 16, me = npsum(G.map(g => g[1])) / 16;
+  const ht = QS.filter(q => { const v = TF0.vec(q[1]); return rank(TF0.rows.map(r => dotSparse(v, r))).slice(0, 3).includes(q[2]); }).length, he = fit({ d: S3.d, wording: 1 }).hits;
+  document.getElementById('gnSentence').innerHTML = `With d = ${n(S3.d)}, the right section's cosine averages ${n(d2(mt))} under TF-IDF and ${n(d2(me))} under the embedding; it reaches the top 3 for ${n(ht)} and ${n(he)} of 16 questions.`;
+}
+document.getElementById('gnLow').addEventListener('click', () => { S3.d = 2; K.render(); });
+document.getElementById('gnHigh').addEventListener('click', () => { S3.d = 10; K.render(); });
+
+// ---------- section 4 ----------
+const D2 = { k: 0 };
+const DER = [
+  ['Measure a vector', '1', '‖e‖ = √(e · e)', 'np.linalg.norm(e)', 'The 18 sections and the question as points on the first two directions. Each is an arrow from the origin; only its direction will matter.'],
+  ['Compare directions', '2, 3', 'cos(a, b) = a · b / (‖a‖‖b‖);  ‖â − b̂‖² = 2 − 2 cos', 'E @ e / norms', 'Every section\'s cosine with the question. Sections whose arrows lean the same way as the question score high.'],
+  ['Collect the term matrix', '4', 'X = TF-IDF(guide + background)', 'vec.transform(guide + background)', 'The singular values of X, largest first. The first few carry most of the structure; the rest are fine detail and noise.'],
+  ['Factor it', '5', 'X = UΣVᵀ (13.2)', 'np.linalg.svd(X)', 'The largest word weights of direction k (slider): a theme. Words with big weights of the same sign tend to occur together.'],
+  ['Project onto d directions', '6', 'e(x) = x V_d', 'x @ Vt[:d].T', 'Sections on directions 1 and 2. Sections about reports and approvals gather; card and payment sections sit elsewhere.'],
+  ['Let co-occurrence bridge words', '7', 'e(q) · e(d) = Σₖ (q · vₖ)(d · vₖ) ≠ 0 without shared words', 'Vt[k, col["boss"]]', 'The question arrow: even with words the section never uses, it picks up components along the directions its words share with the section\'s words.'],
+  ['Rank by cosine', '8', 'top_k = argsort(−cos)', 'np.argsort(-cos, kind="stable")', 'Cosines again, the top 3 in blue. The right section (ringed) should now be among them.'],
+  ['Choose d', '9', 'd ≪ V: themes;  d → rank(X): keywords again', 'd = 8', 'The singular values with the kept ones in blue. Keep enough to separate topics, few enough that synonyms still share directions.'],
+];
+const D = ML.derCard({ der: DER, words: 'lab', draw: k => {
+  const R = fit(), bx = [20, 392, 14, 260];
+  if (k === 0) return plane(R, bx, { rays: true });
+  if (k === 1 || k === 6) return bars(R, bx);
+  if (k === 2 || k === 7) return svBars([40, 392, 20, 236], R.st.d);
+  if (k === 3) return loadings(Math.min(D2.k, 11), bx);
+  if (k === 4) return plane(R, bx, { query: false, labels: true });
+  return plane(R, bx, { labels: true });
+}, rows: k => { const R = fit(); return [[['‖e(q)‖', Math.hypot(...R.qe), 3, 'mse']], [['best cosine', R.cos[R.order[0]], 3, 'mse']], [['rows', DOCS.length + BACKGROUND.length, 0, 'mse']], [['σ of direction', LS.sv[Math.min(D2.k, 11)], 3, 'mse']], [['d', R.st.d, 0, 'mse']], [['cos with right', R.cos[R.right], 3, 'mse']], [['right rank', R.rr, 0, 'mse']], [['hit@3', R.hits, 0, 'mse']]][k]; } });
+
+function renderThumbs(R) {
+  const bx = [8, 160, 6, 94], m = { mini: true };
+  ML.thumbs([plane(R, bx, { ...m, rays: true }), ML.noText(bars(R, bx, m)), plane(R, bx, { ...m, query: false }), ML.noText(svBars(bx, R.st.d, m)), ML.noText(svBars(bx, R.st.d, m)), plane(R, bx, m), ML.noText(loadings(0, bx, m)), ML.noText(bars(R, bx, m)), ML.noText(gainPlot(6, bx, m).h)]);
+}
+function renderWex() {
+  const l = 30, r = 330, y = 150, X0 = v => l + v * (r - l), pts = [['card', 0, Co.W], ['boss', 0.408, Co.C], ['approve', 0.408, Co.A], ['manager', 0.816, Co.B]];
+  let h = `<line x1="${l}" x2="${r}" y1="${y}" y2="${y}" stroke="#5a6169"/><text class="tk" x="${l}" y="${y + 40}" style="fill:#b0b4ba">direction 1 of X: (0.41, 0.82, 0.41, 0)</text>`;
+  pts.forEach(([w, v, c], k) => { h += `<circle cx="${f1(X0(v))}" cy="${y}" r="7" fill="${c}"/><text class="tk" x="${f1(X0(v))}" y="${y - 14 - (k === 2 ? 14 : 0)}" text-anchor="middle" style="fill:${c}">${w}</text>`; });
+  h += `<text class="tk" x="${l}" y="60" style="fill:${Co.W}">keyword cosine(boss, approve) = 0</text><text class="tk" x="${l}" y="80" style="fill:${Co.G}">embedded with d = 1: cosine = 1</text><text class="tk" x="${l}" y="250" style="fill:#b0b4ba">boss and approve meet through manager</text>`;
+  document.getElementById('wexfig').innerHTML = h;
+}
+function renderTheory(R) {
+  const set = (id, v) => { document.getElementById(id).textContent = v; }, lens = R.E.map(e => Math.hypot(...e)), v = LS.Vr[0], idx = [...v.keys()].sort((a, c) => Math.abs(v[c]) - Math.abs(v[a])).slice(0, 5);
+  set('th-d', R.st.d); set('th-len', `${d2(Math.min(...lens))} to ${d2(Math.max(...lens))}`); set('th-top', idx.map(j => LS.T.vocab[j]).join(', ')); set('th-bytes', 18 * R.st.d * 4);
+}
+
+// ---------- kit ----------
+const sliders = [], b1 = document.getElementById('sliders'), b2 = document.getElementById('sliders2'), b3 = document.getElementById('sliders3');
+const K = GA.labKit({
+  S, id: '16.1', get file() { return S.impl === 'sklearn' ? 'with_sklearn.py' : 'lsa.py'; }, nsteps: 8, compute, draw, sentence, steps: STEPS, stepMs: 1500,
+  summary: R => [[`best ${d4(R.cos[R.order[0]])}`, 'big']], codeLines: () => code().map(l => l[0]), codeHL: new Proxy({}, { get: (_, k) => tagged(k) }), focusHL: () => tagged(5),
+  output, get shown() { return [0, 0, 0, 0, 0, 1, 2, 99]; },
+  reset: () => { Object.assign(S, START); D.st.k = 0; D2.k = 0; S3.d = 6; },
+  atStart: () => KEYS.every(k => S[k] === START[k]) && D2.k === 0 && S3.d === 6,
+  ghost: () => { const R = compute(); return { b: R.cos[R.order[0]] }; },
+  snap: () => Object.fromEntries(KEYS.map(k => [k, S[k]])), restore: s => Object.assign(S, s),
+  score: () => { const R = compute(); return [R.cos[R.order[0]], 2, 'cosine', 'The cosine of the question\'s embedding with the closest section\'s: formula 2.']; },
+  tol: [0.02, 0.08, 0.2], focusKey: f => f,
+  compare(out) { const m = out.match(/top 5: \d+:(\S+)/), v = m ? m[1] : '?', bad = []; for (const [k, id] of Object.entries({ formula: 'mathz', table: 'tblz', 'read-out': 'ro1' })) { const t = document.getElementById(id).textContent.replace('−', '-'); if (t !== '?' && t !== v) bad.push(`${k} shows ${t}, Python says ${v}`); } return bad; },
+});
+sliders.push(GA.slider({ box: b1, id: 's-sm', label: 'threshold s_min', min: 0, max: 0.9, step: 0.1, get: () => S.smin, set: v => { S.smin = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-d', label: 'dimensions d', min: 2, max: 12, step: 1, get: () => S.d, set: v => { S.d = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-q', label: 'question', min: 0, max: 15, step: 1, get: () => S.q, set: v => { S.q = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-w', label: 'wording (0 guide, 1 user)', min: 0, max: 1, step: 1, get: () => S.wording, set: v => { S.wording = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b2, id: 's-k2', label: 'direction k (step 4)', min: 0, max: 11, step: 1, get: () => D2.k, set: v => { D2.k = v; K.render(); } }));
+sliders.push(GA.slider({ box: b3, id: 's-d3', label: 'dimensions d', min: 2, max: 12, step: 1, get: () => S3.d, set: v => { S3.d = v; K.render(); } }));
+const syncPick = ML.implPick(S, K);
+K.nudge(() => {
+  const R = compute(), R2 = fit({ d: Math.min(12, S.d + 1) });
+  return `<div class="nrow"><span>best cosine at d = ${R.st.d}</span><b>${d4(R.cos[R.order[0]])}</b></div><div class="nrow"><span>at d = ${R2.st.d}</span><b>${d4(R2.cos[R2.order[0]])}</b></div><div class="nrow hl"><span>change</span><b>${show(R2.cos[R2.order[0]] - R.cos[R.order[0]], 4)}</b></div>
+    <p>A discrete <b>derivative</b> of the best cosine with respect to d. Each new direction adds a component in which sections can differ, so cosines usually fall as d grows: in few dimensions everything on one theme looks alike. The right section moved from rank ${R.rr} to ${R2.rr}.</p>`;
+});
+K.breakIt('brkTwo', () => { S.d = 2; }, (A, B) => `<b>d = 2.</b> Two directions cannot separate 18 topics: many sections point almost the same way, the best cosine is ${d3(B.cos[B.order[0]])}, and hit@3 over all questions is ${B.hits} of 16 against ${A.hits} with d = ${A.st.d}.`);
+K.breakIt('brkGuide', () => { S.wording = 0; }, (A, B) => `<b>Guide wording.</b> The question now uses the section's own words, so even keyword search finds it; the embedding gives hit@3 ${B.hits} of 16. Embeddings earn their keep on everyday wording.`);
+K.breakIt('brkMany', () => { S.d = 12; }, (A, B) => `<b>Many dimensions.</b> With 12 directions finer distinctions survive: hit@3 is ${B.hits} of 16, the best cosine ${d3(B.cos[B.order[0]])}. Keep adding and the space drifts back towards separate words, where synonyms no longer meet.`);
+ML.codex(CX); renderWex();
+K.start();
+</script>
+</body>
+</html>

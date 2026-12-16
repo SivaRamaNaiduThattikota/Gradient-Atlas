@@ -157,7 +157,7 @@ window.ROADMAP = [
     ['15.5', 'Chunk-quality filters', 'Contents pages and near-duplicates.', 'lessons/15-5-chunk-quality.html', 'MinHash signatures catching two chunks that say the same thing.'],
   ]},
   { part: 16, title: 'Finding the', accent: 'right text', blurb: 'Search: from word counts to vectors, and making it fast.', lessons: [
-    ['16.1', 'Embeddings and cosine', 'Meaning as direction.', null, 'Chunks and a question as arrows, the closest by angle winning.'],
+    ['16.1', 'Embeddings and cosine', 'Meaning as direction.', 'lessons/16-1-embeddings.html', 'Chunks and a question as arrows, the closest by angle winning.'],
     ['16.2', 'BM25', 'Keyword search with saturation and length.', null, 'Term-frequency curves bending as a word repeats.'],
     ['16.3', 'Hybrid search and RRF', 'Two rankings fused into one.', null, 'Two ranked lists merging by reciprocal rank.'],
     ['16.4', 'Heading vectors', 'Searching titles as well as text.', null, 'A question matching a section heading its text never says.'],

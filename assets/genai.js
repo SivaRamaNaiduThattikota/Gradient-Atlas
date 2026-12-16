@@ -42,6 +42,26 @@ window.GENAI = (() => {
     ['How do I sign in to Tally?', 'cant log in', 0],
     ['What are per diem rates?', 'daily allowance when travelling', 12],
   ];
+  // A small "background" text standing in for the huge text an embedding model learns from:
+  // everyday words and the guide's words used together, so co-occurrence can link them.
+  const BACKGROUND = [
+    'Your boss is your manager. Send your expenses to your boss means submit the report to your manager for approval.',
+    'A fuzzy or blurry photo of a receipt is a bad scan. Retake the photo.',
+    'The km or kilometres you drove are mileage. Claim the distance you drove as mileage.',
+    'When the money hits your account you get paid. The payment reaches your bank account.',
+    'A new bank means new bank details. Update the bank account in your profile.',
+    'How much you can spend on dinner is the spending limit for a meal.',
+    'To ok a report your team sent is to approve it as a manager.',
+    'To reject an expense claim is to send the report back, to return it.',
+    'The company credit card is the corporate card. Connect it means link the card.',
+    'A payment you do not recognise is a charge you dispute.',
+    'To onboard someone who just joined is to add a new employee or user.',
+    'Get the data into our books means export the expenses to accounting.',
+    'The app cannot upload when there is a sync error and no connection.',
+    'A till slip is a receipt. Take a picture of it to capture the receipt.',
+    'If you cant log in you cannot sign in. Request a new code.',
+    'A daily allowance when travelling is the per diem rate for a trip.',
+  ];
   const text = i => `${GUIDE[i][1]}. ${GUIDE[i][2]}`;
   // scikit-learn's default tokenizer: lowercase, words of two or more letters or digits
   const words = s => (s.toLowerCase().match(/\b\w\w+\b/g) || []);
@@ -57,7 +77,33 @@ window.GENAI = (() => {
   const cosine = (a, b) => { let s = 0, na = 0, nb = 0; for (let i = 0; i < a.length; i++) { s += a[i] * b[i]; na += a[i] * a[i]; nb += b[i] * b[i]; } return s / Math.sqrt(na * nb); };
   // rank by score, highest first, ties by index (np.argsort(-s, kind="stable"))
   const rank = s => s.map((v, i) => [v, i]).sort((a, b) => b[0] - a[0] || a[1] - b[1]).map(x => x[1]);
+  // symmetric eigendecomposition by cyclic Jacobi; eigenvalues largest first
+  function eigSym(M) {
+    const n = M.length, A = M.map(r => r.slice()), V = A.map((_, i) => A.map((_, j) => (i === j ? 1 : 0)));
+    for (let sw = 0; sw < 100; sw++) {
+      let off = 0; for (let p = 0; p < n; p++) for (let q = p + 1; q < n; q++) off += A[p][q] ** 2;
+      if (off < 1e-30) break;
+      for (let p = 0; p < n; p++) for (let q = p + 1; q < n; q++) {
+        if (Math.abs(A[p][q]) < 1e-300) continue;
+        const th = (A[q][q] - A[p][p]) / (2 * A[p][q]), t = Math.sign(th || 1) / (Math.abs(th) + Math.sqrt(th * th + 1)), c = 1 / Math.sqrt(t * t + 1), s = t * c;
+        for (let k = 0; k < n; k++) { const a = A[k][p], b = A[k][q]; A[k][p] = c * a - s * b; A[k][q] = s * a + c * b; }
+        for (let k = 0; k < n; k++) { const a = A[p][k], b = A[q][k]; A[p][k] = c * a - s * b; A[q][k] = s * a + c * b; }
+        for (let k = 0; k < n; k++) { const a = V[k][p], b = V[k][q]; V[k][p] = c * a - s * b; V[k][q] = s * a + c * b; }
+      }
+    }
+    const ev = A.map((r, i) => r[i]), ord = ev.map((_, i) => i).sort((a, b) => ev[b] - ev[a]);
+    return { vals: ord.map(i => ev[i]), vecs: ord.map(i => V.map(r => r[i])) };
+  }
+  // LSA embeddings: TF-IDF of the fitting texts, then their top singular directions.
+  // embed(text, d) = the TF-IDF vector projected on the first d right singular vectors.
+  function lsa(fitDocs) {
+    const T = tfidf(fitDocs), nV = T.vocab.length, dense = r => { const v = new Float64Array(nV); for (const [j, x] of r) v[j] = x; return v; }, X = T.rows.map(dense);
+    const G = X.map(a => X.map(b => { let s = 0; for (let k = 0; k < nV; k++) s += a[k] * b[k]; return s; })), E = eigSym(G);
+    const sv = E.vals.map(v => Math.sqrt(Math.max(v, 0))), Vr = E.vecs.map((u, k) => { const v = new Float64Array(nV); if (sv[k] < 1e-12) return v; for (let i = 0; i < X.length; i++) if (u[i]) for (let j = 0; j < nV; j++) v[j] += u[i] * X[i][j]; for (let j = 0; j < nV; j++) v[j] /= sv[k]; return v; });
+    const project = (sp, d) => Array.from({ length: d }, (_, k) => { let s = 0; for (const [j, x] of sp) s += x * Vr[k][j]; return s; });
+    return { T, sv, Vr, embed: (s, d) => project(T.vec(s), d), embedRow: (i, d) => project(T.rows[i], d) };
+  }
   const pyList = a => JSON.stringify(a).replace(/,/g, ', ');
   const pyStr = s => JSON.stringify(s);
-  return { GUIDE, QS, text, words, tfidf, dotSparse, cosine, rank, pyList, pyStr };
+  return { GUIDE, QS, BACKGROUND, text, words, tfidf, eigSym, lsa, dotSparse, cosine, rank, pyList, pyStr };
 })();
