@@ -160,7 +160,7 @@ window.ROADMAP = [
     ['16.1', 'Embeddings and cosine', 'Meaning as direction.', 'lessons/16-1-embeddings.html', 'Chunks and a question as arrows, the closest by angle winning.'],
     ['16.2', 'BM25', 'Keyword search with saturation and length.', 'lessons/16-2-bm25.html', 'Term-frequency curves bending as a word repeats.'],
     ['16.3', 'Hybrid search and RRF', 'Two rankings fused into one.', 'lessons/16-3-hybrid-rrf.html', 'Two ranked lists merging by reciprocal rank.'],
-    ['16.4', 'Heading vectors', 'Searching titles as well as text.', null, 'A question matching a section heading its text never says.'],
+    ['16.4', 'Heading vectors', 'Searching titles as well as text.', 'lessons/16-4-heading-vectors.html', 'A question matching a section heading its text never says.'],
     ['16.5', 'Query expansion and synonyms', 'Adding the words a user did not type.', null, 'A short question growing synonyms until it finds its section.'],
     ['16.6', 'Query rewriting and follow-ups', 'Carrying the topic of a conversation.', null, 'A follow-up question borrowing words from the one before.'],
     ['16.7', 'Re-ranking', 'A second, closer look at the top few.', null, 'A shortlist reshuffled by a slower, sharper score.'],

@@ -1,0 +1,429 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>16.4 Heading vectors · Gradient Atlas</title>
+<meta name="description" content="Heading vectors: why small chunks lose their context, prepending the heading path to each chunk, a separate heading vector blended with the chunk score, and measuring the gain with mean reciprocal rank, in NumPy and scikit-learn.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+<script src="../assets/boot.js"></script>
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <a class="brand" href="../index.html">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 5 Q13 34 24 5" fill="none" stroke="#ffc53d" stroke-width="2.2" stroke-linecap="round"/><circle cx="13" cy="15.6" r="3.4" fill="#edeef0"/></svg>
+    Gradient <em>Atlas</em>
+  </a>
+  <a class="crumb" href="../index.html#map">All lessons ›</a>
+</header>
+
+<section class="hero">
+  <div class="kicker">Part 16 · Finding the right text</div>
+  <h1>Heading <em>vectors</em></h1>
+  <p class="lede">Cut a section into sentences and most sentences stop saying what they are about. "Type the code within ten minutes" belongs to <i>Signing in</i>, but the word "sign" is not in it. A question about signing in cannot find it. The fix costs almost nothing: give every chunk its heading back. You can glue the heading path onto the chunk's text, or keep a separate vector per heading and blend its score in. This lesson builds both on 48 sentence chunks of the Tally guide and measures the gain with mean reciprocal rank.</p>
+  <div class="meta">
+    <div><b>Time</b><span>35 min</span></div>
+    <div><b>Level</b><span>After 15.4 and 16.1</span></div>
+    <div class="wide"><b>You will be able to</b><span>explain why chunks lose context, add it back by prepending or by a heading vector, choose the blend weight, and compare retrieval settings with MRR and hit@3</span></div>
+  </div>
+</section>
+
+<h2>1 · The <em>formulas</em></h2>
+<p class="muted">Every formula of heading-aware search, numbered. c is a chunk, h(c) the heading path of its section ("Part > Title"), q the question, cos the TF-IDF cosine of 15.1. The last line of each card is its value for the lab's current settings, live.</p>
+<div class="fsheet" id="fsheet">
+  <div class="fcard"><div class="fn">1</div><div><h3>Chunk alone</h3><p class="feq">s₀(c) = cos(q, c)</p><p class="fw">The plain score. A chunk is found only through its own words, whatever its section is about.</p><div class="fcode"><span>NumPy</span><code>X[:n] @ v</code><span>scikit-learn</span><code>cosine_similarity(v, X[:n])</code></div><p class="fv" id="fv1"></p></div></div>
+  <div class="fcard"><div class="fn">2</div><div><h3>Prepend the heading</h3><p class="feq">s₁(c) = cos(q, h(c) ⊕ c)</p><p class="fw">Glue "Part > Title: " to the chunk's text before vectorising it. The heading's words now count as the chunk's own words.</p><div class="fcode"><span>NumPy</span><code>f"{head[i]}: {t}"</code><span>scikit-learn</span><code>the same strings</code></div><p class="fv" id="fv2"></p></div></div>
+  <div class="fcard"><div class="fn">3</div><div><h3>A heading vector</h3><p class="feq">s₂(c) = (1 − a)·cos(q, c) + a·cos(q, h(c))</p><p class="fw">Score the heading separately and blend. a sets how much the section's topic counts against the sentence's own words.</p><div class="fcode"><span>NumPy</span><code>(1 - a) * c + a * hs[sec]</code><span>scikit-learn</span><code>the same</code></div><p class="fv" id="fv3"></p></div></div>
+  <div class="fcard"><div class="fn">4</div><div><h3>The heading path</h3><p class="feq">h(c) = part › title</p><p class="fw">The chain of headings above the chunk, from the document title down. Deeper documents give longer paths ("Guide › Payments › Bank account").</p><div class="fcode"><span>NumPy</span><code>f"{part} > {title}"</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv4"></p></div></div>
+  <div class="fcard"><div class="fn">5</div><div><h3>Section rank</h3><p class="feq">rank(sec) = min over its chunks of rank(c)</p><p class="fw">A section is found when any of its chunks is; its rank is that of its best chunk.</p><div class="fcode"><span>NumPy</span><code>next(k for k, c in enumerate(order) if sec[c] == right)</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv5"></p></div></div>
+  <div class="fcard"><div class="fn">6</div><div><h3>Mean reciprocal rank</h3><p class="feq">MRR = (1/Q) Σ 1 / rank_q</p><p class="fw">1 when the right section is always first, ½ for always second. Unlike hit@3 it also rewards moving from rank 3 to rank 1. Part 18 builds it fully.</p><div class="fcode"><span>NumPy</span><code>np.mean([1 / r for r in ranks])</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv6"></p></div></div>
+  <div class="fcard"><div class="fn">7</div><div><h3>hit@3</h3><p class="feq">hit@3 = #{q : rank_q ≤ 3}</p><p class="fw">How often the right section reaches the top 3 chunks: the coarse count of the earlier lessons.</p><div class="fcode"><span>NumPy</span><code>sum(r &lt;= 3 for r in ranks)</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv7"></p></div></div>
+  <div class="fcard"><div class="fn">8</div><div><h3>A shared boost</h3><p class="feq">a·cos(q, h) is the same for every chunk of a section</p><p class="fw">The heading lifts all of a section's chunks together; their order inside the section is still set by their own words.</p><div class="fcode"><span>NumPy</span><code>hs[sec]</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv8"></p></div></div>
+  <div class="fcard"><div class="fn">9</div><div><h3>The cost</h3><p class="feq">+1 vector per section, not per chunk</p><p class="fw">Heading vectors add 18 vectors to 48 here; prepending adds none but makes every chunk longer to embed and store.</p><div class="fcode"><span>NumPy</span><code>len(head)</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv9"></p></div></div>
+</div>
+
+<h2>2 · Where it is <em>used</em></h2>
+<div class="uses">
+  <div class="card"><h3>Used for</h3><ul class="tight">
+    <li><b>Structured documents</b>: manuals, policies, wikis, API docs, where headings name the topic.</li>
+    <li><b>Small chunks</b>: sentence or paragraph chunks that read like fragments on their own.</li>
+    <li><b>Showing the source</b>: the heading path doubles as a readable citation (17.4).</li>
+    <li><b>"Contextual retrieval"</b>: the same idea with an LLM writing a one-line context per chunk.</li>
+  </ul></div>
+  <div class="card"><h3>Not for</h3><ul class="tight">
+    <li><b>Documents without real headings</b>: chat logs, emails, transcripts.</li>
+    <li><b>Misleading headings</b>: "Miscellaneous" or "Other" add noise, not context.</li>
+    <li><b>Large chunks</b> that already contain their topic words.</li>
+    <li><b>Replacing a good chunker</b> (15.4): context helps a chunk, it cannot fix one cut mid-sentence.</li>
+  </ul></div>
+</div>
+
+<h2>3 · The theory, <em>visually</em></h2>
+<p>Each row is one of the 16 questions. The grey dot is the rank of the right section's best chunk with chunks alone (formula 1); the coloured dot is its rank with a heading vector blended in at weight a (formula 3). A line pointing left is an improvement. Slide a and watch most dots move towards rank 1; at a = 1 only the heading counts and every chunk of a section ties, so the order inside a section is lost.</p>
+<div class="card slope">
+  <p class="sentence" id="stSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="stv" viewBox="0 0 400 300" role="img" aria-label="Each question's rank without and with heading vectors"></svg>
+  <div class="sliders two" id="sliders3"></div>
+  <div class="vplay-row"><button class="primary" id="stG">guide wording</button><button class="ghost" id="stU">user wording</button></div>
+</div>
+<div class="th-bar" style="margin-top:18px"><button class="ghost xall" data-scope="th164">Expand all</button></div>
+<div class="theory" id="th164">
+<details class="th"><summary><b>Why chunks lose their topic</b><span>Writers do not repeat headings</span></summary>
+<div class="thb">
+<p>Good writing states the topic once, in the heading, and then uses pronouns and short sentences: "Type the code", "Request a new one". Cut that text into sentences and the topic word survives only in the first chunk, if at all. Of the guide's 48 chunks, <span class="mono" id="th-miss"></span> do not contain any word of their own section title.</p>
+</div></details>
+<details class="th"><summary><b>Prepending or a separate vector</b><span>Two ways to add context</span></summary>
+<div class="thb">
+<p>Prepending is simplest: nothing changes downstream, and with embeddings the heading words mix into the chunk's meaning. A separate heading vector keeps the two signals apart, so their weight can be tuned without re-indexing, and it costs one vector per section. In the lab's wording, MRR is <span class="mono" id="th-m0"></span> alone, <span class="mono" id="th-m1"></span> prepended and <span class="mono" id="th-m2"></span> with the blend.</p>
+</div></details>
+<details class="th"><summary><b>Contextual retrieval with an LLM</b><span>A generated header per chunk</span></summary>
+<div class="thb">
+<p>When documents have weak headings, an LLM can read the whole document once and write a one-sentence context for each chunk ("This chunk is from the sign-in section and describes the one-time code"). The sentence is prepended exactly like formula 2. It costs one LLM call per chunk at index time, with prompt caching for the shared document. The lab's best chunk scores <span class="mono" id="th-best"></span>.</p>
+</div></details>
+<details class="th"><summary><b>Why MRR here</b><span>A finer measure than hit@3</span></summary>
+<div class="thb">
+<p>hit@3 only asks whether the right section is in the top 3, so moving it from third to first counts for nothing. MRR gives 1, ½ and ⅓ for ranks 1, 2 and 3, so it shows improvements inside the top 3 too. In the lab, hit@3 is <span class="mono" id="th-h"></span> of 16 while MRR is <span class="mono" id="th-mrr"></span>.</p>
+</div></details>
+</div>
+
+<h2>4 · Derivation, step by <em>step</em></h2>
+<p>Eight steps: split into chunks, see what a chunk lost, build the heading paths (formula 4), vectorise, score chunks (1) and headings, blend (3), rank sections (5) and measure (6, 7). The slider picks a chunk to follow.</p>
+<div class="card slope dcard">
+  <p class="sentence" id="cSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="der" viewBox="0 0 400 300" role="img" aria-label="A picture of the current derivation step"></svg>
+  <div class="dpills" id="dpills" role="group" aria-label="Go to a step"></div>
+  <div class="dstep" id="dstep" aria-live="polite"></div>
+  <div class="sliders two" id="sliders2"></div>
+  <div class="vplay-row"><button class="primary vplay" id="cPlay">▶ Play: derive it</button><button class="vstep" data-for="cPlay" data-dir="-1" aria-label="Step back">‹</button><button class="vstep" data-for="cPlay" data-dir="1" aria-label="Step forward">›</button><button class="ghost reset2" aria-label="Reset to the starting values">↺ Reset</button></div>
+</div>
+
+<h2>5 · A worked example, by <em>hand</em></h2>
+<p>Question "how do I sign in". Two chunks, a = 0.3, made-up cosines.</p>
+<div class="wex">
+<ol class="wsteps">
+  <li><b>Chunk A</b>, "Type the code within ten minutes to sign in", from <i>Signing in</i>: cos(q, A) = 0.40; cos(q, heading) = 0.50.</li>
+  <li><b>Chunk B</b>, "Sign the receipt before you scan it", from <i>Capturing a receipt</i>: cos(q, B) = 0.45; cos(q, heading) = 0.</li>
+  <li><b>Alone (formula 1).</b> B 0.45 beats A 0.40: the wrong section wins on one shared word.</li>
+  <li><b>Blended (formula 3).</b> A: 0.7 × 0.40 + 0.3 × 0.50 = 0.28 + 0.15 = <b>0.43</b>. B: 0.7 × 0.45 + 0 = <b>0.315</b>.</li>
+  <li><b>A now wins</b> by 0.115: its section is about the question; B's is not.</li>
+  <li><b>The MRR effect.</b> If this happened on 1 question of 4 and moved the right section from rank 2 to rank 1, MRR rises by (1 − ½)/4 = <b>0.125</b>; hit@3 does not change.</li>
+</ol>
+<div class="card wex-fig"><svg class="plot" id="wexfig" viewBox="0 0 360 300" role="img" aria-label="Two chunks' scores alone and blended"></svg></div>
+</div>
+<p class="muted">The same in code: <code>(1 - 0.3) * np.array([0.40, 0.45]) + 0.3 * np.array([0.50, 0.0])</code> gives <code>[0.43, 0.315]</code>.</p>
+
+<h2>6 · The <em>lab</em></h2>
+<p class="muted">The 18 sections split into 48 sentence chunks, searched with TF-IDF. Left: the top chunks, each bar split into its own part (blue) and its heading's part (amber outline for the right section). Right: MRR for every a, with chunks alone and prepended headings as lines. Change a, the mode (0 alone, 1 prepend, 2 heading vector), the question and its wording. The toggle switches between NumPy's matrix product and scikit-learn's cosine_similarity.</p>
+<div id="labmount"></div>
+
+<h2>7 · The code, <em>line by line</em></h2>
+<p class="muted">Both versions of the lab's code, each line with what it does and the formula it computes.</p>
+<div class="codex">
+  <div class="card"><h3>NumPy</h3><table class="cx" id="cxNumpy"></table></div>
+  <div class="card"><h3>scikit-learn</h3><table class="cx" id="cxSklearn"></table></div>
+</div>
+
+<h2>8 · Interview <em>questions</em></h2>
+<details><summary>Your small chunks retrieve badly although the right text is in the index. What do you try?</summary><div class="ans">Check whether the chunks still carry their topic. Small chunks often lose the subject that was stated once in a heading or earlier sentence, so questions using the topic words cannot match them. Adding context back is cheap: prepend the heading path (or an LLM-written one-line context) to each chunk before embedding, or index the headings as their own vectors and blend their score with the chunk's. Then measure on an evaluation set with a rank-sensitive metric such as MRR, since the gain often shows as the right chunk moving from rank 3 to rank 1 rather than entering the top 3.</div></details>
+<details><summary>Prepending headings or a separate heading index: how do you choose?</summary><div class="ans">Prepending is the simplest and works with any retriever, and with dense embeddings it lets the model combine the heading and the text into one meaning; but changing how much the heading counts means re-embedding everything, and long heading paths dilute short chunks. A separate heading index keeps the signals apart, so the weight is a query-time parameter you can tune or even set per query type, at the cost of one extra vector per section and a second lookup. Many systems prepend for simplicity and add a heading index only when tuning shows it helps.</div></details>
+<details><summary>Why does a = 1 do worse than a = 0.5?</summary><div class="ans">With a = 1 the score of a chunk is only its heading's similarity, which is identical for every chunk in the section. The search then ranks sections, not chunks: the order inside a section falls back to position, and a section whose heading happens to share a word with the question beats one whose body actually answers it. A blend keeps the heading as a topic prior and lets the chunk's own words decide which part of the section is relevant.</div></details>
+
+<h2>9 · <em>Recap</em></h2>
+<ul class="tight">
+  <li>Small chunks lose their topic (1); give it back by prepending the heading path (2, 4) or blending a heading vector (3).</li>
+  <li>A section ranks by its best chunk (5); MRR (6) sees gains inside the top 3 that hit@3 (7) misses.</li>
+  <li>The heading boost is shared by a section's chunks (8) and costs one vector per section (9). Next: expanding queries with synonyms.</li>
+</ul>
+
+<nav class="lnav" id="lnav" aria-label="Lesson navigation"></nav>
+</div>
+
+<script src="../roadmap.js"></script>
+<script src="../assets/lab.js"></script>
+<script src="../assets/ml.js"></script>
+<script src="../assets/genai.js"></script>
+<script>
+const { tok: T, show } = GA, { f1, sh, pf, C: Co, npsum } = ML, { GUIDE, QS, words, tfidf, dotSparse, rank } = GENAI;
+const d2 = sh(2), d3 = sh(3), d4 = sh(4);
+const CH = []; GUIDE.forEach((g, i) => g[2].split(/(?<=[.?!])\s+/).forEach(t => CH.push([i, t])));
+const NC = CH.length, HEAD = GUIDE.map(g => `${g[0]} > ${g[1]}`);
+const T02 = tfidf(CH.map(c => c[1]).concat(HEAD)), T1 = tfidf(CH.map(c => `${HEAD[c[0]]}: ${c[1]}`));
+const START = { a: 0.3, mode: 2, q: 0, wording: 1, impl: 'numpy' };
+const S = { ...START };
+const KEYS = Object.keys(START);
+function scoreQ(qt, mode, a) {
+  if (mode === 1) { const v = T1.vec(qt); return { s: T1.rows.map(r => dotSparse(v, r)), c: null, h: null }; }
+  const v = T02.vec(qt), all = T02.rows.map(r => dotSparse(v, r)), c = all.slice(0, NC), h = all.slice(NC);
+  return { s: mode === 0 ? c : c.map((x, k) => (1 - a) * x + a * h[CH[k][0]]), c, h };
+}
+const secRank = (order, right) => order.findIndex(k => CH[k][0] === right) + 1;
+function measure(w, mode, a) { const rs = QS.map(q => secRank(rank(scoreQ(q[w], mode, a).s), q[2])); return { rs, mrr: npsum(rs.map(r => 1 / r)) / QS.length, h3: rs.filter(r => r <= 3).length }; }
+const MC = new Map(), meas = (w, mode, a) => { const key = `${w}|${mode}|${mode === 2 ? a : 0}`; if (!MC.has(key)) MC.set(key, measure(w, mode, a)); return MC.get(key); };
+function fit(o = {}) {
+  const st = { ...S, ...o }, a = +st.a.toFixed(1), qtext = QS[st.q][st.wording], Sc = scoreQ(qtext, st.mode, a), order = rank(Sc.s), right = QS[st.q][2], M = meas(st.wording, st.mode, a);
+  return { st, a, qtext, ...Sc, order, right, rr: secRank(order, right), ...M };
+}
+const compute = () => fit();
+const LAST = 7, kNow = () => (K.live() ? S.step : LAST);
+const short = i => GUIDE[i][1], SC = [Co.B, Co.C, Co.G, Co.R, Co.W, '#5a6169'];
+
+// ---------- pictures ----------
+function chunkBars(R, [l, r, t, b], o = {}) {
+  const top = o.all ? [...Array(NC).keys()] : R.order.slice(0, 10), mx = Math.max(...top.map(k => R.s[k]), 0.05) * 1.08, rh = (b - t) / top.length, off = o.mini ? 0 : Math.min(150, (r - l) * 0.4), X0 = v => l + off + v / mx * (r - l - off - 40);
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  top.forEach((k, j) => { const y = t + j * rh, [sec, txt] = CH[k], own = R.st.mode === 2 && !o.whole ? (1 - R.a) * R.c[k] : R.s[k], hp = R.s[k] - own, rt = sec === R.right, fo = o.focus === k;
+    if (!o.mini) h += `<text class="tk" x="${l + 4}" y="${f1(y + rh * 0.68)}" style="font-size:${Math.min(9, rh * 0.62)}px;fill:${rt ? Co.A : fo ? Co.C : '#b0b4ba'}">${GA.esc(txt.slice(0, 26))}</text>`;
+    h += `<rect x="${f1(X0(0))}" y="${f1(y + 1.5)}" width="${f1(Math.max(X0(own) - X0(0), 0))}" height="${f1(Math.max(rh - 3, 0.6))}" fill="${Co.B}" opacity=".85"/>`;
+    if (hp > 0) h += `<rect x="${f1(X0(own))}" y="${f1(y + 1.5)}" width="${f1(Math.max(X0(R.s[k]) - X0(own), 0))}" height="${f1(Math.max(rh - 3, 0.6))}" fill="${Co.A}" opacity=".75"/>`;
+    if (rt) h += `<rect x="${l + 1}" y="${f1(y + 0.5)}" width="${r - l - 2}" height="${f1(Math.max(rh - 1, 0.6))}" fill="none" stroke="${Co.A}"/>`;
+    if (!o.mini) h += `<text class="tk" x="${f1(X0(R.s[k]) + 4)}" y="${f1(y + rh * 0.68)}" style="font-size:9px">${d3(R.s[k])}</text>`; });
+  return h;
+}
+function mrrCurve(R, [l, r, t, b], o = {}) {
+  const w = R.st.wording, H = Array.from({ length: 11 }, (_, k) => meas(w, 2, k / 10).mrr), m0 = meas(w, 0, 0).mrr, m1 = meas(w, 1, 0).mrr, X0 = a => l + a * (r - l), lo = Math.min(...H, m0, m1) - 0.05, hi = Math.max(...H, m0, m1) + 0.05, Y0 = v => b - (v - lo) / (hi - lo) * (b - t);
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/><line x1="${l}" x2="${r}" y1="${f1(Y0(m0))}" y2="${f1(Y0(m0))}" stroke="#5a6169" stroke-dasharray="4 3"/><line x1="${l}" x2="${r}" y1="${f1(Y0(m1))}" y2="${f1(Y0(m1))}" stroke="${Co.C}" stroke-dasharray="4 3"/><polyline points="${H.map((v, k) => `${f1(X0(k / 10))},${f1(Y0(v))}`).join(' ')}" fill="none" stroke="${Co.A}" stroke-width="2.2"/>`;
+  if (R.st.mode === 2) h += `<circle cx="${f1(X0(R.a))}" cy="${f1(Y0(H[Math.round(R.a * 10)]))}" r="${o.mini ? 2.5 : 5}" fill="${Co.A}"/>`;
+  if (!o.mini) h += `<text class="tk" x="${l + 4}" y="${f1(Y0(m0) - 4)}">alone ${d3(m0)}</text><text class="tk" x="${r - 4}" y="${f1(Y0(m1) - 4)}" text-anchor="end" style="fill:${Co.C}">prepend ${d3(m1)}</text><text class="tk" x="${l + 4}" y="${b - 5}" style="fill:${Co.A}">heading vector, MRR against a</text>`;
+  return h;
+}
+function dumbbell(w, a, [l, r, t, b], o = {}) {
+  const A = meas(w, 0, 0).rs, B = meas(w, 2, a).rs, mx = Math.max(...A, ...B, 4), X0 = v => l + (o.mini ? 4 : 30) + (Math.log(v) / Math.log(mx)) * (r - l - (o.mini ? 8 : 40)), rh = (b - t) / QS.length;
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  if (!o.mini) for (const v of [1, 2, 3, 5, 10, 20, 40].filter(v => v <= mx)) h += `<line x1="${f1(X0(v))}" x2="${f1(X0(v))}" y1="${t}" y2="${b}" stroke="#26292e"/><text class="tk" x="${f1(X0(v))}" y="${b + 12}" text-anchor="middle" style="font-size:9px">${v}</text>`;
+  QS.forEach((q, k) => { const y = t + (k + 0.5) * rh, c = B[k] < A[k] ? Co.G : B[k] > A[k] ? Co.R : Co.B; h += `<line x1="${f1(X0(A[k]))}" x2="${f1(X0(B[k]))}" y1="${f1(y)}" y2="${f1(y)}" stroke="${c}" stroke-width="2"/><circle cx="${f1(X0(A[k]))}" cy="${f1(y)}" r="${o.mini ? 1.5 : 3.5}" fill="#5a6169"/><circle cx="${f1(X0(B[k]))}" cy="${f1(y)}" r="${o.mini ? 1.8 : 4}" fill="${c}"/>`; });
+  return h;
+}
+document.getElementById('labmount').outerHTML = ML.labHTML({
+  vizLabel: 'The top chunks\' scores split into their own part and their heading\'s part, and MRR against the heading weight', mathLabel: 'The blended score of the best chunk with the current numbers',
+  readouts: [['section rank', 'ro2'], ['MRR (16)', 'ro3'], ['best chunk score', 'ro1']],
+  tools: ['<b>Predict, then reveal:</b> press "Hide the result and guess", estimate the best chunk\'s score, then press Reveal.', '<b>Tap to follow:</b> tap a chunk in the math or a row of the table to light it up.', '<b>Nudge:</b> raise a by 0.1 and see how the best score changes.', '<b>Break it:</b> "Headings only", "No headings" and "Prepend" show the extremes and the other method.', '<b>Ghost trail:</b> while you slide, "was …" shows the old best score.'],
+  pred: { hint: 'A sentence chunk shares a word or two with the question: cosines of 0.2 to 0.5 are typical, and the heading adds a × its own cosine.', btn: 'Hide the result and guess', label: 'score' },
+  nudge: { hint: 'Raise a by 0.1 and measure the change in the best chunk\'s score.', btn: 'Raise a by 0.1' },
+  breakHint: 'Push the heading weight to an extreme.', breaks: [['brkH', 'Headings only'], ['brkN', 'No headings'], ['brkP', 'Prepend']],
+  file: 'headings.py', tblTitle: 'The chunk ranking', tblNote: 'The top chunks by score, with their section. The last row is the best score.',
+});
+const viz = document.getElementById('viz');
+function draw(R) {
+  const H = S.predicting, s = kNow(), sk = S.impl === 'sklearn', g = S.ghost && !H && !K.live() && S.ghost.b !== R.s[R.order[0]] ? S.ghost : null, Fo = S.focus === null ? null : +S.focus;
+  let h = `<text class="lab-t" x="64" y="20">${['', 'chunk alone', 'heading prepended', 'chunk + heading vector'][R.st.mode + 1]}</text>`;
+  h += chunkBars(R, [34, 424, 30, 340], { focus: Fo, whole: H || s < 6 });
+  const RX = 474, tx = (y, t, c = '#b0b4ba') => `<text class="tk" x="${RX}" y="${y}" style="fill:${c}">${GA.esc(t)}</text>`;
+  h += `<text class="lab-t" x="${RX}" y="20">MRR over 16 questions</text>`;
+  if (s >= 6 && !H) h += mrrCurve(R, [RX, 806, 32, 170]);
+  h += tx(196, `"${R.qtext}"`.slice(0, 46), Co.C);
+  h += tx(216, R.st.mode === 2 ? `a = ${R.a}` : R.st.mode ? 'heading glued to each chunk' : 'no headings', Co.W);
+  if (s >= 5 && !H) h += tx(236, `right section "${short(R.right)}" at rank ${R.rr}`.slice(0, 50), R.rr <= 3 ? Co.G : Co.R);
+  if (s >= 7 && !H) h += tx(256, `hit@3 ${R.h3} of 16, MRR ${d3(R.mrr)}`, Co.A);
+  if (s >= 7 && !H && sk) h += tx(276, 'cosine_similarity: the same scores', Co.A);
+  if (H) h += tx(256, 'what does the best chunk score?', Co.A);
+  viz.innerHTML = h;
+  document.getElementById('ro1').textContent = K.hide(6) ? '?' : d4(R.s[R.order[0]]);
+  document.getElementById('ro2').textContent = K.hide(6) ? '?' : R.rr;
+  document.getElementById('ro3').textContent = K.hide(7) ? '?' : d3(R.mrr);
+  ML.ghostLabel('ro1G', g ? 'was ' + d4(g.b) : '');
+  syncPick();
+  document.getElementById('codetab').textContent = sk ? 'with_sklearn.py' : 'headings.py';
+  renderMath(R); renderTable(R); renderSheet(R); renderThumbs(R); renderDumb(); D.render(); renderTheory(R);
+  for (const sl of sliders) sl.sync();
+}
+function renderMath(R) {
+  const q = (st, v) => (K.hide(st) ? '?' : v), tap = k => `<span class="tm tap" data-f="${k}" role="button" tabindex="0" style="color:${CH[k][0] === R.right ? Co.A : Co.W}">${k}</span>`, b = R.order[0];
+  document.getElementById('math').innerHTML = `<div class="cap"><span>The math · step ${kNow() + 1} of 8</span><span>${R.st.mode === 2 ? '(1 − a) cos(q, c) + a cos(q, h) (3)' : R.st.mode ? 'cos(q, h ⊕ c) (2)' : 'cos(q, c) (1)'}</span></div>` +
+    `<div class="row">top chunks: ${R.order.slice(0, 8).map(tap).join(' ')}</div>` +
+    `<div class="row">chunk ${b} from "${GA.esc(short(CH[b][0]))}"</div>` +
+    (R.st.mode === 2 ? `<div class="row">${d2(1 - R.a)} × ${d3(R.c[b])} + ${R.a} × ${d3(R.h[CH[b][0]])}</div>` : '') +
+    `<div class="row res">best score = <span class="tm hl" id="mathz">${q(6, d4(R.s[b]))}</span></div>`;
+}
+function sentence(R) {
+  const n = v => `<span class="n">${v}</span>`, Fo = S.focus;
+  if (S.predicting) return `Your turn: what does the <mark>best chunk</mark> score for "${GA.esc(R.qtext)}"?`;
+  if (Fo !== null && CH[+Fo]) { const k = +Fo; return `Chunk ${k}, "${GA.esc(CH[k][1].slice(0, 40))}…", from "${GA.esc(short(CH[k][0]))}", scores ${n(d3(R.s[k]))}.`; }
+  if (K.live()) { const m = [`The guide split into ${n(NC)} sentence chunks.`, `Most chunks lose their topic word.`, `Each section's <mark>heading path</mark> (formula 4).`, `TF-IDF vectors for chunks and headings.`, `Each chunk scores on its own words (formula 1).`, `The right section ranks by its best chunk: ${n(R.rr)} (formula 5).`, R.st.mode === 2 ? `Blend in the heading at a = ${n(R.a)} (formula 3).` : `MRR for every heading weight.`]; if (S.step <= 6) return m[S.step]; }
+  return `${['Chunks alone', 'With prepended headings', `With a heading vector at a = ${n(R.a)}`][R.st.mode]}, the right section is at ${n(R.rr)}; over all 16 questions MRR is ${n(d3(R.mrr))} and hit@3 ${n(R.h3)}.`;
+}
+const STEPS = [
+  ['Chunks', 'Sentences.', R => [[`${NC} chunks`, '']]],
+  ['Lost topic', 'Why.', R => [['no title words', '']]],
+  ['Headings', 'Formula 4.', R => [[`${HEAD.length} paths`, 'blue']]],
+  ['Vectors', 'TF-IDF.', R => [['15.1', '']]],
+  ['Chunk scores', 'Formula 1.', R => [[`best ${d3(Math.max(...(R.c || R.s)))}`, '']]],
+  ['Section rank', 'Formula 5.', R => [[`rank ${R.rr}`, 'pos']]],
+  ['Blend', 'Formulas 2, 3.', R => [[`best ${d4(R.s[R.order[0]])}`, 'big']]],
+  ['Measure', 'Formulas 6, 7.', R => [[`MRR ${d3(R.mrr)}`, 'mse']]],
+];
+
+// ---------- code ----------
+const K_ = w => T('k', w), fs = s => T('s', s);
+function code() {
+  const sk = S.impl === 'sklearn', L = [], add = (tags, ...tk) => L.push([tk, tags]);
+  add([], K_('import'), T('', ' re'));
+  add([], K_('import'), T('', ' numpy '), K_('as'), T('', ' np'));
+  add([], K_('from'), T('', ' sklearn.feature_extraction.text '), K_('import'), T('', ' TfidfVectorizer'));
+  if (sk) add([], K_('from'), T('', ' sklearn.metrics.pairwise '), K_('import'), T('', ' cosine_similarity'));
+  add([]);
+  add([0], T('', 'guide = ['), T('c', '  # (part, title, body)'));
+  GUIDE.forEach(g => add([0], T('', '    ('), fs(JSON.stringify(g[0])), T('', ', '), fs(JSON.stringify(g[1])), T('', ', '), fs(JSON.stringify(g[2])), T('', '),')));
+  add([0], T('', ']'));
+  add([0], T('', 'questions = ['));
+  QS.forEach(q => add([0], T('', '    ('), fs(JSON.stringify(q[S.wording])), T('', `, ${q[2]}),`)));
+  add([0], T('', ']'));
+  add([6], T('', `mode, a, qi = ${S.mode}, ${(+S.a.toFixed(1)).toFixed(1)}, ${S.q}`), T('c', '  # 0 alone, 1 prepend, 2 heading vector'));
+  add([]);
+  add([0, 1], T('', 'chunks = [(i, t) '), K_('for'), T('', ' i, (p, h, body) '), K_('in'), T('', ' enumerate(guide) '), K_('for'), T('', ' t '), K_('in'), T('', ' re.split(r'), fs('"(?<=[.?!])\\s+"'), T('', ', body)]'));
+  add([2], T('', 'head = [f'), fs('"{p} > {h}"'), T('', ' '), K_('for'), T('', ' p, h, _ '), K_('in'), T('', ' guide]'), T('c', '  # formula 4'));
+  add([0, 5], T('', 'n, sec = len(chunks), np.array([i '), K_('for'), T('', ' i, _ '), K_('in'), T('', ' chunks])'));
+  add([3], K_('if'), T('', ' mode == 1:'));
+  add([3, 6], T('', '    texts = [f'), fs('"{head[i]}: {t}"'), T('', ' '), K_('for'), T('', ' i, t '), K_('in'), T('', ' chunks]'), T('c', '  # formula 2'));
+  add([3], K_('else'), T('', ':'));
+  add([3], T('', '    texts = [t '), K_('for'), T('', ' _, t '), K_('in'), T('', ' chunks] + head'));
+  add([3], T('', 'vec = TfidfVectorizer().fit(texts)'));
+  add([3], T('', 'X = vec.transform(texts)'));
+  add([4, 6], K_('def'), T('', ' scores(q):'));
+  if (sk) add([4], T('', '    c = cosine_similarity(vec.transform([q]), X)[0]'));
+  else add([4], T('', '    c = (X @ vec.transform([q]).T).toarray().ravel()'), T('c', '  # rows have length 1: the dot is the cosine'));
+  add([4], T('', '    '), K_('if'), T('', ' mode == 2:'));
+  add([6], T('', '        '), K_('return'), T('', ' (1 - a) * c[:n] + a * c[n:][sec]'), T('c', '  # formula 3'));
+  add([4], T('', '    '), K_('return'), T('', ' c[:n]'), T('c', '  # formulas 1, 2'));
+  add([5], K_('def'), T('', ' section_rank(q, right):'));
+  add([5], T('', '    order = np.argsort(-scores(q), kind='), fs('"stable"'), T('', ')'));
+  add([5], T('', '    '), K_('return'), T('', ' next(k '), K_('for'), T('', ' k, c '), K_('in'), T('', ' enumerate(order) '), K_('if'), T('', ' sec[c] == right) + 1'), T('c', '  # formula 5'));
+  add([]);
+  add([6], T('', 'q, right = questions[qi]'));
+  add([6], T('', 's = scores(q)'));
+  add([6], T('', 'order = np.argsort(-s, kind='), fs('"stable"'), T('', ')'));
+  add([6], T('', 'print('), fs('"top 3:"'), T('', ', '), fs('" "'), T('', '.join(f'), fs('"{k}(s{sec[k]}):{s[k]:.4f}"'), T('', ' '), K_('for'), T('', ' k '), K_('in'), T('', ' order[:3]))'));
+  add([6], T('', 'print('), fs('"right section at rank"'), T('', ', section_rank(q, right))'));
+  add([7], T('', 'ranks = [section_rank(q, r) '), K_('for'), T('', ' q, r '), K_('in'), T('', ' questions]'));
+  add([7], T('', 'print(f'), fs('"MRR {np.mean([1 / r for r in ranks]):.3f}, hit@3 {sum(r <= 3 for r in ranks)}"'), T('', ')'), T('c', '  # formulas 6, 7'));
+  return L;
+}
+const tagged = st => code().map((l, i) => (l[1].includes(+st) ? i : -1)).filter(i => i >= 0);
+const output = R => ['top 3: ' + R.order.slice(0, 3).map(k => `${k}(s${CH[k][0]}):${pf(R.s[k], 4)}`).join(' '), `right section at rank ${R.rr}`, `MRR ${pf(R.mrr, 3)}, hit@3 ${R.h3}`];
+const CX = {
+  numpy: [
+    ['re.split(r"(?<=[.?!])\\s+", body)', 'Split each section after every full stop, question or exclamation mark: one chunk per sentence.', '—'],
+    ['f"{p} > {h}"', 'The heading path of each section.', '4'],
+    ['f"{head[i]}: {t}"', 'Mode 1: glue the heading path onto the chunk.', '2'],
+    ['[t for _, t in chunks] + head', 'Modes 0 and 2: chunks and headings in one TF-IDF index, so they share a vocabulary.', '1, 3'],
+    ['X @ vec.transform([q]).T', 'Cosine with every row at once; TF-IDF rows already have length 1.', '1'],
+    ['(1 - a) * c[:n] + a * c[n:][sec]', 'Each chunk\'s own cosine blended with its section heading\'s cosine.', '3, 8'],
+    ['next(k for k, c in enumerate(order) if sec[c] == right)', 'The rank of the right section\'s best chunk.', '5'],
+    ['np.mean([1 / r for r in ranks])', 'Mean reciprocal rank over the 16 questions.', '6'],
+  ],
+  sklearn: [
+    ['cosine_similarity(vec.transform([q]), X)[0]', 'The same cosines; it normalises the rows again, which changes nothing here.', '1'],
+    ['TfidfVectorizer().fit(texts)', 'The same index in both versions.', '1'],
+    ['in a vector database', 'Store the heading path as metadata; prepend it at indexing, or keep a second collection of headings.', '2, 3'],
+    ['with embeddings', 'Replace TF-IDF by any embedding model; formulas 1 to 3 are unchanged.', '1 to 3'],
+  ],
+};
+function renderTable(R) {
+  const Fo = S.focus, q = (st, v) => (K.hide(st) ? '?' : v);
+  document.getElementById('tbl').innerHTML = `<tr><th>rank</th><th>chunk</th><th>section</th><th>score</th></tr>` +
+    R.order.slice(0, 12).map((k, j) => `<tr data-f="${k}"${Fo === String(k) ? ' class="focus"' : ''} style="cursor:pointer"><td>${j + 1}</td><td>${k} ${GA.esc(CH[k][1].slice(0, 26))}</td><td style="color:${CH[k][0] === R.right ? Co.A : ''}">${GA.esc(short(CH[k][0]).slice(0, 18))}</td><td>${q(6, d3(R.s[k]))}</td></tr>`).join('') +
+    `<tr><td>best</td><td></td><td></td><td id="tblz">${q(6, d4(R.s[R.order[0]]))}</td></tr>`;
+}
+const missTitle = CH.filter(([i, t]) => { const tw = new Set(words(t)); return !words(GUIDE[i][1]).some(w => tw.has(w)); }).length;
+function renderSheet(R) {
+  const set = (id, v) => { document.getElementById(id).innerHTML = `with the lab's settings: ${v}`; }, b = R.order[0], S0 = scoreQ(R.qtext, 0, 0), S1 = scoreQ(R.qtext, 1, 0), S2 = scoreQ(R.qtext, 2, R.a);
+  set('fv1', `best chunk alone ${d3(Math.max(...S0.s))}; right section at ${secRank(rank(S0.s), R.right)}`);
+  set('fv2', `best prepended ${d3(Math.max(...S1.s))}; right section at ${secRank(rank(S1.s), R.right)}`);
+  set('fv3', `a = ${R.a}: right section at ${secRank(rank(S2.s), R.right)}`);
+  set('fv4', `"${GA.esc(HEAD[R.right])}"`);
+  set('fv5', `rank ${R.rr}`);
+  set('fv6', `MRR ${d3(R.mrr)}: alone ${d3(meas(R.st.wording, 0, 0).mrr)}, prepend ${d3(meas(R.st.wording, 1, 0).mrr)}`);
+  set('fv7', `hit@3 ${R.h3} of 16`);
+  set('fv8', `heading "${GA.esc(short(R.right))}" scores ${d3(S2.h[R.right])}`);
+  set('fv9', `${NC} chunk vectors + ${HEAD.length} heading vectors`);
+}
+
+// ---------- section 3 ----------
+const stv = document.getElementById('stv'), S3 = { a: 0.5, w: 1 };
+function renderDumb() {
+  stv.innerHTML = dumbbell(S3.w, S3.a, [20, 392, 10, 262]) + `<text class="tk" x="206" y="290" text-anchor="middle" style="fill:#b0b4ba">rank of the right section (log scale) · grey: alone · colour: with headings</text>`;
+  const A = meas(S3.w, 0, 0), B = meas(S3.w, 2, S3.a), up = B.rs.filter((r, k) => r < A.rs[k]).length, dn = B.rs.filter((r, k) => r > A.rs[k]).length, n = v => `<span class="n">${v}</span>`;
+  document.getElementById('stSentence').innerHTML = `In ${S3.w ? 'user' : 'guide'} wording at a = ${n(S3.a.toFixed(1))}, headings improve ${n(up)} questions and worsen ${n(dn)}; MRR goes from ${n(d3(A.mrr))} to ${n(d3(B.mrr))}.`;
+}
+document.getElementById('stG').addEventListener('click', () => { S3.w = 0; K.render(); });
+document.getElementById('stU').addEventListener('click', () => { S3.w = 1; K.render(); });
+
+// ---------- section 4 ----------
+const D2 = { k: 1 };
+function textCard(lines, [l, r, t, b]) { let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`; lines.forEach(([s, c], j) => { h += `<text class="tk" x="${l + 8}" y="${t + 20 + j * 18}" style="font-size:10px;fill:${c || '#b0b4ba'}">${GA.esc(s.slice(0, 58))}</text>`; }); return h; }
+const DER = [
+  ['Split into chunks', '—', 'body → sentences', 're.split(r"(?<=[.?!])\\s+", body)', 'The chunks of the section of chunk k (slider): each sentence is a chunk.'],
+  ['See what is lost', '—', 'title words ∉ chunk', 'set(words(title)) & set(words(t))', 'Chunk k with its section title. Amber marks a chunk that shares no word with its title.'],
+  ['Name each section', '4', 'h = part › title', 'f"{p} > {h}"', 'The heading paths of all 18 sections.'],
+  ['Vectorise', '—', 'x = TF-IDF(text), ‖x‖ = 1', 'vec.transform(texts)', 'The chunk scores for the lab\'s question with headings ignored, top 10.'],
+  ['Score the chunks', '1', 's₀ = cos(q, c)', 'c[:n]', 'Every chunk\'s own score, in order: the right section\'s chunks are outlined.'],
+  ['Rank the section', '5', 'rank(sec) = min rank(c)', 'next(k for ... if sec[c] == right)', 'The top chunks; the right section is found at its first outlined chunk.'],
+  ['Blend the heading', '2, 3, 8', 's₂ = (1 − a)s₀ + a cos(q, h)', '(1 - a) * c[:n] + a * c[n:][sec]', 'The lab\'s scores: blue is each chunk\'s own part, amber its heading\'s part.'],
+  ['Measure', '6, 7', 'MRR = mean 1/rank', 'np.mean([1 / r for r in ranks])', 'MRR for every a, against chunks alone (grey) and prepended headings (dashed).'],
+];
+const D = ML.derCard({ der: DER, words: 'lab', draw: k => {
+  const R = fit(), bx = [20, 392, 14, 270], ck = Math.min(D2.k, NC - 1), [sec, txt] = CH[ck], tw = new Set(words(txt)), lost = !words(GUIDE[sec][1]).some(w => tw.has(w));
+  if (k === 0) return textCard([[`section ${sec}: ${GUIDE[sec][1]}`, Co.W], ...CH.filter(c => c[0] === sec).map(c => [c[1], c[1] === txt ? Co.C : null])], bx);
+  if (k === 1) return textCard([[`title: ${GUIDE[sec][1]}`, Co.W], [`chunk ${ck}:`, null], [txt.slice(0, 58), Co.C], [txt.slice(58, 116), Co.C], [lost ? 'no title word in this chunk' : 'shares a title word', lost ? Co.A : Co.G], [`${missTitle} of ${NC} chunks share no title word`, null]], bx);
+  if (k === 2) return textCard(HEAD.slice(0, 13).map(s => [s, null]).concat([['…', null]]), bx);
+  if (k === 3) return chunkBars(fit({ mode: 0 }), bx);
+  if (k === 4) return chunkBars(fit({ mode: 0 }), bx, { all: true });
+  if (k === 5) return chunkBars(fit({ mode: 0 }), bx);
+  if (k === 6) return chunkBars(R, bx);
+  return mrrCurve(R, [40, 392, 20, 250]);
+}, rows: k => { const R = fit(), R0 = fit({ mode: 0 }); return [[['chunks', NC, 0, 'mse']], [['no title word', missTitle, 0, 'mse']], [['headings', HEAD.length, 0, 'mse']], [['best alone', Math.max(...R0.s), 3, 'mse']], [['right rank alone', R0.rr, 0, 'mse']], [['right rank', R.rr, 0, 'mse']], [['best', R.s[R.order[0]], 3, 'mse']], [['MRR', R.mrr, 3, 'mse']]][k]; } });
+
+function renderThumbs(R) {
+  const bx = [8, 160, 6, 94], m = { mini: true }, R0 = fit({ mode: 0 });
+  ML.thumbs([ML.noText(chunkBars(R, bx, m)), ML.noText(dumbbell(1, 0.3, bx, m)), ML.noText(dumbbell(0, 0.3, bx, m)), ML.noText(chunkBars(R0, bx, m)), ML.noText(chunkBars(R0, bx, { ...m, all: true })), ML.noText(chunkBars(R0, bx, { ...m, all: true })), ML.noText(chunkBars(R0, bx, m)), ML.noText(chunkBars(R, bx, m)), ML.noText(mrrCurve(R, bx, m))]);
+}
+function renderWex() {
+  const X0 = v => 110 + v / 0.5 * 220, row = (y, nm, own, hd, c) => `<text class="tk" x="20" y="${y + 14}" style="fill:${c}">${nm}</text><rect x="110" y="${y}" width="${f1(X0(own) - 110)}" height="20" fill="${Co.B}" opacity=".85"/>${hd ? `<rect x="${f1(X0(own))}" y="${y}" width="${f1(X0(own + hd) - X0(own))}" height="20" fill="${Co.A}" opacity=".75"/>` : ''}<text class="tk" x="${f1(X0(own + hd) + 4)}" y="${y + 14}">${(own + hd).toFixed(3)}</text>`;
+  let h = `<text class="tk" x="20" y="30" style="fill:#b0b4ba">alone</text>` + row(42, 'A sign in', 0.4, 0, Co.A) + row(70, 'B receipt', 0.45, 0, Co.W);
+  h += `<text class="tk" x="20" y="140" style="fill:#b0b4ba">a = 0.3</text>` + row(152, 'A sign in', 0.28, 0.15, Co.A) + row(180, 'B receipt', 0.315, 0, Co.W);
+  h += `<text class="tk" x="20" y="250" style="fill:#b0b4ba">blue: the chunk's own part · amber: the heading's part</text>`;
+  document.getElementById('wexfig').innerHTML = h;
+}
+function renderTheory(R) {
+  const set = (id, v) => { document.getElementById(id).textContent = v; }, w = R.st.wording;
+  set('th-miss', missTitle); set('th-m0', d3(meas(w, 0, 0).mrr)); set('th-m1', d3(meas(w, 1, 0).mrr)); set('th-m2', d3(meas(w, 2, R.a).mrr)); set('th-best', d3(R.s[R.order[0]])); set('th-h', R.h3); set('th-mrr', d3(R.mrr));
+}
+
+// ---------- kit ----------
+const sliders = [], b1 = document.getElementById('sliders'), b2 = document.getElementById('sliders2'), b3 = document.getElementById('sliders3');
+const K = GA.labKit({
+  S, id: '16.4', get file() { return S.impl === 'sklearn' ? 'with_sklearn.py' : 'headings.py'; }, nsteps: 8, compute, draw, sentence, steps: STEPS, stepMs: 1500,
+  summary: R => [[`best ${d4(R.s[R.order[0]])}`, 'big']], codeLines: () => code().map(l => l[0]), codeHL: new Proxy({}, { get: (_, k) => tagged(k) }), focusHL: () => tagged(6),
+  output, get shown() { return [0, 0, 0, 0, 0, 0, 2, 99]; },
+  reset: () => { Object.assign(S, START); D.st.k = 0; D2.k = 1; S3.a = 0.5; S3.w = 1; },
+  atStart: () => KEYS.every(k => S[k] === START[k]) && D2.k === 1 && S3.a === 0.5 && S3.w === 1,
+  ghost: () => { const R = compute(); return { b: R.s[R.order[0]] }; },
+  snap: () => Object.fromEntries(KEYS.map(k => [k, S[k]])), restore: s => Object.assign(S, s),
+  score: () => { const R = compute(); return [R.s[R.order[0]], 3, 'score', 'The chunk\'s cosine, blended with its heading\'s at weight a: formula 3.']; },
+  tol: [0.03, 0.08, 0.2], focusKey: f => f,
+  compare(out) { const m = out.match(/top 3: \d+\(s\d+\):(\S+)/), v = m ? m[1] : '?', bad = []; for (const [k, id] of Object.entries({ formula: 'mathz', table: 'tblz', 'read-out': 'ro1' })) { const t = document.getElementById(id).textContent.replace('−', '-'); if (t !== '?' && t !== v) bad.push(`${k} shows ${t}, Python says ${v}`); } return bad; },
+});
+sliders.push(GA.slider({ box: b1, id: 's-a', label: 'heading weight a', min: 0, max: 1, step: 0.1, get: () => S.a, set: v => { S.a = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-m', label: 'mode (0 alone, 1 prepend, 2 vector)', min: 0, max: 2, step: 1, get: () => S.mode, set: v => { S.mode = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-q', label: 'question', min: 0, max: 15, step: 1, get: () => S.q, set: v => { S.q = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-w', label: 'wording (0 guide, 1 user)', min: 0, max: 1, step: 1, get: () => S.wording, set: v => { S.wording = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b2, id: 's-k2', label: 'chunk to follow', min: 0, max: NC - 1, step: 1, get: () => D2.k, set: v => { D2.k = v; K.render(); } }));
+sliders.push(GA.slider({ box: b3, id: 's-a3', label: 'a', min: 0, max: 1, step: 0.1, get: () => S3.a, set: v => { S3.a = +v.toFixed(1); K.render(); } }));
+const syncPick = ML.implPick(S, K);
+K.nudge(() => {
+  const R = fit({ mode: 2 }), R2 = fit({ mode: 2, a: Math.min(1, +(S.a + 0.1).toFixed(1)) });
+  return `<div class="nrow"><span>best at a = ${R.a}</span><b>${d4(R.s[R.order[0]])}</b></div><div class="nrow"><span>at a = ${R2.a}</span><b>${d4(R2.s[R2.order[0]])}</b></div><div class="nrow hl"><span>change</span><b>${show(R2.s[R2.order[0]] - R.s[R.order[0]], 4)}</b></div>
+    <p>A discrete <b>derivative</b> of the best score with respect to a. For a fixed chunk, s₂ is linear in a with slope cos(q, h) − cos(q, c): the score rises when the heading matches better than the sentence.</p>`;
+});
+K.breakIt('brkH', () => { S.mode = 2; S.a = 1; }, (A, B) => `<b>Headings only.</b> With a = 1 every chunk of a section gets the same score, so the search ranks sections by title alone: MRR ${d3(B.mrr)} against ${d3(A.mrr)}.`);
+K.breakIt('brkN', () => { S.mode = 0; }, (A, B) => `<b>No headings.</b> Chunks alone: MRR ${d3(B.mrr)}, hit@3 ${B.h3}. Sentences that never name their topic are hard to find.`);
+K.breakIt('brkP', () => { S.mode = 1; }, (A, B) => `<b>Prepend.</b> The heading path glued onto every chunk: MRR ${d3(B.mrr)}, hit@3 ${B.h3}. No weight to tune, but changing its effect needs re-indexing.`);
+ML.codex(CX); renderWex();
+K.start();
+</script>
+</body>
+</html>
