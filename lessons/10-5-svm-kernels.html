@@ -174,7 +174,7 @@ function fit(o = {}) {
   const st = { ...S, ...o }, g = pr3(st.lg), C = pr3(st.lc), q = [st.qx, st.qy];
   let R;
   if (st.impl === 'sklearn') {
-    const kd = st.kern === 'rbf' ? (a, b) => Math.exp(-g * ((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2)) : st.kern === 'poly' ? (a, b) => (a[0] * b[0] + a[1] * b[1] + 1) ** 2 : (a, b) => a[0] * b[0] + a[1] * b[1];
+    const kd = st.kern === 'rbf' ? (a, b) => npexp(-g * ((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2)) : st.kern === 'poly' ? (a, b) => (a[0] * b[0] + a[1] * b[1] + 1) ** 2 : (a, b) => a[0] * b[0] + a[1] * b[1];
     const Dd = svmDual((i, j) => kd(X[i], X[j]), Y, C), fx = z => Dd.f(i => kd(X[i], z));
     R = { a: Dd.a, f: fx, F: X.map(fx), K: X.map(a => X.map(b => kd(a, b))), b: Dd.b };
   } else R = pgd(st.kern, g, C, st.steps);
