@@ -1,0 +1,426 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>18.4 LLM as judge · Gradient Atlas</title>
+<meta name="description" content="Using a model to grade answers: validating the judge against people, the confusion matrix, accuracy against Cohen's kappa, two people's agreement as the ceiling, and a verbosity bias that makes long answers look better, by hand and with scikit-learn.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+<script src="../assets/boot.js"></script>
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <a class="brand" href="../index.html">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 5 Q13 34 24 5" fill="none" stroke="#ffc53d" stroke-width="2.2" stroke-linecap="round"/><circle cx="13" cy="15.6" r="3.4" fill="#edeef0"/></svg>
+    Gradient <em>Atlas</em>
+  </a>
+  <a class="crumb" href="../index.html#map">All lessons ›</a>
+</header>
+
+<section class="hero">
+  <div class="kicker">Part 18 · Measuring it</div>
+  <h1>LLM as <em>judge</em></h1>
+  <p class="lede">People are the best judges of answers, and the slowest and most expensive. An LLM judge, a model asked "is this answer acceptable?", can grade thousands of answers in minutes. It is useful only once you know how often it agrees with people. This lesson grades the 40 answers of 18.3 with a stand-in judge. The judge reads each answer's faithfulness and, like real judges, it can be swayed by length. It is compared with two people's labels using a confusion matrix, accuracy and Cohen's kappa. The two people do not fully agree with each other either, and that sets a ceiling no judge can be expected to beat.</p>
+  <div class="meta">
+    <div><b>Time</b><span>40 min</span></div>
+    <div><b>Level</b><span>After 18.3</span></div>
+    <div class="wide"><b>You will be able to</b><span>validate an LLM judge against human labels, compute a confusion matrix and Cohen's kappa, explain why accuracy misleads, use inter-annotator agreement as a ceiling, and detect a verbosity bias</span></div>
+  </div>
+</section>
+
+<h2>1 · The <em>formulas</em></h2>
+<p class="muted">Every formula of judge validation, numbered. Each of 40 answers has two human labels (A and B, 1 = acceptable) and a judge verdict. The stand-in judge computes s = (1 − β) · faith + β · min(1, words / 40) and says "acceptable" when s ≥ τ; β is its verbosity bias. The last line of each card is its value for the lab's current settings, live.</p>
+<div class="fsheet" id="fsheet">
+  <div class="fcard"><div class="fn">1</div><div><h3>The judge's score</h3><p class="feq">s = (1 − β) · faith + β · min(1, words / 40)</p><p class="fw">A stand-in for "the model's impression": mostly grounding (18.3), partly length. β = 0 is an unbiased judge.</p><div class="fcode"><span>by hand</span><code>(1 - beta) * f + beta * min(1, n / 40)</code><span>scikit-learn</span><code>the same</code></div><p class="fv" id="fv1"></p></div></div>
+  <div class="fcard"><div class="fn">2</div><div><h3>The verdict</h3><p class="feq">judge = 1 if s ≥ τ</p><p class="fw">A binary grade, like asking the model "acceptable: yes or no".</p><div class="fcode"><span>by hand</span><code>score &gt;= tau</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv2"></p></div></div>
+  <div class="fcard"><div class="fn">3</div><div><h3>Confusion matrix</h3><p class="feq">[[TN, FP], [FN, TP]] against the human labels</p><p class="fw">Where judge and person agree (diagonal) and where the judge is too kind (FP) or too harsh (FN).</p><div class="fcode"><span>by hand</span><code>np.sum((j == 1) &amp; (h == 1))</code><span>scikit-learn</span><code>confusion_matrix(h, j)</code></div><p class="fv" id="fv3"></p></div></div>
+  <div class="fcard"><div class="fn">4</div><div><h3>Accuracy</h3><p class="feq">p_o = (TP + TN) / N</p><p class="fw">Observed agreement. Easy to read, and inflated when one label dominates: always saying "yes" scores the share of yeses.</p><div class="fcode"><span>by hand</span><code>(tp + tn) / n</code><span>scikit-learn</span><code>accuracy_score(h, j)</code></div><p class="fv" id="fv4"></p></div></div>
+  <div class="fcard"><div class="fn">5</div><div><h3>Chance agreement</h3><p class="feq">p_e = p_yes(h) · p_yes(j) + p_no(h) · p_no(j)</p><p class="fw">How often two raters would agree by luck if each kept its own rate of yeses but ignored the answer.</p><div class="fcode"><span>by hand</span><code>(h.mean() * j.mean() + ...)</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv5"></p></div></div>
+  <div class="fcard"><div class="fn">6</div><div><h3>Cohen's kappa</h3><p class="feq">κ = (p_o − p_e) / (1 − p_e)</p><p class="fw">Agreement beyond chance: 1 perfect, 0 no better than luck. Roughly, 0.6 to 0.8 is substantial, above 0.8 almost perfect.</p><div class="fcode"><span>by hand</span><code>(po - pe) / (1 - pe)</code><span>scikit-learn</span><code>cohen_kappa_score(h, j)</code></div><p class="fv" id="fv6"></p></div></div>
+  <div class="fcard"><div class="fn">7</div><div><h3>The human ceiling</h3><p class="feq">κ(A, B): two people on the same answers</p><p class="fw">People disagree on borderline cases. A judge that agrees with each person about as well as they agree with each other is as good as a person.</p><div class="fcode"><span>by hand</span><code>kappa(human_a, human_b)</code><span>scikit-learn</span><code>cohen_kappa_score(a, b)</code></div><p class="fv" id="fv7"></p></div></div>
+  <div class="fcard"><div class="fn">8</div><div><h3>Verbosity bias</h3><p class="feq">β &gt; 0: longer answers score higher regardless of quality</p><p class="fw">Real judges prefer longer, more confident answers. Here that makes padded answers pass and short correct ones fail.</p><div class="fcode"><span>by hand</span><code>beta * min(1, n / 40)</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv8"></p></div></div>
+  <div class="fcard"><div class="fn">9</div><div><h3>Judge the judge on a sample</h3><p class="feq">label ~100 answers by hand, compute κ, then trust the judge on the rest</p><p class="fw">Validation is a one-off cost; re-check when the judge prompt, judge model or answer style changes.</p><div class="fcode"><span>by hand</span><code>kappa(sample_h, sample_j)</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv9"></p></div></div>
+</div>
+
+<h2>2 · Where it is <em>used</em></h2>
+<div class="uses">
+  <div class="card"><h3>Used for</h3><ul class="tight">
+    <li><b>Grading free-text answers</b> at scale: correctness, faithfulness, completeness, tone.</li>
+    <li><b>Pairwise comparisons</b>: "which of these two answers is better?" (MT-Bench, Chatbot Arena style).</li>
+    <li><b>Release checks</b>: the share of judged-acceptable answers before and after a change.</li>
+    <li><b>Monitoring</b>: sampling live answers for a daily judged score (19.3).</li>
+  </ul></div>
+  <div class="card"><h3>Not for</h3><ul class="tight">
+    <li><b>Unvalidated use</b>: a judge's agreement with people must be measured, not assumed.</li>
+    <li><b>Judging itself</b>: models tend to prefer their own outputs (self-preference).</li>
+    <li><b>Tasks people disagree on</b>, where even a perfect judge cannot exceed the human ceiling.</li>
+    <li><b>Small differences</b> between systems, smaller than the judge's own noise.</li>
+  </ul></div>
+</div>
+
+<h2>3 · The theory, <em>visually</em></h2>
+<p>Why accuracy is not enough. The amber line is the accuracy of a lazy judge that always says "acceptable", and the blue line the accuracy of a judge that is right 80% of the time on each class, both against the share of acceptable answers in the set. The lazy judge looks excellent when most answers are acceptable. Its kappa (dashed amber) is 0 everywhere, while the careful judge's kappa (dashed blue) stays informative. Move the share of acceptable answers and watch accuracy flatter the lazy judge.</p>
+<div class="card slope">
+  <p class="sentence" id="stSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="stv" viewBox="0 0 400 300" role="img" aria-label="Accuracy and kappa of a lazy and a careful judge against the share of acceptable answers"></svg>
+  <div class="sliders two" id="sliders3"></div>
+  <div class="vplay-row"><button class="primary" id="stLow">50% acceptable</button><button class="ghost" id="stHigh">90% acceptable</button></div>
+</div>
+<div class="th-bar" style="margin-top:18px"><button class="ghost xall" data-scope="th184">Expand all</button></div>
+<div class="theory" id="th184">
+<details class="th"><summary><b>Why people disagree</b><span>Borderline answers</span></summary>
+<div class="thb">
+<p>Person A accepts every short but correct answer; person B finds four of them too incomplete. Neither is wrong; the guidelines were not precise enough. Writing a grading rubric with examples raises agreement. Here A and B agree with κ = <span class="mono" id="th-ab"></span>.</p>
+</div></details>
+<details class="th"><summary><b>Known judge biases</b><span>Zheng et al., 2023</span></summary>
+<div class="thb">
+<p>Studies of LLM judges found position bias (preferring the first of two answers), verbosity bias (preferring longer ones) and self-enhancement (preferring their own model's answers). Swapping positions, asking for a rubric-based verdict and validating against people reduce them. With the lab's β, the judge passes <span class="mono" id="th-pad"></span> of the 10 padded answers.</p>
+</div></details>
+<details class="th"><summary><b>Kappa and imbalance</b><span>Chance is not 50%</span></summary>
+<div class="thb">
+<p>When 75% of answers are acceptable, two raters who each say yes 75% of the time agree by chance on 0.75² + 0.25² = 62.5% of answers. Kappa measures agreement beyond that. With the lab's settings the judge's chance agreement with A is <span class="mono" id="th-pe"></span>.</p>
+</div></details>
+<details class="th"><summary><b>Choosing τ</b><span>Calibrating the judge</span></summary>
+<div class="thb">
+<p>A judge that outputs a score can be thresholded like a classifier (17.6): choose τ on labelled answers to maximise agreement, then keep it fixed. The best τ for agreement with A here is <span class="mono" id="th-best"></span>, with κ = <span class="mono" id="th-bk"></span>.</p>
+</div></details>
+</div>
+
+<h2>4 · Derivation, step by <em>step</em></h2>
+<p>Eight steps: the answers and the two people's labels, the judge's score (formula 1), its verdict (2), the confusion matrix (3), accuracy (4), chance agreement (5), kappa (6) and the human ceiling with the bias (7, 8). The slider sets β for the steps.</p>
+<div class="card slope dcard">
+  <p class="sentence" id="cSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="der" viewBox="0 0 400 300" role="img" aria-label="A picture of the current derivation step"></svg>
+  <div class="dpills" id="dpills" role="group" aria-label="Go to a step"></div>
+  <div class="dstep" id="dstep" aria-live="polite"></div>
+  <div class="sliders two" id="sliders2"></div>
+  <div class="vplay-row"><button class="primary vplay" id="cPlay">▶ Play: derive it</button><button class="vstep" data-for="cPlay" data-dir="-1" aria-label="Step back">‹</button><button class="vstep" data-for="cPlay" data-dir="1" aria-label="Step forward">›</button><button class="ghost reset2" aria-label="Reset to the starting values">↺ Reset</button></div>
+</div>
+
+<h2>5 · A worked example, by <em>hand</em></h2>
+<p>20 answers. A person accepts 15. The judge accepts 16, and the two agree on 14 acceptable and 3 unacceptable answers.</p>
+<div class="wex">
+<ol class="wsteps">
+  <li><b>Confusion matrix (formula 3).</b> TP = 14, FP = 16 − 14 = 2, FN = 15 − 14 = 1, TN = 3.</li>
+  <li><b>Accuracy (formula 4).</b> (14 + 3) / 20 = <b>0.85</b>.</li>
+  <li><b>Chance agreement (formula 5).</b> Person yes 0.75, judge yes 0.80: 0.75 × 0.80 + 0.25 × 0.20 = 0.60 + 0.05 = <b>0.65</b>.</li>
+  <li><b>Kappa (formula 6).</b> (0.85 − 0.65) / (1 − 0.65) = 0.20 / 0.35 = <b>0.571</b>: moderate, much less impressive than 85%.</li>
+  <li><b>A lazy judge.</b> Saying yes to all 20: accuracy 15/20 = 0.75, p_e = 0.75 × 1 + 0.25 × 0 = 0.75, κ = <b>0</b>.</li>
+  <li><b>The ceiling (formula 7).</b> If two people agree with κ = 0.65 on these answers, a judge at 0.57 is close to human level; at 0.3 it would not be.</li>
+</ol>
+<div class="card wex-fig"><svg class="plot" id="wexfig" viewBox="0 0 360 300" role="img" aria-label="A 2 by 2 confusion matrix with accuracy and kappa"></svg></div>
+</div>
+<p class="muted">The same in code: <code>(0.85 - 0.65) / (1 - 0.65)</code> is <code>0.5714</code>.</p>
+
+<h2>6 · The <em>lab</em></h2>
+<p class="muted">The 40 answers of 18.3 (10 questions × good, padded, off-topic, short), with their faithfulness at θ = 0.3 and length. Person A accepts good and short answers; person B rejects four of the short ones as incomplete. Left: every answer as a cell, ringed by A's label and filled by the judge's verdict, with the confusion matrix against A. Right: kappa against τ for judge versus A and versus B, with the A-versus-B ceiling. Change τ, the verbosity bias β and the reference person. The toggle switches between computing kappa by hand and with scikit-learn.</p>
+<div id="labmount"></div>
+
+<h2>7 · The code, <em>line by line</em></h2>
+<p class="muted">Both versions of the lab's code, each line with what it does and the formula it computes.</p>
+<div class="codex">
+  <div class="card"><h3>By hand</h3><table class="cx" id="cxNumpy"></table></div>
+  <div class="card"><h3>scikit-learn</h3><table class="cx" id="cxSklearn"></table></div>
+</div>
+
+<h2>8 · Interview <em>questions</em></h2>
+<details><summary>How do you know whether an LLM judge can be trusted?</summary><div class="ans">Validate it against people on a representative sample. Have at least two people label the same answers with a clear rubric, measure their agreement (Cohen's kappa or Krippendorff's alpha) as the ceiling, then measure the judge's agreement with each person. If the judge's kappa approaches the human-human kappa, it is roughly as reliable as an extra annotator. Check the confusion matrix for systematic errors (too lenient, too harsh), test known biases such as position and verbosity, and re-validate whenever the judge model, prompt or answer style changes.</div></details>
+<details><summary>Why report kappa instead of accuracy for judge agreement?</summary><div class="ans">Accuracy counts agreement that would happen by chance. When most answers are acceptable, a judge that always says acceptable reaches high accuracy without reading anything. Kappa subtracts the agreement expected from each rater's base rates and rescales, so a constant judge gets 0 and only real discrimination scores above it. Accuracy is still worth reporting alongside, with the confusion matrix, because kappa alone hides whether disagreements are false passes or false fails.</div></details>
+<details><summary>How would you reduce bias in an LLM judge?</summary><div class="ans">Give it a rubric with concrete criteria and examples, and ask for a verdict per criterion before an overall grade. For pairwise judging, evaluate both orders and keep only consistent verdicts, to cancel position bias. Control for length by instructing it not to reward verbosity and by checking verdicts against answer length. Use a different model family from the one being judged to avoid self-preference. Ask for a short justification, which tends to stabilise verdicts, and validate the result against human labels.</div></details>
+
+<h2>9 · <em>Recap</em></h2>
+<ul class="tight">
+  <li>A judge's score (1) becomes a verdict (2), compared with people in a confusion matrix (3).</li>
+  <li>Accuracy (4) includes chance (5); kappa (6) removes it; two people's kappa (7) is the ceiling.</li>
+  <li>Length can sway judges (8); validate on a labelled sample (9). Next: deciding if a difference is real.</li>
+</ul>
+
+<nav class="lnav" id="lnav" aria-label="Lesson navigation"></nav>
+</div>
+
+<script src="../roadmap.js"></script>
+<script src="../assets/lab.js"></script>
+<script src="../assets/ml.js"></script>
+<script src="../assets/genai.js"></script>
+<script>
+const { tok: T, show } = GA, { f1, sh, pf, C: Co } = ML, { GUIDE, QS, rank, bm25Index, tfidf, dotSparse } = GENAI;
+const d2 = sh(2), d3 = sh(3), d4 = sh(4);
+// the 40 answers of 18.3, scored the same way (faithfulness at θ = 0.3), rounded to 3 decimals as the Python data
+const CH = []; GUIDE.forEach((g, i) => g[2].split(/(?<=[.?!])\s+/).forEach(t => CH.push([i, `${g[0]} > ${g[1]}: ${t}`])));
+const BM = bm25Index(CH.map(c => c[1])), TF = tfidf(CH.map(c => c[1]));
+const GOOD = [['Open the report and choose Submit.', 'Tally checks each expense against policy and sends it to your manager.'], ['Retake the photo in good light and keep the phone steady.', 'You can also type the amount yourself and attach the original image.'], ['Add a mileage expense and enter the start and end addresses.', 'Tally calculates the distance for you.', 'The rate per kilometre comes from company policy.'], ['Approved reports are paid in the weekly payment run every Thursday.', 'The money reaches your bank account one to three working days later.'], ['Enter the new account number in the Payments section of your profile.', 'Confirm it with the one-time code.', 'Payments already in progress still go to the old account.'], ['Meals are limited to 40 euros per person.', 'Hotels are limited to 180 euros per night.', 'Expenses over a limit need a written reason.'], ['Open the report in the Approvals tab and review each expense.', 'Choose Approve to send it to finance for payment.'], ['Choose Return instead of Approve and write a short reason.', 'The employee is notified and can edit and submit the report again.'], ['Company cards are linked by your administrator.', 'Card transactions then appear in Tally within a day.'], ['Open the transaction and choose Dispute.', 'Tally pauses it and informs the card team, who contact the bank.']];
+const PAD = ['Your manager usually approves within two days.', 'Blurry scans are deleted after a week.', 'Mileage is refunded at double the rate on weekends.', 'Urgent payments can be requested from finance by phone.', 'You can only change your bank account once a year.', 'Alcohol is never refunded.', 'Managers must approve within one hour.', 'Returned reports are deleted after a month.', 'You can link a personal card in the settings.', 'Disputes are always decided in your favour.'];
+const VN = ['good', 'padded', 'off-topic', 'short'], VC = [Co.G, Co.R, Co.C, Co.A];
+const variant = (q, v) => (v === 0 ? GOOD[q] : v === 1 ? [...GOOD[q], PAD[q]] : v === 2 ? GOOD[(q + 1) % 10] : GOOD[q].slice(0, 1));
+const B_REJECT = new Set([1, 3, 6, 8]);
+const DATA = [];
+for (let v = 0; v < 4; v++) for (let q = 0; q < 10; q++) { const s = variant(q, v), ctx = rank(BM.score(QS[q][0])).slice(0, 5), sup = s.map(x => { const vv = TF.vec(x); return Math.max(...ctx.map(i => dotSparse(vv, TF.rows[i]))) >= 0.3; }), faith = +(sup.filter(Boolean).length / sup.length).toFixed(3), nw = s.join(' ').split(' ').length, a = v === 0 || v === 3 ? 1 : 0, b = v === 0 || (v === 3 && !B_REJECT.has(q)) ? 1 : 0; DATA.push({ q, v, faith, nw, a, b }); }
+const NA = DATA.length;
+function kappa(h, j) { const n = h.length; let tp = 0, tn = 0, fp = 0, fn = 0; h.forEach((x, i) => { if (x && j[i]) tp++; else if (!x && !j[i]) tn++; else if (!x && j[i]) fp++; else fn++; }); const po = (tp + tn) / n, ph = (tp + fn) / n, pj = (tp + fp) / n, pe = ph * pj + (1 - ph) * (1 - pj); return { tp, tn, fp, fn, po, pe, k: (po - pe) / (1 - pe) }; }
+const START = { tau: 0.8, beta: 0.3, ref: 0, impl: 'numpy' };
+const S = { ...START };
+const KEYS = Object.keys(START);
+const judgeOf = (tau, beta) => DATA.map(d => (((1 - beta) * d.faith + beta * Math.min(1, d.nw / 40)) >= tau ? 1 : 0));
+const HA = DATA.map(d => d.a), HB = DATA.map(d => d.b), KAB = kappa(HA, HB);
+const TS = Array.from({ length: 11 }, (_, k) => k / 10);
+function fit(o = {}) {
+  const st = { ...S, ...o }, tau = +st.tau.toFixed(1), beta = +st.beta.toFixed(1), sc = DATA.map(d => (1 - beta) * d.faith + beta * Math.min(1, d.nw / 40)), J = sc.map(x => (x >= tau ? 1 : 0)), H = st.ref ? HB : HA, KA = kappa(HA, J), KB = kappa(HB, J), Kr = st.ref ? KB : KA;
+  const best = TS.reduce((a, t) => (kappa(HA, judgeOf(t, beta)).k > kappa(HA, judgeOf(a, beta)).k ? t : a), 0);
+  return { st, tau, beta, sc, J, H, KA, KB, Kr, KAB, best, bestK: kappa(HA, judgeOf(best, beta)).k, padPass: DATA.filter((d, i) => d.v === 1 && J[i]).length, shortFail: DATA.filter((d, i) => d.v === 3 && !J[i]).length };
+}
+const compute = () => fit();
+const LAST = 7, kNow = () => (K.live() ? S.step : LAST);
+
+// ---------- pictures ----------
+function grid(R, [l, r, t, b], o = {}) {
+  const cw = (r - l - (o.mini ? 0 : 80)) / 10, rh = (b - t - (o.mini ? 0 : 20)) / 4, x0 = l + (o.mini ? 0 : 80), y0 = t + (o.mini ? 0 : 20);
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  if (!o.mini) { for (let q = 0; q < 10; q++) h += `<text class="tk" x="${f1(x0 + q * cw + cw / 2)}" y="${t + 13}" text-anchor="middle" style="font-size:9px">q${q}</text>`; VN.forEach((nm, v) => { h += `<text class="tk" x="${l + 6}" y="${f1(y0 + v * rh + rh / 2 + 3)}" style="font-size:10px;fill:${VC[v]}">${nm}</text>`; }); }
+  DATA.forEach((d, i) => { const x = x0 + d.q * cw, y = y0 + d.v * rh, cx = x + cw / 2, cy = y + rh / 2, rad = Math.min(cw, rh) * 0.34, hl = o.ref === 1 ? d.b : d.a, jv = o.noJudge ? null : R.J[i], agree = jv === hl;
+    if (o.score) { const s = R.sc[i]; h += `<rect x="${f1(x + 3)}" y="${f1(y + rh - 4 - s * (rh - 8))}" width="${f1(cw - 6)}" height="${f1(s * (rh - 8))}" fill="${VC[d.v]}" opacity=".7"/>`; }
+    else { h += `<circle cx="${f1(cx)}" cy="${f1(cy)}" r="${f1(rad)}" fill="${jv === null ? 'none' : jv ? Co.B : '#26292e'}" stroke="${hl ? Co.G : Co.R}" stroke-width="${o.mini ? 1 : 2.4}"/>`; if (jv !== null && !agree && !o.mini) h += `<line x1="${f1(cx - rad)}" y1="${f1(cy - rad)}" x2="${f1(cx + rad)}" y2="${f1(cy + rad)}" stroke="${Co.R}" stroke-width="1.6"/>`; } });
+  if (o.score && !o.mini) { const yT = v => y0 + v * rh + rh - 4 - R.tau * (rh - 8); for (let v = 0; v < 4; v++) h += `<line x1="${x0}" x2="${r}" y1="${f1(yT(v))}" y2="${f1(yT(v))}" stroke="${Co.A}" stroke-dasharray="3 3"/>`; }
+  return h;
+}
+function cmat(K0, [l, r, t, b], o = {}) {
+  const cw = (r - l - 60) / 2, rh = (b - t - 60) / 2, cells = [[K0.tn, 'TN', Co.G], [K0.fp, 'FP', Co.R], [K0.fn, 'FN', Co.R], [K0.tp, 'TP', Co.G]], mx = Math.max(K0.tn, K0.fp, K0.fn, K0.tp, 1);
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  cells.forEach(([v, nm, c], k) => { const x = l + 50 + (k % 2) * cw, y = t + 30 + Math.floor(k / 2) * rh; h += `<rect x="${f1(x + 2)}" y="${f1(y + 2)}" width="${f1(cw - 4)}" height="${f1(rh - 4)}" rx="6" fill="${c}" opacity="${f1((0.15 + 0.7 * v / mx) * 10) / 10}"/>`; if (!o.mini) h += `<text class="tk" x="${f1(x + cw / 2)}" y="${f1(y + rh / 2 + 4)}" text-anchor="middle" style="font-size:14px;fill:#edeef0">${v}</text><text class="tk" x="${f1(x + 8)}" y="${f1(y + 16)}" style="font-size:9px;fill:#edeef0">${nm}</text>`; });
+  if (!o.mini) h += `<text class="tk" x="${f1(l + 50 + cw / 2)}" y="${t + 20}" text-anchor="middle" style="font-size:9px">judge: no</text><text class="tk" x="${f1(l + 50 + cw * 1.5)}" y="${t + 20}" text-anchor="middle" style="font-size:9px">judge: yes</text><text class="tk" x="${l + 6}" y="${f1(t + 30 + rh / 2)}" style="font-size:9px">person no</text><text class="tk" x="${l + 6}" y="${f1(t + 30 + rh * 1.5)}" style="font-size:9px">person yes</text><text class="tk" x="${l + 50}" y="${b - 8}" style="fill:${Co.A}">accuracy ${d3(K0.po)}, chance ${d3(K0.pe)}, κ ${d3(K0.k)}</text>`;
+  return h;
+}
+function kCurves(beta, tauNow, [l, r, t, b], o = {}) {
+  const A = TS.map(t => kappa(HA, judgeOf(t, beta)).k), B = TS.map(t => kappa(HB, judgeOf(t, beta)).k), X0 = x => l + x * (r - l), Y0 = v => b - (Math.max(v, -0.2) + 0.2) / 1.2 * (b - t);
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/><line x1="${l}" x2="${r}" y1="${f1(Y0(0))}" y2="${f1(Y0(0))}" stroke="#26292e"/><line x1="${l}" x2="${r}" y1="${f1(Y0(KAB.k))}" y2="${f1(Y0(KAB.k))}" stroke="${Co.G}" stroke-dasharray="5 3"/>`;
+  [[A, Co.B], [B, Co.C]].forEach(([H, c]) => { h += `<polyline points="${H.map((v, k) => `${f1(X0(TS[k]))},${f1(Y0(v))}`).join(' ')}" fill="none" stroke="${c}" stroke-width="2.2"/>`; });
+  if (tauNow != null) h += `<line x1="${f1(X0(tauNow))}" x2="${f1(X0(tauNow))}" y1="${t}" y2="${b}" stroke="${Co.A}" stroke-dasharray="3 3"/>`;
+  if (!o.mini) h += `<text class="tk" x="${l + 4}" y="${t + 12}" style="fill:${Co.B}">κ judge vs A</text><text class="tk" x="${l + 90}" y="${t + 12}" style="fill:${Co.C}">vs B</text><text class="tk" x="${r - 4}" y="${f1(Y0(KAB.k) - 4)}" text-anchor="end" style="fill:${Co.G}">A vs B ${d2(KAB.k)}</text><text class="tk" x="${l}" y="${b + 12}">τ = 0</text><text class="tk" x="${r}" y="${b + 12}" text-anchor="end">1</text>`;
+  return h;
+}
+function prevalence(p, [l, r, t, b], o = {}) {
+  const ps = Array.from({ length: 19 }, (_, k) => (k + 1) / 20), X0 = x => l + x * (r - l), Y0 = v => b - (v + 0.1) / 1.1 * (b - t), care = x => { const po = 0.8, pj = 0.8 * x + 0.2 * (1 - x), pe = x * pj + (1 - x) * (1 - pj); return [po, (po - pe) / (1 - pe)]; };
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/><line x1="${l}" x2="${r}" y1="${f1(Y0(0))}" y2="${f1(Y0(0))}" stroke="${Co.A}" stroke-dasharray="5 3"/>`;
+  h += `<polyline points="${ps.map(x => `${f1(X0(x))},${f1(Y0(x))}`).join(' ')}" fill="none" stroke="${Co.A}" stroke-width="2.4"/><polyline points="${ps.map(x => `${f1(X0(x))},${f1(Y0(care(x)[0]))}`).join(' ')}" fill="none" stroke="${Co.B}" stroke-width="2.4"/><polyline points="${ps.map(x => `${f1(X0(x))},${f1(Y0(care(x)[1]))}`).join(' ')}" fill="none" stroke="${Co.B}" stroke-width="2" stroke-dasharray="5 3"/><line x1="${f1(X0(p))}" x2="${f1(X0(p))}" y1="${t}" y2="${b}" stroke="${Co.C}" stroke-dasharray="3 3"/>`;
+  if (!o.mini) h += `<text class="tk" x="${l + 4}" y="${t + 12}" style="fill:${Co.A}">always "yes": accuracy (solid), κ (dashed)</text><text class="tk" x="${l + 4}" y="${t + 26}" style="fill:${Co.B}">80%-right judge: accuracy, κ</text><text class="tk" x="${l}" y="${b + 12}">0</text><text class="tk" x="${r}" y="${b + 12}" text-anchor="end">share acceptable 1</text>`;
+  return h;
+}
+document.getElementById('labmount').outerHTML = ML.labHTML({
+  vizLabel: 'The 40 answers ringed by the person\'s label and filled by the judge\'s verdict, the confusion matrix, and kappa against the threshold', mathLabel: 'Cohen\'s kappa with the current numbers',
+  readouts: [['accuracy', 'ro2'], ['padded passed', 'ro3'], ['κ (judge vs person)', 'ro1']],
+  tools: ['<b>Predict, then reveal:</b> press "Hide the result and guess", estimate the judge\'s kappa, then press Reveal.', '<b>Tap to follow:</b> tap an answer in the math or a row of the table to light it up.', '<b>Nudge:</b> raise β by 0.1 and see how kappa changes.', '<b>Break it:</b> "Lazy judge", "Length lover" and "Other person" show three ways agreement fails.', '<b>Ghost trail:</b> while you slide, "was …" shows the old kappa.'],
+  pred: { hint: 'Accuracy counts agreements out of 40; kappa then subtracts about 0.5 for chance and rescales.', btn: 'Hide the result and guess', label: 'kappa' },
+  nudge: { hint: 'Raise β by 0.1 and measure the change in kappa.', btn: 'Raise β by 0.1' },
+  breakHint: 'Make the judge fail in a particular way.', breaks: [['brkLazy', 'Lazy judge'], ['brkLong', 'Length lover'], ['brkB', 'Other person']],
+  file: 'judge.py', tblTitle: 'The answers', tblNote: 'Each answer with faithfulness, words, the judge\'s score and verdict, and both people\'s labels. The last row is kappa.',
+});
+const viz = document.getElementById('viz');
+function draw(R) {
+  const H = S.predicting, s = kNow(), sk = S.impl === 'sklearn', g = S.ghost && !H && !K.live() && S.ghost.b !== R.Kr.k ? S.ghost : null;
+  let h = `<text class="lab-t" x="64" y="20">${s < 1 ? '40 answers, ringed by the person\'s label' : s < 2 ? 'the judge\'s score per answer, τ dashed' : 'filled: judge says acceptable; crossed: disagreement'}</text>`;
+  h += s >= 1 && s < 2 && !H ? grid(R, [34, 424, 30, 190], { score: true, ref: R.st.ref }) : grid(R, [34, 424, 30, 190], { noJudge: s < 2 || H, ref: R.st.ref });
+  if (s >= 3 && !H) h += cmat(R.Kr, [34, 424, 198, 340]);
+  const RX = 474, tx = (y, t, c = '#b0b4ba') => `<text class="tk" x="${RX}" y="${y}" style="fill:${c}">${GA.esc(t)}</text>`;
+  h += `<text class="lab-t" x="${RX}" y="20">κ against τ</text>`;
+  if (s >= 7 && !H) h += kCurves(R.beta, R.tau, [RX, 806, 32, 170]);
+  h += tx(196, `judge: s = ${d2(1 - R.beta)} · faith + ${R.beta} · min(1, words/40) ≥ ${R.tau}`, Co.W);
+  h += tx(216, `reference person: ${R.st.ref ? 'B (stricter on short answers)' : 'A'}`, Co.C);
+  if (s >= 4 && !H) h += tx(236, `accuracy ${d3(R.Kr.po)}, chance ${d3(R.Kr.pe)}`, Co.W);
+  if (s >= 6 && !H) h += tx(256, `κ ${d3(R.Kr.k)}; A vs B ceiling ${d3(KAB.k)}`, Co.A);
+  if (s >= 7 && !H) h += tx(276, `passes ${R.padPass} of 10 padded, fails ${R.shortFail} of 10 short answers`, R.padPass ? Co.R : Co.G);
+  if (s >= 7 && !H && sk) h += tx(296, 'cohen_kappa_score: the same κ', Co.A);
+  if (H) h += tx(256, 'what is the judge\'s kappa?', Co.A);
+  viz.innerHTML = h;
+  document.getElementById('ro1').textContent = K.hide(6) ? '?' : d4(R.Kr.k);
+  document.getElementById('ro2').textContent = K.hide(4) ? '?' : d3(R.Kr.po);
+  document.getElementById('ro3').textContent = K.hide(7) ? '?' : R.padPass;
+  ML.ghostLabel('ro1G', g ? 'was ' + d4(g.b) : '');
+  syncPick();
+  document.getElementById('codetab').textContent = sk ? 'with_sklearn.py' : 'judge.py';
+  renderMath(R); renderTable(R); renderSheet(R); renderThumbs(R); renderPrev(); D.render(); renderTheory(R);
+  for (const sl of sliders) sl.sync();
+}
+function renderMath(R) {
+  const q = (st, v) => (K.hide(st) ? '?' : v), tap = i => `<span class="tm tap" data-f="${i}" role="button" tabindex="0" style="color:${R.J[i] === R.H[i] ? Co.W : Co.R}">${i}</span>`, K0 = R.Kr;
+  document.getElementById('math').innerHTML = `<div class="cap"><span>The math · step ${kNow() + 1} of 8</span><span>κ = (p_o − p_e) / (1 − p_e) (6)</span></div>` +
+    `<div class="row">disagreements: ${R.J.map((j, i) => (j !== R.H[i] ? i : -1)).filter(i => i >= 0).slice(0, 10).map(tap).join(' ') || 'none'}</div>` +
+    `<div class="row">p_o = (${K0.tp} + ${K0.tn}) / 40 = ${d3(K0.po)}; p_e = ${d3(K0.pe)}</div>` +
+    `<div class="row">(${d3(K0.po)} − ${d3(K0.pe)}) / (1 − ${d3(K0.pe)})</div>` +
+    `<div class="row res">κ = <span class="tm hl" id="mathz">${q(6, d4(K0.k))}</span></div>`;
+}
+function sentence(R) {
+  const n = v => `<span class="n">${v}</span>`, Fo = S.focus;
+  if (S.predicting) return `Your turn: what is the judge's <mark>kappa</mark> against person ${R.st.ref ? 'B' : 'A'}?`;
+  if (Fo !== null && DATA[+Fo]) { const i = +Fo, d = DATA[i]; return `Answer ${n(i)} (q${d.q}, ${VN[d.v]}): faithfulness ${n(d.faith)}, ${n(d.nw)} words, score ${n(d3(R.sc[i]))}: judge ${R.J[i] ? 'yes' : 'no'}, A ${d.a ? 'yes' : 'no'}, B ${d.b ? 'yes' : 'no'}.`; }
+  if (K.live()) { const K0 = R.Kr, m = [`40 answers; the ring shows whether the person accepts each.`, `The judge scores each answer from faithfulness and length (formula 1).`, `Above τ = ${n(R.tau)} it says acceptable (formula 2).`, `Count agreements and disagreements (formula 3).`, `Accuracy ${n(d3(K0.po))} (formula 4).`, `Chance agreement ${n(d3(K0.pe))} (formula 5).`, `κ = ${n(d3(K0.k))} (formula 6).`]; if (S.step <= 6) return m[S.step]; }
+  return `With τ = ${n(R.tau)} and β = ${n(R.beta)} the judge agrees with person ${R.st.ref ? 'B' : 'A'} on ${n(Math.round(R.Kr.po * 40))} of 40 answers: κ ${n(d3(R.Kr.k))}, against ${n(d3(KAB.k))} between the two people.`;
+}
+const STEPS = [
+  ['Answers', '40.', R => [['40 × 2 labels', '']]],
+  ['Score', 'Formula 1.', R => [[`β ${R.beta}`, '']]],
+  ['Verdict', 'Formula 2.', R => [[`${R.J.filter(Boolean).length} yes`, 'blue']]],
+  ['Confusion', 'Formula 3.', R => [[`${R.Kr.fp} FP, ${R.Kr.fn} FN`, '']]],
+  ['Accuracy', 'Formula 4.', R => [[d3(R.Kr.po), '']]],
+  ['Chance', 'Formula 5.', R => [[d3(R.Kr.pe), 'pos']]],
+  ['Kappa', 'Formula 6.', R => [[d3(R.Kr.k), 'big']]],
+  ['Ceiling, bias', 'Formulas 7, 8.', R => [[`A-B ${d2(KAB.k)}`, 'mse']]],
+];
+
+// ---------- code ----------
+const K_ = w => T('k', w), fs = s => T('s', s);
+function code() {
+  const sk = S.impl === 'sklearn', L = [], add = (tags, ...tk) => L.push([tk, tags]);
+  add([], K_('import'), T('', ' numpy '), K_('as'), T('', ' np'));
+  if (sk) add([], K_('from'), T('', ' sklearn.metrics '), K_('import'), T('', ' cohen_kappa_score, confusion_matrix, accuracy_score'));
+  add([]);
+  add([0], T('', 'answers = ['), T('c', '  # (question, variant, faithfulness, words, person A, person B) from 18.3'));
+  for (let i = 0; i < NA; i += 2) add([0], T('', '    ' + DATA.slice(i, i + 2).map(d => `(${d.q}, ${d.v}, ${d.faith}, ${d.nw}, ${d.a}, ${d.b})`).join(', ') + ','));
+  add([0], T('', ']'));
+  add([1, 2], T('', `tau, beta, ref = ${(+S.tau.toFixed(1)).toFixed(1)}, ${(+S.beta.toFixed(1)).toFixed(1)}, ${S.ref}`), T('c', '  # ref 0: person A, 1: person B'));
+  add([0], T('', 'A = np.array(answers)'));
+  add([0], T('', 'faith, words, ha, hb = A[:, 2], A[:, 3], A[:, 4].astype(int), A[:, 5].astype(int)'));
+  add([]);
+  add([1], T('', 'score = (1 - beta) * faith + beta * np.minimum(1, words / 40)'), T('c', '  # formula 1'));
+  add([2], T('', 'judge = (score >= tau).astype(int)'), T('c', '  # formula 2'));
+  if (sk) {
+    add([3, 4, 5, 6], K_('def'), T('', ' kappa(h, j):'));
+    add([6], T('', '    '), K_('return'), T('', ' cohen_kappa_score(h, j)'), T('c', '  # formulas 4-6'));
+    add([3], T('', 'h = hb '), K_('if'), T('', ' ref '), K_('else'), T('', ' ha'));
+    add([3], T('', 'tn, fp, fn, tp = confusion_matrix(h, judge).ravel()'), T('c', '  # formula 3'));
+    add([4], T('', 'po = accuracy_score(h, judge)'));
+  } else {
+    add([3, 4, 5, 6], K_('def'), T('', ' kappa(h, j):'));
+    add([4], T('', '    po = np.mean(h == j)'), T('c', '  # formula 4'));
+    add([5], T('', '    pe = h.mean() * j.mean() + (1 - h.mean()) * (1 - j.mean())'), T('c', '  # formula 5'));
+    add([6], T('', '    '), K_('return'), T('', ' (po - pe) / (1 - pe)'), T('c', '  # formula 6'));
+    add([3], T('', 'h = hb '), K_('if'), T('', ' ref '), K_('else'), T('', ' ha'));
+    add([3], T('', 'tp, fp = int(((judge == 1) & (h == 1)).sum()), int(((judge == 1) & (h == 0)).sum())'), T('c', '  # formula 3'));
+    add([3], T('', 'fn, tn = int(((judge == 0) & (h == 1)).sum()), int(((judge == 0) & (h == 0)).sum())'));
+    add([4], T('', 'po = np.mean(h == judge)'));
+  }
+  add([3, 4], T('', 'print(f'), fs('"TP {tp}, FP {fp}, FN {fn}, TN {tn}, accuracy {po:.4f}, kappa {kappa(h, judge):.4f}"'), T('', ')'));
+  add([7], T('', 'print(f'), fs('"person A vs B: kappa {kappa(ha, hb):.4f}"'), T('', ')'), T('c', '  # formula 7'));
+  add([7], T('', 'v = A[:, 1].astype(int)'));
+  add([7], T('', 'print(f'), fs('"padded passed {int(judge[v == 1].sum())} of 10, short failed {int((1 - judge[v == 3]).sum())} of 10"'), T('', ')'), T('c', '  # formula 8'));
+  return L;
+}
+const tagged = st => code().map((l, i) => (l[1].includes(+st) ? i : -1)).filter(i => i >= 0);
+const output = R => [`TP ${R.Kr.tp}, FP ${R.Kr.fp}, FN ${R.Kr.fn}, TN ${R.Kr.tn}, accuracy ${pf(R.Kr.po, 4)}, kappa ${pf(R.Kr.k, 4)}`, `person A vs B: kappa ${pf(KAB.k, 4)}`, `padded passed ${R.padPass} of 10, short failed ${R.shortFail} of 10`];
+const CX = {
+  numpy: [
+    ['answers = [...]', 'The 40 answers of 18.3 with their faithfulness, length and both people\'s labels.', '—'],
+    ['(1 - beta) * faith + beta * np.minimum(1, words / 40)', 'The stand-in judge: grounding plus a pull towards long answers.', '1, 8'],
+    ['(score >= tau).astype(int)', 'Its verdict.', '2'],
+    ['((judge == 1) & (h == 1)).sum()', 'The four cells of the confusion matrix.', '3'],
+    ['np.mean(h == j)', 'Observed agreement.', '4'],
+    ['h.mean() * j.mean() + (1 - h.mean()) * (1 - j.mean())', 'Agreement expected by chance from each rater\'s rate of yeses.', '5'],
+    ['(po - pe) / (1 - pe)', 'Cohen\'s kappa.', '6'],
+    ['kappa(ha, hb)', 'The two people\'s agreement: the ceiling.', '7'],
+  ],
+  sklearn: [
+    ['cohen_kappa_score(h, j)', 'The same kappa from the confusion matrix.', '6'],
+    ['confusion_matrix(h, judge).ravel()', 'TN, FP, FN, TP in that order.', '3'],
+    ['accuracy_score(h, judge)', 'Observed agreement.', '4'],
+    ['a real judge', 'llm("Rubric: ... Is this answer acceptable? Reply yes or no.") replaces formula 1 and 2.', '1, 2'],
+  ],
+};
+function renderTable(R) {
+  const Fo = S.focus, q = (st, v) => (K.hide(st) ? '?' : v);
+  document.getElementById('tbl').innerHTML = `<tr><th>#</th><th>answer</th><th>faith</th><th>words</th><th>score</th><th>judge</th><th>A</th><th>B</th></tr>` +
+    DATA.map((d, i) => `<tr data-f="${i}"${Fo === String(i) ? ' class="focus"' : ''} style="cursor:pointer"><td>${i}</td><td style="color:${VC[d.v]}">q${d.q} ${VN[d.v]}</td><td>${d.faith}</td><td>${d.nw}</td><td>${d3(R.sc[i])}</td><td style="color:${R.J[i] === R.H[i] ? '' : Co.R}">${R.J[i]}</td><td>${d.a}</td><td>${d.b}</td></tr>`).join('') +
+    `<tr><td>κ</td><td></td><td></td><td></td><td></td><td></td><td></td><td id="tblz">${q(6, d4(R.Kr.k))}</td></tr>`;
+}
+function renderSheet(R) {
+  const set = (id, v) => { document.getElementById(id).innerHTML = `with the lab's settings: ${v}`; }, K0 = R.Kr;
+  set('fv1', `scores from ${d2(Math.min(...R.sc))} to ${d2(Math.max(...R.sc))}`);
+  set('fv2', `${R.J.filter(Boolean).length} of 40 judged acceptable`);
+  set('fv3', `TP ${K0.tp}, FP ${K0.fp}, FN ${K0.fn}, TN ${K0.tn}`);
+  set('fv4', `accuracy ${d3(K0.po)}`);
+  set('fv5', `p_e ${d3(K0.pe)}`);
+  set('fv6', `κ ${d3(K0.k)} (vs A ${d3(R.KA.k)}, vs B ${d3(R.KB.k)})`);
+  set('fv7', `κ(A, B) = ${d3(KAB.k)}`);
+  set('fv8', `${R.padPass} padded answers pass, ${R.shortFail} short ones fail`);
+  set('fv9', `here all 40 are labelled; the best τ for A is ${R.best}`);
+}
+
+// ---------- section 3 ----------
+const stv = document.getElementById('stv'), S3 = { p: 0.75 };
+function renderPrev() {
+  stv.innerHTML = prevalence(S3.p, [40, 380, 16, 256]) + `<text class="tk" x="210" y="290" text-anchor="middle" style="fill:#b0b4ba">share of acceptable answers · up: accuracy and κ</text>`;
+  const n = v => `<span class="n">${v}</span>`, po = 0.8, pj = 0.8 * S3.p + 0.2 * (1 - S3.p), pe = S3.p * pj + (1 - S3.p) * (1 - pj);
+  document.getElementById('stSentence').innerHTML = `With ${n(Math.round(S3.p * 100) + '%')} acceptable answers, saying "yes" to all scores accuracy ${n(d2(S3.p))} and κ ${n(0)}; an 80%-right judge scores ${n(d2(po))} and κ ${n(d2((po - pe) / (1 - pe)))}.`;
+}
+document.getElementById('stLow').addEventListener('click', () => { S3.p = 0.5; K.render(); });
+document.getElementById('stHigh').addEventListener('click', () => { S3.p = 0.9; K.render(); });
+
+// ---------- section 4 ----------
+const D2 = { beta: 0.3 };
+const DER = [
+  ['Collect labels', '—', 'two people label 40 answers', 'ha, hb', 'Every answer ringed green if person A accepts it.'],
+  ['Score with the judge', '1', 's = (1 − β) faith + β len', 'score = ...', 'Each answer\'s judge score as a bar with τ dashed; β from the slider.'],
+  ['Read its verdict', '2', 's ≥ τ', 'score >= tau', 'Filled: judge says acceptable. Crossed: it disagrees with A.'],
+  ['Count the confusion', '3', '[[TN, FP], [FN, TP]]', 'confusion_matrix', 'The confusion matrix against A.'],
+  ['Accuracy', '4', 'p_o', 'np.mean(h == j)', 'The same matrix: accuracy is the diagonal over 40.'],
+  ['Chance agreement', '5', 'p_e from base rates', 'h.mean() * j.mean() + ...', 'The same matrix with p_e.'],
+  ['Kappa', '6', '(p_o − p_e) / (1 − p_e)', '(po - pe) / (1 - pe)', 'Kappa against τ, with the two people\'s agreement as the green line.'],
+  ['Ceiling and bias', '7, 8', 'κ(A, B); β pulls long answers up', 'kappa(ha, hb)', 'Kappa against the share of acceptable answers for two judges (the theory chart).'],
+];
+const D = ML.derCard({ der: DER, words: 'lab', draw: k => {
+  const R = fit({ beta: D2.beta }), bx = [20, 392, 14, 280];
+  if (k === 0) return grid(R, bx, { noJudge: true });
+  if (k === 1) return grid(R, bx, { score: true });
+  if (k === 2) return grid(R, bx);
+  if (k <= 5) return cmat(R.KA, bx);
+  if (k === 6) return kCurves(R.beta, R.tau, [40, 392, 20, 250]);
+  return prevalence(0.75, [40, 392, 20, 250]);
+}, rows: k => { const R = fit({ beta: D2.beta }); return [[['answers', NA, 0, 'mse']], [['β', R.beta, 1, 'mse']], [['yes', R.J.filter(Boolean).length, 0, 'mse']], [['FP', R.KA.fp, 0, 'mse']], [['accuracy', R.KA.po, 3, 'mse']], [['chance', R.KA.pe, 3, 'mse']], [['κ', R.KA.k, 3, 'mse']], [['κ(A, B)', KAB.k, 3, 'mse']]][k]; } });
+
+function renderThumbs(R) {
+  const bx = [8, 160, 6, 94], m = { mini: true };
+  ML.thumbs([ML.noText(grid(R, bx, m)), ML.noText(grid(R, bx, { ...m, noJudge: true })), ML.noText(grid(R, bx, { ...m, score: true })), ML.noText(grid(R, bx, m)), ML.noText(cmat(R.Kr, bx, m)), ML.noText(cmat(R.Kr, bx, m)), ML.noText(cmat(R.Kr, bx, m)), ML.noText(kCurves(R.beta, R.tau, bx, m)), ML.noText(prevalence(0.75, bx, m))]);
+}
+function renderWex() {
+  document.getElementById('wexfig').innerHTML = cmat({ tp: 14, fp: 2, fn: 1, tn: 3, po: 0.85, pe: 0.65, k: 0.5714 }, [10, 350, 20, 280]);
+}
+function renderTheory(R) {
+  const set = (id, v) => { document.getElementById(id).textContent = v; };
+  set('th-ab', d3(KAB.k)); set('th-pad', R.padPass); set('th-pe', d3(R.KA.pe)); set('th-best', R.best); set('th-bk', d3(R.bestK));
+}
+
+// ---------- kit ----------
+const sliders = [], b1 = document.getElementById('sliders'), b2 = document.getElementById('sliders2'), b3 = document.getElementById('sliders3');
+const K = GA.labKit({
+  S, id: '18.4', get file() { return S.impl === 'sklearn' ? 'with_sklearn.py' : 'judge.py'; }, nsteps: 8, compute, draw, sentence, steps: STEPS, stepMs: 1500,
+  summary: R => [[`κ ${d3(R.Kr.k)}`, 'big']], codeLines: () => code().map(l => l[0]), codeHL: new Proxy({}, { get: (_, k) => tagged(k) }), focusHL: () => tagged(6),
+  output, get shown() { return [0, 0, 0, 0, 1, 1, 1, 99]; },
+  reset: () => { Object.assign(S, START); D.st.k = 0; D2.beta = 0.3; S3.p = 0.75; },
+  atStart: () => KEYS.every(k => S[k] === START[k]) && D2.beta === 0.3 && S3.p === 0.75,
+  ghost: () => { const R = compute(); return { b: R.Kr.k }; },
+  snap: () => Object.fromEntries(KEYS.map(k => [k, S[k]])), restore: s => Object.assign(S, s),
+  score: () => { const R = compute(); return [R.Kr.k, 3, 'kappa', 'Observed agreement minus chance agreement, rescaled: formula 6.']; },
+  tol: [0.05, 0.15, 0.3], focusKey: f => f,
+  compare(out) { const m = out.match(/accuracy \S+, kappa (\S+)/), v = m ? m[1] : '?', bad = []; for (const [k, id] of Object.entries({ formula: 'mathz', table: 'tblz', 'read-out': 'ro1' })) { const t = document.getElementById(id).textContent.replace('−', '-'); if (t !== '?' && t !== v) bad.push(`${k} shows ${t}, Python says ${v}`); } return bad; },
+});
+sliders.push(GA.slider({ box: b1, id: 's-tau', label: 'judge threshold τ', min: 0, max: 1, step: 0.1, get: () => S.tau, set: v => { S.tau = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-beta', label: 'verbosity bias β', min: 0, max: 1, step: 0.1, get: () => S.beta, set: v => { S.beta = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-ref', label: 'reference person (0 A, 1 B)', min: 0, max: 1, step: 1, get: () => S.ref, set: v => { S.ref = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b2, id: 's-b2', label: 'β (steps)', min: 0, max: 1, step: 0.1, get: () => D2.beta, set: v => { D2.beta = +v.toFixed(1); K.render(); } }));
+sliders.push(GA.slider({ box: b3, id: 's-p3', label: 'share acceptable', min: 0.05, max: 0.95, step: 0.05, get: () => S3.p, set: v => { S3.p = +v.toFixed(2); K.render(); } }));
+const syncPick = ML.implPick(S, K, 'impl', 'fpick', [['numpy', 'by hand'], ['sklearn', 'scikit-learn']]);
+K.nudge(() => {
+  const R = compute(), R2 = fit({ beta: Math.min(1, +(S.beta + 0.1).toFixed(1)) });
+  return `<div class="nrow"><span>κ at β = ${R.beta}</span><b>${d4(R.Kr.k)}</b></div><div class="nrow"><span>at β = ${R2.beta}</span><b>${d4(R2.Kr.k)}</b></div><div class="nrow hl"><span>change</span><b>${show(R2.Kr.k - R.Kr.k, 4)}</b></div>
+    <p>A discrete <b>derivative</b> of kappa with respect to the verbosity bias. It jumps when an answer's score crosses τ: padded answers rise and short ones fall as β grows, so kappa usually drops in steps.</p>`;
+});
+K.breakIt('brkLazy', () => { S.tau = 0; }, (A, B) => `<b>Lazy judge.</b> τ = 0 accepts everything: accuracy ${d3(B.Kr.po)}, κ ${d3(B.Kr.k)}. Agreement by chance only.`);
+K.breakIt('brkLong', () => { S.beta = 0.8; }, (A, B) => `<b>Length lover.</b> β = 0.8: ${B.padPass} padded answers pass and ${B.shortFail} short ones fail; κ ${d3(B.Kr.k)} against ${d3(A.Kr.k)}.`);
+K.breakIt('brkB', () => { S.ref = 1 - S.ref; }, (A, B) => `<b>Other person.</b> Against person ${B.st.ref ? 'B' : 'A'} the same judge scores κ ${d3(B.Kr.k)}. The judge's quality depends on whose standard it is measured against; the people agree at ${d3(KAB.k)}.`);
+ML.codex(CX); renderWex();
+K.start();
+</script>
+</body>
+</html>
