@@ -523,9 +523,13 @@ const GA = (() => {
   function reveal() {
     if (!('IntersectionObserver' in window) || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     const heads = CSS.supports('animation-timeline: view()') ? '' : '.wrap > h2, ';
-    const els = [...document.querySelectorAll(heads + '.walk li, .prob, details.th, .sym, .bridge pre, .lessons li, .qz, .fx-row, .std')];
-    const io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); } }), { rootMargin: '0px 0px -6% 0px' });
-    els.forEach((el, i) => { el.classList.add('rv'); el.style.setProperty('--rv-d', `${(i % 4) * 60}ms`); io.observe(el); });
+    const els = [...document.querySelectorAll(heads + '.walk li, .prob, details.th, .sym, .bridge pre, .lessons li, .qz, .fx-row, .std, .wrap > .card, .fcard')];
+    // with "replay" on (Settings), an element that leaves the screen hides again, so it animates each time it comes back
+    const replay = () => localStorage.getItem('ga-reveal-replay') !== '0';
+    const io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { e.target.classList.add('in'); if (!replay()) io.unobserve(e.target); } }), { rootMargin: '0px 0px -6% 0px' });
+    const away = new IntersectionObserver(es => es.forEach(e => { if (!e.isIntersecting && replay()) e.target.classList.remove('in'); }), { threshold: 0 });
+    els.forEach((el, i) => { el.classList.add('rv'); el.style.setProperty('--rv-d', `${(i % 4) * 60}ms`); io.observe(el); away.observe(el); });
+    window.gaReplayOn = () => els.forEach(el => io.observe(el));
   }
 
   // ---------- settings: theme, brightness, progress. Opens from the gear in the top bar ----------
@@ -540,6 +544,7 @@ const GA = (() => {
         <div class="sp-sec"><div class="sp-t">Theme</div><div class="seg" role="radiogroup" aria-label="Theme"><span class="thumb"></span>${THEMES.map(([k, n]) => `<button role="radio" data-v="${k}" aria-checked="false">${n}</button>`).join('')}</div><p class="sp-desc"></p></div>
         <div class="sp-sec sp-l"><div class="sp-t">Light mode brightness <i hidden>in use now</i></div><div class="sp-range"><span>Soft</span><input type="range" min="0" max="100" step="1" aria-label="Light mode brightness"><span>Bright</span></div><div class="sp-now"></div><p>100 is Apple's standard. Lower it to cut glare on a bright screen.</p></div>
         <div class="sp-sec sp-d"><div class="sp-t">Dark mode depth <i hidden>in use now</i></div><div class="sp-range"><span>Dim grey</span><input type="range" min="0" max="100" step="1" aria-label="Dark mode depth"><span>True black</span></div><div class="sp-now"></div><p>100 is Apple's true black. Lower is easier on the eyes on screens that are not OLED. Dragging it switches to dark.</p></div>
+        <div class="sp-sec"><div class="sp-t">Scroll animations</div><div class="sp-sw-row"><span>Animate sections every time they come into view</span><button class="sp-sw" role="switch" aria-checked="true" aria-label="Animate sections every time they come into view"><i></i></button></div><p>On: sections fade in again each time you scroll back to them. Off: they appear once per visit and then stay.</p></div>
         <div class="sp-sec"><div class="sp-t">Progress</div><p class="sp-count" style="margin:0 0 8px"></p><div class="sp-row"><button class="sp-exp">Export progress</button><label class="sp-imp">Import<input type="file" accept=".json,application/json" hidden></label></div></div>
       </div>`;
     const btn = box.querySelector('.set-btn'), panel = box.querySelector('.set-panel'), seg = panel.querySelector('.seg'), thumb = seg.querySelector('.thumb');
@@ -568,6 +573,14 @@ const GA = (() => {
     lr.addEventListener('input', () => { localStorage.setItem('ga-light', lr.value); if (document.documentElement.dataset.theme !== 'light') localStorage.setItem('ga-theme', 'light'); show(); });
     dr.addEventListener('input', () => { localStorage.setItem('ga-dark', dr.value); if (document.documentElement.dataset.theme !== 'dark') localStorage.setItem('ga-theme', 'dark'); show(); });
     panel.querySelector('.sp-reset').addEventListener('click', () => { ['ga-theme', 'ga-light', 'ga-dark'].forEach(k => localStorage.removeItem(k)); lr.value = dr.value = 100; show(); });
+    const sw = panel.querySelector('.sp-sw');
+    const swShow = () => sw.setAttribute('aria-checked', String(localStorage.getItem('ga-reveal-replay') !== '0'));
+    swShow();
+    sw.addEventListener('click', () => {
+      const on = localStorage.getItem('ga-reveal-replay') === '0';
+      localStorage.setItem('ga-reveal-replay', on ? '1' : '0'); swShow();
+      if (on && window.gaReplayOn) gaReplayOn();
+    });
     panel.querySelector('.sp-exp').addEventListener('click', () => progress.export());
     panel.querySelector('.sp-imp input').addEventListener('change', e => { const f = e.target.files[0]; if (f) progress.import(f, ok => { panel.querySelector('.sp-count').textContent = ok ? 'Progress imported.' : 'That file could not be read.'; }); });
     mq.addEventListener('change', show);
