@@ -1,0 +1,437 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>17.6 Confidence and calibration · Gradient Atlas</title>
+<meta name="description" content="Is a confidence of 0.8 right 80% of the time? Retrieval confidence from a softmax, reliability diagrams, expected calibration error, negative log-likelihood and temperature scaling, in NumPy and scikit-learn.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+<script src="../assets/boot.js"></script>
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <a class="brand" href="../index.html">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 5 Q13 34 24 5" fill="none" stroke="#ffc53d" stroke-width="2.2" stroke-linecap="round"/><circle cx="13" cy="15.6" r="3.4" fill="#edeef0"/></svg>
+    Gradient <em>Atlas</em>
+  </a>
+  <a class="crumb" href="../index.html#map">All lessons ›</a>
+</header>
+
+<section class="hero">
+  <div class="kicker">Part 17 · Building the answer</div>
+  <h1>Confidence and <em>calibration</em></h1>
+  <p class="lede">A confidence score is only useful if it means what it says. If the assistant reports 0.9, it should be right about nine times in ten. If it is right only six times in ten at 0.9, every threshold built on that score (17.3), every "low confidence" warning and every hand-over to a human is set wrong. This lesson turns BM25 scores over the guide's 18 sections into probabilities with a softmax, so each question gets a confidence for its top section. It checks those confidences against reality on 32 questions with a reliability diagram and the expected calibration error. Then it fixes them with one number, the temperature.</p>
+  <div class="meta">
+    <div><b>Time</b><span>40 min</span></div>
+    <div><b>Level</b><span>After 17.2 and 17.3</span></div>
+    <div class="wide"><b>You will be able to</b><span>compute a confidence from scores, draw a reliability diagram, compute ECE and NLL, fit temperature scaling, and explain why calibration matters for thresholds</span></div>
+  </div>
+</section>
+
+<h2>1 · The <em>formulas</em></h2>
+<p class="muted">Every formula of calibration, numbered. s_j is the BM25 score of section j for a question (16.2), T the temperature, y the right section. The 32 questions are the 16 guide questions in both wordings. The last line of each card is its value for the lab's current settings, live.</p>
+<div class="fsheet" id="fsheet">
+  <div class="fcard"><div class="fn">1</div><div><h3>Scores to probabilities</h3><p class="feq">p_j = exp(s_j / T) / Σ_k exp(s_k / T)</p><p class="fw">A softmax over the 18 sections. T sets how peaked it is, exactly as in 17.2.</p><div class="fcode"><span>NumPy</span><code>np.exp(z - z.max()); p /= p.sum()</code><span>scikit-learn</span><code>scipy.special.softmax(s / T)</code></div><p class="fv" id="fv1"></p></div></div>
+  <div class="fcard"><div class="fn">2</div><div><h3>Confidence</h3><p class="feq">conf = max_j p_j, &nbsp;ŷ = argmax_j p_j</p><p class="fw">The probability of the top section: how sure the system is of its own pick.</p><div class="fcode"><span>NumPy</span><code>p.max(), p.argmax()</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv2"></p></div></div>
+  <div class="fcard"><div class="fn">3</div><div><h3>Calibrated</h3><p class="feq">P(ŷ = y | conf = c) = c</p><p class="fw">Among all answers given with confidence c, a share c is right. Over-confident: fewer right than claimed; under-confident: more.</p><div class="fcode"><span>NumPy</span><code>correct[bin].mean() vs conf[bin].mean()</code><span>scikit-learn</span><code>calibration_curve(y, p)</code></div><p class="fv" id="fv3"></p></div></div>
+  <div class="fcard"><div class="fn">4</div><div><h3>Reliability diagram</h3><p class="feq">bin conf into B equal bins; plot accuracy against confidence</p><p class="fw">Bars on the diagonal mean calibrated; bars below it, over-confident.</p><div class="fcode"><span>NumPy</span><code>np.minimum((conf * B).astype(int), B - 1)</code><span>scikit-learn</span><code>calibration_curve(..., n_bins=B)</code></div><p class="fv" id="fv4"></p></div></div>
+  <div class="fcard"><div class="fn">5</div><div><h3>Expected calibration error</h3><p class="feq">ECE = Σ_b (n_b / N) · |acc_b − conf_b|</p><p class="fw">The bar gaps, weighted by how many questions fall in each bin. 0 is perfect.</p><div class="fcode"><span>NumPy</span><code>sum(frac * abs(acc - conf) ...)</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv5"></p></div></div>
+  <div class="fcard"><div class="fn">6</div><div><h3>Negative log-likelihood</h3><p class="feq">NLL = −(1/N) Σ log p_y</p><p class="fw">How much probability the right section gets on average; punishes confident mistakes hardest. A proper scoring rule: minimised by honest probabilities.</p><div class="fcode"><span>NumPy</span><code>-np.mean(np.log(p_right))</code><span>scikit-learn</span><code>log_loss(y, P)</code></div><p class="fv" id="fv6"></p></div></div>
+  <div class="fcard"><div class="fn">7</div><div><h3>Temperature scaling</h3><p class="feq">T* = argmin_T NLL(T)</p><p class="fw">One parameter fitted on labelled questions. It changes confidence but never the ranking, so accuracy stays the same.</p><div class="fcode"><span>NumPy</span><code>Ts[np.argmin([nll(t) for t in Ts])]</code><span>scikit-learn</span><code>CalibratedClassifierCV</code></div><p class="fv" id="fv7"></p></div></div>
+  <div class="fcard"><div class="fn">8</div><div><h3>Accuracy is not confidence</h3><p class="feq">acc = mean 1[ŷ = y] &nbsp;vs&nbsp; mean conf</p><p class="fw">If the average confidence is far from the accuracy, the system is mis-calibrated overall, whatever the bins say.</p><div class="fcode"><span>NumPy</span><code>correct.mean(), conf.mean()</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv8"></p></div></div>
+  <div class="fcard"><div class="fn">9</div><div><h3>Held-out fitting</h3><p class="feq">fit T* on one set, report ECE on another</p><p class="fw">Fitting and measuring on the same 32 questions, as the lab does, flatters the result. Real calibration uses a separate split (18.1).</p><div class="fcode"><span>NumPy</span><code>fit on train, ece on test</code><span>scikit-learn</span><code>cv=5</code></div><p class="fv" id="fv9"></p></div></div>
+</div>
+
+<h2>2 · Where it is <em>used</em></h2>
+<div class="uses">
+  <div class="card"><h3>Used for</h3><ul class="tight">
+    <li><b>Thresholds</b>: "answer only above 0.7" (17.3) means something only if 0.7 is calibrated.</li>
+    <li><b>Hand-over to people</b>: route the least confident questions to a human, with a known error rate.</li>
+    <li><b>Showing uncertainty</b>: "probably" versus "the guide says" in the answer's wording.</li>
+    <li><b>Classifiers in the pipeline</b>: intent, toxicity and answerability models (19.2) all need it.</li>
+  </ul></div>
+  <div class="card"><h3>Not for</h3><ul class="tight">
+    <li><b>Raising accuracy</b>: temperature scaling never changes which section wins.</li>
+    <li><b>Trusting an LLM's stated confidence</b> ("I'm 90% sure") without measuring it.</li>
+    <li><b>Small evaluation sets</b> with many bins: each bin then holds two or three questions.</li>
+    <li><b>New domains</b>: calibration fitted on one question mix drifts on another (19.3).</li>
+  </ul></div>
+</div>
+
+<h2>3 · The theory, <em>visually</em></h2>
+<p>Where the mistakes sit. Each dot is one of the 32 questions at its confidence: right answers above the line (blue), wrong ones below (red). A well-calibrated system puts its wrong answers mostly at low confidence and its right ones at high confidence, and the share right in each region matches the confidence there. Slide T: at small T everything is near 1, wrong answers included; at large T everything is near 1/18. The labels give the accuracy among questions with confidence above 0.8.</p>
+<div class="card slope">
+  <p class="sentence" id="stSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="stv" viewBox="0 0 400 300" role="img" aria-label="Confidence of right and wrong answers"></svg>
+  <div class="sliders two" id="sliders3"></div>
+  <div class="vplay-row"><button class="primary" id="stLow">T = 0.3</button><button class="ghost" id="stHigh">T*</button></div>
+</div>
+<div class="th-bar" style="margin-top:18px"><button class="ghost xall" data-scope="th176">Expand all</button></div>
+<div class="theory" id="th176">
+<details class="th"><summary><b>Why raw scores are not probabilities</b><span>No scale, no meaning</span></summary>
+<div class="thb">
+<p>BM25 scores have no fixed scale (16.2), so a softmax over them gives numbers that sum to 1 but need not match how often the pick is right. Whether they are too sharp or too flat depends on the collection and the questions. At the lab's T the mean confidence is <span class="mono" id="th-mc"></span> against an accuracy of <span class="mono" id="th-acc"></span>.</p>
+</div></details>
+<details class="th"><summary><b>Why temperature scaling works</b><span>Guo et al., 2017</span></summary>
+<div class="thb">
+<p>Modern neural networks turned out to be systematically over-confident, and the simplest fix, dividing all logits by one fitted T, worked as well as far more complex methods. It keeps the ranking (so accuracy is unchanged) and moves all confidences towards or away from 1. Here the NLL-optimal T is <span class="mono" id="th-ts"></span>.</p>
+</div></details>
+<details class="th"><summary><b>ECE and its bins</b><span>A noisy number</span></summary>
+<div class="thb">
+<p>ECE depends on the number of bins: few bins hide mis-calibration inside them, many bins leave each with too few questions to estimate accuracy. With 32 questions, 5 bins is about as fine as is sensible. With the lab's B = <span class="mono" id="th-b"></span>, the fullest bin holds <span class="mono" id="th-full"></span> questions.</p>
+</div></details>
+<details class="th"><summary><b>LLM confidence</b><span>Verbal, sampled or token-based</span></summary>
+<div class="thb">
+<p>For generated answers, confidence can come from the model's token probabilities, from agreement across samples (17.2), or from asking the model to state it. All three need the same check: bin, compare with accuracy, compute ECE. Verbal confidences are often over-confident. In the lab, <span class="mono" id="th-wrong"></span> wrong picks have confidence above 0.8.</p>
+</div></details>
+</div>
+
+<h2>4 · Derivation, step by <em>step</em></h2>
+<p>Eight steps: scores (formula 1), probabilities, confidence (2), bins (4), accuracy per bin (3), ECE (5), NLL (6) and temperature scaling (7). The slider sets T for the steps.</p>
+<div class="card slope dcard">
+  <p class="sentence" id="cSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="der" viewBox="0 0 400 300" role="img" aria-label="A picture of the current derivation step"></svg>
+  <div class="dpills" id="dpills" role="group" aria-label="Go to a step"></div>
+  <div class="dstep" id="dstep" aria-live="polite"></div>
+  <div class="sliders two" id="sliders2"></div>
+  <div class="vplay-row"><button class="primary vplay" id="cPlay">▶ Play: derive it</button><button class="vstep" data-for="cPlay" data-dir="-1" aria-label="Step back">‹</button><button class="vstep" data-for="cPlay" data-dir="1" aria-label="Step forward">›</button><button class="ghost reset2" aria-label="Reset to the starting values">↺ Reset</button></div>
+</div>
+
+<h2>5 · A worked example, by <em>hand</em></h2>
+<p>Ten answers. Confidences 0.95, 0.92, 0.91, 0.88, 0.85 (right, right, wrong, right, wrong) and 0.45, 0.42, 0.38, 0.35, 0.30 (right, wrong, wrong, right, wrong). Two bins: [0, 0.5) and [0.5, 1].</p>
+<div class="wex">
+<ol class="wsteps">
+  <li><b>High bin (formulas 3, 4).</b> Mean confidence (0.95 + 0.92 + 0.91 + 0.88 + 0.85) / 5 = <b>0.902</b>; accuracy 3/5 = <b>0.6</b>. Over-confident by 0.302.</li>
+  <li><b>Low bin.</b> Mean confidence 1.90 / 5 = <b>0.38</b>; accuracy 2/5 = <b>0.4</b>. About right.</li>
+  <li><b>ECE (formula 5).</b> 5/10 × 0.302 + 5/10 × 0.02 = <b>0.161</b>.</li>
+  <li><b>Overall (formula 8).</b> Accuracy 5/10 = 0.5; mean confidence 0.641. The system claims more than it delivers.</li>
+  <li><b>A higher T (formula 7).</b> Raising T pulls the high bin down, say to 0.70, while the low bin barely moves: ECE ≈ 0.5 × 0.10 + 0.5 × 0.02 = <b>0.06</b>.</li>
+  <li><b>Accuracy is unchanged.</b> The same answers are right; only the claims about them changed.</li>
+</ol>
+<div class="card wex-fig"><svg class="plot" id="wexfig" viewBox="0 0 360 300" role="img" aria-label="A two-bin reliability diagram before and after scaling"></svg></div>
+</div>
+<p class="muted">The same in code: <code>0.5 * abs(0.6 - 0.902) + 0.5 * abs(0.4 - 0.38)</code> is <code>0.161</code>.</p>
+
+<h2>6 · The <em>lab</em></h2>
+<p class="muted">BM25 over the 18 sections; a softmax at temperature T gives each of 32 questions (16 in guide wording, 16 in user wording) a top section and a confidence. Left: the reliability diagram, accuracy per bin against the diagonal, with the gap shaded and the count above each bar. Right: NLL and ECE against T, with the fitted T*. Change T, the number of bins and the question. The toggle switches between counting words in NumPy and with CountVectorizer.</p>
+<div id="labmount"></div>
+
+<h2>7 · The code, <em>line by line</em></h2>
+<p class="muted">Both versions of the lab's code, each line with what it does and the formula it computes.</p>
+<div class="codex">
+  <div class="card"><h3>NumPy, by hand</h3><table class="cx" id="cxNumpy"></table></div>
+  <div class="card"><h3>scikit-learn counts</h3><table class="cx" id="cxSklearn"></table></div>
+</div>
+
+<h2>8 · Interview <em>questions</em></h2>
+<details><summary>What does it mean for a model to be calibrated, and how do you measure it?</summary><div class="ans">A model is calibrated if, among all predictions made with confidence c, a fraction c is correct. Measure it with a reliability diagram: bin predictions by confidence, plot each bin's accuracy against its mean confidence, and compare with the diagonal. Summarise with expected calibration error, the count-weighted mean absolute gap, and with proper scoring rules such as negative log-likelihood or the Brier score, which reward both accuracy and honest probabilities. Use enough examples per bin, and measure on held-out data.</div></details>
+<details><summary>How does temperature scaling work and what does it not change?</summary><div class="ans">It divides the model's logits by a single scalar T before the softmax and fits T on a held-out set by minimising negative log-likelihood. T greater than 1 softens over-confident predictions, less than 1 sharpens under-confident ones. Because dividing all logits by the same positive number keeps their order, the predicted class and therefore accuracy are unchanged; only the confidence values move. It is cheap, has one parameter and is hard to overfit, which is why it is the standard first fix.</div></details>
+<details><summary>Why should a RAG team care about calibration?</summary><div class="ans">Because decisions are made on confidence: refusing below a threshold, warning the user, routing to a person, or caching. If confidence is over-confident, wrong answers slip through the threshold; if under-confident, good answers are refused. Calibrated scores make thresholds interpretable ("answers above 0.8 are right 80% of the time") and let the team trade coverage against error with known rates. Calibration also drifts when documents, questions or models change, so it must be re-checked in monitoring.</div></details>
+
+<h2>9 · <em>Recap</em></h2>
+<ul class="tight">
+  <li>A softmax at temperature T (1) gives a pick and a confidence (2); calibrated means confidence equals accuracy (3).</li>
+  <li>Check with a reliability diagram (4), ECE (5) and NLL (6); fix with temperature scaling (7), which leaves accuracy alone (8).</li>
+  <li>Fit and measure on different questions (9). Next: what an answer costs in tokens, money and time.</li>
+</ul>
+
+<nav class="lnav" id="lnav" aria-label="Lesson navigation"></nav>
+</div>
+
+<script src="../roadmap.js"></script>
+<script src="../assets/lab.js"></script>
+<script src="../assets/ml.js"></script>
+<script src="../assets/genai.js"></script>
+<script>
+const { tok: T, show, npexp } = GA, { f1, sh, pf, C: Co, npsum } = ML, { GUIDE, QS, text, rank, bm25Index } = GENAI;
+const d2 = sh(2), d3 = sh(3), d4 = sh(4);
+const DOCS = GUIDE.map((_, i) => text(i)), NS = DOCS.length, BM = bm25Index(DOCS);
+const ITEMS = [...QS.map(q => [q[0], q[2], 'guide']), ...QS.map(q => [q[1], q[2], 'user'])], NI = ITEMS.length, SC = ITEMS.map(([q]) => BM.score(q));
+const TS = Array.from({ length: 40 }, (_, k) => (k + 1) / 10);
+const START = { t: 0.3, bins: 5, q: 16, impl: 'numpy' };
+const S = { ...START };
+const KEYS = Object.keys(START);
+const softmax = (s, t) => { const z = s.map(v => v / t), m = Math.max(...z), e = z.map(v => npexp(v - m)), se = npsum(e); return e.map(v => v / se); };
+const RUN = new Map();
+function run(t) { if (!RUN.has(t)) { const P = SC.map(s => softmax(s, t)), pick = P.map(p => rank(p)[0]), conf = P.map((p, k) => p[pick[k]]), cor = pick.map((j, k) => (j === ITEMS[k][1] ? 1 : 0)), pr = P.map((p, k) => p[ITEMS[k][1]]); RUN.set(t, { P, pick, conf, cor, pr, nll: -npsum(pr.map(v => Math.log(v))) / NI, acc: npsum(cor) / NI, mc: npsum(conf) / NI }); } return RUN.get(t); }
+function bins(R0, B) { const bi = R0.conf.map(c => Math.min(Math.floor(c * B), B - 1)), out = []; let ece = 0; for (let b = 0; b < B; b++) { const ix = bi.map((v, k) => (v === b ? k : -1)).filter(k => k >= 0); if (!ix.length) { out.push({ n: 0 }); continue; } const acc = npsum(ix.map(k => R0.cor[k])) / ix.length, mc = npsum(ix.map(k => R0.conf[k])) / ix.length; ece += ix.length / NI * Math.abs(acc - mc); out.push({ n: ix.length, acc, mc }); } return { bins: out, ece, bi }; }
+const tStar = () => TS.reduce((a, t) => (run(t).nll < run(a).nll ? t : a), TS[0]);
+function fit(o = {}) {
+  const st = { ...S, ...o }, t = +st.t.toFixed(1), R0 = run(t), Bn = bins(R0, st.bins), ts = tStar(), Bs = bins(run(ts), st.bins), it = ITEMS[st.q];
+  return { st, t, ...R0, ...Bn, ts, eceStar: Bs.ece, nllStar: run(ts).nll, binsStar: Bs.bins, qtext: it[0], right: it[1], wording: it[2], qconf: R0.conf[st.q], qpick: R0.pick[st.q], qok: R0.cor[st.q] === 1 };
+}
+const compute = () => fit();
+const LAST = 7, kNow = () => (K.live() ? S.step : LAST);
+const short = i => GUIDE[i][1];
+
+// ---------- pictures ----------
+function reliab(bs, B, [l, r, t, b], o = {}) {
+  const X0 = v => l + v * (r - l), Y0 = v => b - v * (b - t), w = (r - l) / B;
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/><line x1="${l}" y1="${b}" x2="${r}" y2="${t}" stroke="#5a6169" stroke-dasharray="4 3"/>`;
+  bs.forEach((x, k) => { if (!x.n) return; const x0 = l + k * w; if (!o.noAcc) h += `<rect x="${f1(x0 + 2)}" y="${f1(Y0(x.acc))}" width="${f1(w - 4)}" height="${f1(b - Y0(x.acc))}" fill="${Co.B}" opacity=".85"/>`; if (!o.noGap) { const top = Math.max(x.acc, x.mc), bot = Math.min(x.acc, x.mc); h += `<rect x="${f1(x0 + 2)}" y="${f1(Y0(top))}" width="${f1(w - 4)}" height="${f1(Y0(bot) - Y0(top))}" fill="${Co.R}" opacity=".35" stroke="${Co.R}" stroke-width=".8"/>`; } h += `<circle cx="${f1(X0(x.mc))}" cy="${f1(Y0(x.mc))}" r="${o.mini ? 1.5 : 3}" fill="${Co.A}"/>`; if (!o.mini) h += `<text class="tk" x="${f1(x0 + w / 2)}" y="${f1(Math.min(Y0(Math.max(x.acc, x.mc)) - 4, b - 4))}" text-anchor="middle" style="font-size:9px">${x.n}</text>`; });
+  if (!o.mini) h += `<text class="tk" x="${l + 4}" y="${t + 12}" style="fill:${Co.B}">accuracy per bin</text><text class="tk" x="${l + 4}" y="${t + 26}" style="fill:${Co.A}">mean confidence (dot)</text><text class="tk" x="${l}" y="${b + 12}">0</text><text class="tk" x="${r}" y="${b + 12}" text-anchor="end">confidence 1</text>`;
+  return h;
+}
+function tCurves(B, tNow, [l, r, t, b], o = {}) {
+  const N = TS.map(x => run(x).nll), E = TS.map(x => bins(run(x), B).ece), nmx = Math.max(...N), X0 = x => l + (x - 0.1) / 3.9 * (r - l), Y0 = v => b - v * (b - t), ts = tStar();
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/><polyline points="${N.map((v, k) => `${f1(X0(TS[k]))},${f1(Y0(v / nmx))}`).join(' ')}" fill="none" stroke="${Co.A}" stroke-width="2.4"/><polyline points="${E.map((v, k) => `${f1(X0(TS[k]))},${f1(Y0(v))}`).join(' ')}" fill="none" stroke="${Co.R}" stroke-width="2"/><line x1="${f1(X0(ts))}" x2="${f1(X0(ts))}" y1="${t}" y2="${b}" stroke="${Co.G}" stroke-dasharray="4 3"/>`;
+  if (tNow != null) h += `<line x1="${f1(X0(tNow))}" x2="${f1(X0(tNow))}" y1="${t}" y2="${b}" stroke="${Co.C}" stroke-dasharray="3 3"/>`;
+  if (!o.mini) h += `<text class="tk" x="${l + 4}" y="${t + 12}" style="fill:${Co.A}">NLL (scaled)</text><text class="tk" x="${l + 4}" y="${t + 26}" style="fill:${Co.R}">ECE</text><text class="tk" x="${f1(X0(ts) + 4)}" y="${b - 6}" style="fill:${Co.G}">T* = ${ts}</text><text class="tk" x="${l}" y="${b + 12}">T = 0.1</text><text class="tk" x="${r}" y="${b + 12}" text-anchor="end">4</text>`;
+  return h;
+}
+function strip(t, [l, r, t0, b], o = {}) {
+  const R0 = run(t), X0 = v => l + 10 + v * (r - l - 20), mid = (t0 + b) / 2;
+  let h = `<rect x="${l}" y="${t0}" width="${r - l}" height="${b - t0}" fill="#0d1520" stroke="#26292e"/><line x1="${l}" x2="${r}" y1="${f1(mid)}" y2="${f1(mid)}" stroke="#26292e"/>`;
+  if (!o.mini) for (const v of [0, 0.2, 0.4, 0.6, 0.8, 1]) h += `<text class="tk" x="${f1(X0(v))}" y="${f1(mid + 4)}" text-anchor="middle" style="font-size:9px;fill:#5a6169">${v}</text>`;
+  R0.conf.forEach((c, k) => { const ok = R0.cor[k] === 1, y = ok ? t0 + 14 + ((k * 37) % 13) / 13 * (mid - t0 - 26) : mid + 14 + ((k * 29) % 7) / 7 * (b - mid - 26); h += `<circle cx="${f1(X0(c))}" cy="${f1(y)}" r="${o.mini ? 2 : 4.5}" fill="${ok ? Co.B : Co.R}" opacity=".9"/>`; if (o.cur === k) h += `<circle cx="${f1(X0(c))}" cy="${f1(y)}" r="9" fill="none" stroke="${Co.A}" stroke-width="2"/>`; });
+  h += `<line x1="${f1(X0(0.8))}" x2="${f1(X0(0.8))}" y1="${t0}" y2="${b}" stroke="${Co.A}" stroke-dasharray="4 3"/>`;
+  if (!o.mini) h += `<text class="tk" x="${l + 4}" y="${t0 + 12}" style="fill:${Co.B};font-size:9px">right pick</text><text class="tk" x="${l + 4}" y="${b - 5}" style="fill:${Co.R};font-size:9px">wrong pick</text>`;
+  return h;
+}
+function probBars(R, k, [l, r, t, b], o = {}) {
+  const p = R.P[k], ord = rank(p).slice(0, 8), mx = Math.max(p[ord[0]], 0.05), rh = (b - t) / ord.length, off = o.mini ? 0 : 140, vals = o.scores ? SC[k] : p, vm = o.scores ? Math.max(...SC[k], 0.1) : mx;
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  ord.forEach((j, i) => { const y = t + i * rh, w = vals[j] / vm * (r - l - off - 50); if (!o.mini) h += `<text class="tk" x="${l + 4}" y="${f1(y + rh * 0.65)}" style="font-size:9px;fill:${j === ITEMS[k][1] ? Co.A : '#b0b4ba'}">${GA.esc(short(j).slice(0, 22))}</text>`; h += `<rect x="${f1(l + off)}" y="${f1(y + 2)}" width="${f1(Math.max(w, 0))}" height="${f1(Math.max(rh - 4, 0.6))}" fill="${j === ITEMS[k][1] ? Co.A : Co.B}" opacity=".85"/>`; if (!o.mini) h += `<text class="tk" x="${f1(l + off + w + 4)}" y="${f1(y + rh * 0.65)}" style="font-size:9px">${o.scores ? d2(vals[j]) : d3(vals[j])}</text>`; });
+  return h;
+}
+document.getElementById('labmount').outerHTML = ML.labHTML({
+  vizLabel: 'The reliability diagram: accuracy per confidence bin against the diagonal, and NLL and ECE against the temperature', mathLabel: 'The calibration error with the current numbers',
+  readouts: [['this question', 'ro2'], ['T*', 'ro3'], ['ECE', 'ro1']],
+  tools: ['<b>Predict, then reveal:</b> press "Hide the result and guess", estimate the ECE, then press Reveal.', '<b>Tap to follow:</b> tap a question in the math or a row of the table to light it up.', '<b>Nudge:</b> raise T by 0.1 and see how ECE changes.', '<b>Break it:</b> "Very sharp", "Very flat" and "Fitted" show over-confidence, under-confidence and temperature scaling.', '<b>Ghost trail:</b> while you slide, "was …" shows the old ECE.'],
+  pred: { hint: 'Accuracy is 24 of 32 whatever T is; ECE is roughly how far the average confidence sits from 0.75, bin by bin.', btn: 'Hide the result and guess', label: 'ECE' },
+  nudge: { hint: 'Raise T by 0.1 and measure the change in ECE.', btn: 'Raise T by 0.1' },
+  breakHint: 'Push T to an extreme.', breaks: [['brkSharp', 'Very sharp'], ['brkFlat', 'Very flat'], ['brkFit', 'Fitted']],
+  file: 'calibrate.py', tblTitle: 'The questions', tblNote: 'Each question with its top section, confidence and whether it is right. The last row is ECE.',
+});
+const viz = document.getElementById('viz');
+function draw(R) {
+  const H = S.predicting, s = kNow(), sk = S.impl === 'sklearn', g = S.ghost && !H && !K.live() && S.ghost.b !== R.ece ? S.ghost : null;
+  let h = `<text class="lab-t" x="64" y="20">${s < 2 ? `question ${R.st.q}: ${s < 1 ? 'BM25 scores' : `probabilities at T = ${R.t}`}` : `reliability diagram, T = ${R.t}, ${R.st.bins} bins`}</text>`;
+  h += s < 2 ? probBars(R, R.st.q, [34, 424, 30, 340], { scores: s < 1 }) : reliab(H ? R.bins.map(x => ({ ...x, acc: x.acc })) : R.bins, R.st.bins, [44, 424, 30, 330], { noAcc: s < 4, noGap: s < 5 || H });
+  const RX = 474, tx = (y, t, c = '#b0b4ba') => `<text class="tk" x="${RX}" y="${y}" style="fill:${c}">${GA.esc(t)}</text>`;
+  h += `<text class="lab-t" x="${RX}" y="20">NLL and ECE against T</text>`;
+  if (s >= 6 && !H) h += tCurves(R.st.bins, R.t, [RX, 806, 32, 170]);
+  h += tx(196, `"${R.qtext}" (${R.wording})`.slice(0, 50), Co.C);
+  if (s >= 2) h += tx(216, `top section ${short(R.qpick)}, confidence ${d3(R.qconf)}: ${R.qok ? 'right' : 'wrong'}`.slice(0, 56), R.qok ? Co.G : Co.R);
+  if (s >= 5 && !H) h += tx(236, `accuracy ${d3(R.acc)}, mean confidence ${d3(R.mc)}`, Co.W);
+  if (s >= 6 && !H) h += tx(256, `ECE ${d3(R.ece)}, NLL ${d3(R.nll)}`, Co.W);
+  if (s >= 7 && !H) h += tx(276, `scaled to T* = ${R.ts}: ECE ${d3(R.eceStar)}, NLL ${d3(R.nllStar)}`, Co.A);
+  if (s >= 7 && !H && sk) h += tx(296, 'CountVectorizer counts: the same scores', Co.A);
+  if (H) h += tx(256, 'what is the ECE?', Co.A);
+  viz.innerHTML = h;
+  document.getElementById('ro1').textContent = K.hide(6) ? '?' : d4(R.ece);
+  document.getElementById('ro2').textContent = K.hide(2) ? '?' : `${d2(R.qconf)} ${R.qok ? 'right' : 'wrong'}`;
+  document.getElementById('ro3').textContent = K.hide(7) ? '?' : R.ts;
+  ML.ghostLabel('ro1G', g ? 'was ' + d4(g.b) : '');
+  syncPick();
+  document.getElementById('codetab').textContent = sk ? 'with_sklearn.py' : 'calibrate.py';
+  renderMath(R); renderTable(R); renderSheet(R); renderThumbs(R); renderStrip(); D.render(); renderTheory(R);
+  for (const sl of sliders) sl.sync();
+}
+function renderMath(R) {
+  const q = (st, v) => (K.hide(st) ? '?' : v), tap = i => `<span class="tm tap" data-f="${i}" role="button" tabindex="0" style="color:${R.cor[i] ? Co.B : Co.R}">${i}</span>`, terms = R.bins.map((x, k) => (x.n ? `${x.n}/${NI}·|${d2(x.acc)}−${d2(x.mc)}|` : null)).filter(Boolean);
+  document.getElementById('math').innerHTML = `<div class="cap"><span>The math · step ${kNow() + 1} of 8</span><span>ECE = Σ (n_b/N) |acc_b − conf_b| (5)</span></div>` +
+    `<div class="row">questions: ${[0, 1, 2, 3, 16, 17, 18, 19].map(tap).join(' ')} …</div>` +
+    `<div class="row">${terms.slice(0, 3).join(' + ')}${terms.length > 3 ? ' + …' : ''}</div>` +
+    `<div class="row">accuracy ${d3(R.acc)} vs mean confidence ${d3(R.mc)}</div>` +
+    `<div class="row res">ECE = <span class="tm hl" id="mathz">${q(6, d4(R.ece))}</span></div>`;
+}
+function sentence(R) {
+  const n = v => `<span class="n">${v}</span>`, Fo = S.focus;
+  if (S.predicting) return `Your turn: what is the <mark>ECE</mark> at T = ${R.t}?`;
+  if (Fo !== null && +Fo < NI) { const k = +Fo; return `"${GA.esc(ITEMS[k][0])}" picks "${GA.esc(short(R.pick[k]))}" with confidence ${n(d3(R.conf[k]))}: ${R.cor[k] ? 'right' : '<mark>wrong</mark>'}.`; }
+  if (K.live()) { const m = [`BM25 scores the 18 sections for one question.`, `A softmax at T = ${n(R.t)} turns them into probabilities (formula 1).`, `Its top section and confidence: ${n(d3(R.qconf))} (formula 2).`, `All 32 confidences, sorted into ${n(R.st.bins)} bins (formula 4).`, `Each bin's accuracy against its confidence (formula 3).`, `The shaded gaps, weighted by counts: ECE ${n(d3(R.ece))} (formula 5).`, `NLL ${n(d3(R.nll))}: probability given to the right section (formula 6).`]; if (S.step <= 6) return m[S.step]; }
+  return `At T = ${n(R.t)} the system claims ${n(d3(R.mc))} on average and is right ${n(d3(R.acc))} of the time: ECE ${n(d3(R.ece))}. Temperature scaling picks T* = ${n(R.ts)}, ECE ${n(d3(R.eceStar))}.`;
+}
+const STEPS = [
+  ['Scores', 'BM25.', R => [[`max ${d2(Math.max(...SC[R.st.q]))}`, '']]],
+  ['Softmax', 'Formula 1.', R => [[`T ${R.t}`, '']]],
+  ['Confidence', 'Formula 2.', R => [[d3(R.qconf), 'blue']]],
+  ['Bins', 'Formula 4.', R => [[`${R.st.bins} bins`, '']]],
+  ['Accuracy', 'Formula 3.', R => [[`acc ${d3(R.acc)}`, '']]],
+  ['ECE', 'Formula 5.', R => [[d3(R.ece), 'pos']]],
+  ['NLL', 'Formula 6.', R => [[d3(R.nll), 'big']]],
+  ['Scale', 'Formula 7.', R => [[`T* ${R.ts}`, 'mse']]],
+];
+
+// ---------- code ----------
+const K_ = w => T('k', w), fs = s => T('s', s);
+function code() {
+  const sk = S.impl === 'sklearn', L = [], add = (tags, ...tk) => L.push([tk, tags]);
+  add([], K_('import'), T('', ' re'));
+  add([], K_('import'), T('', ' numpy '), K_('as'), T('', ' np'));
+  if (sk) add([], K_('from'), T('', ' sklearn.feature_extraction.text '), K_('import'), T('', ' CountVectorizer'));
+  add([]);
+  add([0], T('', 'docs = ['));
+  DOCS.forEach(t => add([0], T('', '    '), fs(JSON.stringify(t)), T('', ',')));
+  add([0], T('', ']'));
+  add([0], T('', 'questions = ['), T('c', '  # guide wording, then user wording'));
+  ITEMS.forEach(([q, r]) => add([0], T('', '    ('), fs(JSON.stringify(q)), T('', `, ${r}),`)));
+  add([0], T('', ']'));
+  add([1, 3], T('', `T, B, qi = ${(+S.t.toFixed(1)).toFixed(1)}, ${S.bins}, ${S.q}`));
+  add([0], T('', 'words = '), K_('lambda'), T('', ' s: re.findall(r'), fs('"\\b\\w\\w+\\b"'), T('', ', s.lower())'));
+  add([]);
+  if (sk) {
+    add([0], T('', 'cv = CountVectorizer().fit(docs)'));
+    add([0], T('', 'C, col = cv.transform(docs).toarray().astype(float), cv.vocabulary_'));
+  } else {
+    add([0], T('', 'col = {w: j '), K_('for'), T('', ' j, w '), K_('in'), T('', ' enumerate(sorted({w '), K_('for'), T('', ' d '), K_('in'), T('', ' docs '), K_('for'), T('', ' w '), K_('in'), T('', ' words(d)}))}'));
+    add([0], T('', 'C = np.zeros((len(docs), len(col)))'));
+    add([0], K_('for'), T('', ' i, d '), K_('in'), T('', ' enumerate(docs):'));
+    add([0], T('', '    '), K_('for'), T('', ' w '), K_('in'), T('', ' words(d):'));
+    add([0], T('', '        C[i, col[w]] += 1'));
+  }
+  add([0], T('', 'n, dl = len(docs), C.sum(axis=1)'));
+  add([0], T('', 'idf = np.log(1 + (n - (C > 0).sum(axis=0) + 0.5) / ((C > 0).sum(axis=0) + 0.5))'));
+  add([0], K_('def'), T('', ' bm25(q, k1=1.2, b=0.75):'));
+  add([0], T('', '    s = np.zeros(n)'));
+  add([0], T('', '    '), K_('for'), T('', ' w '), K_('in'), T('', ' sorted(set(words(q))):'));
+  add([0], T('', '        '), K_('if'), T('', ' w '), K_('in'), T('', ' col:'));
+  add([0], T('', '            tf = C[:, col[w]]'));
+  add([0], T('', '            s += idf[col[w]] * tf * (k1 + 1) / (tf + k1 * (1 - b + b * dl / dl.mean()))'));
+  add([0], T('', '    '), K_('return'), T('', ' s'));
+  add([0], T('', 'S = np.array([bm25(q) '), K_('for'), T('', ' q, _ '), K_('in'), T('', ' questions])'));
+  add([0], T('', 'y = np.array([r '), K_('for'), T('', ' _, r '), K_('in'), T('', ' questions])'));
+  add([]);
+  add([1], K_('def'), T('', ' probs(t):'));
+  add([1], T('', '    z = S / t'));
+  add([1], T('', '    p = np.exp(z - z.max(axis=1, keepdims='), K_('True'), T('', '))'));
+  add([1], T('', '    '), K_('return'), T('', ' p / p.sum(axis=1, keepdims='), K_('True'), T('', ')'), T('c', '  # formula 1'));
+  add([5], K_('def'), T('', ' ece(t):'));
+  add([2], T('', '    P = probs(t); conf, correct = P.max(axis=1), P.argmax(axis=1) == y'), T('c', '  # formula 2'));
+  add([3], T('', '    b = np.minimum((conf * B).astype(int), B - 1)'), T('c', '  # formula 4'));
+  add([4, 5], T('', '    '), K_('return'), T('', ' sum((b == k).mean() * abs(correct[b == k].mean() - conf[b == k].mean())'));
+  add([4, 5], T('', '               '), K_('for'), T('', ' k '), K_('in'), T('', ' range(B) '), K_('if'), T('', ' (b == k).any())'), T('c', '  # formulas 3, 5'));
+  add([6], T('', 'nll = '), K_('lambda'), T('', ' t: -np.mean(np.log(probs(t)[np.arange(len(y)), y]))'), T('c', '  # formula 6'));
+  add([]);
+  add([2], T('', 'P = probs(T)'));
+  add([2], T('', 'print(f'), fs('"question {qi}: section {P[qi].argmax()}, confidence {P[qi].max():.4f}, right {P[qi].argmax() == y[qi]}"'), T('', ')'));
+  add([5, 6], T('', 'print(f'), fs('"T={T}: accuracy {(P.argmax(axis=1) == y).mean():.4f}, ECE {ece(T):.4f}, NLL {nll(T):.4f}"'), T('', ')'));
+  add([7], T('', 'Ts = [k / 10 '), K_('for'), T('', ' k '), K_('in'), T('', ' range(1, 41)]'));
+  add([7], T('', 'best = Ts[int(np.argmin([nll(t) '), K_('for'), T('', ' t '), K_('in'), T('', ' Ts]))]'), T('c', '  # formula 7'));
+  add([7], T('', 'print(f'), fs('"temperature scaling: T* = {best}, ECE {ece(best):.4f}, NLL {nll(best):.4f}"'), T('', ')'));
+  return L;
+}
+const tagged = st => code().map((l, i) => (l[1].includes(+st) ? i : -1)).filter(i => i >= 0);
+const output = R => [`question ${R.st.q}: section ${R.qpick}, confidence ${pf(R.qconf, 4)}, right ${R.qok ? 'True' : 'False'}`, `T=${R.t.toFixed(1)}: accuracy ${pf(R.acc, 4)}, ECE ${pf(R.ece, 4)}, NLL ${pf(R.nll, 4)}`, `temperature scaling: T* = ${R.ts.toFixed(1)}, ECE ${pf(R.eceStar, 4)}, NLL ${pf(R.nllStar, 4)}`];
+const CX = {
+  numpy: [
+    ['S = np.array([bm25(q) ...])', 'BM25 scores of the 18 sections for each of the 32 questions.', '1'],
+    ['np.exp(z - z.max(axis=1, keepdims=True))', 'A softmax per question, row by row; subtracting the max avoids overflow.', '1'],
+    ['P.max(axis=1), P.argmax(axis=1) == y', 'Each question\'s confidence and whether its top section is right.', '2'],
+    ['np.minimum((conf * B).astype(int), B - 1)', 'The bin of each confidence; a confidence of exactly 1 goes in the last bin.', '4'],
+    ['(b == k).mean() * abs(...)', 'Each bin\'s share of questions times its accuracy-confidence gap.', '3, 5'],
+    ['-np.mean(np.log(probs(t)[np.arange(len(y)), y]))', 'The average surprise at the right section.', '6'],
+    ['Ts[int(np.argmin([nll(t) for t in Ts]))]', 'The temperature with the lowest NLL: temperature scaling by grid search.', '7'],
+  ],
+  sklearn: [
+    ['CountVectorizer().fit(docs)', 'The same counts for BM25.', '1'],
+    ['calibration_curve(correct, conf, n_bins=B)', 'Accuracy and mean confidence per bin: the reliability diagram\'s data.', '3, 4'],
+    ['log_loss(y, P)', 'The same NLL from scikit-learn.metrics.', '6'],
+    ['CalibratedClassifierCV(method="sigmoid")', 'Platt scaling for scikit-learn classifiers; temperature scaling is its one-parameter cousin.', '7, 9'],
+  ],
+};
+function renderTable(R) {
+  const Fo = S.focus, q = (st, v) => (K.hide(st) ? '?' : v);
+  document.getElementById('tbl').innerHTML = `<tr><th>#</th><th>question</th><th>top</th><th>conf</th><th>right</th></tr>` +
+    ITEMS.map(([qt], k) => `<tr data-f="${k}"${Fo === String(k) ? ' class="focus"' : ''} style="cursor:pointer"><td>${k}</td><td>${GA.esc(qt.slice(0, 26))}</td><td>${GA.esc(short(R.pick[k]).slice(0, 14))}</td><td>${d3(R.conf[k])}</td><td style="color:${R.cor[k] ? Co.G : Co.R}">${R.cor[k] ? 'yes' : 'no'}</td></tr>`).join('') +
+    `<tr><td>ECE</td><td></td><td></td><td></td><td id="tblz">${q(6, d4(R.ece))}</td></tr>`;
+}
+function renderSheet(R) {
+  const set = (id, v) => { document.getElementById(id).innerHTML = `with the lab's settings: ${v}`; }, full = R.bins.reduce((a, x) => Math.max(a, x.n), 0);
+  set('fv1', `question ${R.st.q}: top p = ${d3(R.qconf)}`);
+  set('fv2', `"${GA.esc(short(R.qpick))}" at ${d3(R.qconf)}`);
+  set('fv3', R.bins.filter(x => x.n).map(x => `${d2(x.mc)}→${d2(x.acc)}`).join(', '));
+  set('fv4', `${R.st.bins} bins, counts ${R.bins.map(x => x.n).join(', ')}`);
+  set('fv5', `ECE ${d3(R.ece)}`);
+  set('fv6', `NLL ${d3(R.nll)}`);
+  set('fv7', `T* = ${R.ts}: ECE ${d3(R.eceStar)}`);
+  set('fv8', `accuracy ${d3(R.acc)}, mean confidence ${d3(R.mc)}`);
+  set('fv9', `fitted and measured on the same 32 (the fullest bin holds ${full})`);
+}
+
+// ---------- section 3 ----------
+const stv = document.getElementById('stv'), S3 = { t: 0.3 };
+function renderStrip() {
+  stv.innerHTML = strip(S3.t, [20, 392, 10, 266], { cur: S.q }) + `<text class="tk" x="206" y="290" text-anchor="middle" style="fill:#b0b4ba">confidence of the top section · T = ${S3.t.toFixed(1)}</text>`;
+  const R0 = run(+S3.t.toFixed(1)), hi = R0.conf.map((c, k) => [c, R0.cor[k]]).filter(([c]) => c > 0.8), n = v => `<span class="n">${v}</span>`;
+  document.getElementById('stSentence').innerHTML = `At T = ${n(S3.t.toFixed(1))}, ${n(hi.length)} questions have confidence above 0.8 and ${n(hi.length ? Math.round(hi.filter(x => x[1]).length / hi.length * 100) + '%' : '–')} of them are right.`;
+}
+document.getElementById('stLow').addEventListener('click', () => { S3.t = 0.3; K.render(); });
+document.getElementById('stHigh').addEventListener('click', () => { S3.t = tStar(); K.render(); });
+
+// ---------- section 4 ----------
+const D2 = { t: 0.3 };
+const DER = [
+  ['Score the sections', '—', 's_j = BM25(q, section j)', 'S = np.array([bm25(q) ...])', 'One question\'s BM25 scores for the 18 sections (the right one in amber).'],
+  ['Turn into probabilities', '1', 'p = softmax(s / T)', 'probs(t)', 'The same question\'s probabilities at T (slider).'],
+  ['Read the confidence', '2', 'conf = max p', 'P.max(axis=1)', 'All 32 confidences: right picks above the axis, wrong below.'],
+  ['Bin them', '4', 'b = ⌊conf · B⌋', 'np.minimum((conf * B).astype(int), B - 1)', 'The bins with each bin\'s mean confidence (dots) on the diagonal\'s scale.'],
+  ['Measure each bin', '3', 'acc_b vs conf_b', 'correct[b == k].mean()', 'Accuracy per bin as bars.'],
+  ['Weigh the gaps', '5', 'ECE = Σ (n_b/N)|acc_b − conf_b|', 'sum(...)', 'The gaps shaded: the reliability diagram.'],
+  ['Score the probabilities', '6', 'NLL = −mean log p_y', 'nll(t)', 'NLL and ECE for every T from 0.1 to 4.'],
+  ['Scale the temperature', '7', 'T* = argmin NLL', 'Ts[np.argmin(...)]', 'The reliability diagram at T*: the bars move back towards the diagonal.'],
+];
+const D = ML.derCard({ der: DER, words: 'lab', draw: k => {
+  const R = fit({ t: D2.t }), bx = [40, 392, 14, 270];
+  if (k === 0) return probBars(R, R.st.q, [20, 392, 14, 270], { scores: true });
+  if (k === 1) return probBars(R, R.st.q, [20, 392, 14, 270]);
+  if (k === 2) return strip(R.t, [20, 392, 14, 270], { cur: R.st.q });
+  if (k === 3) return reliab(R.bins, R.st.bins, bx, { noAcc: true, noGap: true });
+  if (k === 4) return reliab(R.bins, R.st.bins, bx, { noGap: true });
+  if (k === 5) return reliab(R.bins, R.st.bins, bx);
+  if (k === 6) return tCurves(R.st.bins, R.t, bx);
+  return reliab(R.binsStar, R.st.bins, bx);
+}, rows: k => { const R = fit({ t: D2.t }); return [[['max score', Math.max(...SC[R.st.q]), 2, 'mse']], [['T', R.t, 1, 'mse']], [['confidence', R.qconf, 3, 'mse']], [['bins', R.st.bins, 0, 'mse']], [['accuracy', R.acc, 3, 'mse']], [['ECE', R.ece, 3, 'mse']], [['NLL', R.nll, 3, 'mse']], [['ECE at T*', R.eceStar, 3, 'mse']]][k]; } });
+
+function renderThumbs(R) {
+  const bx = [8, 160, 6, 94], m = { mini: true };
+  ML.thumbs([ML.noText(reliab(R.bins, R.st.bins, bx, m)), ML.noText(probBars(R, R.st.q, bx, { ...m, scores: true })), ML.noText(probBars(R, R.st.q, bx, m)), ML.noText(strip(R.t, bx, m)), ML.noText(reliab(R.bins, R.st.bins, bx, { ...m, noAcc: true, noGap: true })), ML.noText(reliab(R.bins, R.st.bins, bx, { ...m, noGap: true })), ML.noText(reliab(R.bins, R.st.bins, bx, m)), ML.noText(tCurves(R.st.bins, R.t, bx, m)), ML.noText(reliab(R.binsStar, R.st.bins, bx, m))]);
+}
+function renderWex() {
+  const before = [{ n: 5, acc: 0.4, mc: 0.38 }, { n: 5, acc: 0.6, mc: 0.902 }], after = [{ n: 5, acc: 0.4, mc: 0.38 }, { n: 5, acc: 0.6, mc: 0.7 }];
+  document.getElementById('wexfig').innerHTML = reliab(before, 2, [20, 170, 30, 250]) + reliab(after, 2, [195, 345, 30, 250]) + `<text class="tk" x="95" y="285" text-anchor="middle" style="fill:#b0b4ba">before: ECE 0.161</text><text class="tk" x="270" y="285" text-anchor="middle" style="fill:#b0b4ba">after: ECE ≈ 0.06</text>`;
+}
+function renderTheory(R) {
+  const set = (id, v) => { document.getElementById(id).textContent = v; };
+  set('th-mc', d3(R.mc)); set('th-acc', d3(R.acc)); set('th-ts', R.ts); set('th-b', R.st.bins); set('th-full', R.bins.reduce((a, x) => Math.max(a, x.n), 0)); set('th-wrong', R.conf.filter((c, k) => c > 0.8 && !R.cor[k]).length);
+}
+
+// ---------- kit ----------
+const sliders = [], b1 = document.getElementById('sliders'), b2 = document.getElementById('sliders2'), b3 = document.getElementById('sliders3');
+const K = GA.labKit({
+  S, id: '17.6', get file() { return S.impl === 'sklearn' ? 'with_sklearn.py' : 'calibrate.py'; }, nsteps: 8, compute, draw, sentence, steps: STEPS, stepMs: 1500,
+  summary: R => [[`ECE ${d3(R.ece)}`, 'big']], codeLines: () => code().map(l => l[0]), codeHL: new Proxy({}, { get: (_, k) => tagged(k) }), focusHL: () => tagged(5),
+  output, get shown() { return [0, 0, 1, 1, 1, 2, 2, 99]; },
+  reset: () => { Object.assign(S, START); D.st.k = 0; D2.t = 0.3; S3.t = 0.3; },
+  atStart: () => KEYS.every(k => S[k] === START[k]) && D2.t === 0.3 && S3.t === 0.3,
+  ghost: () => { const R = compute(); return { b: R.ece }; },
+  snap: () => Object.fromEntries(KEYS.map(k => [k, S[k]])), restore: s => Object.assign(S, s),
+  score: () => { const R = compute(); return [R.ece, 3, 'ECE', 'The count-weighted gap between accuracy and confidence per bin: formula 5.']; },
+  tol: [0.03, 0.08, 0.2], focusKey: f => f,
+  compare(out) { const m = out.match(/ECE (\S+), NLL/), v = m ? m[1] : '?', bad = []; for (const [k, id] of Object.entries({ formula: 'mathz', table: 'tblz', 'read-out': 'ro1' })) { const t = document.getElementById(id).textContent.replace('−', '-'); if (t !== '?' && t !== v) bad.push(`${k} shows ${t}, Python says ${v}`); } return bad; },
+});
+sliders.push(GA.slider({ box: b1, id: 's-t', label: 'temperature T', min: 0.1, max: 4, step: 0.1, get: () => S.t, set: v => { S.t = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-b', label: 'bins B', min: 2, max: 10, step: 1, get: () => S.bins, set: v => { S.bins = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-q', label: 'question (16+ user wording)', min: 0, max: NI - 1, step: 1, get: () => S.q, set: v => { S.q = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b2, id: 's-t2', label: 'T (steps)', min: 0.1, max: 4, step: 0.1, get: () => D2.t, set: v => { D2.t = +v.toFixed(1); K.render(); } }));
+sliders.push(GA.slider({ box: b3, id: 's-t3', label: 'T', min: 0.1, max: 4, step: 0.1, get: () => S3.t, set: v => { S3.t = +v.toFixed(1); K.render(); } }));
+const syncPick = ML.implPick(S, K);
+K.nudge(() => {
+  const R = compute(), R2 = fit({ t: Math.min(4, +(S.t + 0.1).toFixed(1)) });
+  return `<div class="nrow"><span>ECE at T = ${R.t}</span><b>${d4(R.ece)}</b></div><div class="nrow"><span>at T = ${R2.t}</span><b>${d4(R2.ece)}</b></div><div class="nrow hl"><span>change</span><b>${show(R2.ece - R.ece, 4)}</b></div>
+    <p>A discrete <b>derivative</b> of ECE with respect to T. While the system is over-confident it is negative: warming lowers the claims towards the accuracy. Past the calibrated point it turns positive. NLL behaves the same way but smoothly, which is why T* is fitted on NLL.</p>`;
+});
+K.breakIt('brkSharp', () => { S.t = 0.1; }, (A, B) => `<b>Very sharp.</b> T = 0.1: mean confidence ${d3(B.mc)} against accuracy ${d3(B.acc)}; ECE ${d3(B.ece)}, NLL ${d3(B.nll)}. Confident and wrong a quarter of the time.`);
+K.breakIt('brkFlat', () => { S.t = 4; }, (A, B) => `<b>Very flat.</b> T = 4: mean confidence ${d3(B.mc)}, accuracy still ${d3(B.acc)}; ECE ${d3(B.ece)}. Right more often than it admits.`);
+K.breakIt('brkFit', () => { S.t = tStar(); }, (A, B) => `<b>Fitted.</b> T* = ${B.t}: ECE ${d3(B.ece)}, NLL ${d3(B.nll)}. Accuracy unchanged at ${d3(B.acc)}: only the claims moved.`);
+ML.codex(CX); renderWex();
+K.start();
+</script>
+</body>
+</html>
