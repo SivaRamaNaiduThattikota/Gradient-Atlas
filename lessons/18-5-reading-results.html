@@ -1,0 +1,441 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>18.5 Reading results honestly · Gradient Atlas</title>
+<meta name="description" content="Is a difference between two RAG systems real? Paired outcomes on the same questions, the McNemar exact test on discordant pairs, a bootstrap confidence interval for the difference, and the noise floor of a small evaluation set, by hand and with scipy.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+<script src="../assets/boot.js"></script>
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <a class="brand" href="../index.html">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 5 Q13 34 24 5" fill="none" stroke="#ffc53d" stroke-width="2.2" stroke-linecap="round"/><circle cx="13" cy="15.6" r="3.4" fill="#edeef0"/></svg>
+    Gradient <em>Atlas</em>
+  </a>
+  <a class="crumb" href="../index.html#map">All lessons ›</a>
+</header>
+
+<section class="hero">
+  <div class="kicker">Part 18 · Measuring it</div>
+  <h1>Reading results <em>honestly</em></h1>
+  <p class="lede">System B gets 27 of 32 questions right and system A gets 23. Is B better, or did it get lucky on these 32 questions? With small evaluation sets that question decides more launches than any model choice does. Two tools answer it. The McNemar test looks only at the questions where the systems disagree, because the rest carry no information about which is better. The bootstrap resamples the questions a thousand times to see how much the difference would wobble with a different set. This lesson compares plain BM25 with BM25 plus the synonyms of 16.5 on the same 32 items.</p>
+  <div class="meta">
+    <div><b>Time</b><span>40 min</span></div>
+    <div><b>Level</b><span>After 18.1</span></div>
+    <div class="wide"><b>You will be able to</b><span>pair results by question, count discordant pairs, run the exact McNemar test, compute a bootstrap confidence interval for a difference, and say when a set is too small to tell</span></div>
+  </div>
+</section>
+
+<h2>1 · The <em>formulas</em></h2>
+<p class="muted">Every formula of comparing two systems, numbered. Each of n = 32 items gets a 1 (right section at rank 1) or a 0 from system A and from system B. b counts items only A gets right, c items only B gets right. The last line of each card is its value for the lab's current settings, live.</p>
+<div class="fsheet" id="fsheet">
+  <div class="fcard"><div class="fn">1</div><div><h3>Paired outcomes</h3><p class="feq">(a_i, b_i) ∈ {0, 1}² for each item i</p><p class="fw">Both systems on the same questions. Pairing removes the difference in difficulty between questions from the comparison.</p><div class="fcode"><span>by hand</span><code>a = hit(bm25), b = hit(with_synonyms)</code><span>scipy</span><code>the same arrays</code></div><p class="fv" id="fv1"></p></div></div>
+  <div class="fcard"><div class="fn">2</div><div><h3>The difference</h3><p class="feq">Δ = mean(b) − mean(a) = (c − b) / n</p><p class="fw">Only discordant items move the difference; items both get right or both get wrong cancel out.</p><div class="fcode"><span>by hand</span><code>B.mean() - A.mean()</code><span>scipy</span><code>—</code></div><p class="fv" id="fv2"></p></div></div>
+  <div class="fcard"><div class="fn">3</div><div><h3>Discordant pairs</h3><p class="feq">b = #{a = 1, b = 0}, &nbsp;c = #{a = 0, b = 1}</p><p class="fw">The items that say anything about which system is better. With few of them, no conclusion is possible.</p><div class="fcode"><span>by hand</span><code>((A == 1) &amp; (B == 0)).sum()</code><span>scipy</span><code>—</code></div><p class="fv" id="fv3"></p></div></div>
+  <div class="fcard"><div class="fn">4</div><div><h3>The null hypothesis</h3><p class="feq">H₀: each discordant item is equally likely to favour A or B</p><p class="fw">If the systems were equally good, the split of discordant pairs would be a fair coin: c ~ Binomial(b + c, ½).</p><div class="fcode"><span>by hand</span><code>p = 0.5</code><span>scipy</span><code>—</code></div><p class="fv" id="fv4"></p></div></div>
+  <div class="fcard"><div class="fn">5</div><div><h3>McNemar exact test</h3><p class="feq">p = min(1, 2 · Σ_{k=0}^{min(b,c)} C(b+c, k) / 2^{b+c})</p><p class="fw">The chance of a split at least this uneven under H₀, in either direction. Small p: the difference is unlikely to be luck.</p><div class="fcode"><span>by hand</span><code>2 * sum(comb(n, k) ...) / 2 ** n</code><span>scipy</span><code>binomtest(min(b, c), b + c, 0.5).pvalue</code></div><p class="fv" id="fv5"></p></div></div>
+  <div class="fcard"><div class="fn">6</div><div><h3>Bootstrap resampling</h3><p class="feq">draw n items with replacement, B times</p><p class="fw">Each resample is a plausible other evaluation set from the same population of questions.</p><div class="fcode"><span>by hand</span><code>rs.randint(0, n, size=(1000, n))</code><span>scipy</span><code>scipy.stats.bootstrap</code></div><p class="fv" id="fv6"></p></div></div>
+  <div class="fcard"><div class="fn">7</div><div><h3>The bootstrap interval</h3><p class="feq">CI₉₅ = [2.5th, 97.5th percentile of Δ*]</p><p class="fw">The differences across resamples show how much Δ would move with a different set. If the interval contains 0, the data cannot tell the systems apart.</p><div class="fcode"><span>by hand</span><code>np.percentile(diffs, [2.5, 97.5])</code><span>scipy</span><code>—</code></div><p class="fv" id="fv7"></p></div></div>
+  <div class="fcard"><div class="fn">8</div><div><h3>Significant is not important</h3><p class="feq">p &lt; 0.05 says "probably real", not "big enough to matter"</p><p class="fw">Report the size of the difference and its interval, not just the p-value; a real gain of 0.01 may not be worth a slower system.</p><div class="fcode"><span>by hand</span><code>print(delta, ci, p)</code><span>scipy</span><code>—</code></div><p class="fv" id="fv8"></p></div></div>
+  <div class="fcard"><div class="fn">9</div><div><h3>The noise floor</h3><p class="feq">half-width of the CI ≈ 2 √(Var / n)</p><p class="fw">On 32 items a single system's accuracy is uncertain by about ±0.15; differences smaller than that are invisible without more questions.</p><div class="fcode"><span>by hand</span><code>(hi - lo) / 2</code><span>scipy</span><code>—</code></div><p class="fv" id="fv9"></p></div></div>
+</div>
+
+<h2>2 · Where it is <em>used</em></h2>
+<div class="uses">
+  <div class="card"><h3>Used for</h3><ul class="tight">
+    <li><b>Every offline comparison</b>: new embedding model, new chunking, new prompt (18.6).</li>
+    <li><b>Release decisions</b>: ship only if the interval for the gain excludes 0.</li>
+    <li><b>Leaderboards</b>: separating real differences from shuffles within the noise.</li>
+    <li><b>Planning</b>: how many evaluation questions a decision needs.</li>
+  </ul></div>
+  <div class="card"><h3>Not for</h3><ul class="tight">
+    <li><b>Comparing on different question sets</b>: the pairing is what gives the test its power.</li>
+    <li><b>Testing many variants and reporting the best</b> without correcting for the number of tests.</li>
+    <li><b>Live traffic</b>, where users, not items, are the unit: that is an A/B test (18.7).</li>
+    <li><b>Proving two systems equal</b>: "not significant" means "not shown different".</li>
+  </ul></div>
+</div>
+
+<h2>3 · The theory, <em>visually</em></h2>
+<p>What the McNemar test sees. The bars are the binomial distribution of c, the number of discordant items favouring B, when the systems are equally good and there are n discordant items in total. Bars at least as far from n/2 as the observed split are shaded; their total is the p-value. With 6 discordant items even a 6-to-0 split gives p = 0.031. With 3, nothing can ever be significant. Move n and c to see how many disagreements a conclusion needs.</p>
+<div class="card slope">
+  <p class="sentence" id="stSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="stv" viewBox="0 0 400 300" role="img" aria-label="Binomial distribution of discordant pairs with the tails shaded"></svg>
+  <div class="sliders two" id="sliders3"></div>
+  <div class="vplay-row"><button class="primary" id="stLow">n = 6</button><button class="ghost" id="stHigh">n = 20</button></div>
+</div>
+<div class="th-bar" style="margin-top:18px"><button class="ghost xall" data-scope="th185">Expand all</button></div>
+<div class="theory" id="th185">
+<details class="th"><summary><b>Why pairing matters</b><span>Same questions, less noise</span></summary>
+<div class="thb">
+<p>Questions differ hugely in difficulty. Comparing two systems on different question sets mixes "which system" with "which questions". On the same questions, the hard ones are hard for both and drop out. Here <span class="mono" id="th-conc"></span> of 32 items get the same result from both systems, and only <span class="mono" id="th-disc"></span> carry information.</p>
+</div></details>
+<details class="th"><summary><b>What the bootstrap assumes</b><span>Efron, 1979</span></summary>
+<div class="thb">
+<p>It treats the evaluation set as a sample from the questions users will ask, and resamples it to imitate drawing new sets. That works if the set is representative and the items are independent. Near-duplicate questions make the interval falsely narrow. With the lab's settings the interval for Δ is <span class="mono" id="th-ci"></span>.</p>
+</div></details>
+<details class="th"><summary><b>Many comparisons</b><span>Twenty tries, one lucky</span></summary>
+<div class="thb">
+<p>At p &lt; 0.05, about one comparison in twenty between equally good systems looks significant by luck. Trying many prompts and keeping the best is exactly that situation (18.1). Bonferroni divides the threshold by the number of tests; a fresh hold-out for the final choice is often simpler. The lab's p-value is <span class="mono" id="th-p"></span>.</p>
+</div></details>
+<details class="th"><summary><b>How many questions are enough</b><span>Discordant pairs drive it</span></summary>
+<div class="thb">
+<p>The test's power depends on the number of discordant items, not the total. Two systems that differ on 10% of items need about 100 items to show 10 disagreements, and a strongly lopsided split among them. Here the difference is <span class="mono" id="th-d"></span>.</p>
+</div></details>
+</div>
+
+<h2>4 · Derivation, step by <em>step</em></h2>
+<p>Eight steps: the paired outcomes (formula 1), the difference (2), the discordant pairs (3), the null hypothesis (4), the exact p-value (5), resampling (6), the interval (7) and the noise floor (9). The slider sets the synonym weight of system B for the steps.</p>
+<div class="card slope dcard">
+  <p class="sentence" id="cSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="der" viewBox="0 0 400 300" role="img" aria-label="A picture of the current derivation step"></svg>
+  <div class="dpills" id="dpills" role="group" aria-label="Go to a step"></div>
+  <div class="dstep" id="dstep" aria-live="polite"></div>
+  <div class="sliders two" id="sliders2"></div>
+  <div class="vplay-row"><button class="primary vplay" id="cPlay">▶ Play: derive it</button><button class="vstep" data-for="cPlay" data-dir="-1" aria-label="Step back">‹</button><button class="vstep" data-for="cPlay" data-dir="1" aria-label="Step forward">›</button><button class="ghost reset2" aria-label="Reset to the starting values">↺ Reset</button></div>
+</div>
+
+<h2>5 · A worked example, by <em>hand</em></h2>
+<p>32 items. A gets 23 right, B 27. Both right on 22, both wrong on 4.</p>
+<div class="wex">
+<ol class="wsteps">
+  <li><b>Discordant pairs (formula 3).</b> Only A right: 23 − 22 = <b>b = 1</b>. Only B right: 27 − 22 = <b>c = 5</b>. 22 + 4 + 1 + 5 = 32.</li>
+  <li><b>Difference (formula 2).</b> (5 − 1) / 32 = <b>0.125</b>.</li>
+  <li><b>Null (formula 4).</b> 6 discordant items, each a fair coin under H₀.</li>
+  <li><b>p-value (formula 5).</b> P(a split of 1–5 or more extreme) = 2 × (C(6,0) + C(6,1)) / 2⁶ = 2 × 7 / 64 = <b>0.219</b>.</li>
+  <li><b>Verdict.</b> Not significant: four net wins out of six disagreements happen by luck about one time in five.</li>
+  <li><b>With 4 times the data.</b> The same proportions on 128 items: b = 4, c = 20, p = 2 × Σ_{k≤4} C(24, k) / 2²⁴ ≈ <b>0.0015</b>. The same difference, now clearly real.</li>
+</ol>
+<div class="card wex-fig"><svg class="plot" id="wexfig" viewBox="0 0 360 300" role="img" aria-label="A 2 by 2 table of paired outcomes"></svg></div>
+</div>
+<p class="muted">The same in code: <code>2 * (comb(6, 0) + comb(6, 1)) / 2 ** 6</code> is <code>0.21875</code>.</p>
+
+<h2>6 · The <em>lab</em></h2>
+<p class="muted">System A is BM25 over the 18 sections; system B adds the synonym list of 16.5 at weight β. Each of the 32 items (16 questions in two wordings) scores 1 if the right section ranks first. Left: both systems' results per item, discordant items highlighted, with the 2 × 2 table. Right: the bootstrap distribution of Δ from 1,000 resamples with its 95% interval. Change β, the bootstrap seed and the wordings included. The toggle switches between the exact test by hand and scipy's binomtest.</p>
+<div id="labmount"></div>
+
+<h2>7 · The code, <em>line by line</em></h2>
+<p class="muted">Both versions of the lab's code, each line with what it does and the formula it computes.</p>
+<div class="codex">
+  <div class="card"><h3>By hand</h3><table class="cx" id="cxNumpy"></table></div>
+  <div class="card"><h3>scipy</h3><table class="cx" id="cxSklearn"></table></div>
+</div>
+
+<h2>8 · Interview <em>questions</em></h2>
+<details><summary>System B beats A by 3 points on your evaluation set. How do you decide whether it is real?</summary><div class="ans">Compare them paired, on the same items. Count the discordant items: those only A gets right and those only B gets right. For binary outcomes, McNemar's exact test asks whether that split is more lopsided than a fair coin would give; for continuous scores, a paired bootstrap or a sign or Wilcoxon test. Report the difference with a confidence interval, for instance from 1,000 bootstrap resamples of the items, and decide on whether the interval excludes zero and whether the size of the gain matters for users. If the set is small, a 3-point gain is often within the noise; collect more items before deciding.</div></details>
+<details><summary>Why does McNemar's test ignore the items both systems get right?</summary><div class="ans">Because they say nothing about which system is better: any difference between the systems shows up only where they disagree. Under the hypothesis that the systems are equally good, each discordant item is equally likely to favour either, so the number favouring B is binomial with probability one half. Items where both are right or both are wrong add the same to both scores and only affect the overall accuracy, not the comparison. That is also why the test's power depends on the number of discordant items, not on the size of the set.</div></details>
+<details><summary>What can go wrong with bootstrap confidence intervals in evaluation?</summary><div class="ans">The bootstrap assumes the items are independent samples from the population of interest. Near-duplicate or templated questions make it treat one piece of information as many, so intervals come out too narrow. An unrepresentative set gives an interval around the wrong value. Very small sets give unstable percentile intervals. Resampling should follow the structure of the data: resample conversations, not turns, or documents, not chunks, when items within them are correlated, and pair the two systems by resampling the same item indices for both.</div></details>
+
+<h2>9 · <em>Recap</em></h2>
+<ul class="tight">
+  <li>Pair the systems on the same items (1); the difference (2) lives in the discordant pairs (3).</li>
+  <li>McNemar treats them as fair coins under H₀ (4) for an exact p (5); the bootstrap (6) gives an interval for Δ (7).</li>
+  <li>Report size as well as significance (8); small sets have a high noise floor (9). Next: ablations, one part at a time.</li>
+</ul>
+
+<nav class="lnav" id="lnav" aria-label="Lesson navigation"></nav>
+</div>
+
+<script src="../roadmap.js"></script>
+<script src="../assets/lab.js"></script>
+<script src="../assets/ml.js"></script>
+<script src="../assets/genai.js"></script>
+<script>
+const { tok: T, show } = GA, { f1, sh, pf, C: Co } = ML, { GUIDE, QS, text, rank, words, bm25Index } = GENAI;
+const d2 = sh(2), d3 = sh(3), d4 = sh(4);
+const DOCS = GUIDE.map((_, i) => text(i)), NS = DOCS.length, BM = bm25Index(DOCS), k1 = 1.2, bb = 0.75;
+const SYN = { boss: ['manager'], send: ['submit'], fuzzy: ['blurry'], km: ['mileage', 'distance'], drove: ['driven'], money: ['paid', 'payment'], update: ['change'], spend: ['limit'], dinner: ['meals'], ok: ['approve'], reject: ['return'], connect: ['linked'], recognise: ['dispute'], onboard: ['employee'], books: ['accounting'], data: ['export'], upload: ['sync'], picture: ['photograph'], till: ['receipt'], slip: ['receipt'], log: ['sign'], allowance: ['diem'], travelling: ['trips'] };
+const ITEMS = [...QS.map(q => [q[0], q[2], 'guide']), ...QS.map(q => [q[1], q[2], 'user'])];
+function score(wts) { const s = Array(NS).fill(0); for (const w of Object.keys(wts).sort()) { if (!BM.col.has(w)) continue; const j = BM.col.get(w); for (let i = 0; i < NS; i++) { const tf = BM.cnt[i].get(w) || 0; s[i] += wts[w] * BM.idf[j] * tf * (k1 + 1) / (tf + k1 * (1 - bb + bb * BM.dl[i] / BM.avg)); } } return s; }
+const hit = (q, r, beta) => { const w = {}; words(q).forEach(x => { w[x] = 1; }); if (beta > 0) words(q).forEach(x => (SYN[x] || []).forEach(y => { if (!(y in w)) w[y] = beta; })); return rank(score(w))[0] === r ? 1 : 0; };
+const HC = new Map(), hits = (beta, set) => { const key = beta + '|' + set; if (!HC.has(key)) { const it = set === 0 ? ITEMS : set === 1 ? ITEMS.slice(0, 16) : ITEMS.slice(16); HC.set(key, it.map(([q, r]) => hit(q, r, beta))); } return HC.get(key); };
+function comb(n, k) { let r = 1; for (let i = 1; i <= k; i++) r = r * (n - k + i) / i; return Math.round(r); }
+const pExact = (b, c) => { const n = b + c; if (!n) return 1; let s = 0; for (let k = 0; k <= Math.min(b, c); k++) s += comb(n, k); return Math.min(1, 2 * s / 2 ** n); };
+function percentile(a, q) { const x = [...a].sort((u, v) => u - v), n = x.length, qq = q / 100, vi = n * qq + (1 + qq * (1 - 1 - 1)) - 1, lo = Math.floor(vi), g = vi - lo, A = x[Math.max(0, Math.min(lo, n - 1))], B = x[Math.max(0, Math.min(lo + 1, n - 1))], diff = B - A; return g >= 0.5 ? B - diff * (1 - g) : A + diff * g; }
+const NB = 1000, BS = new Map();
+function boot(a, b, seed) { const key = a.join('') + '|' + b.join('') + '|' + seed; if (!BS.has(key)) { const rs = ML.RandomState(seed), n = a.length, d = []; for (let r = 0; r < NB; r++) { let sa = 0, sb = 0; for (let k = 0; k < n; k++) { const i = rs.randint(0, n); sa += a[i]; sb += b[i]; } d.push(sb / n - sa / n); } BS.set(key, { d, lo: percentile(d, 2.5), hi: percentile(d, 97.5) }); } return BS.get(key); }
+const START = { beta: 0.5, seed: 0, set: 0, impl: 'numpy' };
+const S = { ...START };
+const KEYS = Object.keys(START);
+function fit(o = {}) {
+  const st = { ...S, ...o }, beta = +st.beta.toFixed(1), A = hits(0, st.set), B = hits(beta, st.set), n = A.length, b = A.filter((x, i) => x && !B[i]).length, c = A.filter((x, i) => !x && B[i]).length, both = A.filter((x, i) => x && B[i]).length, none = n - b - c - both, sa = A.reduce((s, x) => s + x, 0), sb = B.reduce((s, x) => s + x, 0), BT = boot(A, B, st.seed);
+  return { st, beta, A, B, n, b, c, both, none, sa, sb, delta: sb / n - sa / n, p: pExact(b, c), ...BT };
+}
+const compute = () => fit();
+const LAST = 7, kNow = () => (K.live() ? S.step : LAST);
+const iname = (st, k) => (st.set === 0 ? k : st.set === 1 ? k : k + 16);
+
+// ---------- pictures ----------
+function pairs(R, [l, r, t, b], o = {}) {
+  const n = R.n, cw = (r - l - 60) / n, x0 = l + 50, yA = t + (o.mini ? 10 : 26), yB = yA + (o.mini ? 16 : 30);
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  if (!o.mini) h += `<text class="tk" x="${l + 6}" y="${yA + 4}" style="fill:${Co.B}">A</text><text class="tk" x="${l + 6}" y="${yB + 4}" style="fill:${Co.C}">B</text>`;
+  R.A.forEach((a, i) => { const x = x0 + i * cw + cw / 2, bb_ = R.B[i], disc = a !== bb_, rad = Math.min(cw * 0.38, o.mini ? 2.5 : 7); if (disc && !o.noDisc) h += `<rect x="${f1(x - cw / 2 + 0.5)}" y="${f1(yA - rad - 3)}" width="${f1(cw - 1)}" height="${f1(yB - yA + 2 * rad + 6)}" rx="3" fill="${bb_ ? Co.G : Co.R}" opacity=".18"/>`; h += `<circle cx="${f1(x)}" cy="${yA}" r="${f1(rad)}" fill="${a ? Co.B : 'none'}" stroke="${Co.B}"/>`; if (!o.onlyA) h += `<circle cx="${f1(x)}" cy="${yB}" r="${f1(rad)}" fill="${bb_ ? Co.C : 'none'}" stroke="${Co.C}"/>`; });
+  if (!o.mini && !o.noTable) { const cells = [['both right', R.both], ['only A', R.b], ['only B', R.c], ['both wrong', R.none]], y0 = yB + 34; cells.forEach(([nm, v], k) => { const x = l + 20 + (k % 2) * ((r - l - 40) / 2), y = y0 + Math.floor(k / 2) * 46, hl = k === 1 || k === 2; h += `<rect x="${f1(x)}" y="${y}" width="${f1((r - l - 40) / 2 - 8)}" height="38" rx="6" fill="${hl ? (k === 2 ? Co.G : Co.R) : '#26292e'}" opacity="${hl ? 0.3 : 0.6}"/><text class="tk" x="${f1(x + 10)}" y="${y + 16}" style="fill:#b0b4ba">${nm}</text><text class="tk" x="${f1(x + 10)}" y="${y + 32}" style="font-size:14px;fill:#edeef0">${v}</text>`; }); }
+  return h;
+}
+function hist(R, [l, r, t, b], o = {}) {
+  const vals = [...new Set(R.d.map(v => +v.toFixed(5)))].sort((x, y) => x - y), cnt = new Map(); R.d.forEach(v => { const k = +v.toFixed(5); cnt.set(k, (cnt.get(k) || 0) + 1); }); const lo = Math.min(-0.15, vals[0]) - 0.02, hi = Math.max(0.35, vals[vals.length - 1]) + 0.02, X0 = v => l + 8 + (v - lo) / (hi - lo) * (r - l - 16), cm = Math.max(...cnt.values()), bw = Math.max(1.5, (r - l - 16) / ((hi - lo) * R.n) * 0.8);
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  cnt.forEach((c, v) => { const hh = c / cm * (b - t - 34), inside = v >= R.lo && v <= R.hi; h += `<rect x="${f1(X0(v) - bw / 2)}" y="${f1(b - 16 - hh)}" width="${f1(bw)}" height="${f1(hh)}" fill="${inside ? Co.B : '#5a6169'}" opacity=".85"/>`; });
+  h += `<line x1="${f1(X0(0))}" x2="${f1(X0(0))}" y1="${t + 4}" y2="${b - 16}" stroke="${Co.R}" stroke-width="1.6" stroke-dasharray="4 3"/>`;
+  if (!o.noCI) h += `<line x1="${f1(X0(R.lo))}" x2="${f1(X0(R.hi))}" y1="${t + 10}" y2="${t + 10}" stroke="${Co.A}" stroke-width="3"/><circle cx="${f1(X0(R.delta))}" cy="${t + 10}" r="4" fill="${Co.A}"/>`;
+  if (!o.mini) h += `<text class="tk" x="${f1(X0(0) + 3)}" y="${b - 4}" style="fill:${Co.R};font-size:9px">0</text><text class="tk" x="${r - 6}" y="${t + 24}" text-anchor="end" style="fill:${Co.A};font-size:9px">95%: [${d3(R.lo)}, ${d3(R.hi)}]</text>`;
+  return h;
+}
+function binom(n, c, [l, r, t, b], o = {}) {
+  const ks = Array.from({ length: n + 1 }, (_, k) => k), pr = ks.map(k => comb(n, k) / 2 ** n), mx = Math.max(...pr), bw = (r - l - 20) / (n + 1), dev = Math.abs(c - n / 2);
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  ks.forEach(k => { const hh = pr[k] / mx * (b - t - 30), tail = Math.abs(k - n / 2) >= dev; h += `<rect x="${f1(l + 10 + k * bw + 1)}" y="${f1(b - 14 - hh)}" width="${f1(Math.max(bw - 2, 0.5))}" height="${f1(hh)}" fill="${tail ? Co.R : Co.B}" opacity="${tail ? 0.85 : 0.6}"/>`; if (!o.mini && (n <= 20 || k % 2 === 0)) h += `<text class="tk" x="${f1(l + 10 + k * bw + bw / 2)}" y="${b - 2}" text-anchor="middle" style="font-size:8px">${k}</text>`; });
+  return h;
+}
+document.getElementById('labmount').outerHTML = ML.labHTML({
+  vizLabel: 'Both systems\' results per item with discordant items highlighted, the 2 by 2 table, and the bootstrap distribution of the difference', mathLabel: 'The McNemar p-value with the current numbers',
+  readouts: [['Δ (B − A)', 'ro2'], ['95% interval', 'ro3'], ['McNemar p', 'ro1']],
+  tools: ['<b>Predict, then reveal:</b> press "Hide the result and guess", estimate the p-value, then press Reveal.', '<b>Tap to follow:</b> tap an item in the math or a row of the table to light it up.', '<b>Nudge:</b> raise β by 0.1 and see how the p-value changes.', '<b>Break it:</b> "Same system", "Guide only" and "Users only" show a null result and two very different test sets.', '<b>Ghost trail:</b> while you slide, "was …" shows the old p-value.'],
+  pred: { hint: 'Count the green columns (only B) and red ones (only A); with n discordant items, a 1-to-5 split gives p ≈ 0.22.', btn: 'Hide the result and guess', label: 'p-value' },
+  nudge: { hint: 'Raise β by 0.1 and measure the change in p.', btn: 'Raise β by 0.1' },
+  breakHint: 'Change what is compared.', breaks: [['brkSame', 'Same system'], ['brkGuide', 'Guide only'], ['brkUser', 'Users only']],
+  file: 'compare.py', tblTitle: 'The items', tblNote: 'Every item with both systems\' results; discordant items marked. The last row is the p-value.',
+});
+const viz = document.getElementById('viz');
+function draw(R) {
+  const H = S.predicting, s = kNow(), sk = S.impl === 'sklearn', g = S.ghost && !H && !K.live() && S.ghost.b !== R.p ? S.ghost : null;
+  let h = `<text class="lab-t" x="64" y="20">${s < 1 ? 'system A per item' : s < 2 ? 'A and B per item' : 'discordant items highlighted'}</text>`;
+  h += pairs(R, [34, 424, 30, 230], { onlyA: s < 1, noDisc: s < 2 || H, noTable: s < 2 || H });
+  h += `<text class="lab-t" x="64" y="250">${s >= 5 ? 'bootstrap differences (1,000 resamples)' : ''}</text>`;
+  if (s >= 5 && !H) h += hist(R, [34, 424, 258, 340], { noCI: s < 6 });
+  const RX = 474, tx = (y, t, c = '#b0b4ba') => `<text class="tk" x="${RX}" y="${y}" style="fill:${c}">${GA.esc(t)}</text>`;
+  h += `<text class="lab-t" x="${RX}" y="20">the null distribution of c</text>`;
+  if (s >= 3 && !H) h += binom(R.b + R.c, R.c, [RX, 806, 32, 170]);
+  h += tx(196, `A right ${R.sa} of ${R.n}, B (β = ${R.beta}) right ${R.sb}: Δ = ${d3(R.delta)}`, Co.W);
+  if (s >= 2) h += tx(216, `discordant: ${R.b} only A, ${R.c} only B`, Co.C);
+  if (s >= 4 && !H) h += tx(236, `McNemar exact p = ${d4(R.p)}${R.p < 0.05 ? ': unlikely to be luck' : ': could be luck'}`, R.p < 0.05 ? Co.G : Co.R);
+  if (s >= 6 && !H) h += tx(256, `95% bootstrap interval for Δ: [${d3(R.lo)}, ${d3(R.hi)}]`, R.lo > 0 || R.hi < 0 ? Co.G : Co.R);
+  if (s >= 7 && !H) h += tx(276, `noise floor: half-width ${d3((R.hi - R.lo) / 2)}`, Co.A);
+  if (s >= 7 && !H && sk) h += tx(296, 'scipy binomtest: the same p', Co.A);
+  if (H) h += tx(256, 'what is the McNemar p-value?', Co.A);
+  viz.innerHTML = h;
+  document.getElementById('ro1').textContent = K.hide(4) ? '?' : d4(R.p);
+  document.getElementById('ro2').textContent = K.hide(1) ? '?' : d3(R.delta);
+  document.getElementById('ro3').textContent = K.hide(6) ? '?' : `[${d2(R.lo)}, ${d2(R.hi)}]`;
+  ML.ghostLabel('ro1G', g ? 'was ' + d4(g.b) : '');
+  syncPick();
+  document.getElementById('codetab').textContent = sk ? 'with_scipy.py' : 'compare.py';
+  renderMath(R); renderTable(R); renderSheet(R); renderThumbs(R); renderBinom(); D.render(); renderTheory(R);
+  for (const sl of sliders) sl.sync();
+}
+function renderMath(R) {
+  const q = (st, v) => (K.hide(st) ? '?' : v), tap = i => `<span class="tm tap" data-f="${i}" role="button" tabindex="0" style="color:${R.B[i] ? Co.G : Co.R}">${iname(R.st, i)}</span>`, n = R.b + R.c, k = Math.min(R.b, R.c);
+  document.getElementById('math').innerHTML = `<div class="cap"><span>The math · step ${kNow() + 1} of 8</span><span>p = 2 Σ C(n, k) / 2ⁿ (5)</span></div>` +
+    `<div class="row">discordant: ${R.A.map((a, i) => (a !== R.B[i] ? i : -1)).filter(i => i >= 0).map(tap).join(' ') || 'none'}</div>` +
+    `<div class="row">n = ${R.b} + ${R.c} = ${n}, k = min = ${k}</div>` +
+    `<div class="row">2 × (${Array.from({ length: k + 1 }, (_, j) => `C(${n},${j})`).join(' + ') || '–'}) / 2^${n}</div>` +
+    `<div class="row res">p = <span class="tm hl" id="mathz">${q(4, d4(R.p))}</span></div>`;
+}
+function sentence(R) {
+  const n = v => `<span class="n">${v}</span>`, Fo = S.focus;
+  if (S.predicting) return `Your turn: what is the <mark>McNemar p-value</mark>?`;
+  if (Fo !== null && R.A[+Fo] != null) { const i = +Fo, it = ITEMS[iname(R.st, i)]; return `Item ${n(iname(R.st, i))} ("${GA.esc(it[0])}"): A ${R.A[i] ? 'right' : 'wrong'}, B ${R.B[i] ? 'right' : 'wrong'}.`; }
+  if (K.live()) { const m = [`System A gets ${n(R.sa)} of ${n(R.n)} items right (formula 1).`, `System B gets ${n(R.sb)}: Δ = ${n(d3(R.delta))} (formula 2).`, `Only ${n(R.b + R.c)} items disagree: ${n(R.b)} for A, ${n(R.c)} for B (formula 3).`, `If the systems were equal, each disagreement is a fair coin (formula 4).`, `p = ${n(d4(R.p))} (formula 5).`, `Resample the items 1,000 times (formula 6).`, `95% of the differences lie in [${n(d3(R.lo))}, ${n(d3(R.hi))}] (formula 7).`]; if (S.step <= 6) return m[S.step]; }
+  return `B beats A by ${n(d3(R.delta))} on ${n(R.n)} items; McNemar p = ${n(d4(R.p))} and the 95% interval is [${n(d3(R.lo))}, ${n(d3(R.hi))}]: ${R.lo > 0 ? 'the gain is probably real' : '<mark>the data cannot tell them apart</mark>'}.`;
+}
+const STEPS = [
+  ['System A', 'Formula 1.', R => [[`${R.sa} right`, '']]],
+  ['System B', 'Formula 2.', R => [[`Δ ${d3(R.delta)}`, '']]],
+  ['Discordant', 'Formula 3.', R => [[`${R.b} vs ${R.c}`, 'blue']]],
+  ['Null', 'Formula 4.', R => [[`n ${R.b + R.c}`, '']]],
+  ['p-value', 'Formula 5.', R => [[d4(R.p), 'pos']]],
+  ['Resample', 'Formula 6.', R => [[`${NB}×`, '']]],
+  ['Interval', 'Formula 7.', R => [[`[${d2(R.lo)}, ${d2(R.hi)}]`, 'big']]],
+  ['Noise floor', 'Formula 9.', R => [[`±${d2((R.hi - R.lo) / 2)}`, 'mse']]],
+];
+
+// ---------- code ----------
+const K_ = w => T('k', w), fs = s => T('s', s);
+function code() {
+  const sp = S.impl === 'sklearn', L = [], add = (tags, ...tk) => L.push([tk, tags]);
+  add([], K_('import'), T('', ' re'));
+  add([], K_('import'), T('', ' numpy '), K_('as'), T('', ' np'));
+  if (sp) add([], K_('from'), T('', ' scipy.stats '), K_('import'), T('', ' binomtest'));
+  else add([], K_('from'), T('', ' math '), K_('import'), T('', ' comb'));
+  add([]);
+  add([0], T('', 'docs = ['));
+  DOCS.forEach(t => add([0], T('', '    '), fs(JSON.stringify(t)), T('', ',')));
+  add([0], T('', ']'));
+  add([0], T('', 'items = ['));
+  ITEMS.forEach(([q, r]) => add([0], T('', '    ('), fs(JSON.stringify(q)), T('', `, ${r}),`)));
+  add([0], T('', ']'));
+  add([1], T('', 'SYN = {'));
+  const SK = Object.keys(SYN); for (let i = 0; i < SK.length; i += 3) add([1], T('', '    ' + SK.slice(i, i + 3).map(k => `${JSON.stringify(k)}: ${JSON.stringify(SYN[k]).replace(/,/g, ', ')}`).join(', ') + ','));
+  add([1], T('', '}'));
+  add([1, 5], T('', `beta, seed, subset = ${(+S.beta.toFixed(1)).toFixed(1)}, ${S.seed}, ${S.set}`), T('c', '  # subset 0 all, 1 guide wording, 2 user wording'));
+  add([0], T('', 'items = [items, items[:16], items[16:]][subset]'));
+  add([0], T('', 'k1, b = 1.2, 0.75'));
+  add([0], T('', 'words = '), K_('lambda'), T('', ' s: re.findall(r'), fs('"\\b\\w\\w+\\b"'), T('', ', s.lower())'));
+  add([0], T('', 'col = {w: j '), K_('for'), T('', ' j, w '), K_('in'), T('', ' enumerate(sorted({w '), K_('for'), T('', ' d '), K_('in'), T('', ' docs '), K_('for'), T('', ' w '), K_('in'), T('', ' words(d)}))}'));
+  add([0], T('', 'C = np.zeros((len(docs), len(col)))'));
+  add([0], K_('for'), T('', ' i, d '), K_('in'), T('', ' enumerate(docs):'));
+  add([0], T('', '    '), K_('for'), T('', ' w '), K_('in'), T('', ' words(d):'));
+  add([0], T('', '        C[i, col[w]] += 1'));
+  add([0], T('', 'n, dl = len(docs), C.sum(axis=1)'));
+  add([0], T('', 'idf = np.log(1 + (n - (C > 0).sum(axis=0) + 0.5) / ((C > 0).sum(axis=0) + 0.5))'));
+  add([0], K_('def'), T('', ' bm25(wts):'));
+  add([0], T('', '    s = np.zeros(n)'));
+  add([0], T('', '    '), K_('for'), T('', ' w '), K_('in'), T('', ' sorted(wts):'));
+  add([0], T('', '        '), K_('if'), T('', ' w '), K_('in'), T('', ' col:'));
+  add([0], T('', '            tf = C[:, col[w]]'));
+  add([0], T('', '            s += wts[w] * idf[col[w]] * tf * (k1 + 1) / (tf + k1 * (1 - b + b * dl / dl.mean()))'));
+  add([0], T('', '    '), K_('return'), T('', ' s'));
+  add([0, 1], K_('def'), T('', ' hit(q, right, beta):'), T('c', '  # 1 if the right section ranks first'));
+  add([0], T('', '    wts = {w: 1.0 '), K_('for'), T('', ' w '), K_('in'), T('', ' words(q)}'));
+  add([1], T('', '    '), K_('if'), T('', ' beta > 0:'));
+  add([1], T('', '        '), K_('for'), T('', ' w '), K_('in'), T('', ' words(q):'));
+  add([1], T('', '            '), K_('for'), T('', ' x '), K_('in'), T('', ' SYN.get(w, []):'));
+  add([1], T('', '                wts.setdefault(x, beta)'));
+  add([0], T('', '    '), K_('return'), T('', ' int(np.argsort(-bm25(wts), kind='), fs('"stable"'), T('', ')[0] == right)'));
+  add([]);
+  add([0, 1], T('', 'A = np.array([hit(q, r, 0) '), K_('for'), T('', ' q, r '), K_('in'), T('', ' items])'), T('c', '  # formula 1'));
+  add([1], T('', 'B = np.array([hit(q, r, beta) '), K_('for'), T('', ' q, r '), K_('in'), T('', ' items])'));
+  add([2], T('', 'only_a, only_b = int(((A == 1) & (B == 0)).sum()), int(((A == 0) & (B == 1)).sum())'), T('c', '  # formula 3'));
+  add([3, 4], T('', 'm, k = only_a + only_b, min(only_a, only_b)'), T('c', '  # formula 4: k ~ Binomial(m, 1/2)'));
+  if (sp) add([4], T('', 'p = binomtest(k, m, 0.5).pvalue '), K_('if'), T('', ' m '), K_('else'), T('', ' 1.0'), T('c', '  # formula 5'));
+  else add([4], T('', 'p = min(1, 2 * sum(comb(m, j) '), K_('for'), T('', ' j '), K_('in'), T('', ' range(k + 1)) / 2 ** m) '), K_('if'), T('', ' m '), K_('else'), T('', ' 1.0'), T('c', '  # formula 5'));
+  add([5], T('', 'rs = np.random.RandomState(seed)'));
+  add([5], T('', 'idx = rs.randint(0, len(items), size=(1000, len(items)))'), T('c', '  # formula 6'));
+  add([5], T('', 'diffs = B[idx].mean(axis=1) - A[idx].mean(axis=1)'));
+  add([6], T('', 'lo, hi = np.percentile(diffs, [2.5, 97.5])'), T('c', '  # formula 7'));
+  add([1, 2], T('', 'print(f'), fs('"A {A.sum()}/{len(items)}, B {B.sum()}/{len(items)}, delta {B.mean() - A.mean():.4f}, only A {only_a}, only B {only_b}"'), T('', ')'));
+  add([4, 6, 7], T('', 'print(f'), fs('"McNemar p {p:.4f}, 95% interval [{lo:.4f}, {hi:.4f}]"'), T('', ')'));
+  return L;
+}
+const tagged = st => code().map((l, i) => (l[1].includes(+st) ? i : -1)).filter(i => i >= 0);
+const output = R => [`A ${R.sa}/${R.n}, B ${R.sb}/${R.n}, delta ${pf(R.delta, 4)}, only A ${R.b}, only B ${R.c}`, `McNemar p ${pf(R.p, 4)}, 95% interval [${pf(R.lo, 4)}, ${pf(R.hi, 4)}]`];
+const CX = {
+  numpy: [
+    ['hit(q, r, beta)', 'One item\'s outcome for a system: 1 if the right section ranks first.', '1'],
+    ['A, B = np.array([...])', 'Both systems on the same items: paired outcomes.', '1'],
+    ['((A == 1) & (B == 0)).sum()', 'Items only A gets right; the other way round for B.', '3'],
+    ['min(1, 2 * sum(comb(m, j) ...) / 2 ** m)', 'The exact two-sided McNemar p-value.', '5'],
+    ['rs.randint(0, n, size=(1000, n))', '1,000 resampled evaluation sets of the same size, the same indices for both systems.', '6'],
+    ['B[idx].mean(axis=1) - A[idx].mean(axis=1)', 'The difference on each resampled set.', '6'],
+    ['np.percentile(diffs, [2.5, 97.5])', 'The 95% bootstrap interval.', '7'],
+  ],
+  sklearn: [
+    ['binomtest(k, m, 0.5).pvalue', 'scipy\'s exact binomial test: for p = ½ it equals the formula by hand.', '5'],
+    ['statsmodels mcnemar(table, exact=True)', 'The same test from a 2 × 2 table.', '5'],
+    ['scipy.stats.bootstrap(...)', 'A general bootstrap with better intervals (BCa) for skewed statistics.', '6, 7'],
+    ['if m else 1.0', 'With no disagreements there is nothing to test; binomtest needs at least one trial.', '4'],
+  ],
+};
+function renderTable(R) {
+  const Fo = S.focus, q = (st, v) => (K.hide(st) ? '?' : v);
+  document.getElementById('tbl').innerHTML = `<tr><th>#</th><th>question</th><th>A</th><th>B</th></tr>` +
+    R.A.map((a, i) => { const it = ITEMS[iname(R.st, i)]; return `<tr data-f="${i}"${Fo === String(i) ? ' class="focus"' : ''} style="cursor:pointer${a !== R.B[i] ? `;background:rgba(255,197,61,.08)` : ''}"><td>${iname(R.st, i)}</td><td>${GA.esc(it[0].slice(0, 30))}</td><td>${a}</td><td>${R.B[i]}</td></tr>`; }).join('') +
+    `<tr><td>p</td><td></td><td></td><td id="tblz">${q(4, d4(R.p))}</td></tr>`;
+}
+function renderSheet(R) {
+  const set = (id, v) => { document.getElementById(id).innerHTML = `with the lab's settings: ${v}`; }, sA = (() => { const rs = ML.RandomState(R.st.seed), n = R.n, d = []; for (let r = 0; r < NB; r++) { let s = 0; for (let k = 0; k < n; k++) s += R.A[rs.randint(0, n)]; d.push(s / n); } return [percentile(d, 2.5), percentile(d, 97.5)]; })();
+  set('fv1', `${R.n} items: A ${R.sa}, B ${R.sb}`);
+  set('fv2', `Δ = (${R.c} − ${R.b}) / ${R.n} = ${d3(R.delta)}`);
+  set('fv3', `b = ${R.b}, c = ${R.c}`);
+  set('fv4', `${R.b + R.c} fair coins`);
+  set('fv5', `p = ${d4(R.p)}`);
+  set('fv6', `${NB} resamples with seed ${R.st.seed}`);
+  set('fv7', `[${d3(R.lo)}, ${d3(R.hi)}]`);
+  set('fv8', `a gain of ${d3(R.delta)} with p = ${d3(R.p)}`);
+  set('fv9', `A's own accuracy: 95% interval [${d2(sA[0])}, ${d2(sA[1])}], half-width ${d2((sA[1] - sA[0]) / 2)}`);
+}
+
+// ---------- section 3 ----------
+const stv = document.getElementById('stv'), S3 = { n: 6, c: 5 };
+function renderBinom() {
+  const c = Math.min(S3.c, S3.n);
+  stv.innerHTML = binom(S3.n, c, [30, 390, 16, 266]) + `<text class="tk" x="210" y="290" text-anchor="middle" style="fill:#b0b4ba">c: discordant items favouring B · red: as extreme as observed</text>`;
+  const n = v => `<span class="n">${v}</span>`, p = pExact(S3.n - c, c);
+  let need = null; for (let cc = S3.n; cc >= Math.ceil(S3.n / 2); cc--) if (pExact(S3.n - cc, cc) < 0.05) need = cc;
+  document.getElementById('stSentence').innerHTML = `With ${n(S3.n)} discordant items split ${n(S3.n - c)}–${n(c)}, p = ${n(d3(p))}; ${need != null ? `significance needs at least ${n(need)} of ${n(S3.n)} for one side` : `no split of ${S3.n} can reach p &lt; 0.05`}.`;
+}
+document.getElementById('stLow').addEventListener('click', () => { S3.n = 6; S3.c = 6; K.render(); });
+document.getElementById('stHigh').addEventListener('click', () => { S3.n = 20; S3.c = 15; K.render(); });
+
+// ---------- section 4 ----------
+const D2 = { beta: 0.5 };
+const DER = [
+  ['Score system A', '1', 'a_i ∈ {0, 1}', 'A = np.array([hit(q, r, 0) ...])', 'System A\'s result on each item: filled is right.'],
+  ['Score system B', '1, 2', 'b_i; Δ = mean b − mean a', 'B = np.array([hit(q, r, beta) ...])', 'Both systems; β from the slider.'],
+  ['Find the disagreements', '3', 'b = only A, c = only B', '((A == 1) & (B == 0)).sum()', 'Discordant items highlighted, with the 2 × 2 table.'],
+  ['Set up the null', '4', 'c ~ Binomial(b + c, ½)', 'm, k = only_a + only_b, ...', 'The distribution of c if the systems were equal.'],
+  ['Compute p', '5', '2 Σ_{k ≤ min} C(n, k) / 2ⁿ', 'min(1, 2 * sum(...) / 2 ** m)', 'The same distribution with the tails as extreme as observed in red.'],
+  ['Resample', '6', '1,000 sets drawn with replacement', 'rs.randint(0, n, size=(1000, n))', 'The bootstrap differences.'],
+  ['Read the interval', '7', '[2.5%, 97.5%]', 'np.percentile(diffs, [2.5, 97.5])', 'The same histogram with the 95% interval and Δ marked.'],
+  ['Know the floor', '9', 'half-width of the interval', '(hi - lo) / 2', 'The table again: only the highlighted columns carried the evidence.'],
+];
+const D = ML.derCard({ der: DER, words: 'lab', draw: k => {
+  const R = fit({ beta: D2.beta }), bx = [20, 392, 14, 280];
+  if (k === 0) return pairs(R, bx, { onlyA: true, noDisc: true, noTable: true });
+  if (k === 1) return pairs(R, bx, { noDisc: true, noTable: true });
+  if (k === 2 || k === 7) return pairs(R, bx);
+  if (k === 3) return binom(R.b + R.c, Math.ceil((R.b + R.c) / 2), bx);
+  if (k === 4) return binom(R.b + R.c, R.c, bx);
+  if (k === 5) return hist(R, bx, { noCI: true });
+  return hist(R, bx);
+}, rows: k => { const R = fit({ beta: D2.beta }); return [[['A right', R.sa, 0, 'mse']], [['Δ', R.delta, 3, 'mse']], [['discordant', R.b + R.c, 0, 'mse']], [['n', R.b + R.c, 0, 'mse']], [['p', R.p, 4, 'mse']], [['resamples', NB, 0, 'mse']], [['CI low', R.lo, 3, 'mse']], [['half-width', (R.hi - R.lo) / 2, 3, 'mse']]][k]; } });
+
+function renderThumbs(R) {
+  const bx = [8, 160, 6, 94], m = { mini: true };
+  ML.thumbs([ML.noText(pairs(R, bx, { ...m, noTable: true })), ML.noText(pairs(R, bx, { ...m, onlyA: true, noDisc: true, noTable: true })), ML.noText(pairs(R, bx, { ...m, noDisc: true, noTable: true })), ML.noText(pairs(R, bx, { ...m, noTable: true })), ML.noText(binom(R.b + R.c, R.c, bx, m)), ML.noText(binom(R.b + R.c, R.c, bx, m)), ML.noText(hist(R, bx, { ...m, noCI: true })), ML.noText(hist(R, bx, m)), ML.noText(pairs(R, bx, { ...m, noTable: true }))]);
+}
+function renderWex() {
+  const cells = [['both right', 22, '#26292e'], ['only A', 1, Co.R], ['only B', 5, Co.G], ['both wrong', 4, '#26292e']];
+  let h = `<text class="tk" x="20" y="26" style="fill:#b0b4ba">32 items, paired</text>`;
+  cells.forEach(([nm, v, c], k) => { const x = 20 + (k % 2) * 165, y = 40 + Math.floor(k / 2) * 100; h += `<rect x="${x}" y="${y}" width="155" height="88" rx="10" fill="${c}" opacity="${c === '#26292e' ? 0.7 : 0.3}"/><text class="tk" x="${x + 14}" y="${y + 24}" style="fill:#b0b4ba">${nm}</text><text class="tk" x="${x + 14}" y="${y + 62}" style="font-size:26px;fill:#edeef0">${v}</text>`; });
+  h += `<text class="tk" x="20" y="266" style="fill:${Co.A}">only the 1 + 5 discordant items decide: p = 0.219</text>`;
+  document.getElementById('wexfig').innerHTML = h;
+}
+function renderTheory(R) {
+  const set = (id, v) => { document.getElementById(id).textContent = v; };
+  set('th-conc', R.both + R.none); set('th-disc', R.b + R.c); set('th-ci', `[${d3(R.lo)}, ${d3(R.hi)}]`); set('th-p', d4(R.p)); set('th-d', d3(R.delta));
+}
+
+// ---------- kit ----------
+const sliders = [], b1 = document.getElementById('sliders'), b2 = document.getElementById('sliders2'), b3 = document.getElementById('sliders3');
+const K = GA.labKit({
+  S, id: '18.5', get file() { return S.impl === 'sklearn' ? 'with_scipy.py' : 'compare.py'; }, nsteps: 8, compute, draw, sentence, steps: STEPS, stepMs: 1500,
+  summary: R => [[`p ${d3(R.p)}`, 'big']], codeLines: () => code().map(l => l[0]), codeHL: new Proxy({}, { get: (_, k) => tagged(k) }), focusHL: () => tagged(4),
+  output, get shown() { return [0, 0, 1, 1, 2, 2, 2, 99]; },
+  reset: () => { Object.assign(S, START); D.st.k = 0; D2.beta = 0.5; S3.n = 6; S3.c = 5; },
+  atStart: () => KEYS.every(k => S[k] === START[k]) && D2.beta === 0.5 && S3.n === 6 && S3.c === 5,
+  ghost: () => { const R = compute(); return { b: R.p }; },
+  snap: () => Object.fromEntries(KEYS.map(k => [k, S[k]])), restore: s => Object.assign(S, s),
+  score: () => { const R = compute(); return [R.p, 2, 'p-value', 'Twice the binomial tail of the smaller discordant count: formula 5.']; },
+  tol: [0.03, 0.1, 0.25], focusKey: f => f,
+  compare(out) { const m = out.match(/McNemar p (\S+),/), v = m ? m[1] : '?', bad = []; for (const [k, id] of Object.entries({ formula: 'mathz', table: 'tblz', 'read-out': 'ro1' })) { const t = document.getElementById(id).textContent.replace('−', '-'); if (t !== '?' && t !== v) bad.push(`${k} shows ${t}, Python says ${v}`); } return bad; },
+});
+sliders.push(GA.slider({ box: b1, id: 's-beta', label: 'B\'s synonym weight β', min: 0, max: 1, step: 0.1, get: () => S.beta, set: v => { S.beta = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-seed', label: 'bootstrap seed', min: 0, max: 9, step: 1, get: () => S.seed, set: v => { S.seed = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-set', label: 'items (0 all, 1 guide, 2 user)', min: 0, max: 2, step: 1, get: () => S.set, set: v => { S.set = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b2, id: 's-b2', label: 'β (steps)', min: 0, max: 1, step: 0.1, get: () => D2.beta, set: v => { D2.beta = +v.toFixed(1); K.render(); } }));
+sliders.push(GA.slider({ box: b3, id: 's-n3', label: 'discordant items n', min: 1, max: 30, step: 1, get: () => S3.n, set: v => { S3.n = v; if (S3.c > v) S3.c = v; K.render(); } }));
+sliders.push(GA.slider({ box: b3, id: 's-c3', label: 'favouring B, c', min: 0, max: 30, step: 1, get: () => S3.c, set: v => { S3.c = Math.min(v, S3.n); K.render(); } }));
+const syncPick = ML.implPick(S, K, 'impl', 'fpick', [['numpy', 'by hand'], ['sklearn', 'scipy']]);
+K.nudge(() => {
+  const R = compute(), R2 = fit({ beta: Math.min(1, +(S.beta + 0.1).toFixed(1)) });
+  return `<div class="nrow"><span>p at β = ${R.beta}</span><b>${d4(R.p)}</b></div><div class="nrow"><span>at β = ${R2.beta}</span><b>${d4(R2.p)}</b></div><div class="nrow hl"><span>change</span><b>${show(R2.p - R.p, 4)}</b></div>
+    <p>A discrete <b>derivative</b> of the p-value with respect to β. It changes only when an item flips between the systems, and then by a jump: p is a step function of the discordant counts, not a smooth measure of how much better B is.</p>`;
+});
+K.breakIt('brkSame', () => { S.beta = 0; }, (A, B) => `<b>Same system.</b> β = 0 makes B identical to A: no discordant items, Δ = 0, p = ${d3(B.p)} and the interval is [${d3(B.lo)}, ${d3(B.hi)}].`);
+K.breakIt('brkGuide', () => { S.set = 1; }, (A, B) => `<b>Guide only.</b> On the 16 guide-wording items, synonyms change ${B.b + B.c} outcome(s): p = ${d3(B.p)}. Questions in the documents' words cannot show the gain.`);
+K.breakIt('brkUser', () => { S.set = 2; }, (A, B) => `<b>Users only.</b> On the 16 user-wording items B wins ${B.c} and loses ${B.b}: Δ = ${d3(B.delta)}, p = ${d4(B.p)}. The test set decides the verdict.`);
+ML.codex(CX); renderWex();
+K.start();
+</script>
+</body>
+</html>
