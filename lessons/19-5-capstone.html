@@ -1,0 +1,459 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>19.5 Capstone: the whole system · Gradient Atlas</title>
+<meta name="description" content="The Tally assistant end to end: heading-aware chunks, synonym expansion, hybrid retrieval, a not-covered threshold and a k-chunk prompt, scored by safe accuracy on in-scope and out-of-scope questions, with every component's measured contribution and cost, in NumPy and scikit-learn.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+<script src="../assets/boot.js"></script>
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <a class="brand" href="../index.html">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 5 Q13 34 24 5" fill="none" stroke="#ffc53d" stroke-width="2.2" stroke-linecap="round"/><circle cx="13" cy="15.6" r="3.4" fill="#edeef0"/></svg>
+    Gradient <em>Atlas</em>
+  </a>
+  <a class="crumb" href="../index.html#map">All lessons ›</a>
+</header>
+
+<section class="hero">
+  <div class="kicker">Part 19 · Running it safely</div>
+  <h1>Capstone: the <em>whole system</em></h1>
+  <p class="lede">Parts 15 to 19 built the Tally assistant one piece at a time. This lesson puts the pieces together and measures them together. The pipeline has heading-aware chunks (16.4), synonym expansion (16.5), hybrid BM25 and embedding search (16.3), a "not covered" threshold (17.3) and a prompt of k chunks (17.1). It runs on the 32 questions the guide answers and the 12 it does not. One number judges it, safe accuracy, the share of questions that end well: a grounded answer, or an honest refusal. Every component is then switched off in turn to measure what it contributes, next to what it costs. That is the table a team takes to a design review. At τ = 4 and k = 3 the full system scores 0.750: headings add 0.068 and synonyms 0.023, but hybrid search adds nothing on these questions, and at k = 1 the version without it scores higher (0.773 against 0.727). A part that helped in its own lesson can stop paying once the others are in place; only the end-to-end test shows it.</p>
+  <div class="meta">
+    <div><b>Time</b><span>45 min</span></div>
+    <div><b>Level</b><span>After Parts 15 to 19</span></div>
+    <div class="wide"><b>You will be able to</b><span>assemble a RAG pipeline from measured parts, choose an end-to-end metric that rewards both answers and refusals, attribute quality to components, and trade quality against tokens and latency</span></div>
+  </div>
+</section>
+
+<h2>1 · The <em>formulas</em></h2>
+<p class="muted">Every formula of the end-to-end evaluation, numbered. 32 in-scope items (16 questions in two wordings) and 12 out-of-scope ones; 48 sentence chunks; s* is the best BM25 score of the (expanded) question; the prompt gets the top k chunks after fusion. The last line of each card is its value for the lab's current settings, live.</p>
+<div class="fsheet" id="fsheet">
+  <div class="fcard"><div class="fn">1</div><div><h3>The pipeline</h3><p class="feq">question → expand → retrieve (BM25 ⊕ LSA) → threshold → top-k prompt → answer</p><p class="fw">Each arrow is a lesson; each component can be switched off and measured.</p><div class="fcode"><span>NumPy</span><code>answer(q, H, Y, R, tau, k)</code><span>scikit-learn</span><code>the same pipeline</code></div><p class="fv" id="fv1"></p></div></div>
+  <div class="fcard"><div class="fn">2</div><div><h3>Answer or refuse</h3><p class="feq">answer if s*(q) ≥ τ</p><p class="fw">The "not covered" gate of 17.3, on the best keyword score after expansion.</p><div class="fcode"><span>NumPy</span><code>bm25(h, wts).max() &gt;= tau</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv2"></p></div></div>
+  <div class="fcard"><div class="fn">3</div><div><h3>Grounded</h3><p class="feq">right section ∈ sections of the top k chunks</p><p class="fw">The model has the evidence it needs (18.2's recall at k, at section level).</p><div class="fcode"><span>NumPy</span><code>right in sec[order[:k]]</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv3"></p></div></div>
+  <div class="fcard"><div class="fn">4</div><div><h3>Safe accuracy</h3><p class="feq">A = (#grounded answers + #OOS refused) / 44</p><p class="fw">Credit for answering well and for refusing what the guide does not cover; no credit for ungrounded answers or refused answerable questions.</p><div class="fcode"><span>NumPy</span><code>(good + refused_oos) / 44</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv4"></p></div></div>
+  <div class="fcard"><div class="fn">5</div><div><h3>A component's contribution</h3><p class="feq">Δ(X) = A(full) − A(full without X)</p><p class="fw">The leave-one-out drop of 18.6, on the end-to-end metric.</p><div class="fcode"><span>NumPy</span><code>A_full - A_without</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv5"></p></div></div>
+  <div class="fcard"><div class="fn">6</div><div><h3>Prompt tokens</h3><p class="feq">tokens ≈ 45 + 25 · k</p><p class="fw">The instruction and question plus k chunks of about 25 tokens each (17.1): the main driver of cost (17.7).</p><div class="fcode"><span>NumPy</span><code>45 + 25 * k</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv6"></p></div></div>
+  <div class="fcard"><div class="fn">7</div><div><h3>Latency budget</h3><p class="feq">ms ≈ 20 (BM25) + 40 · R (embedding and fusion) + 5 · Y</p><p class="fw">Illustrative per-component times; the model's own time comes on top (17.7).</p><div class="fcode"><span>NumPy</span><code>20 + 40 * R + 5 * Y</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv7"></p></div></div>
+  <div class="fcard"><div class="fn">8</div><div><h3>The outcome table</h3><p class="feq">grounded · ungrounded · refused-but-answerable · OOS answered · OOS refused</p><p class="fw">Five boxes every question falls into; safe accuracy counts two of them. Reading all five shows what to fix.</p><div class="fcode"><span>NumPy</span><code>collections.Counter(outcomes)</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv8"></p></div></div>
+  <div class="fcard"><div class="fn">9</div><div><h3>Ship it with guards</h3><p class="feq">+ masking (19.2), injection checks and escaping (19.1), monitoring (19.3)</p><p class="fw">Safety layers do not move this metric, but no system goes live without them.</p><div class="fcode"><span>NumPy</span><code>mask, escape, monitor</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv9"></p></div></div>
+</div>
+
+<h2>2 · Where it is <em>used</em></h2>
+<div class="uses">
+  <div class="card"><h3>Used for</h3><ul class="tight">
+    <li><b>Design reviews</b>: what each component buys and costs, on one evaluation set.</li>
+    <li><b>Release gates</b>: safe accuracy, refusal rates and cost must stay within bounds.</li>
+    <li><b>Roadmaps</b>: the biggest box of failures says what to build next.</li>
+    <li><b>Portfolio projects</b>: an end-to-end table is what shows real engineering judgement.</li>
+  </ul></div>
+  <div class="card"><h3>Not for</h3><ul class="tight">
+    <li><b>Final answers about live users</b>: confirm offline gains with an A/B test (18.7).</li>
+    <li><b>Small differences on 44 items</b>: check them with paired tests (18.5).</li>
+    <li><b>Freezing the design</b>: re-run when documents, questions or models change (19.3).</li>
+    <li><b>Ignoring answer quality</b>: grounding is necessary, not sufficient (18.3).</li>
+  </ul></div>
+</div>
+
+<h2>3 · The theory, <em>visually</em></h2>
+<p>Safe accuracy against the threshold τ, for the full system and for each version with one component removed. Every curve rises as τ starts refusing out-of-scope questions, then falls once it refuses answerable ones too. The gap between the full system's curve and each lower one is that component's contribution at that τ. The best τ is not the same for every configuration, which is why thresholds are re-tuned after a pipeline change. Move k to see how a larger prompt lifts the curves by grounding more answers.</p>
+<div class="card slope">
+  <p class="sentence" id="stSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="stv" viewBox="0 0 400 300" role="img" aria-label="Safe accuracy against the threshold for the full system and each ablation"></svg>
+  <div class="sliders two" id="sliders3"></div>
+  <div class="vplay-row"><button class="primary" id="stLow">k = 1</button><button class="ghost" id="stHigh">k = 5</button></div>
+</div>
+<div class="th-bar" style="margin-top:18px"><button class="ghost xall" data-scope="th195">Expand all</button></div>
+<div class="theory" id="th195">
+<details class="th"><summary><b>Why one end-to-end number</b><span>Components can look good and the system bad</span></summary>
+<div class="thb">
+<p>A retriever tuned for MRR, a threshold tuned on its own and a prompt size chosen for cost can each look right in isolation and still combine badly. Measuring the whole system on one set of questions shows how they interact. With the lab's settings the full system's safe accuracy is <span class="mono" id="th-a"></span>.</p>
+</div></details>
+<details class="th"><summary><b>Refusals count as wins</b><span>Honesty in the metric</span></summary>
+<div class="thb">
+<p>A metric that only rewards answers pushes towards answering everything, including the wifi password. Counting correct refusals as successes keeps the system honest; counting wrong refusals as failures keeps it useful. Here the full system answers <span class="mono" id="th-oosans"></span> of 12 out-of-scope questions.</p>
+</div></details>
+<details class="th"><summary><b>Cost and latency belong in the table</b><span>Quality per token and millisecond</span></summary>
+<div class="thb">
+<p>A component that adds 0.01 of safe accuracy for 40 ms of latency may be worth it for a support bot and not for autocomplete. The lab's full configuration uses about <span class="mono" id="th-tok"></span> prompt tokens and <span class="mono" id="th-ms"></span> ms of retrieval per question.</p>
+</div></details>
+<details class="th"><summary><b>What to build next</b><span>Read the biggest failure box</span></summary>
+<div class="thb">
+<p>Ungrounded answers point to retrieval (Part 16); refused answerable questions to the threshold or the vocabulary gap; out-of-scope answers to the threshold or a topic filter (19.2). In the lab the largest failure box is <span class="mono" id="th-box"></span>.</p>
+</div></details>
+</div>
+
+<h2>4 · Derivation, step by <em>step</em></h2>
+<p>Eight steps: the questions, expansion and retrieval (formula 1), the gate (2), grounding (3), the outcome table (8), safe accuracy (4), contributions (5) and cost (6, 7). The slider sets τ for the steps.</p>
+<div class="card slope dcard">
+  <p class="sentence" id="cSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="der" viewBox="0 0 400 300" role="img" aria-label="A picture of the current derivation step"></svg>
+  <div class="dpills" id="dpills" role="group" aria-label="Go to a step"></div>
+  <div class="dstep" id="dstep" aria-live="polite"></div>
+  <div class="sliders two" id="sliders2"></div>
+  <div class="vplay-row"><button class="primary vplay" id="cPlay">▶ Play: derive it</button><button class="vstep" data-for="cPlay" data-dir="-1" aria-label="Step back">‹</button><button class="vstep" data-for="cPlay" data-dir="1" aria-label="Step forward">›</button><button class="ghost reset2" aria-label="Reset to the starting values">↺ Reset</button></div>
+</div>
+
+<h2>5 · A worked example, by <em>hand</em></h2>
+<p>Ten questions: eight in scope, two out of scope. With τ = 4 and k = 3, the system answers seven in-scope questions (six with the right section in the top 3) and one out-of-scope question.</p>
+<div class="wex">
+<ol class="wsteps">
+  <li><b>Outcome table (formula 8).</b> Grounded 6; ungrounded 1; refused but answerable 1; out-of-scope answered 1; out-of-scope refused 1.</li>
+  <li><b>Safe accuracy (formula 4).</b> (6 + 1) / 10 = <b>0.70</b>.</li>
+  <li><b>Without synonyms.</b> Two everyday-wording questions lose their top-3 chunk: grounded 4, ungrounded 3. A = (4 + 1) / 10 = 0.50.</li>
+  <li><b>Contribution (formula 5).</b> Δ(synonyms) = 0.70 − 0.50 = <b>0.20</b>.</li>
+  <li><b>Cost (formulas 6, 7).</b> k = 3: 45 + 75 = <b>120</b> prompt tokens; retrieval 20 + 40 + 5 = <b>65 ms</b>. Without hybrid, 25 ms.</li>
+  <li><b>The decision.</b> If hybrid's Δ is 0.00 on these questions, it costs 40 ms for nothing: cut it, and keep watching (19.3).</li>
+</ol>
+<div class="card wex-fig"><svg class="plot" id="wexfig" viewBox="0 0 360 300" role="img" aria-label="An outcome table for ten questions"></svg></div>
+</div>
+<p class="muted">The same in code: <code>(6 + 1) / 10</code> is <code>0.7</code>, and <code>45 + 25 * 3</code> is <code>120</code>.</p>
+
+<h2>6 · The <em>lab</em></h2>
+<p class="muted">The full pipeline on 44 questions. Left: the pipeline as boxes, each component with its measured contribution (drop in safe accuracy when removed) and its cost. Right: the outcome table of the current configuration. Change τ, k and which component is removed (0 none, 1 headings, 2 synonyms, 3 hybrid). The toggle switches between NumPy's SVD and scikit-learn's TruncatedSVD for the embeddings.</p>
+<div id="labmount"></div>
+
+<h2>7 · The code, <em>line by line</em></h2>
+<p class="muted">Both versions of the lab's code, each line with what it does and the formula it computes.</p>
+<div class="codex">
+  <div class="card"><h3>NumPy</h3><table class="cx" id="cxNumpy"></table></div>
+  <div class="card"><h3>scikit-learn</h3><table class="cx" id="cxSklearn"></table></div>
+</div>
+
+<h2>8 · Interview <em>questions</em></h2>
+<details><summary>Walk me through how you would design and evaluate a RAG assistant end to end.</summary><div class="ans">Start from the documents and the questions: parse and chunk with structure (headings), then build retrieval (BM25 and embeddings, fused, optionally re-ranked) and a grounded prompt with citations, a "not covered" path and structured output where needed. Build an evaluation set from real questions with source labels, both answerable and unanswerable, with a locked hold-out. Measure retrieval (recall at k, MRR), answers (faithfulness, correctness) and an end-to-end metric that credits correct refusals. Ablate each component to see what it contributes against its cost and latency. Add guardrails (masking, injection checks, output escaping), then launch behind an A/B test with monitoring for drift and feedback, and close the loop by turning failures into documents and evaluation items.</div></details>
+<details><summary>How do you decide which components a RAG pipeline should keep?</summary><div class="ans">Measure each one's contribution to the end-to-end metric by removing it from the full system, with paired significance on the evaluation set, and put that next to its cost in tokens, latency, money and maintenance. Keep components whose contribution is clearly positive for their cost; remove those that no longer help because other components overlap with them. Re-tune shared settings such as the refusal threshold after any change, since the best value depends on the configuration, and repeat the analysis when documents or question patterns shift.</div></details>
+<details><summary>What would you show in a design review of this system?</summary><div class="ans">The pipeline diagram with each component's measured contribution and cost; the outcome table (grounded, ungrounded, wrongly refused, wrongly answered, correctly refused) on the hold-out set; retrieval and answer metrics with confidence intervals; latency and cost per question at expected traffic; the safety layers and their tests; the monitoring plan with alert thresholds; and the known failure modes with what will be built next to address the largest failure box.</div></details>
+
+<h2>9 · <em>Recap</em></h2>
+<ul class="tight">
+  <li>The pipeline (1) answers above the gate (2) and is grounded when the right section is in the prompt (3); safe accuracy (4) counts good answers and honest refusals.</li>
+  <li>Each component's drop (5) sits next to its tokens (6) and latency (7); the outcome table (8) says what to fix.</li>
+  <li>Ship with guards and monitoring (9). That completes the course: from gradients to a measured, safe assistant.</li>
+</ul>
+
+<nav class="lnav" id="lnav" aria-label="Lesson navigation"></nav>
+</div>
+
+<script src="../roadmap.js"></script>
+<script src="../assets/lab.js"></script>
+<script src="../assets/ml.js"></script>
+<script src="../assets/genai.js"></script>
+<script>
+const { tok: T, show } = GA, { f1, sh, pf, C: Co } = ML, { GUIDE, QS, BACKGROUND, text, words, rank, bm25Index, lsa, cosine } = GENAI;
+const d2 = sh(2), d3 = sh(3), d4 = sh(4);
+const CH = []; GUIDE.forEach((g, i) => g[2].split(/(?<=[.?!])\s+/).forEach(t => CH.push([i, t, `${g[0]} > ${g[1]}: ${t}`])));
+const NC = CH.length, DOCS = GUIDE.map((_, i) => text(i)), LS = lsa([...DOCS, ...BACKGROUND]);
+const SYN = { boss: ['manager'], send: ['submit'], fuzzy: ['blurry'], km: ['mileage', 'distance'], drove: ['driven'], money: ['paid', 'payment'], update: ['change'], spend: ['limit'], dinner: ['meals'], ok: ['approve'], reject: ['return'], connect: ['linked'], recognise: ['dispute'], onboard: ['employee'], books: ['accounting'], data: ['export'], upload: ['sync'], picture: ['photograph'], till: ['receipt'], slip: ['receipt'], log: ['sign'], allowance: ['diem'], travelling: ['trips'] };
+const OOS = ['can I expense a gym membership', 'how do I reset my laptop password', 'what is the office dress code', 'who do I call about a broken desk chair', 'how many vacation days do I get', 'can I work from home on fridays', 'where is the parking garage', 'how do I book a meeting room', 'what is the wifi password', 'when is the company holiday party', 'how do I change my email signature', 'can I bring my dog to the office'];
+const ITEMS = [...QS.map(q => [q[0], q[2]]), ...QS.map(q => [q[1], q[2]]), ...OOS.map(q => [q, -1])], NI = ITEMS.length;
+const IDX = [0, 1].map(h => bm25Index(CH.map(c => c[h ? 2 : 1]))), EMB = [0, 1].map(h => CH.map(c => LS.embed(c[h ? 2 : 1], 8))), QE = ITEMS.map(([q]) => LS.embed(q, 8));
+const k1 = 1.2, bb = 0.75;
+function wscore(BM, wts) { const s = Array(NC).fill(0); for (const w of Object.keys(wts).sort()) { if (!BM.col.has(w)) continue; const j = BM.col.get(w); for (let i = 0; i < NC; i++) { const tf = BM.cnt[i].get(w) || 0; s[i] += wts[w] * BM.idf[j] * tf * (k1 + 1) / (tf + k1 * (1 - bb + bb * BM.dl[i] / BM.avg)); } } return s; }
+const rk = s => { const r = Array(NC); rank(s).forEach((i, k) => { r[i] = k + 1; }); return r; };
+const RC = new Map();
+function retrieve(it, H, Y, R) { const key = [it, H, Y, R].join(''); if (!RC.has(key)) { const [q] = ITEMS[it], w = {}; words(q).forEach(x => { w[x] = 1; }); if (Y) words(q).forEach(x => (SYN[x] || []).forEach(y => { if (!(y in w)) w[y] = 0.5; })); const b = wscore(IDX[H], w), top = Math.max(...b); let s = b; if (R) { const c = EMB[H].map(v => cosine(QE[it], v)), r1 = rk(b), r2 = rk(c); s = r1.map((a, i) => 1 / (60 + a) + 1 / (60 + r2[i])); } RC.set(key, { top, order: rank(s) }); } return RC.get(key); }
+const CONFIGS = [[1, 1, 1], [0, 1, 1], [1, 0, 1], [1, 1, 0]], CNAME = ['full', 'no headings', 'no synonyms', 'no hybrid'];
+function evaluate(cfg, tau, k) { const [H, Y, R] = cfg, box = { grounded: 0, ungrounded: 0, refusedOk: 0, oosAnswered: 0, oosRefused: 0 }, per = []; ITEMS.forEach(([q, right], it) => { const X = retrieve(it, H, Y, R), ans = X.top >= tau; let o; if (right < 0) o = ans ? 'oosAnswered' : 'oosRefused'; else if (!ans) o = 'refusedOk'; else o = X.order.slice(0, k).some(i => CH[i][0] === right) ? 'grounded' : 'ungrounded'; box[o]++; per.push(o); }); return { box, per, A: (box.grounded + box.oosRefused) / NI }; }
+const START = { tau: 4, k: 3, drop: 0, impl: 'numpy' };
+const S = { ...START };
+const KEYS = Object.keys(START);
+function fit(o = {}) { const st = { ...S, ...o }, tau = +st.tau.toFixed(1), E = CONFIGS.map(c => evaluate(c, tau, st.k)), cur = E[st.drop], cfg = CONFIGS[st.drop]; return { st, tau, E, cur, cfg, A: cur.A, full: E[0].A, deltas: [E[0].A - E[1].A, E[0].A - E[2].A, E[0].A - E[3].A], tokens: 45 + 25 * st.k, ms: 20 + 40 * cfg[2] + 5 * cfg[1] }; }
+const compute = () => fit();
+const LAST = 7, kNow = () => (K.live() ? S.step : LAST);
+const BOX = [['grounded', 'grounded answer', Co.G], ['ungrounded', 'answer without the right section', Co.R], ['refusedOk', 'refused, though answerable', Co.A], ['oosAnswered', 'out of scope, answered', Co.R], ['oosRefused', 'out of scope, refused', Co.G]];
+
+// ---------- pictures ----------
+function pipeline(R, [l, r, t, b], o = {}) {
+  const st = [['question', null], ['expand: synonyms', 1], ['chunks: headings', 0], ['retrieve: BM25 + LSA, RRF', 2], [`gate: s* ≥ ${R.tau}`, null], [`prompt: top ${R.st.k}`, null], ['answer', null]], bh = (b - t - 20) / st.length;
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  st.forEach(([nm, ci], k) => { const y = t + 10 + k * bh, off = ci !== null && R.st.drop === ci + 1, c = ci === null ? '#5a6169' : off ? Co.R : Co.B; h += `<rect x="${l + 12}" y="${f1(y + 3)}" width="${f1((r - l) * 0.52)}" height="${f1(Math.max(bh - 10, 1))}" rx="8" fill="${c}" opacity="${off ? 0.15 : 0.25}" stroke="${c}"${off ? ' stroke-dasharray="4 3"' : ''}/>`; if (!o.mini) h += `<text class="tk" x="${l + 22}" y="${f1(y + bh / 2 + 2)}" style="font-size:10px;fill:${off ? Co.R : '#edeef0'}">${GA.esc(nm)}${off ? ' (removed)' : ''}</text>`; if (k < st.length - 1) h += `<line x1="${f1(l + 12 + (r - l) * 0.26)}" x2="${f1(l + 12 + (r - l) * 0.26)}" y1="${f1(y + bh - 7)}" y2="${f1(y + bh + 3)}" stroke="#5a6169"/>`; if (ci !== null && !o.mini && !o.noDelta) { const d = R.deltas[ci], cost = ci === 2 ? '+40 ms' : ci === 1 ? '+5 ms' : '+0 ms'; h += `<text class="tk" x="${f1(l + 20 + (r - l) * 0.55)}" y="${f1(y + bh / 2 - 2)}" style="font-size:10px;fill:${d > 0.0005 ? Co.G : d < -0.0005 ? Co.R : '#b0b4ba'}">Δ ${d >= 0 ? '+' : ''}${d3(d)}</text><text class="tk" x="${f1(l + 20 + (r - l) * 0.55)}" y="${f1(y + bh / 2 + 11)}" style="font-size:9px;fill:#b0b4ba">${cost}</text>`; } });
+  return h;
+}
+function boxes(R, [l, r, t, b], o = {}) {
+  const bx = (o.E || R.cur).box, rh = (b - t - 10) / BOX.length, mx = Math.max(...Object.values(bx), 1);
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  BOX.forEach(([key, nm, c], k) => { const y = t + 5 + k * rh, w = bx[key] / mx * (r - l - 190); if (!o.mini) h += `<text class="tk" x="${l + 6}" y="${f1(y + rh * 0.62)}" style="font-size:9px">${nm}</text>`; h += `<rect x="${f1(l + (o.mini ? 4 : 180))}" y="${f1(y + 2)}" width="${f1(Math.max(w, 0.5))}" height="${f1(Math.max(rh - 6, 0.5))}" fill="${c}" opacity=".8"/>`; if (!o.mini) h += `<text class="tk" x="${f1(l + 184 + w)}" y="${f1(y + rh * 0.62)}" style="font-size:9px">${bx[key]}</text>`; });
+  return h;
+}
+function tauCurves(k, [l, r, t, b], o = {}) {
+  const ts = Array.from({ length: 41 }, (_, j) => j * 0.3), cl = [Co.A, Co.B, Co.C, Co.G], X0 = x => l + x / 12 * (r - l), Y0 = v => b - (v - 0.2) / 0.8 * (b - t);
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  CONFIGS.forEach((c, j) => { const A = ts.map(x => evaluate(c, +x.toFixed(1), k).A); h += `<polyline points="${A.map((v, i) => `${f1(X0(ts[i]))},${f1(Y0(Math.max(v, 0.2)))}`).join(' ')}" fill="none" stroke="${cl[j]}" stroke-width="${j ? 1.6 : 2.6}"/>`; if (!o.mini) h += `<text class="tk" x="${f1(l + 6 + j * 80)}" y="${t + 12}" style="font-size:9px;fill:${cl[j]}">${CNAME[j]}</text>`; });
+  if (o.tau != null) h += `<line x1="${f1(X0(o.tau))}" x2="${f1(X0(o.tau))}" y1="${t}" y2="${b}" stroke="#b0b4ba" stroke-dasharray="3 3"/>`;
+  if (!o.mini) h += `<text class="tk" x="${l}" y="${b + 12}">τ = 0</text><text class="tk" x="${r}" y="${b + 12}" text-anchor="end">12</text>`;
+  return h;
+}
+function qgrid(R, [l, r, t, b], o = {}) {
+  const cols = 11, rows = 4, cw = (r - l - 10) / cols, rh = (b - t - 10) / rows, col = { grounded: Co.G, ungrounded: Co.R, refusedOk: Co.A, oosAnswered: Co.R, oosRefused: Co.G };
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  R.cur.per.forEach((p, i) => { const x = l + 5 + (i % cols) * cw, y = t + 5 + Math.floor(i / cols) * rh, oos = ITEMS[i][1] < 0; h += `<rect x="${f1(x + 2)}" y="${f1(y + 2)}" width="${f1(cw - 4)}" height="${f1(rh - 4)}" rx="${oos ? 10 : 3}" fill="${o.plain ? (oos ? '#5a6169' : Co.B) : col[p]}" opacity=".75"/>`; });
+  return h;
+}
+document.getElementById('labmount').outerHTML = ML.labHTML({
+  vizLabel: 'The pipeline with each component\'s measured contribution and cost, and the outcome table of the current configuration', mathLabel: 'Safe accuracy with the current numbers',
+  readouts: [['full system', 'ro2'], ['tokens / ms', 'ro3'], ['safe accuracy', 'ro1']],
+  tools: ['<b>Predict, then reveal:</b> press "Hide the result and guess", estimate the current configuration\'s safe accuracy, then press Reveal.', '<b>Tap to follow:</b> tap a configuration in the math or a row of the table to light it up.', '<b>Nudge:</b> raise τ by 0.1 and see how safe accuracy changes.', '<b>Break it:</b> "Answer everything", "Tiny prompt" and "Plain BM25" show three ways the whole system gets worse.', '<b>Ghost trail:</b> while you slide, "was …" shows the old safe accuracy.'],
+  pred: { hint: 'Most in-scope questions are grounded with k = 3; most out-of-scope ones fall below τ = 4.', btn: 'Hide the result and guess', label: 'accuracy' },
+  nudge: { hint: 'Raise τ by 0.1 and measure the change in safe accuracy.', btn: 'Raise τ by 0.1' },
+  breakHint: 'Make the system worse on purpose.', breaks: [['brkAll', 'Answer everything'], ['brkK1', 'Tiny prompt'], ['brkPlain', 'Plain BM25']],
+  file: 'capstone.py', tblTitle: 'The configurations', tblNote: 'The full system and each version with one component removed, with their outcome counts. The last row is the current configuration\'s safe accuracy.',
+});
+const viz = document.getElementById('viz');
+function draw(R) {
+  const H = S.predicting, s = kNow(), sk = S.impl === 'sklearn', g = S.ghost && !H && !K.live() && S.ghost.b !== R.A ? S.ghost : null;
+  let h = `<text class="lab-t" x="64" y="20">${s < 6 ? 'the 44 questions and how each ends' : 'the pipeline and what each part contributes'}</text>`;
+  h += s < 6 || H ? qgrid(R, [34, 424, 30, 200], { plain: s < 3 || H }) : pipeline(R, [34, 424, 30, 340]);
+  if ((s < 6 || H) && s >= 4 && !H) h += boxes(R, [34, 424, 210, 340]);
+  const RX = 474, tx = (y, t, c = '#b0b4ba') => `<text class="tk" x="${RX}" y="${y}" style="fill:${c}">${GA.esc(t)}</text>`;
+  h += `<text class="lab-t" x="${RX}" y="20">safe accuracy against τ</text>`;
+  if (s >= 7 && !H) h += tauCurves(R.st.k, [RX, 806, 32, 170], { tau: R.tau });
+  h += tx(196, `${CNAME[R.st.drop]}: τ = ${R.tau}, k = ${R.st.k}`, Co.W);
+  if (s >= 4 && !H) h += tx(216, `grounded ${R.cur.box.grounded}, ungrounded ${R.cur.box.ungrounded}, refused ${R.cur.box.refusedOk}, OOS answered ${R.cur.box.oosAnswered}`, Co.B);
+  if (s >= 5 && !H) h += tx(236, `safe accuracy ${d3(R.A)} (full system ${d3(R.full)})`, Co.A);
+  if (s >= 6 && !H) h += tx(256, `Δ: headings ${d3(R.deltas[0])}, synonyms ${d3(R.deltas[1])}, hybrid ${d3(R.deltas[2])}`, Co.W);
+  if (s >= 7 && !H) h += tx(276, `cost: ${R.tokens} prompt tokens, ${R.ms} ms retrieval per question`, Co.C);
+  if (s >= 7 && !H && sk) h += tx(296, 'TruncatedSVD embeddings: the same outcomes', Co.A);
+  if (H) h += tx(256, 'what is the safe accuracy?', Co.A);
+  viz.innerHTML = h;
+  document.getElementById('ro1').textContent = K.hide(5) ? '?' : d4(R.A);
+  document.getElementById('ro2').textContent = K.hide(5) ? '?' : d3(R.full);
+  document.getElementById('ro3').textContent = K.hide(7) ? '?' : `${R.tokens} / ${R.ms}`;
+  ML.ghostLabel('ro1G', g ? 'was ' + d4(g.b) : '');
+  syncPick();
+  document.getElementById('codetab').textContent = sk ? 'with_sklearn.py' : 'capstone.py';
+  renderMath(R); renderTable(R); renderSheet(R); renderThumbs(R); renderCurves(); D.render(); renderTheory(R);
+  for (const sl of sliders) sl.sync();
+}
+function renderMath(R) {
+  const q = (st, v) => (K.hide(st) ? '?' : v), tap = j => `<span class="tm tap" data-f="${j}" role="button" tabindex="0" style="color:${j === R.st.drop ? Co.A : Co.W}">${CNAME[j]}</span>`, bx = R.cur.box;
+  document.getElementById('math').innerHTML = `<div class="cap"><span>The math · step ${kNow() + 1} of 8</span><span>A = (grounded + OOS refused) / 44 (4)</span></div>` +
+    `<div class="row">configurations: ${[0, 1, 2, 3].map(tap).join(' · ')}</div>` +
+    `<div class="row">(${bx.grounded} + ${bx.oosRefused}) / 44</div>` +
+    `<div class="row">full ${d3(R.full)}; drops ${R.deltas.map(d3).join(', ')}</div>` +
+    `<div class="row res">safe accuracy = <span class="tm hl" id="mathz">${q(5, d4(R.A))}</span></div>`;
+}
+function sentence(R) {
+  const n = v => `<span class="n">${v}</span>`, Fo = S.focus, bx = R.cur.box;
+  if (S.predicting) return `Your turn: what is the <mark>safe accuracy</mark> of ${CNAME[R.st.drop]}?`;
+  if (Fo !== null && R.E[+Fo]) { const e = R.E[+Fo]; return `${CNAME[+Fo]}: safe accuracy ${n(d3(e.A))}, ${n(e.box.grounded)} grounded, ${n(e.box.oosRefused)} out-of-scope refused.`; }
+  if (K.live()) { const m = [`44 questions: 32 the guide answers (blue), 12 it does not (grey).`, `Expand, retrieve with BM25 and LSA, fuse (formula 1).`, `Answer only if the best keyword score reaches τ = ${n(R.tau)} (formula 2).`, `Each question's outcome: green good, red bad, amber refused though answerable (formula 3).`, `The outcome table (formula 8).`, `Safe accuracy ${n(d3(R.A))} (formula 4).`, `Each component's drop when removed (formula 5): ${R.deltas.map(v => n(d3(v))).join(', ')}.`]; if (S.step <= 6) return m[S.step]; }
+  return `The ${CNAME[R.st.drop]} configuration ends well for ${n(bx.grounded + bx.oosRefused)} of 44 questions (safe accuracy ${n(d3(R.A))}); removing headings, synonyms or hybrid costs ${R.deltas.map(v => n(d3(v))).join(', ')}.`;
+}
+const STEPS = [
+  ['Questions', '44.', R => [['32 + 12', '']]],
+  ['Retrieve', 'Formula 1.', R => [[CNAME[R.st.drop], '']]],
+  ['Gate', 'Formula 2.', R => [[`τ ${R.tau}`, 'blue']]],
+  ['Ground', 'Formula 3.', R => [[`k ${R.st.k}`, '']]],
+  ['Outcomes', 'Formula 8.', R => [[`${R.cur.box.grounded} grounded`, '']]],
+  ['Safe accuracy', 'Formula 4.', R => [[d3(R.A), 'pos']]],
+  ['Contributions', 'Formula 5.', R => [[d3(Math.max(...R.deltas)), 'big']]],
+  ['Cost', 'Formulas 6, 7.', R => [[`${R.tokens} tok, ${R.ms} ms`, 'mse']]],
+];
+
+// ---------- code ----------
+const K_ = w => T('k', w), fs = s => T('s', s);
+function code() {
+  const sk = S.impl === 'sklearn', L = [], add = (tags, ...tk) => L.push([tk, tags]);
+  add([], K_('import'), T('', ' re'));
+  add([], K_('import'), T('', ' numpy '), K_('as'), T('', ' np'));
+  add([], K_('from'), T('', ' sklearn.feature_extraction.text '), K_('import'), T('', ' TfidfVectorizer'));
+  if (sk) add([], K_('from'), T('', ' sklearn.decomposition '), K_('import'), T('', ' TruncatedSVD'));
+  add([]);
+  add([0], T('', 'guide = ['));
+  GUIDE.forEach(g => add([0], T('', '    ('), fs(JSON.stringify(g[0])), T('', ', '), fs(JSON.stringify(g[1])), T('', ', '), fs(JSON.stringify(g[2])), T('', '),')));
+  add([0], T('', ']'));
+  add([0], T('', 'background = ['));
+  BACKGROUND.forEach(t => add([0], T('', '    '), fs(JSON.stringify(t)), T('', ',')));
+  add([0], T('', ']'));
+  add([0], T('', 'items = ['), T('c', '  # (question, right section, or -1 if the guide does not cover it)'));
+  ITEMS.forEach(([q, r]) => add([0], T('', '    ('), fs(JSON.stringify(q)), T('', `, ${r}),`)));
+  add([0], T('', ']'));
+  add([1], T('', 'SYN = {'));
+  const SK = Object.keys(SYN); for (let i = 0; i < SK.length; i += 3) add([1], T('', '    ' + SK.slice(i, i + 3).map(k => `${JSON.stringify(k)}: ${JSON.stringify(SYN[k]).replace(/,/g, ', ')}`).join(', ') + ','));
+  add([1], T('', '}'));
+  add([2, 3], T('', `tau, k, drop = ${(+S.tau.toFixed(1)).toFixed(1)}, ${S.k}, ${S.drop}`), T('c', '  # drop 0 none, 1 headings, 2 synonyms, 3 hybrid'));
+  add([1], T('', 'k1, b = 1.2, 0.75'));
+  add([1], T('', 'words = '), K_('lambda'), T('', ' s: re.findall(r'), fs('"\\b\\w\\w+\\b"'), T('', ', s.lower())'));
+  add([1], T('', 'chunks = [(i, t, f'), fs('"{p} > {h}: {t}"'), T('', ') '), K_('for'), T('', ' i, (p, h, body) '), K_('in'), T('', ' enumerate(guide) '), K_('for'), T('', ' t '), K_('in'), T('', ' re.split(r'), fs('"(?<=[.?!])\\s+"'), T('', ', body)]'));
+  add([1], T('', 'sec, n = np.array([c[0] '), K_('for'), T('', ' c '), K_('in'), T('', ' chunks]), len(chunks)'));
+  add([1], K_('def'), T('', ' index(texts):'));
+  add([1], T('', '    col = {w: j '), K_('for'), T('', ' j, w '), K_('in'), T('', ' enumerate(sorted({w '), K_('for'), T('', ' t '), K_('in'), T('', ' texts '), K_('for'), T('', ' w '), K_('in'), T('', ' words(t)}))}'));
+  add([1], T('', '    C = np.zeros((len(texts), len(col)))'));
+  add([1], T('', '    '), K_('for'), T('', ' i, t '), K_('in'), T('', ' enumerate(texts):'));
+  add([1], T('', '        '), K_('for'), T('', ' w '), K_('in'), T('', ' words(t):'));
+  add([1], T('', '            C[i, col[w]] += 1'));
+  add([1], T('', '    '), K_('return'), T('', ' col, C, np.log(1 + (n - (C > 0).sum(axis=0) + 0.5) / ((C > 0).sum(axis=0) + 0.5)), C.sum(axis=1)'));
+  add([1], T('', 'IDX = [index([c[1] '), K_('for'), T('', ' c '), K_('in'), T('', ' chunks]), index([c[2] '), K_('for'), T('', ' c '), K_('in'), T('', ' chunks])]'));
+  add([1], K_('def'), T('', ' bm25(h, wts):'));
+  add([1], T('', '    col, C, idf, dl = IDX[h]'));
+  add([1], T('', '    s = np.zeros(n)'));
+  add([1], T('', '    '), K_('for'), T('', ' w '), K_('in'), T('', ' sorted(wts):'));
+  add([1], T('', '        '), K_('if'), T('', ' w '), K_('in'), T('', ' col:'));
+  add([1], T('', '            tf = C[:, col[w]]'));
+  add([1], T('', '            s += wts[w] * idf[col[w]] * tf * (k1 + 1) / (tf + k1 * (1 - b + b * dl / dl.mean()))'));
+  add([1], T('', '    '), K_('return'), T('', ' s'));
+  add([1], T('', 'vec = TfidfVectorizer().fit([f'), fs('"{h}. {body}"'), T('', ' '), K_('for'), T('', ' p, h, body '), K_('in'), T('', ' guide] + background)'));
+  if (sk) {
+    add([1], T('', 'svd = TruncatedSVD(n_components=8, algorithm='), fs('"arpack"'), T('', ', random_state=0).fit(vec.transform([f'), fs('"{h}. {body}"'), T('', ' '), K_('for'), T('', ' p, h, body '), K_('in'), T('', ' guide] + background))'));
+    add([1], T('', 'embed = '), K_('lambda'), T('', ' xs: svd.transform(vec.transform(xs))'));
+  } else {
+    add([1], T('', 'V = np.linalg.svd(vec.transform([f'), fs('"{h}. {body}"'), T('', ' '), K_('for'), T('', ' p, h, body '), K_('in'), T('', ' guide] + background).toarray(), full_matrices='), K_('False'), T('', ')[2][:8].T'));
+    add([1], T('', 'embed = '), K_('lambda'), T('', ' xs: vec.transform(xs).toarray() @ V'));
+  }
+  add([1], T('', 'E = [embed([c[1] '), K_('for'), T('', ' c '), K_('in'), T('', ' chunks]), embed([c[2] '), K_('for'), T('', ' c '), K_('in'), T('', ' chunks])]'));
+  add([1], T('', 'ranks = '), K_('lambda'), T('', ' s: np.argsort(np.argsort(-s, kind='), fs('"stable"'), T('', '), kind='), fs('"stable"'), T('', ') + 1'));
+  add([]);
+  add([0, 1, 2, 3], K_('def'), T('', ' outcome(i, H, Y, R):'), T('c', '  # formula 1: one question through the pipeline'));
+  add([0], T('', '    q, right = items[i]'));
+  add([1], T('', '    wts = {w: 1.0 '), K_('for'), T('', ' w '), K_('in'), T('', ' words(q)}'));
+  add([1], T('', '    '), K_('if'), T('', ' Y:'));
+  add([1], T('', '        '), K_('for'), T('', ' w '), K_('in'), T('', ' words(q):'));
+  add([1], T('', '            '), K_('for'), T('', ' x '), K_('in'), T('', ' SYN.get(w, []):'));
+  add([1], T('', '                wts.setdefault(x, 0.5)'));
+  add([1, 2], T('', '    s = bm25(H, wts); top = s.max()'));
+  add([1], T('', '    '), K_('if'), T('', ' R:'));
+  add([1], T('', '        e = embed([q])[0]'));
+  add([1], T('', '        c = E[H] @ e / (np.linalg.norm(E[H], axis=1) * np.linalg.norm(e))'));
+  add([1], T('', '        s = 1 / (60 + ranks(s)) + 1 / (60 + ranks(c))'));
+  add([2], T('', '    answered = top >= tau'), T('c', '  # formula 2'));
+  add([2], T('', '    '), K_('if'), T('', ' right < 0:'));
+  add([2], T('', '        '), K_('return'), T('', ' '), fs('"oos_answered"'), T('', ' '), K_('if'), T('', ' answered '), K_('else'), T('', ' '), fs('"oos_refused"'));
+  add([2], T('', '    '), K_('if'), T('', ' '), K_('not'), T('', ' answered:'));
+  add([2], T('', '        '), K_('return'), T('', ' '), fs('"refused_ok"'));
+  add([3], T('', '    order = np.argsort(-s, kind='), fs('"stable"'), T('', ')'));
+  add([3], T('', '    '), K_('return'), T('', ' '), fs('"grounded"'), T('', ' '), K_('if'), T('', ' right '), K_('in'), T('', ' sec[order[:k]] '), K_('else'), T('', ' '), fs('"ungrounded"'), T('c', '  # formula 3'));
+  add([4, 5], K_('def'), T('', ' safe(H, Y, R):'));
+  add([4], T('', '    out = [outcome(i, H, Y, R) '), K_('for'), T('', ' i '), K_('in'), T('', ' range(len(items))]'), T('c', '  # formula 8'));
+  add([5], T('', '    '), K_('return'), T('', ' (out.count('), fs('"grounded"'), T('', ') + out.count('), fs('"oos_refused"'), T('', ')) / len(items), out'), T('c', '  # formula 4'));
+  add([]);
+  add([6], T('', 'configs = [(1, 1, 1), (0, 1, 1), (1, 0, 1), (1, 1, 0)]'), T('c', '  # full, then each component removed'));
+  add([4, 5, 6], T('', 'A = [safe(*c) '), K_('for'), T('', ' c '), K_('in'), T('', ' configs]'));
+  add([4, 5], T('', 'a, out = A[drop]'));
+  add([4, 5], T('', 'print(f'), fs('"safe accuracy {a:.4f}: grounded {out.count(\'grounded\')}, ungrounded {out.count(\'ungrounded\')}, refused {out.count(\'refused_ok\')}, oos answered {out.count(\'oos_answered\')}, oos refused {out.count(\'oos_refused\')}"'), T('', ')'));
+  add([6], T('', 'print('), fs('"drops:"'), T('', ', '), fs('" "'), T('', '.join(f'), fs('"{name} {A[0][0] - A[j][0]:.4f}"'), T('', ' '), K_('for'), T('', ' j, name '), K_('in'), T('', ' [(1, '), fs('"headings"'), T('', '), (2, '), fs('"synonyms"'), T('', '), (3, '), fs('"hybrid"'), T('', ')]))'), T('c', '  # formula 5'));
+  add([7], T('', 'print(f'), fs('"prompt tokens {45 + 25 * k}, retrieval ms {20 + 40 * configs[drop][2] + 5 * configs[drop][1]}"'), T('', ')'), T('c', '  # formulas 6, 7'));
+  return L;
+}
+const tagged = st => code().map((l, i) => (l[1].includes(+st) ? i : -1)).filter(i => i >= 0);
+const output = R => { const bx = R.cur.box; return [`safe accuracy ${pf(R.A, 4)}: grounded ${bx.grounded}, ungrounded ${bx.ungrounded}, refused ${bx.refusedOk}, oos answered ${bx.oosAnswered}, oos refused ${bx.oosRefused}`, `drops: headings ${pf(R.deltas[0], 4)} synonyms ${pf(R.deltas[1], 4)} hybrid ${pf(R.deltas[2], 4)}`, `prompt tokens ${R.tokens}, retrieval ms ${R.ms}`]; };
+const CX = {
+  numpy: [
+    ['items = [...]', 'The 32 answerable questions and the 12 the guide does not cover.', '—'],
+    ['IDX = [index(plain), index(with headings)]', 'BM25 over chunks with and without their heading path (16.4).', '1'],
+    ['wts.setdefault(x, 0.5)', 'Synonym expansion (16.5).', '1'],
+    ['1 / (60 + ranks(s)) + 1 / (60 + ranks(c))', 'Hybrid retrieval by RRF of BM25 and LSA ranks (16.3).', '1'],
+    ['top >= tau', 'The "not covered" gate on the best keyword score (17.3).', '2'],
+    ['right in sec[order[:k]]', 'Grounded if the right section reaches the k chunks of the prompt.', '3'],
+    ['(out.count("grounded") + out.count("oos_refused")) / len(items)', 'Safe accuracy.', '4'],
+    ['A[0][0] - A[j][0]', 'Each component\'s leave-one-out drop.', '5'],
+    ['45 + 25 * k, 20 + 40 * R + 5 * Y', 'Illustrative prompt size and retrieval time.', '6, 7'],
+  ],
+  sklearn: [
+    ['TruncatedSVD(n_components=8, algorithm="arpack")', 'The same embedding directions.', '1'],
+    ['np.argsort(np.argsort(-s)) + 1', 'Ranks from scores: 1 for the best, as in 16.3.', '1'],
+    ['a real system', 'Swap BM25 for a search engine, LSA for an embedding model and add a re-ranker (16.7); the evaluation code stays.', '1'],
+    ['the guards', 'Masking (19.2), injection checks and escaping (19.1) and monitoring (19.3) wrap this pipeline in production.', '9'],
+  ],
+};
+function renderTable(R) {
+  const Fo = S.focus, q = (st, v) => (K.hide(st) ? '?' : v);
+  document.getElementById('tbl').innerHTML = `<tr><th>configuration</th><th>grounded</th><th>ungr.</th><th>refused</th><th>OOS ans.</th><th>A</th></tr>` +
+    R.E.map((e, j) => `<tr data-f="${j}"${Fo === String(j) ? ' class="focus"' : ''} style="cursor:pointer${j === R.st.drop ? ';color:' + Co.A : ''}"><td>${CNAME[j]}</td><td>${e.box.grounded}</td><td>${e.box.ungrounded}</td><td>${e.box.refusedOk}</td><td>${e.box.oosAnswered}</td><td>${d3(e.A)}</td></tr>`).join('') +
+    `<tr><td>current</td><td></td><td></td><td></td><td></td><td id="tblz">${q(5, d4(R.A))}</td></tr>`;
+}
+function renderSheet(R) {
+  const set = (id, v) => { document.getElementById(id).innerHTML = `with the lab's settings: ${v}`; }, bx = R.cur.box;
+  set('fv1', `${CNAME[R.st.drop]} on 44 questions`);
+  set('fv2', `${bx.grounded + bx.ungrounded + bx.oosAnswered} answered at τ = ${R.tau}`);
+  set('fv3', `${bx.grounded} of ${bx.grounded + bx.ungrounded} answers grounded`);
+  set('fv4', `(${bx.grounded} + ${bx.oosRefused}) / 44 = ${d3(R.A)}`);
+  set('fv5', `headings ${d3(R.deltas[0])}, synonyms ${d3(R.deltas[1])}, hybrid ${d3(R.deltas[2])}`);
+  set('fv6', `${R.tokens} tokens`);
+  set('fv7', `${R.ms} ms`);
+  set('fv8', BOX.map(([k, nm]) => `${bx[k]}`).join(' · '));
+  set('fv9', 'outside this metric');
+}
+
+// ---------- section 3 ----------
+const stv = document.getElementById('stv'), S3 = { k: 3 };
+function renderCurves() {
+  stv.innerHTML = tauCurves(S3.k, [40, 380, 16, 256]) + `<text class="tk" x="210" y="290" text-anchor="middle" style="fill:#b0b4ba">threshold τ · up: safe accuracy · k = ${S3.k}</text>`;
+  const ts = Array.from({ length: 41 }, (_, j) => +(j * 0.3).toFixed(1)), best = c => ts.reduce((a, x) => (evaluate(c, x, S3.k).A > evaluate(c, a, S3.k).A ? x : a), 0), n = v => `<span class="n">${v}</span>`, bf = best(CONFIGS[0]);
+  document.getElementById('stSentence').innerHTML = `With k = ${n(S3.k)}, the full system peaks at τ = ${n(bf)} with safe accuracy ${n(d3(evaluate(CONFIGS[0], bf, S3.k).A))}; without synonyms its best is ${n(d3(evaluate(CONFIGS[2], best(CONFIGS[2]), S3.k).A))}.`;
+}
+document.getElementById('stLow').addEventListener('click', () => { S3.k = 1; K.render(); });
+document.getElementById('stHigh').addEventListener('click', () => { S3.k = 5; K.render(); });
+
+// ---------- section 4 ----------
+const D2 = { tau: 4 };
+const DER = [
+  ['Gather the questions', '—', '32 answerable + 12 not', 'items', 'The 44 questions: blue answerable, grey (rounded) not covered.'],
+  ['Run the pipeline', '1', 'expand → retrieve → fuse', 'outcome(i, H, Y, R)', 'The same questions; τ from the slider.'],
+  ['Apply the gate', '2', 's* ≥ τ', 'top >= tau', 'Each question coloured by outcome.'],
+  ['Check grounding', '3', 'right ∈ top-k sections', 'right in sec[order[:k]]', 'The same colours: green good, red bad, amber wrongly refused.'],
+  ['Count the outcomes', '8', 'five boxes', 'out.count(...)', 'The outcome table.'],
+  ['Score the system', '4', '(grounded + OOS refused) / 44', 'safe(*config)', 'The pipeline with each component\'s drop.'],
+  ['Credit each part', '5', 'A(full) − A(without)', 'A[0][0] - A[j][0]', 'The same pipeline: green drops help, grey ones do not.'],
+  ['Weigh the cost', '6, 7', 'tokens and milliseconds', '45 + 25 * k', 'Safe accuracy against τ for all four configurations.'],
+];
+const D = ML.derCard({ der: DER, words: 'lab', draw: k => {
+  const R = fit({ tau: D2.tau }), bx = [20, 392, 14, 280];
+  if (k <= 1) return qgrid(R, bx, { plain: true });
+  if (k <= 3) return qgrid(R, bx);
+  if (k === 4) return boxes(R, bx);
+  if (k <= 6) return pipeline(R, bx);
+  return tauCurves(R.st.k, [40, 392, 20, 250], { tau: R.tau });
+}, rows: k => { const R = fit({ tau: D2.tau }), bx = R.cur.box; return [[['questions', NI, 0, 'mse']], [['answered', bx.grounded + bx.ungrounded + bx.oosAnswered, 0, 'mse']], [['refused', bx.refusedOk + bx.oosRefused, 0, 'mse']], [['grounded', bx.grounded, 0, 'mse']], [['OOS answered', bx.oosAnswered, 0, 'mse']], [['A', R.A, 3, 'mse']], [['max Δ', Math.max(...R.deltas), 3, 'mse']], [['tokens', R.tokens, 0, 'mse']]][k]; } });
+
+function renderThumbs(R) {
+  const bx = [8, 160, 6, 94], m = { mini: true };
+  ML.thumbs([ML.noText(pipeline(R, bx, m)), ML.noText(qgrid(R, bx, { ...m, plain: true })), ML.noText(qgrid(R, bx, { ...m, plain: true })), ML.noText(qgrid(R, bx, m)), ML.noText(qgrid(R, bx, m)), ML.noText(boxes(R, bx, m)), ML.noText(pipeline(R, bx, m)), ML.noText(pipeline(R, bx, m)), ML.noText(tauCurves(R.st.k, bx, m))]);
+}
+function renderWex() { document.getElementById('wexfig').innerHTML = boxes(null, [10, 350, 30, 250], { E: { box: { grounded: 6, ungrounded: 1, refusedOk: 1, oosAnswered: 1, oosRefused: 1 } } }) + `<text class="tk" x="10" y="280" style="fill:${Co.A}">safe accuracy = (6 + 1) / 10 = 0.70</text>`; }
+function renderTheory(R) {
+  const set = (id, v) => { document.getElementById(id).textContent = v; }, full = R.E[0], fails = [['ungrounded', 'ungrounded answers'], ['refusedOk', 'answerable questions refused'], ['oosAnswered', 'out-of-scope questions answered']], big = fails.reduce((a, f) => (full.box[f[0]] > full.box[a[0]] ? f : a), fails[0]);
+  set('th-a', d3(full.A)); set('th-oosans', full.box.oosAnswered); set('th-tok', 45 + 25 * R.st.k); set('th-ms', 65); set('th-box', `${big[1]} (${full.box[big[0]]})`);
+}
+
+// ---------- kit ----------
+const sliders = [], b1 = document.getElementById('sliders'), b2 = document.getElementById('sliders2'), b3 = document.getElementById('sliders3');
+const K = GA.labKit({
+  S, id: '19.5', get file() { return S.impl === 'sklearn' ? 'with_sklearn.py' : 'capstone.py'; }, nsteps: 8, compute, draw, sentence, steps: STEPS, stepMs: 1500,
+  summary: R => [[`A ${d3(R.A)}`, 'big']], codeLines: () => code().map(l => l[0]), codeHL: new Proxy({}, { get: (_, k) => tagged(k) }), focusHL: () => tagged(5),
+  output, get shown() { return [0, 0, 0, 0, 1, 1, 2, 99]; },
+  reset: () => { Object.assign(S, START); D.st.k = 0; D2.tau = 4; S3.k = 3; },
+  atStart: () => KEYS.every(k => S[k] === START[k]) && D2.tau === 4 && S3.k === 3,
+  ghost: () => { const R = compute(); return { b: R.A }; },
+  snap: () => Object.fromEntries(KEYS.map(k => [k, S[k]])), restore: s => Object.assign(S, s),
+  score: () => { const R = compute(); return [R.A, 2, 'accuracy', 'Grounded answers plus correct refusals over 44 questions: formula 4.']; },
+  tol: [0.04, 0.1, 0.2], focusKey: f => f,
+  compare(out) { const m = out.match(/safe accuracy (\S+):/), v = m ? m[1] : '?', bad = []; for (const [k, id] of Object.entries({ formula: 'mathz', table: 'tblz', 'read-out': 'ro1' })) { const t = document.getElementById(id).textContent.replace('−', '-'); if (t !== '?' && t !== v) bad.push(`${k} shows ${t}, Python says ${v}`); } return bad; },
+});
+sliders.push(GA.slider({ box: b1, id: 's-tau', label: '"not covered" threshold τ', min: 0, max: 12, step: 0.1, get: () => S.tau, set: v => { S.tau = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-k', label: 'chunks in the prompt k', min: 1, max: 8, step: 1, get: () => S.k, set: v => { S.k = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-drop', label: 'remove (0 none, 1 headings, 2 synonyms, 3 hybrid)', min: 0, max: 3, step: 1, get: () => S.drop, set: v => { S.drop = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b2, id: 's-t2', label: 'τ (steps)', min: 0, max: 12, step: 0.1, get: () => D2.tau, set: v => { D2.tau = +v.toFixed(1); K.render(); } }));
+sliders.push(GA.slider({ box: b3, id: 's-k3', label: 'k', min: 1, max: 8, step: 1, get: () => S3.k, set: v => { S3.k = v; K.render(); } }));
+const syncPick = ML.implPick(S, K);
+K.nudge(() => {
+  const R = compute(), R2 = fit({ tau: Math.min(12, +(S.tau + 0.1).toFixed(1)) });
+  return `<div class="nrow"><span>A at τ = ${R.tau}</span><b>${d4(R.A)}</b></div><div class="nrow"><span>at τ = ${R2.tau}</span><b>${d4(R2.A)}</b></div><div class="nrow hl"><span>change</span><b>${show(R2.A - R.A, 4)}</b></div>
+    <p>A discrete <b>derivative</b> of safe accuracy with respect to τ: ±1/44 each time τ passes a question's best score, up when it newly refuses an out-of-scope question, down when it refuses an answerable one.</p>`;
+});
+K.breakIt('brkAll', () => { S.tau = 0; }, (A, B) => `<b>Answer everything.</b> τ = 0: all ${B.cur.box.oosAnswered} out-of-scope questions get an answer; safe accuracy ${d3(B.A)} against ${d3(A.A)}.`);
+K.breakIt('brkK1', () => { S.k = 1; }, (A, B) => `<b>Tiny prompt.</b> k = 1: only ${B.cur.box.grounded} answers have the right section, ${B.cur.box.ungrounded} do not; safe accuracy ${d3(B.A)}, at ${B.tokens} prompt tokens.`);
+K.breakIt('brkPlain', () => { S.drop = 2; }, (A, B) => `<b>Plain wording.</b> Without synonyms: safe accuracy ${d3(B.A)}, a drop of ${d3(B.deltas[1])}: everyday questions lose their way to the right chunk.`);
+ML.codex(CX); renderWex();
+K.start();
+</script>
+</body>
+</html>

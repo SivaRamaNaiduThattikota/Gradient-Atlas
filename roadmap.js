@@ -193,6 +193,6 @@ window.ROADMAP = [
     ['19.2', 'Guardrails', 'PII masking and topic filters.', 'lessons/19-2-guardrails.html', 'Names and card numbers masked before the model sees them.'],
     ['19.3', 'Monitoring and drift', 'When questions change.', 'lessons/19-3-monitoring-drift.html', 'A drift score rising as new kinds of questions arrive.'],
     ['19.4', 'Fine-tune or RAG', 'Which one pays off when.', 'lessons/19-4-finetune-or-rag.html', 'Cost and accuracy curves crossing as the knowledge changes.'],
-    ['19.5', 'Capstone: the whole system', 'A RAG design, end to end.', null, 'Every part of the pipeline with its measured contribution.'],
+    ['19.5', 'Capstone: the whole system', 'A RAG design, end to end.', 'lessons/19-5-capstone.html', 'Every part of the pipeline with its measured contribution.'],
   ]},
 ];
