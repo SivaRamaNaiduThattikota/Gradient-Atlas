@@ -1,0 +1,411 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>19.4 Fine-tune or RAG · Gradient Atlas</title>
+<meta name="description" content="When to fine-tune and when to retrieve: a model of accuracy as the facts change, stale knowledge between retrains, the break-even change rate, monthly cost against query volume, and why most teams combine the two, in NumPy and plain Python.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+<script src="../assets/boot.js"></script>
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <a class="brand" href="../index.html">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 5 Q13 34 24 5" fill="none" stroke="#ffc53d" stroke-width="2.2" stroke-linecap="round"/><circle cx="13" cy="15.6" r="3.4" fill="#edeef0"/></svg>
+    Gradient <em>Atlas</em>
+  </a>
+  <a class="crumb" href="../index.html#map">All lessons ›</a>
+</header>
+
+<section class="hero">
+  <div class="kicker">Part 19 · Running it safely</div>
+  <h1>Fine-tune or <em>RAG</em></h1>
+  <p class="lede">There are two ways to get the Tally guide's knowledge into a model. Retrieval-augmented generation looks it up on every question: always current, as good as its retriever, and paid for in prompt tokens. Fine-tuning trains the facts into the weights: short prompts and fast answers, but frozen at training time until the next retrain. Which is better depends on numbers you can estimate: how fast the facts change, how often you can retrain, how many questions you serve, and how good your retriever is. This lesson puts those into a small, explicit model and finds where the curves cross. It uses illustrative prices; what carries over is the reasoning.</p>
+  <div class="meta">
+    <div><b>Time</b><span>35 min</span></div>
+    <div><b>Level</b><span>After 17.7, 18.1 and 8.7</span></div>
+    <div class="wide"><b>You will be able to</b><span>model the accuracy of RAG and of a fine-tuned model as knowledge changes, compute the break-even change rate, compare monthly costs, and explain when to fine-tune, retrieve or do both</span></div>
+  </div>
+</section>
+
+<h2>1 · The <em>formulas</em></h2>
+<p class="muted">Every formula of the comparison, numbered. r is the retriever's recall (18.2), g = 0.95 the chance a model answers correctly from the right context, a₀ = 0.92 the fine-tuned model's accuracy right after training, c the share of facts that change each month, T the months between retrains, Q thousands of questions per month. Prices are illustrative. The last line of each card is its value for the lab's current settings, live.</p>
+<div class="fsheet" id="fsheet">
+  <div class="fcard"><div class="fn">1</div><div><h3>RAG accuracy</h3><p class="feq">acc_RAG = r · g</p><p class="fw">Right only if retrieval finds the passage and the model reads it correctly. Index updates are cheap, so the facts stay current.</p><div class="fcode"><span>NumPy</span><code>r * 0.95</code><span>Python</span><code>the same</code></div><p class="fv" id="fv1"></p></div></div>
+  <div class="fcard"><div class="fn">2</div><div><h3>Facts still true</h3><p class="feq">fresh(t) = (1 − c)^t</p><p class="fw">After t months, the share of the facts the model learned that have not changed since.</p><div class="fcode"><span>NumPy</span><code>np.cumprod(...)</code><span>Python</span><code>f *= 1 - c</code></div><p class="fv" id="fv2"></p></div></div>
+  <div class="fcard"><div class="fn">3</div><div><h3>Fine-tuned accuracy</h3><p class="feq">acc_FT(t) = a₀ · (1 − c)^t</p><p class="fw">Right on facts that still hold, wrong on changed ones: the model confidently gives the old rule.</p><div class="fcode"><span>NumPy</span><code>0.92 * fresh</code><span>Python</span><code>0.92 * f</code></div><p class="fv" id="fv3"></p></div></div>
+  <div class="fcard"><div class="fn">4</div><div><h3>Average over a cycle</h3><p class="feq">mean_FT = (1/T) Σ_{t=0}^{T−1} a₀ (1 − c)^t</p><p class="fw">Retraining every T months resets t to 0; accuracy is a sawtooth and its average falls as T grows.</p><div class="fcode"><span>NumPy</span><code>acc.mean()</code><span>Python</span><code>sum(acc) / T</code></div><p class="fv" id="fv4"></p></div></div>
+  <div class="fcard"><div class="fn">5</div><div><h3>Break-even change rate</h3><p class="feq">c* = smallest c with mean_FT(c) &lt; acc_RAG</p><p class="fw">Below c*, knowledge changes slowly enough for a fine-tuned model to keep up; above it, retrieval wins on accuracy.</p><div class="fcode"><span>NumPy</span><code>next(c for c in grid if ...)</code><span>Python</span><code>the same</code></div><p class="fv" id="fv5"></p></div></div>
+  <div class="fcard"><div class="fn">6</div><div><h3>RAG cost per month</h3><p class="feq">cost_RAG = Q · 1000 · (1,200 · p_in + 150 · p_out)</p><p class="fw">Every question carries about 1,200 tokens of context (17.1). Costs scale with traffic.</p><div class="fcode"><span>NumPy</span><code>Q * 1000 * (1200 * 0.5 + 150 * 1.5) / 1e6</code><span>Python</span><code>the same</code></div><p class="fv" id="fv6"></p></div></div>
+  <div class="fcard"><div class="fn">7</div><div><h3>Fine-tune cost per month</h3><p class="feq">cost_FT = C_train / T + Q · 1000 · (200 · 2p_in + 150 · 2p_out)</p><p class="fw">A retrain ($800 here) spread over its cycle, plus short prompts at a custom model's higher token price.</p><div class="fcode"><span>NumPy</span><code>800 / T + Q * 1000 * (200 * 1.0 + 150 * 3.0) / 1e6</code><span>Python</span><code>the same</code></div><p class="fv" id="fv7"></p></div></div>
+  <div class="fcard"><div class="fn">8</div><div><h3>Style is not knowledge</h3><p class="feq">fine-tune for behaviour, retrieve for facts</p><p class="fw">Fine-tuning is good at tone, format and task habits (8.7's LoRA); it is a poor database. Most production systems combine both.</p><div class="fcode"><span>NumPy</span><code>ft_model + retriever</code><span>Python</span><code>—</code></div><p class="fv" id="fv8"></p></div></div>
+  <div class="fcard"><div class="fn">9</div><div><h3>What the model leaves out</h3><p class="feq">citations, access control, deletion</p><p class="fw">RAG can cite its source, respect who may read which document, and forget a document by deleting it; weights can do none of these.</p><div class="fcode"><span>NumPy</span><code>—</code><span>Python</span><code>—</code></div><p class="fv" id="fv9"></p></div></div>
+</div>
+
+<h2>2 · Where it is <em>used</em></h2>
+<div class="uses">
+  <div class="card"><h3>Used for</h3><ul class="tight">
+    <li><b>Architecture decisions</b> early in a project, with rough numbers before any build.</li>
+    <li><b>Explaining trade-offs</b> to stakeholders: freshness, cost, latency, traceability.</li>
+    <li><b>Planning retrain cadences</b> when a fine-tuned model is used.</li>
+    <li><b>Combining both</b>: a fine-tuned model that follows the house style, fed by retrieval.</li>
+  </ul></div>
+  <div class="card"><h3>Not for</h3><ul class="tight">
+    <li><b>Exact forecasts</b>: the parameters are estimates; measure on your own evaluation set.</li>
+    <li><b>Ignoring the non-numeric points</b> (formula 9), which often decide alone.</li>
+    <li><b>Assuming fine-tuning memorises facts reliably</b>: recall of rare facts is weak.</li>
+    <li><b>Choosing once</b>: change rates, traffic and prices move; revisit the numbers.</li>
+  </ul></div>
+</div>
+
+<h2>3 · The theory, <em>visually</em></h2>
+<p>The break-even map. For each retrain interval T from 1 to 12 months, the curve shows the change rate c* above which RAG is more accurate than the fine-tuned model, at the chosen retriever recall. Below the curve, fine-tuning keeps up; above it, retrieval wins. Frequent retraining raises the curve, so a fine-tuned model can follow faster-changing facts, but each retrain costs money. A better retriever lowers the curve. Move r to see how much your retriever's quality decides the question.</p>
+<div class="card slope">
+  <p class="sentence" id="stSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="stv" viewBox="0 0 400 300" role="img" aria-label="Break-even change rate against retrain interval"></svg>
+  <div class="sliders two" id="sliders3"></div>
+  <div class="vplay-row"><button class="primary" id="stLow">r = 0.7</button><button class="ghost" id="stHigh">r = 0.9</button></div>
+</div>
+<div class="th-bar" style="margin-top:18px"><button class="ghost xall" data-scope="th194">Expand all</button></div>
+<div class="theory" id="th194">
+<details class="th"><summary><b>Why fine-tuning goes stale</b><span>Knowledge frozen at training</span></summary>
+<div class="thb">
+<p>A fine-tuned model knows the guide as it was on training day. When the meal limit changes from 40 to 45 euros, it keeps answering 40, fluently and without a source to check. With the lab's c, <span class="mono" id="th-stale"></span> of the facts have changed by the end of a <span class="mono" id="th-T"></span>-month cycle.</p>
+</div></details>
+<details class="th"><summary><b>What RAG's accuracy hides</b><span>The retriever is the ceiling</span></summary>
+<div class="thb">
+<p>RAG is only as good as recall at the k chunks it uses (18.2), times the model's reading. Improving the retriever with hybrid search, re-ranking or headings (Part 16) raises the whole line. Here RAG's accuracy is <span class="mono" id="th-rag"></span>.</p>
+</div></details>
+<details class="th"><summary><b>Cost depends on traffic</b><span>Fixed against variable</span></summary>
+<div class="thb">
+<p>RAG's cost is almost all per question (long prompts); fine-tuning adds a fixed retrain cost but cheaper prompts. At low traffic RAG is cheaper; at high traffic the per-question saving of short prompts can pay for retraining. With the lab's numbers the monthly costs are <span class="mono" id="th-cost"></span>.</p>
+</div></details>
+<details class="th"><summary><b>Doing both</b><span>The common answer</span></summary>
+<div class="thb">
+<p>Teams often fine-tune a small model to follow the house format, refuse properly and cite, and still retrieve the facts at question time. Facts stay fresh and traceable, and behaviour stays consistent. In the lab's terms that keeps RAG's accuracy and shortens the instruction part of the prompt. The break-even change rate here is <span class="mono" id="th-c"></span>.</p>
+</div></details>
+</div>
+
+<h2>4 · Derivation, step by <em>step</em></h2>
+<p>Eight steps: RAG accuracy (formula 1), facts going stale (2), the fine-tuned model's decay (3), the retrain sawtooth and its average (4), the break-even rate (5), the two costs (6, 7) and the decision. The slider sets T for the steps.</p>
+<div class="card slope dcard">
+  <p class="sentence" id="cSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="der" viewBox="0 0 400 300" role="img" aria-label="A picture of the current derivation step"></svg>
+  <div class="dpills" id="dpills" role="group" aria-label="Go to a step"></div>
+  <div class="dstep" id="dstep" aria-live="polite"></div>
+  <div class="sliders two" id="sliders2"></div>
+  <div class="vplay-row"><button class="primary vplay" id="cPlay">▶ Play: derive it</button><button class="vstep" data-for="cPlay" data-dir="-1" aria-label="Step back">‹</button><button class="vstep" data-for="cPlay" data-dir="1" aria-label="Step forward">›</button><button class="ghost reset2" aria-label="Reset to the starting values">↺ Reset</button></div>
+</div>
+
+<h2>5 · A worked example, by <em>hand</em></h2>
+<p>Recall r = 0.8, so RAG accuracy is 0.8 × 0.95 = 0.76. 5% of facts change each month; the fine-tuned model starts at 0.92 and is retrained every 3 months.</p>
+<div class="wex">
+<ol class="wsteps">
+  <li><b>Month 0 (formula 3).</b> 0.92 × 1 = <b>0.920</b>.</li>
+  <li><b>Month 1.</b> 0.92 × 0.95 = <b>0.874</b>.</li>
+  <li><b>Month 2.</b> 0.92 × 0.95² = 0.92 × 0.9025 = <b>0.830</b>.</li>
+  <li><b>Average (formula 4).</b> (0.920 + 0.874 + 0.830) / 3 = <b>0.875</b>: better than RAG's 0.76.</li>
+  <li><b>Retrain yearly instead.</b> The average over 12 months is 0.92 × (1 − 0.95¹²) / (12 × 0.05) = 0.92 × 0.4596 / 0.6 = <b>0.705</b>: now below RAG.</li>
+  <li><b>Costs (formulas 6, 7), Q = 10.</b> RAG: 10,000 × (1,200 × 0.5 + 150 × 1.5) / 10⁶ = <b>$8.25</b>. Fine-tune every 3 months: 800 / 3 + 10,000 × (200 × 1 + 150 × 3) / 10⁶ = 266.67 + 6.50 = <b>$273.17</b>. At this traffic the retrains dominate.</li>
+</ol>
+<div class="card wex-fig"><svg class="plot" id="wexfig" viewBox="0 0 360 300" role="img" aria-label="Fine-tuned accuracy decaying between retrains against a flat RAG line"></svg></div>
+</div>
+<p class="muted">The same in code: <code>0.92 * np.cumprod([1, 0.95, 0.95]).mean()</code> is <code>0.8747</code>.</p>
+
+<h2>6 · The <em>lab</em></h2>
+<p class="muted">The model of formulas 1 to 7. Left: accuracy month by month over two years, the fine-tuned model's sawtooth against RAG's flat line. Right: mean accuracy of both against the monthly change rate, with the break-even point. Change the retriever recall r, the change rate c, the retrain interval T and the traffic Q. The toggle switches between NumPy's cumprod and mean and a plain Python loop.</p>
+<div id="labmount"></div>
+
+<h2>7 · The code, <em>line by line</em></h2>
+<p class="muted">Both versions of the lab's code, each line with what it does and the formula it computes.</p>
+<div class="codex">
+  <div class="card"><h3>NumPy</h3><table class="cx" id="cxNumpy"></table></div>
+  <div class="card"><h3>Plain Python</h3><table class="cx" id="cxSklearn"></table></div>
+</div>
+
+<h2>8 · Interview <em>questions</em></h2>
+<details><summary>When would you fine-tune a model instead of using RAG?</summary><div class="ans">Fine-tune to change behaviour: output format, tone, domain style, task-specific skills such as classification or extraction, or to make a smaller, cheaper model match a larger one on a narrow task. Use RAG to supply knowledge, especially knowledge that changes, must be cited, is large, or has access restrictions. Fine-tuning facts in is costly, goes stale between retrains, cannot cite sources or respect per-document permissions, and recalls rare facts unreliably. In practice many systems do both: a fine-tuned model for behaviour, fed retrieved context for facts.</div></details>
+<details><summary>How would you estimate whether RAG or fine-tuning is cheaper?</summary><div class="ans">Separate fixed and per-request costs. RAG's cost is mostly per request: retrieved context makes prompts long, plus indexing and vector storage. Fine-tuning has a fixed cost per training run, data preparation and evaluation, repeated at each retrain, and a per-request cost with short prompts but often a higher per-token price for custom models or the cost of hosting them. Compute monthly cost at the expected traffic for both, including retrain frequency driven by how fast knowledge changes, and weigh it against measured accuracy on the same evaluation set. At low traffic RAG usually wins; at very high traffic short prompts can pay off.</div></details>
+<details><summary>Your fine-tuned support model gives outdated answers. What do you do?</summary><div class="ans">The model reflects the knowledge at training time; changed policies make it confidently wrong. Short term, add retrieval of the current documents to the prompt so facts come from the source, and add the changed facts to the evaluation set. Long term, decide whether to keep fine-tuning only for behaviour and move all facts to retrieval, or to retrain on a schedule matched to how fast the knowledge changes, with an evaluation gate before each release. Monitoring for drift (19.3) catches the next change earlier.</div></details>
+
+<h2>9 · <em>Recap</em></h2>
+<ul class="tight">
+  <li>RAG's accuracy is recall times reading (1); a fine-tuned model loses accuracy as facts change (2, 3), averaged over its retrain cycle (4).</li>
+  <li>The break-even change rate (5) and the two costs (6, 7) decide, with traffic and retrain cadence.</li>
+  <li>Fine-tune for behaviour, retrieve for facts (8); citations and permissions favour RAG (9). Next: the whole system.</li>
+</ul>
+
+<nav class="lnav" id="lnav" aria-label="Lesson navigation"></nav>
+</div>
+
+<script src="../roadmap.js"></script>
+<script src="../assets/lab.js"></script>
+<script src="../assets/ml.js"></script>
+<script>
+const { tok: T, show } = GA, { f1, sh, pf, C: Co, npsum } = ML;
+const d2 = sh(2), d3 = sh(3), d4 = sh(4);
+const G = 0.95, A0 = 0.92, CTR = 800;
+const START = { r: 0.8, c: 5, t: 6, q: 10, impl: 'numpy' };
+const S = { ...START };
+const KEYS = Object.keys(START);
+function ftAcc(c, Tm, impl) { const acc = []; let f = 1; for (let t = 0; t < Tm; t++) { acc.push(A0 * f); f *= 1 - c; } return { acc, mean: impl === 'numpy' ? npsum(acc) / Tm : acc.reduce((a, x) => a + x, 0) / Tm }; }
+// numpy: cumprod gives [1, (1-c), (1-c)^2, ...] by repeated multiplication, the same order as the loop
+function ftAccNp(c, Tm) { const cp = []; let f = 1; for (let t = 0; t < Tm; t++) { cp.push(f); f *= 1 - c; } const acc = cp.map(x => A0 * x); return { acc, mean: npsum(acc) / Tm }; }
+function breakEven(r, Tm, impl) { const rag = r * G; for (let k = 0; k <= 300; k++) { const c = k / 1000, m = impl === 'numpy' ? ftAccNp(c, Tm).mean : ftAcc(c, Tm, 'py').mean; if (m < rag) return c; } return null; }
+const costRag = q => q * 1000 * (1200 * 0.5 + 150 * 1.5) / 1e6, costFt = (q, Tm) => CTR / Tm + q * 1000 * (200 * 1.0 + 150 * 3.0) / 1e6;
+function fit(o = {}) { const st = { ...S, ...o }, r = +st.r.toFixed(1), c = st.c / 100, Tm = st.t, F = st.impl === 'numpy' ? ftAccNp(c, Tm) : ftAcc(c, Tm, 'py'), rag = r * G; return { st, r, c, Tm, ...F, rag, cstar: breakEven(r, Tm, st.impl), cr: costRag(st.q), cf: costFt(st.q, Tm), stale: 1 - Math.pow(1 - c, Tm) }; }
+const compute = () => fit();
+const LAST = 7, kNow = () => (K.live() ? S.step : LAST);
+
+// ---------- pictures ----------
+function timeline(R, [l, r, t, b], o = {}) {
+  const M = 24, X0 = m => l + 10 + m / (M - 1) * (r - l - 20), Y0 = v => b - 18 - (v - 0.4) / 0.6 * (b - t - 36), pts = []; for (let m = 0; m < M; m++) { const tt = m % R.Tm; let f = 1; for (let k = 0; k < tt; k++) f *= 1 - R.c; pts.push(A0 * f); }
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  if (!o.noRag) h += `<line x1="${l}" x2="${r}" y1="${f1(Y0(R.rag))}" y2="${f1(Y0(R.rag))}" stroke="${Co.B}" stroke-width="2.4"/>`;
+  if (!o.noFt) { h += `<polyline points="${pts.map((v, m) => `${f1(X0(m))},${f1(Y0(v))}`).join(' ')}" fill="none" stroke="${Co.A}" stroke-width="2.2"/>`; for (let m = 0; m < M; m += R.Tm) h += `<line x1="${f1(X0(m))}" x2="${f1(X0(m))}" y1="${t + 4}" y2="${b - 18}" stroke="${Co.A}" stroke-dasharray="2 3" opacity=".5"/>`; if (o.mean) h += `<line x1="${l}" x2="${r}" y1="${f1(Y0(R.mean))}" y2="${f1(Y0(R.mean))}" stroke="${Co.A}" stroke-dasharray="6 3"/>`; }
+  if (!o.mini) { h += `<text class="tk" x="${l + 6}" y="${t + 12}" style="fill:${Co.B};font-size:9px">RAG ${d3(R.rag)}</text><text class="tk" x="${l + 90}" y="${t + 12}" style="fill:${Co.A};font-size:9px">fine-tuned, retrained every ${R.Tm} months${o.mean ? `, mean ${d3(R.mean)}` : ''}</text>`; for (let m = 0; m < M; m += 6) h += `<text class="tk" x="${f1(X0(m))}" y="${b - 4}" text-anchor="middle" style="font-size:9px">m${m}</text>`; }
+  return h;
+}
+function vsRate(R, [l, r, t, b], o = {}) {
+  const cs = Array.from({ length: 31 }, (_, k) => k / 100), X0 = c => l + c / 0.3 * (r - l), Y0 = v => b - (v - 0.3) / 0.7 * (b - t), F = cs.map(c => (R.st.impl === 'numpy' ? ftAccNp(c, R.Tm) : ftAcc(c, R.Tm, 'py')).mean);
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/><line x1="${l}" x2="${r}" y1="${f1(Y0(R.rag))}" y2="${f1(Y0(R.rag))}" stroke="${Co.B}" stroke-width="2.2"/><polyline points="${F.map((v, k) => `${f1(X0(cs[k]))},${f1(Y0(Math.max(v, 0.3)))}`).join(' ')}" fill="none" stroke="${Co.A}" stroke-width="2.4"/><line x1="${f1(X0(R.c))}" x2="${f1(X0(R.c))}" y1="${t}" y2="${b}" stroke="${Co.C}" stroke-dasharray="3 3"/>`;
+  if (R.cstar != null) h += `<circle cx="${f1(X0(R.cstar))}" cy="${f1(Y0(R.rag))}" r="${o.mini ? 2.5 : 5}" fill="${Co.G}"/>`;
+  if (!o.mini) h += `<text class="tk" x="${l + 4}" y="${t + 12}" style="fill:${Co.A}">fine-tuned mean accuracy</text><text class="tk" x="${r - 4}" y="${f1(Y0(R.rag) - 5)}" text-anchor="end" style="fill:${Co.B}">RAG</text>${R.cstar != null ? `<text class="tk" x="${f1(X0(R.cstar) + 6)}" y="${f1(Y0(R.rag) + 14)}" style="fill:${Co.G}">break-even ${d2(R.cstar * 100)}%</text>` : ''}<text class="tk" x="${l}" y="${b + 12}">c = 0</text><text class="tk" x="${r}" y="${b + 12}" text-anchor="end">30% / month</text>`;
+  return h;
+}
+function costs(R, [l, r, t, b], o = {}) {
+  const qs = Array.from({ length: 50 }, (_, k) => k + 1), mx = Math.max(costRag(50), costFt(50, R.Tm)) * 1.1, X0 = q => l + (q - 1) / 49 * (r - l), Y0 = v => b - v / mx * (b - t);
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/><polyline points="${qs.map(q => `${f1(X0(q))},${f1(Y0(costRag(q)))}`).join(' ')}" fill="none" stroke="${Co.B}" stroke-width="2.2"/><polyline points="${qs.map(q => `${f1(X0(q))},${f1(Y0(costFt(q, R.Tm)))}`).join(' ')}" fill="none" stroke="${Co.A}" stroke-width="2.2"/><line x1="${f1(X0(R.st.q))}" x2="${f1(X0(R.st.q))}" y1="${t}" y2="${b}" stroke="${Co.C}" stroke-dasharray="3 3"/>`;
+  if (!o.mini) h += `<text class="tk" x="${l + 4}" y="${t + 12}" style="fill:${Co.B}">RAG $/month</text><text class="tk" x="${l + 4}" y="${t + 26}" style="fill:${Co.A}">fine-tuned $/month</text><text class="tk" x="${l}" y="${b + 12}">Q = 1k</text><text class="tk" x="${r}" y="${b + 12}" text-anchor="end">50k questions</text>`;
+  return h;
+}
+function beMap(r, [l, r2, t, b], o = {}) {
+  const Ts = Array.from({ length: 12 }, (_, k) => k + 1), cs = Ts.map(Tm => breakEven(r, Tm, 'numpy')), X0 = Tm => l + (Tm - 1) / 11 * (r2 - l), Y0 = c => b - Math.min(c ?? 0.3, 0.3) / 0.3 * (b - t);
+  let h = `<rect x="${l}" y="${t}" width="${r2 - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/><polygon points="${f1(l)},${t} ${Ts.map((Tm, k) => `${f1(X0(Tm))},${f1(Y0(cs[k]))}`).join(' ')} ${f1(r2)},${t}" fill="${Co.B}" opacity=".18"/><polygon points="${f1(l)},${b} ${Ts.map((Tm, k) => `${f1(X0(Tm))},${f1(Y0(cs[k]))}`).join(' ')} ${f1(r2)},${b}" fill="${Co.A}" opacity=".18"/><polyline points="${Ts.map((Tm, k) => `${f1(X0(Tm))},${f1(Y0(cs[k]))}`).join(' ')}" fill="none" stroke="${Co.G}" stroke-width="2.4"/>`;
+  if (!o.mini) { h += `<text class="tk" x="${l + 6}" y="${t + 14}" style="fill:${Co.B}">RAG more accurate</text><text class="tk" x="${r2 - 6}" y="${b - 8}" text-anchor="end" style="fill:${Co.A}">fine-tuning keeps up</text>`; Ts.forEach(Tm => { h += `<text class="tk" x="${f1(X0(Tm))}" y="${b + 12}" text-anchor="middle" style="font-size:9px">${Tm}</text>`; }); }
+  return h;
+}
+document.getElementById('labmount').outerHTML = ML.labHTML({
+  vizLabel: 'Month-by-month accuracy of a fine-tuned model between retrains against RAG, and mean accuracy against the change rate', mathLabel: 'The fine-tuned model\'s mean accuracy with the current numbers',
+  readouts: [['RAG accuracy', 'ro2'], ['break-even change rate', 'ro3'], ['fine-tuned mean accuracy', 'ro1']],
+  tools: ['<b>Predict, then reveal:</b> press "Hide the result and guess", estimate the fine-tuned model\'s mean accuracy, then press Reveal.', '<b>Tap to follow:</b> tap a month in the math or a row of the table to light it up.', '<b>Nudge:</b> raise r by 0.1 and see how the break-even rate moves.', '<b>Break it:</b> "Static facts", "Fast-changing facts" and "Yearly retrain" show when each option wins.', '<b>Ghost trail:</b> while you slide, "was …" shows the old mean accuracy.'],
+  pred: { hint: 'Start at 0.92 and multiply by (1 − c) each month; average the T values.', btn: 'Hide the result and guess', label: 'accuracy' },
+  nudge: { hint: 'Raise r by 0.1 and measure the change in the break-even rate.', btn: 'Raise r by 0.1' },
+  breakHint: 'Change how fast knowledge moves.', breaks: [['brkStatic', 'Static facts'], ['brkFast', 'Fast-changing facts'], ['brkYear', 'Yearly retrain']],
+  file: 'choose.py', tblTitle: 'The months', tblNote: 'The fine-tuned model\'s accuracy in each month of a retrain cycle. The last row is the mean.',
+});
+const viz = document.getElementById('viz');
+function draw(R) {
+  const H = S.predicting, s = kNow(), sk = S.impl === 'sklearn', g = S.ghost && !H && !K.live() && S.ghost.b !== R.mean ? S.ghost : null;
+  let h = `<text class="lab-t" x="64" y="20">accuracy month by month, two years</text>`;
+  h += timeline(R, [34, 424, 30, 340], { noFt: s < 1, mean: s >= 3 && !H });
+  const RX = 474, tx = (y, t, c = '#b0b4ba') => `<text class="tk" x="${RX}" y="${y}" style="fill:${c}">${GA.esc(t)}</text>`;
+  h += `<text class="lab-t" x="${RX}" y="20">${s >= 5 ? 'monthly cost against traffic' : 'mean accuracy against change rate'}</text>`;
+  if (s >= 4 && !H) h += s >= 5 ? costs(R, [RX, 806, 32, 170]) : vsRate(R, [RX, 806, 32, 170]);
+  h += tx(196, `r = ${R.r}, c = ${R.st.c}% per month, retrain every ${R.Tm} months, ${R.st.q}k questions`, Co.W);
+  h += tx(216, `RAG ${d3(R.rag)}; fine-tuned from ${d3(A0)} to ${d3(R.acc[R.acc.length - 1])} in a cycle`, Co.B);
+  if (s >= 3 && !H) h += tx(236, `fine-tuned mean over the cycle ${d3(R.mean)}`, R.mean >= R.rag ? Co.G : Co.R);
+  if (s >= 4 && !H) h += tx(256, R.cstar != null ? `break-even change rate ${d2(R.cstar * 100)}% per month` : 'fine-tuning stays ahead up to 30% per month', Co.A);
+  if (s >= 6 && !H) h += tx(276, `cost: RAG $${d2(R.cr)}, fine-tuned $${d2(R.cf)} per month`, Co.W);
+  if (s >= 7 && !H && sk) h += tx(296, 'plain Python loop: the same accuracy', Co.A);
+  if (H) h += tx(256, 'what is the fine-tuned mean accuracy?', Co.A);
+  viz.innerHTML = h;
+  document.getElementById('ro1').textContent = K.hide(3) ? '?' : d4(R.mean);
+  document.getElementById('ro2').textContent = d3(R.rag);
+  document.getElementById('ro3').textContent = K.hide(4) ? '?' : (R.cstar != null ? `${d2(R.cstar * 100)}%` : '> 30%');
+  ML.ghostLabel('ro1G', g ? 'was ' + d4(g.b) : '');
+  syncPick();
+  document.getElementById('codetab').textContent = sk ? 'with_python.py' : 'choose.py';
+  renderMath(R); renderTable(R); renderSheet(R); renderThumbs(R); renderMap(); D.render(); renderTheory(R);
+  for (const sl of sliders) sl.sync();
+}
+function renderMath(R) {
+  const q = (st, v) => (K.hide(st) ? '?' : v), tap = m => `<span class="tm tap" data-f="${m}" role="button" tabindex="0" style="color:${Co.W}">m${m}</span>`;
+  document.getElementById('math').innerHTML = `<div class="cap"><span>The math · step ${kNow() + 1} of 8</span><span>mean = (1/T) Σ a₀(1 − c)^t (4)</span></div>` +
+    `<div class="row">months: ${R.acc.map((_, m) => tap(m)).join(' ')}</div>` +
+    `<div class="row">${R.acc.slice(0, 4).map(d3).join(' + ')}${R.acc.length > 4 ? ' + …' : ''}</div>` +
+    `<div class="row">÷ ${R.Tm}; RAG = ${R.r} × 0.95 = ${d3(R.rag)}</div>` +
+    `<div class="row res">fine-tuned mean = <span class="tm hl" id="mathz">${q(3, d4(R.mean))}</span></div>`;
+}
+function sentence(R) {
+  const n = v => `<span class="n">${v}</span>`, Fo = S.focus;
+  if (S.predicting) return `Your turn: what is the fine-tuned model's <mark>mean accuracy</mark>?`;
+  if (Fo !== null && R.acc[+Fo] != null) return `Month ${n(+Fo)} after a retrain: accuracy ${n(d3(R.acc[+Fo]))}.`;
+  if (K.live()) { const m = [`RAG: recall ${n(R.r)} × reading 0.95 = ${n(d3(R.rag))}, flat over time (formula 1).`, `Each month ${n(R.st.c)}% of facts change (formula 2).`, `The fine-tuned model loses accuracy on changed facts (formula 3).`, `Averaged over a ${n(R.Tm)}-month cycle: ${n(d3(R.mean))} (formula 4).`, R.cstar != null ? `Above ${n(d2(R.cstar * 100))}% change per month, RAG is more accurate (formula 5).` : `Up to 30% change per month, fine-tuning stays ahead (formula 5).`, `RAG costs ${n('$' + d2(R.cr))} a month at this traffic (formula 6).`, `Fine-tuning costs ${n('$' + d2(R.cf))}, mostly retraining (formula 7).`]; if (S.step <= 6) return m[S.step]; }
+  return `RAG gives ${n(d3(R.rag))}; the fine-tuned model averages ${n(d3(R.mean))} with ${n(R.st.c)}% monthly change and a ${n(R.Tm)}-month retrain cycle. Costs: ${n('$' + d2(R.cr))} against ${n('$' + d2(R.cf))} per month.`;
+}
+const STEPS = [
+  ['RAG', 'Formula 1.', R => [[d3(R.rag), '']]],
+  ['Change', 'Formula 2.', R => [[`${R.st.c}%/month`, '']]],
+  ['Decay', 'Formula 3.', R => [[d3(R.acc[R.acc.length - 1]), 'blue']]],
+  ['Average', 'Formula 4.', R => [[d3(R.mean), '']]],
+  ['Break-even', 'Formula 5.', R => [[R.cstar != null ? `${d2(R.cstar * 100)}%` : '> 30%', '']]],
+  ['RAG cost', 'Formula 6.', R => [[`$${d2(R.cr)}`, 'pos']]],
+  ['FT cost', 'Formula 7.', R => [[`$${d2(R.cf)}`, 'big']]],
+  ['Decide', 'Formulas 8, 9.', R => [[R.mean >= R.rag ? 'fine-tune' : 'RAG', 'mse']]],
+];
+
+// ---------- code ----------
+const K_ = w => T('k', w), fs = s => T('s', s);
+function code() {
+  const py = S.impl === 'sklearn', L = [], add = (tags, ...tk) => L.push([tk, tags]);
+  if (!py) add([], K_('import'), T('', ' numpy '), K_('as'), T('', ' np'));
+  add([]);
+  add([0, 1], T('', `r, c, T, Q = ${(+S.r.toFixed(1)).toFixed(1)}, ${S.c} / 100, ${S.t}, ${S.q}`), T('c', '  # recall, monthly change, retrain interval, thousands of questions'));
+  add([0], T('', 'g, a0, train_cost = 0.95, 0.92, 800'));
+  add([0], T('', 'rag = r * g'), T('c', '  # formula 1'));
+  add([]);
+  add([1, 2, 3], K_('def'), T('', ' ft_mean(c, T):'));
+  if (py) {
+    add([1, 2], T('', '    acc, f = [], 1.0'));
+    add([1, 2], T('', '    '), K_('for'), T('', ' _ '), K_('in'), T('', ' range(T):'));
+    add([2], T('', '        acc.append(a0 * f)'), T('c', '  # formula 3'));
+    add([1], T('', '        f *= 1 - c'), T('c', '  # formula 2'));
+    add([3], T('', '    '), K_('return'), T('', ' acc, sum(acc) / T'), T('c', '  # formula 4'));
+  } else {
+    add([1], T('', '    fresh = np.cumprod(np.r_[1.0, np.full(T - 1, 1 - c)])'), T('c', '  # formula 2: 1, (1-c), (1-c)^2, ...'));
+    add([2], T('', '    acc = a0 * fresh'), T('c', '  # formula 3'));
+    add([3], T('', '    '), K_('return'), T('', ' list(acc), acc.mean()'), T('c', '  # formula 4'));
+  }
+  add([4], K_('def'), T('', ' break_even(T):'), T('c', '  # formula 5'));
+  add([4], T('', '    '), K_('for'), T('', ' k '), K_('in'), T('', ' range(301):'));
+  add([4], T('', '        '), K_('if'), T('', ' ft_mean(k / 1000, T)[1] < rag:'));
+  add([4], T('', '            '), K_('return'), T('', ' k / 1000'));
+  add([4], T('', '    '), K_('return'), T('', ' '), K_('None'));
+  add([5], T('', 'cost_rag = Q * 1000 * (1200 * 0.5 + 150 * 1.5) / 1e6'), T('c', '  # formula 6'));
+  add([6], T('', 'cost_ft = train_cost / T + Q * 1000 * (200 * 1.0 + 150 * 3.0) / 1e6'), T('c', '  # formula 7'));
+  add([]);
+  add([3], T('', 'acc, mean = ft_mean(c, T)'));
+  add([3], T('', 'print(f'), fs('"RAG {rag:.4f}; fine-tuned months {[round(float(a), 3) for a in acc]}, mean {mean:.4f}"'), T('', ')'));
+  add([4], T('', 'be = break_even(T)'));
+  add([4, 5, 6], T('', 'print(f'), fs('"break-even change rate {be}, cost RAG {cost_rag:.2f}, fine-tuned {cost_ft:.2f}"'), T('', ')'));
+  return L;
+}
+const tagged = st => code().map((l, i) => (l[1].includes(+st) ? i : -1)).filter(i => i >= 0);
+const pyRound3 = x => String(+x.toFixed(3));
+const output = R => [`RAG ${pf(R.rag, 4)}; fine-tuned months [${R.acc.map(pyRound3).join(', ')}], mean ${pf(R.mean, 4)}`, `break-even change rate ${R.cstar != null ? (Number.isInteger(R.cstar) ? R.cstar.toFixed(1) : String(R.cstar)) : 'None'}, cost RAG ${pf(R.cr, 2)}, fine-tuned ${pf(R.cf, 2)}`];
+const CX = {
+  numpy: [
+    ['rag = r * g', 'RAG\'s accuracy: find the passage, then read it right.', '1'],
+    ['np.cumprod(np.r_[1.0, np.full(T - 1, 1 - c)])', 'The share of facts still true after 0, 1, 2, … months.', '2'],
+    ['a0 * fresh', 'The fine-tuned model\'s accuracy in each month of a cycle.', '3'],
+    ['acc.mean()', 'Its average over the cycle.', '4'],
+    ['for k in range(301): if ft_mean(k / 1000, T)[1] < rag', 'The smallest change rate, in steps of 0.1%, at which RAG is more accurate.', '5'],
+    ['Q * 1000 * (1200 * 0.5 + 150 * 1.5) / 1e6', 'RAG\'s monthly token bill: long prompts at base prices.', '6'],
+    ['train_cost / T + Q * 1000 * (200 * 1.0 + 150 * 3.0) / 1e6', 'Fine-tuning: retrains spread over the cycle plus short prompts at doubled prices.', '7'],
+  ],
+  sklearn: [
+    ['f *= 1 - c', 'The same freshness by a loop; one multiplication per month, in the same order as cumprod.', '2'],
+    ['sum(acc) / T', 'A plain average; it adds left to right, while NumPy adds in pairs, so the last digit can differ.', '4'],
+    ['round(float(a), 3)', 'Printing each month\'s accuracy to 3 decimals.', '3'],
+    ['real numbers', 'Replace a₀, g, prices and training cost with your own measurements and quotes.', '1, 6, 7'],
+  ],
+};
+function renderTable(R) {
+  const Fo = S.focus, q = (st, v) => (K.hide(st) ? '?' : v);
+  document.getElementById('tbl').innerHTML = `<tr><th>month</th><th>facts true</th><th>accuracy</th></tr>` +
+    R.acc.map((a, m) => `<tr data-f="${m}"${Fo === String(m) ? ' class="focus"' : ''} style="cursor:pointer"><td>${m}</td><td>${d3(a / A0)}</td><td>${d3(a)}</td></tr>`).join('') +
+    `<tr><td>mean</td><td></td><td id="tblz">${q(3, d4(R.mean))}</td></tr>`;
+}
+function renderSheet(R) {
+  const set = (id, v) => { document.getElementById(id).innerHTML = `with the lab's settings: ${v}`; };
+  set('fv1', `${R.r} × 0.95 = ${d3(R.rag)}`);
+  set('fv2', `after ${R.Tm} months ${d3(1 - R.stale)} of facts still hold`);
+  set('fv3', `month 0 ${d3(R.acc[0])}, last month ${d3(R.acc[R.acc.length - 1])}`);
+  set('fv4', `mean ${d3(R.mean)}`);
+  set('fv5', R.cstar != null ? `c* = ${d2(R.cstar * 100)}% per month` : 'no break-even below 30%');
+  set('fv6', `$${d2(R.cr)} per month`);
+  set('fv7', `$${d2(CTR / R.Tm)} training + $${d2(R.cf - CTR / R.Tm)} tokens = $${d2(R.cf)}`);
+  set('fv8', R.mean >= R.rag ? 'here fine-tuning is more accurate; RAG still adds citations' : 'here retrieval is more accurate');
+  set('fv9', 'not in the numbers, often decisive');
+}
+
+// ---------- section 3 ----------
+const stv = document.getElementById('stv'), S3 = { r: 0.8 };
+function renderMap() {
+  stv.innerHTML = beMap(S3.r, [40, 380, 16, 256]) + `<text class="tk" x="210" y="290" text-anchor="middle" style="fill:#b0b4ba">retrain interval T (months) · up: monthly change rate, 0 to 30%</text>`;
+  const n = v => `<span class="n">${v}</span>`, a = breakEven(S3.r, 1, 'numpy'), b = breakEven(S3.r, 12, 'numpy');
+  document.getElementById('stSentence').innerHTML = `With recall ${n(S3.r.toFixed(1))}, retraining monthly keeps fine-tuning ahead up to ${n(a != null ? d2(a * 100) + '%' : '30%+')} change per month; retraining yearly, only up to ${n(b != null ? d2(b * 100) + '%' : '30%+')}.`;
+}
+document.getElementById('stLow').addEventListener('click', () => { S3.r = 0.7; K.render(); });
+document.getElementById('stHigh').addEventListener('click', () => { S3.r = 0.9; K.render(); });
+
+// ---------- section 4 ----------
+const D2 = { t: 6 };
+const DER = [
+  ['RAG\'s line', '1', 'acc_RAG = r · g', 'rag = r * g', 'RAG\'s accuracy, flat over two years.'],
+  ['Facts change', '2', '(1 − c)^t', 'np.cumprod(...)', 'The fine-tuned model appears: retrained every T months (slider).'],
+  ['The model decays', '3', 'a₀ (1 − c)^t', 'a0 * fresh', 'The same sawtooth: each retrain resets it to 0.92.'],
+  ['Average the cycle', '4', 'mean over T months', 'acc.mean()', 'The dashed line is the cycle average.'],
+  ['Find break-even', '5', 'c* where mean_FT = acc_RAG', 'break_even(T)', 'Mean accuracy of both against the change rate; the green dot is c*.'],
+  ['Price RAG', '6', 'Q · tokens · price', 'cost_rag', 'Monthly cost of both against traffic.'],
+  ['Price fine-tuning', '7', 'C / T + Q · tokens · price', 'cost_ft', 'The same; the fine-tuned line starts at the retrain cost.'],
+  ['Decide', '8, 9', 'accuracy, cost, citations', '—', 'The break-even map for every T at this recall.'],
+];
+const D = ML.derCard({ der: DER, words: 'lab', draw: k => {
+  const R = fit({ t: D2.t }), bx = [20, 392, 14, 280];
+  if (k === 0) return timeline(R, bx, { noFt: true });
+  if (k <= 2) return timeline(R, bx);
+  if (k === 3) return timeline(R, bx, { mean: true });
+  if (k === 4) return vsRate(R, [40, 392, 20, 250]);
+  if (k <= 6) return costs(R, [40, 392, 20, 250]);
+  return beMap(R.r, [40, 392, 20, 250]);
+}, rows: k => { const R = fit({ t: D2.t }); return [[['RAG', R.rag, 3, 'mse']], [['T', R.Tm, 0, 'mse']], [['last month', R.acc[R.acc.length - 1], 3, 'mse']], [['mean', R.mean, 3, 'mse']], [['c* %', (R.cstar ?? 0.3) * 100, 1, 'mse']], [['RAG $', R.cr, 2, 'mse']], [['FT $', R.cf, 2, 'mse']], [['gap', R.mean - R.rag, 3, 'mse']]][k]; } });
+
+function renderThumbs(R) {
+  const bx = [8, 160, 6, 94], m = { mini: true };
+  ML.thumbs([ML.noText(timeline(R, bx, m)), ML.noText(timeline(R, bx, { ...m, noFt: true })), ML.noText(timeline(R, bx, m)), ML.noText(timeline(R, bx, m)), ML.noText(timeline(R, bx, { ...m, mean: true })), ML.noText(vsRate(R, bx, m)), ML.noText(costs(R, bx, m)), ML.noText(costs(R, bx, m)), ML.noText(beMap(R.r, bx, m))]);
+}
+function renderWex() {
+  const pts = [0.92, 0.874, 0.830], X0 = m => 40 + m * 90, Y0 = v => 260 - (v - 0.6) / 0.4 * 220;
+  let h = `<line x1="20" x2="340" y1="${f1(Y0(0.76))}" y2="${f1(Y0(0.76))}" stroke="${Co.B}" stroke-width="2.4"/><text class="tk" x="336" y="${f1(Y0(0.76) - 6)}" text-anchor="end" style="fill:${Co.B}">RAG 0.76</text>`;
+  [0, 1].forEach(cyc => { const pp = pts.map((v, m) => [X0(m) + cyc * 270 / 2 * 0, Y0(v)]); });
+  h += `<polyline points="${pts.map((v, m) => `${X0(m)},${f1(Y0(v))}`).join(' ')}" fill="none" stroke="${Co.A}" stroke-width="2.4"/>`;
+  pts.forEach((v, m) => { h += `<circle cx="${X0(m)}" cy="${f1(Y0(v))}" r="5" fill="${Co.A}"/><text class="tk" x="${X0(m)}" y="${f1(Y0(v) - 10)}" text-anchor="middle" style="fill:${Co.A}">${v.toFixed(3)}</text><text class="tk" x="${X0(m)}" y="285" text-anchor="middle">month ${m}</text>`; });
+  h += `<line x1="20" x2="340" y1="${f1(Y0(0.875))}" y2="${f1(Y0(0.875))}" stroke="${Co.A}" stroke-dasharray="6 3"/><text class="tk" x="336" y="${f1(Y0(0.875) + 14)}" text-anchor="end" style="fill:${Co.A}">mean 0.875</text>`;
+  document.getElementById('wexfig').innerHTML = h;
+}
+function renderTheory(R) {
+  const set = (id, v) => { document.getElementById(id).textContent = v; };
+  set('th-stale', `${Math.round(R.stale * 100)}%`); set('th-T', R.Tm); set('th-rag', d3(R.rag)); set('th-cost', `RAG $${d2(R.cr)}, fine-tuned $${d2(R.cf)}`); set('th-c', R.cstar != null ? `${d2(R.cstar * 100)}% per month` : 'above 30% per month');
+}
+
+// ---------- kit ----------
+const sliders = [], b1 = document.getElementById('sliders'), b2 = document.getElementById('sliders2'), b3 = document.getElementById('sliders3');
+const K = GA.labKit({
+  S, id: '19.4', get file() { return S.impl === 'sklearn' ? 'with_python.py' : 'choose.py'; }, nsteps: 8, compute, draw, sentence, steps: STEPS, stepMs: 1500,
+  summary: R => [[`FT ${d3(R.mean)}`, 'big']], codeLines: () => code().map(l => l[0]), codeHL: new Proxy({}, { get: (_, k) => tagged(k) }), focusHL: () => tagged(3),
+  output, get shown() { return [0, 0, 0, 0, 1, 1, 1, 99]; },
+  reset: () => { Object.assign(S, START); D.st.k = 0; D2.t = 6; S3.r = 0.8; },
+  atStart: () => KEYS.every(k => S[k] === START[k]) && D2.t === 6 && S3.r === 0.8,
+  ghost: () => { const R = compute(); return { b: R.mean }; },
+  snap: () => Object.fromEntries(KEYS.map(k => [k, S[k]])), restore: s => Object.assign(S, s),
+  score: () => { const R = compute(); return [R.mean, 2, 'accuracy', 'The average of 0.92 (1 − c)^t over the T months of a cycle: formula 4.']; },
+  tol: [0.03, 0.08, 0.2], focusKey: f => f,
+  compare(out) { const m = out.match(/mean (\S+)$/m), v = m ? m[1] : '?', bad = []; for (const [k, id] of Object.entries({ formula: 'mathz', table: 'tblz', 'read-out': 'ro1' })) { const t = document.getElementById(id).textContent.replace('−', '-'); if (t !== '?' && t !== v) bad.push(`${k} shows ${t}, Python says ${v}`); } return bad; },
+});
+sliders.push(GA.slider({ box: b1, id: 's-r', label: 'retriever recall r', min: 0.1, max: 1, step: 0.1, get: () => S.r, set: v => { S.r = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-c', label: 'facts changing per month (%)', min: 0, max: 20, step: 1, get: () => S.c, set: v => { S.c = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-t', label: 'retrain every T months', min: 1, max: 12, step: 1, get: () => S.t, set: v => { S.t = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-q', label: 'questions per month (thousands)', min: 1, max: 50, step: 1, get: () => S.q, set: v => { S.q = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b2, id: 's-t2', label: 'T (steps)', min: 1, max: 12, step: 1, get: () => D2.t, set: v => { D2.t = v; K.render(); } }));
+sliders.push(GA.slider({ box: b3, id: 's-r3', label: 'recall r', min: 0.5, max: 1, step: 0.1, get: () => S3.r, set: v => { S3.r = +v.toFixed(1); K.render(); } }));
+const syncPick = ML.implPick(S, K, 'impl', 'fpick', [['numpy', 'NumPy'], ['sklearn', 'plain Python']]);
+K.nudge(() => {
+  const R = compute(), R2 = fit({ r: Math.min(1, +(S.r + 0.1).toFixed(1)) });
+  return `<div class="nrow"><span>break-even at r = ${R.r}</span><b>${R.cstar != null ? d2(R.cstar * 100) + '%' : '> 30%'}</b></div><div class="nrow"><span>at r = ${R2.r}</span><b>${R2.cstar != null ? d2(R2.cstar * 100) + '%' : '> 30%'}</b></div><div class="nrow hl"><span>RAG accuracy change</span><b>${show(R2.rag - R.rag, 4)}</b></div>
+    <p>A discrete <b>derivative</b> of RAG's accuracy with respect to recall: exactly 0.95 × 0.1. Each step of recall lowers the change rate at which RAG takes the lead, because the line it must beat is higher.</p>`;
+});
+K.breakIt('brkStatic', () => { S.c = 0; }, (A, B) => `<b>Static facts.</b> c = 0: the fine-tuned model never goes stale, mean ${d3(B.mean)} against RAG's ${d3(B.rag)}. With knowledge that never changes, fine-tuning can win on accuracy.`);
+K.breakIt('brkFast', () => { S.c = 20; }, (A, B) => `<b>Fast-changing facts.</b> c = 20% a month: the fine-tuned model averages ${d3(B.mean)} against RAG's ${d3(B.rag)}. Retrieval reads today's guide.`);
+K.breakIt('brkYear', () => { S.t = 12; }, (A, B) => `<b>Yearly retrain.</b> T = 12: mean ${d3(B.mean)}, break-even ${B.cstar != null ? d2(B.cstar * 100) + '%' : 'above 30%'} per month; cost $${d2(B.cf)} against $${d2(A.cf)} a month.`);
+ML.codex(CX); renderWex();
+K.start();
+</script>
+</body>
+</html>
