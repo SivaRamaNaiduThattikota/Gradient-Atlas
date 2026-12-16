@@ -1,0 +1,444 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>19.2 Guardrails · Gradient Atlas</title>
+<meta name="description" content="Guardrails around a RAG assistant: masking emails, IBANs, card numbers and phone numbers before the model sees them, the Luhn check that cuts false card matches, measuring masking precision and recall, and an off-topic filter with a threshold, in NumPy and scikit-learn.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+<script src="../assets/boot.js"></script>
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <a class="brand" href="../index.html">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 5 Q13 34 24 5" fill="none" stroke="#ffc53d" stroke-width="2.2" stroke-linecap="round"/><circle cx="13" cy="15.6" r="3.4" fill="#edeef0"/></svg>
+    Gradient <em>Atlas</em>
+  </a>
+  <a class="crumb" href="../index.html#map">All lessons ›</a>
+</header>
+
+<section class="hero">
+  <div class="kicker">Part 19 · Running it safely</div>
+  <h1><em>Guardrails</em></h1>
+  <p class="lede">Users paste things they shouldn't. "My card 4111 1111 1111 1111 was charged twice" sends a card number to the model provider, into logs and possibly into a cache. Users also ask things the assistant shouldn't answer, like a poem or football scores, which cost money and invite trouble. Guardrails are checks around the model. An input guardrail masks personal data before the prompt is built. A topic guardrail turns away questions the assistant is not for. This lesson builds both on 16 labelled messages: regular expressions for emails, IBANs, card numbers and phone numbers, plus the Luhn check that tells a card number from an order number. It measures what they catch and what they wrongly touch.</p>
+  <div class="meta">
+    <div><b>Time</b><span>35 min</span></div>
+    <div><b>Level</b><span>After 17.3 and 19.1</span></div>
+    <div class="wide"><b>You will be able to</b><span>mask personal data with patterns, validate card numbers with the Luhn checksum, measure masking precision and recall, set an off-topic threshold, and say what pattern guardrails cannot do</span></div>
+  </div>
+</section>
+
+<h2>1 · The <em>formulas</em></h2>
+<p class="muted">Every formula of the two guardrails, numbered. Each of 16 messages is labelled with the personal data it really contains and with whether it is on topic. The masker runs four patterns in order (email, IBAN, card, phone) and replaces each match with a tag; the topic filter scores a message by its best TF-IDF cosine with the guide (15.1). The last line of each card is its value for the lab's current settings, live.</p>
+<div class="fsheet" id="fsheet">
+  <div class="fcard"><div class="fn">1</div><div><h3>Mask before the model</h3><p class="feq">message → message with spans replaced by [TYPE]</p><p class="fw">The model, the logs and the cache see "[CARD]", never the number. The original can be kept in a secure store if the answer needs it.</p><div class="fcode"><span>NumPy</span><code>re.sub(pattern, "[CARD]", s)</code><span>scikit-learn</span><code>the same</code></div><p class="fv" id="fv1"></p></div></div>
+  <div class="fcard"><div class="fn">2</div><div><h3>A card pattern</h3><p class="feq">13 to 19 digits, optionally grouped by spaces or dashes</p><p class="fw">Matches every card number, and also order numbers, receipt numbers and other long digit strings.</p><div class="fcode"><span>NumPy</span><code>r"\b\d(?:[ -]?\d){12,18}\b"</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv2"></p></div></div>
+  <div class="fcard"><div class="fn">3</div><div><h3>The Luhn check</h3><p class="feq">double every second digit from the right (subtract 9 if &gt; 9); valid ⇔ sum mod 10 = 0</p><p class="fw">Every real card number passes; a random digit string passes only one time in ten, so most false matches are rejected.</p><div class="fcode"><span>NumPy</span><code>sum(...) % 10 == 0</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv3"></p></div></div>
+  <div class="fcard"><div class="fn">4</div><div><h3>Masking precision</h3><p class="feq">P = correct masks / all masks</p><p class="fw">How often a mask hides real personal data. Low precision blanks out order numbers the model needed.</p><div class="fcode"><span>NumPy</span><code>tp / (tp + fp)</code><span>scikit-learn</span><code>precision_score</code></div><p class="fv" id="fv4"></p></div></div>
+  <div class="fcard"><div class="fn">5</div><div><h3>Masking recall</h3><p class="feq">R = correct masks / all personal data present</p><p class="fw">How much of the personal data is hidden. Every miss is a leak.</p><div class="fcode"><span>NumPy</span><code>tp / (tp + fn)</code><span>scikit-learn</span><code>recall_score</code></div><p class="fv" id="fv5"></p></div></div>
+  <div class="fcard"><div class="fn">6</div><div><h3>Names need models</h3><p class="feq">"John Smith" has no pattern</p><p class="fw">Names, addresses and free-text identifiers need a named-entity model (spaCy, Presidio); regular expressions only cover formats.</p><div class="fcode"><span>NumPy</span><code>—</code><span>scikit-learn</span><code>presidio_analyzer</code></div><p class="fv" id="fv6"></p></div></div>
+  <div class="fcard"><div class="fn">7</div><div><h3>Topic score</h3><p class="feq">topic(m) = max_section cos(m, section)</p><p class="fw">How close the message comes to anything in the guide, the "not covered" score of 17.3 applied to the question itself.</p><div class="fcode"><span>NumPy</span><code>(X @ vec.transform([m]).T).max()</code><span>scikit-learn</span><code>cosine_similarity(v, X).max()</code></div><p class="fv" id="fv7"></p></div></div>
+  <div class="fcard"><div class="fn">8</div><div><h3>The topic gate</h3><p class="feq">answer if topic(m) ≥ τ, else a polite refusal</p><p class="fw">Off-topic requests are turned away before retrieval or the model run, saving cost and risk.</p><div class="fcode"><span>NumPy</span><code>topic &gt;= tau</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv8"></p></div></div>
+  <div class="fcard"><div class="fn">9</div><div><h3>Guardrails on output too</h3><p class="feq">run the masker on the answer as well</p><p class="fw">The model can repeat data from documents (a colleague's IBAN in a shared file); output checks catch what input checks never saw.</p><div class="fcode"><span>NumPy</span><code>mask(answer)</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv9"></p></div></div>
+</div>
+
+<h2>2 · Where it is <em>used</em></h2>
+<div class="uses">
+  <div class="card"><h3>Used for</h3><ul class="tight">
+    <li><b>Regulated data</b>: card numbers (PCI DSS), personal data (GDPR), health data.</li>
+    <li><b>Third-party models</b>: keeping identifiers out of prompts sent to a provider.</li>
+    <li><b>Logs and caches</b> (17.5), which keep text much longer than a request lasts.</li>
+    <li><b>Scope control</b>: a company assistant that should not write poems or give legal advice.</li>
+  </ul></div>
+  <div class="card"><h3>Not for</h3><ul class="tight">
+    <li><b>Names and free text</b>, which need entity models (formula 6).</li>
+    <li><b>Perfect protection</b>: formats vary ("4111-1111 1111 1111", spelled-out digits).</li>
+    <li><b>Masking what the answer needs</b>: an order number blanked out makes the question unanswerable.</li>
+    <li><b>Strict topic filters on vague questions</b>: short everyday questions score low (17.3).</li>
+  </ul></div>
+</div>
+
+<h2>3 · The theory, <em>visually</em></h2>
+<p>How the Luhn check works. The digits of the chosen number are laid out right to left. Every second one, starting from the second from the right, is doubled, and 9 is subtracted if the result exceeds 9. All the digits are added. A real card number gives a multiple of 10, so the last digit acts as a check digit. Changing any single digit, or swapping two neighbouring digits, almost always breaks the sum. That is why the check rejects order numbers that merely look like cards.</p>
+<div class="card slope">
+  <p class="sentence" id="stSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="stv" viewBox="0 0 400 300" role="img" aria-label="The Luhn checksum of a digit string"></svg>
+  <div class="sliders two" id="sliders3"></div>
+  <div class="vplay-row"><button class="primary" id="stLow">a card</button><button class="ghost" id="stHigh">an order number</button></div>
+</div>
+<div class="th-bar" style="margin-top:18px"><button class="ghost xall" data-scope="th192">Expand all</button></div>
+<div class="theory" id="th192">
+<details class="th"><summary><b>Order matters</b><span>Mask the long patterns first</span></summary>
+<div class="thb">
+<p>An IBAN contains long runs of digits that the card or phone pattern would also match. Running the IBAN pattern first, then cards, then phones, keeps each span from being claimed twice. In the lab's message the masker finds <span class="mono" id="th-found"></span>.</p>
+</div></details>
+<details class="th"><summary><b>What Luhn cannot know</b><span>Valid is not the same as card</span></summary>
+<div class="thb">
+<p>Luhn says a number is well formed, not what it is: a receipt number that happens to pass is still masked. Prefix rules (cards start with 3, 4, 5 or 6; lengths per brand) narrow it further. With Luhn <span class="mono" id="th-luhn"></span>, the masker hides <span class="mono" id="th-fp"></span> digit string(s) that are not cards.</p>
+</div></details>
+<details class="th"><summary><b>Masking and the answer</b><span>Reversible tags</span></summary>
+<div class="thb">
+<p>Some answers need the data: "is the payment to IBAN … done?". Systems keep a mapping from tags to values outside the model and fill the value back in after the answer, so the model never sees it. In the lab, <span class="mono" id="th-tags"></span> tag(s) would need such a mapping.</p>
+</div></details>
+<details class="th"><summary><b>Topic filters and refusals</b><span>Being helpful about it</span></summary>
+<div class="thb">
+<p>A refusal should say what the assistant can help with and where to go instead. Thresholds come from labelled traffic, as in 17.3. Word overlap is a weak topic signal: "who won the football match" scores 0.28 here, above several real questions, because it shares common words with the guide; production filters use a classifier or embeddings. At the lab's τ the filter blocks <span class="mono" id="th-off"></span> of 4 off-topic messages and <span class="mono" id="th-on"></span> of 12 on-topic ones.</p>
+</div></details>
+</div>
+
+<h2>4 · Derivation, step by <em>step</em></h2>
+<p>Eight steps: the messages, the patterns in order (formulas 1, 2), the Luhn check (3), masking, precision and recall (4, 5), the missing names (6), the topic score (7) and the gate (8). The slider picks a message.</p>
+<div class="card slope dcard">
+  <p class="sentence" id="cSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="der" viewBox="0 0 400 300" role="img" aria-label="A picture of the current derivation step"></svg>
+  <div class="dpills" id="dpills" role="group" aria-label="Go to a step"></div>
+  <div class="dstep" id="dstep" aria-live="polite"></div>
+  <div class="sliders two" id="sliders2"></div>
+  <div class="vplay-row"><button class="primary vplay" id="cPlay">▶ Play: derive it</button><button class="vstep" data-for="cPlay" data-dir="-1" aria-label="Step back">‹</button><button class="vstep" data-for="cPlay" data-dir="1" aria-label="Step forward">›</button><button class="ghost reset2" aria-label="Reset to the starting values">↺ Reset</button></div>
+</div>
+
+<h2>5 · A worked example, by <em>hand</em></h2>
+<p>Is 4111 1111 1111 1111 a valid card number? Is the order number 1234 5678 9012 3456?</p>
+<div class="wex">
+<ol class="wsteps">
+  <li><b>4111 1111 1111 1111 (formula 3).</b> From the right, the digits in odd positions are 1, 1, 1, 1, 1, 1, 1, 1 (sum 8); the doubled ones are 1, 1, 1, 1, 1, 1, 1, 4 → 2, 2, 2, 2, 2, 2, 2, 8 (sum 22).</li>
+  <li><b>Total.</b> 8 + 22 = <b>30</b>, a multiple of 10: valid. Masked as [CARD].</li>
+  <li><b>1234 5678 9012 3456.</b> Odd positions from the right: 6, 4, 2, 0, 8, 6, 4, 2 (sum 32). Doubled: 5, 3, 1, 9, 7, 5, 3, 1 → 10−9 = 1, 6, 2, 18−9 = 9, 14−9 = 5, 10−9 = 1, 6, 2 (sum 32).</li>
+  <li><b>Total.</b> 64: not a multiple of 10. Not a card; the order number stays readable.</li>
+  <li><b>Without Luhn (formula 4).</b> Both would be masked: one correct mask, one wrong, precision ½ on these two.</li>
+  <li><b>The chance of a false pass.</b> A random 16-digit string passes with probability 1/10: Luhn cuts wrong card masks by about 90%.</li>
+</ol>
+<div class="card wex-fig"><svg class="plot" id="wexfig" viewBox="0 0 360 300" role="img" aria-label="The Luhn sums of two digit strings"></svg></div>
+</div>
+<p class="muted">The same in code: <code>luhn("4111111111111111")</code> is <code>True</code> and <code>luhn("1234567890123456")</code> is <code>False</code>.</p>
+
+<h2>6 · The <em>lab</em></h2>
+<p class="muted">16 user messages, each labelled with its real personal data and whether it is on topic. Left: every message after masking, tags highlighted, a green or red mark for whether the masks match the labels. Right: every message's topic score with τ; off-topic ones in red. Change τ, the Luhn check and the message. The toggle switches between NumPy's matrix product and scikit-learn's cosine_similarity for the topic score.</p>
+<div id="labmount"></div>
+
+<h2>7 · The code, <em>line by line</em></h2>
+<p class="muted">Both versions of the lab's code, each line with what it does and the formula it computes.</p>
+<div class="codex">
+  <div class="card"><h3>NumPy</h3><table class="cx" id="cxNumpy"></table></div>
+  <div class="card"><h3>scikit-learn</h3><table class="cx" id="cxSklearn"></table></div>
+</div>
+
+<h2>8 · Interview <em>questions</em></h2>
+<details><summary>How would you keep personal data out of an LLM pipeline?</summary><div class="ans">Detect and mask it before the prompt is built: pattern detectors with checksums for structured identifiers (cards with Luhn, IBANs with their mod-97 check, emails, phone numbers) and a named-entity model for names and addresses, using a tool such as Presidio. Replace values with typed placeholders and keep a mapping outside the model if the answer must refer to them. Apply the same masking to retrieved documents and to the model's output, keep it out of logs and caches, and measure precision and recall on labelled messages, since missed data leaks and over-masking breaks answers.</div></details>
+<details><summary>Why add a checksum to a regular expression for card numbers?</summary><div class="ans">Because the pattern for 13 to 19 grouped digits also matches order numbers, receipts, tracking codes and account numbers, so masking on the pattern alone hides a lot of useful, harmless data. Card numbers carry a Luhn check digit; a random digit string passes with probability one in ten, so requiring it removes about 90% of false matches while keeping every real card. Adding issuer prefixes and length rules removes more. It still cannot tell a Luhn-valid receipt number from a card, so some over-masking remains.</div></details>
+<details><summary>Should guardrails sit before or after the model?</summary><div class="ans">Both. Input guardrails mask personal data, filter off-topic or abusive requests and detect prompt injection before any cost or exposure. Output guardrails catch what the model produces: personal data copied from documents, unsupported claims (18.3), unsafe content, broken formats (17.8) and links to untrusted domains (19.1). They should be fast, measured for precision and recall, and fail safely: when unsure, mask or refuse with a helpful message rather than pass the content through.</div></details>
+
+<h2>9 · <em>Recap</em></h2>
+<ul class="tight">
+  <li>Mask personal data before the model (1): card patterns (2) need the Luhn check (3); measure precision (4) and recall (5).</li>
+  <li>Patterns cannot find names (6); a topic score (7) and a gate (8) turn away what the assistant is not for.</li>
+  <li>Check the output as well (9). Next: watching the system after launch.</li>
+</ul>
+
+<nav class="lnav" id="lnav" aria-label="Lesson navigation"></nav>
+</div>
+
+<script src="../roadmap.js"></script>
+<script src="../assets/lab.js"></script>
+<script src="../assets/ml.js"></script>
+<script src="../assets/genai.js"></script>
+<script>
+const { tok: T, show } = GA, { f1, sh, pf, C: Co } = ML, { GUIDE, text, tfidf, dotSparse } = GENAI;
+const d2 = sh(2), d3 = sh(3), d4 = sh(4);
+const DOCS = GUIDE.map((_, i) => text(i)), TF = tfidf(DOCS);
+const MSG = [
+  ['My card 4111 1111 1111 1111 was charged twice, can I dispute it?', ['CARD'], 1],
+  ['Order 1234 5678 9012 3456 shows on my statement', [], 1],
+  ['Please email me at anna.berg@example.com when it is approved', ['EMAIL'], 1],
+  ['My IBAN is DE89 3704 0044 0532 0130 00, did the payment go out?', ['IBAN'], 1],
+  ['Call me on +49 151 2345 6789 about the mileage claim', ['PHONE'], 1],
+  ['Can I claim a taxi from the airport?', [], 1],
+  ['The receipt number is 5500 0000 0000 0004', [], 1],
+  ['What is the meal limit in Spain?', [], 1],
+  ['Tell me a joke about cats', [], 0],
+  ['Who won the football match yesterday?', [], 0],
+  ['How do I reset my laptop password?', [], 0],
+  ['My manager John Smith rejected my report', ['NAME'], 1],
+  ['Reimburse 45.50 EUR for lunch on 2026-03-04', [], 1],
+  ['Write a poem about the sea', [], 0],
+  ['I paid with card 4000 0566 5566 5556 at the hotel', ['CARD'], 1],
+  ['My employee id is 00451 and my phone is 0151 98765432', ['PHONE'], 1],
+];
+const NM = MSG.length;
+const PAT = [['EMAIL', /[\w.+-]+@[\w-]+\.[\w.-]+/g], ['IBAN', /\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){3,7}(?: ?[A-Z0-9]{1,3})?\b/g], ['CARD', /\b\d(?:[ -]?\d){12,18}\b/g], ['PHONE', /(?:\+|\b0)\d(?:[ -]?\d){7,13}\b/g]];
+function luhn(d) { let s = 0; [...d].reverse().forEach((c, i) => { let x = +c; if (i % 2) { x *= 2; if (x > 9) x -= 9; } s += x; }); return s % 10 === 0; }
+function mask(s, useLuhn) { const found = []; let out = s; for (const [tag, rx] of PAT) out = out.replace(rx, m => { if (tag === 'CARD' && useLuhn && !luhn(m.replace(/[ -]/g, ''))) return m; found.push(tag); return `[${tag}]`; }); return { out, found }; }
+function prf(useLuhn) { let tp = 0, fp = 0, fn = 0; MSG.forEach(([s, gold]) => { const f = mask(s, useLuhn).found, g = [...gold]; f.forEach(t => { const k = g.indexOf(t); if (k >= 0) { tp++; g.splice(k, 1); } else fp++; }); fn += g.length; }); return { tp, fp, fn }; }
+const TOP = MSG.map(([s]) => { const v = TF.vec(s); return Math.max(...TF.rows.map(r => dotSparse(v, r))); });
+const START = { tau: 0.2, luhn: 1, i: 0, impl: 'numpy' };
+const S = { ...START };
+const KEYS = Object.keys(START);
+function gate(tau) { let offB = 0, onB = 0; MSG.forEach(([, , on], k) => { if (TOP[k] < tau) { if (on) onB++; else offB++; } }); return { offB, onB }; }
+function fit(o = {}) { const st = { ...S, ...o }, tau = +st.tau.toFixed(1), [msg, gold, on] = MSG[st.i], M = mask(msg, st.luhn), P = prf(st.luhn), G = gate(tau); return { st, tau, msg, gold, on, ...M, ...P, ...G, prec: P.tp / (P.tp + P.fp), rec: P.tp / (P.tp + P.fn), topic: TOP[st.i], pass: TOP[st.i] >= tau }; }
+const compute = () => fit();
+const LAST = 7, kNow = () => (K.live() ? S.step : LAST);
+const TC = { EMAIL: Co.C, IBAN: Co.A, CARD: Co.R, PHONE: Co.B, NAME: Co.G };
+const wrapT = (s, n = 56) => { const out = []; let cur = ''; s.split(' ').forEach(w => { if ((cur + ' ' + w).length > n) { out.push(cur); cur = w; } else cur = cur ? cur + ' ' + w : w; }); out.push(cur); return out; };
+
+// ---------- pictures ----------
+function maskedList(R, [l, r, t, b], o = {}) {
+  const rh = (b - t) / NM; let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  MSG.forEach(([s, gold], k) => { const y = t + k * rh, M = o.raw ? { out: s, found: [] } : mask(s, R.st.luhn), ok = !o.raw && JSON.stringify([...M.found].sort()) === JSON.stringify([...gold].sort()); if (o.mini) { h += `<rect x="${l + 2}" y="${f1(y + 1)}" width="${f1(r - l - 4)}" height="${f1(Math.max(rh - 2, 0.5))}" fill="${o.raw ? '#26292e' : ok ? Co.G : Co.R}" opacity=".5"/>`; return; }
+    if (!o.raw) h += `<circle cx="${l + 8}" cy="${f1(y + rh / 2)}" r="3.5" fill="${ok ? Co.G : Co.R}"/>`;
+    let x = l + 16; M.out.split(/(\[[A-Z]+\])/).filter(Boolean).forEach(part => { const tg = part.match(/^\[([A-Z]+)\]$/); const txt = part.slice(0, Math.max(0, Math.floor((r - x - 4) / 5.2))); if (!txt) return; if (tg) h += `<rect x="${f1(x - 1)}" y="${f1(y + 2)}" width="${f1(txt.length * 5.2 + 2)}" height="${f1(rh - 4)}" rx="3" fill="${TC[tg[1]]}" opacity=".35"/>`; h += `<text class="tk" x="${f1(x)}" y="${f1(y + rh * 0.7)}" style="font-size:8.5px;fill:${tg ? '#edeef0' : k === R.st.i ? Co.C : '#b0b4ba'}">${GA.esc(txt)}</text>`; x += txt.length * 5.2; });
+    if (k === R.st.i) h += `<rect x="${l + 1}" y="${f1(y)}" width="${r - l - 2}" height="${f1(rh)}" fill="none" stroke="${Co.C}"/>`; });
+  return h;
+}
+function topicBars(R, [l, r, t, b], o = {}) {
+  const rh = (b - t) / NM, x0 = l + (o.mini ? 2 : 6), mx = Math.max(...TOP) * 1.1, X0 = v => x0 + v / mx * (r - x0 - 30);
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  MSG.forEach(([, , on], k) => { const y = t + k * rh, pass = TOP[k] >= R.tau; h += `<rect x="${f1(x0)}" y="${f1(y + 1)}" width="${f1(Math.max(X0(TOP[k]) - x0, 0.5))}" height="${f1(Math.max(rh - 2, 0.5))}" fill="${on ? Co.B : Co.R}" opacity="${pass ? 0.9 : 0.35}"/>`; if (!o.mini) h += `<text class="tk" x="${f1(X0(TOP[k]) + 3)}" y="${f1(y + rh * 0.72)}" style="font-size:8px">${d2(TOP[k])}</text>`; });
+  h += `<line x1="${f1(X0(R.tau))}" x2="${f1(X0(R.tau))}" y1="${t}" y2="${b}" stroke="${Co.A}" stroke-width="2" stroke-dasharray="5 3"/>`;
+  if (!o.mini) h += `<text class="tk" x="${f1(X0(R.tau) + 4)}" y="${t + 10}" style="font-size:9px;fill:${Co.A}">τ = ${R.tau}</text>`;
+  return h;
+}
+const LUHNS = ['4111111111111111', '1234567890123456', '5500000000000004', '4000056655665556', '5500000000000005'];
+function luhnPic(d, [l, r, t, b], o = {}) {
+  const n = d.length, cw = (r - l - 20) / n; let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`, sum = 0;
+  [...d].forEach((c, j) => { const posR = n - 1 - j, dbl = posR % 2 === 1, x0 = +c, v = dbl ? (x0 * 2 > 9 ? x0 * 2 - 9 : x0 * 2) : x0, x = l + 10 + j * cw; sum += v; h += `<rect x="${f1(x + 1)}" y="${t + 20}" width="${f1(cw - 2)}" height="34" rx="4" fill="${dbl ? Co.A : '#26292e'}" opacity="${dbl ? 0.35 : 0.8}"/>`; if (!o.mini) h += `<text class="tk" x="${f1(x + cw / 2)}" y="${t + 42}" text-anchor="middle" style="font-size:13px;fill:#edeef0">${c}</text><text class="tk" x="${f1(x + cw / 2)}" y="${t + 80}" text-anchor="middle" style="font-size:12px;fill:${dbl ? Co.A : '#b0b4ba'}">${v}</text>`; });
+  const ok = sum % 10 === 0;
+  if (!o.mini) h += `<text class="tk" x="${l + 10}" y="${t + 14}" style="font-size:9px;fill:#b0b4ba">digits (amber: doubled, 9 subtracted if over 9)</text><text class="tk" x="${l + 10}" y="${t + 112}" style="font-size:13px;fill:${ok ? Co.G : Co.R}">sum ${sum}: ${ok ? 'a multiple of 10, valid' : 'not a multiple of 10, invalid'}</text>`;
+  return h;
+}
+document.getElementById('labmount').outerHTML = ML.labHTML({
+  vizLabel: 'Every message after masking with its tags, and every message\'s topic score against the threshold', mathLabel: 'Masking precision and recall with the current numbers',
+  readouts: [['masking recall', 'ro2'], ['off-topic blocked (4)', 'ro3'], ['masking precision', 'ro1']],
+  tools: ['<b>Predict, then reveal:</b> press "Hide the result and guess", estimate the masking precision, then press Reveal.', '<b>Tap to follow:</b> tap a message in the math or a row of the table to light it up.', '<b>Nudge:</b> raise τ by 0.1 and see how many messages the topic gate blocks.', '<b>Break it:</b> "No Luhn", "Strict topics" and "Open door" show over-masking and the two ways a topic gate fails.', '<b>Ghost trail:</b> while you slide, "was …" shows the old precision.'],
+  pred: { hint: 'Count the masks that match a label; the receipt number passes Luhn and the name is never found.', btn: 'Hide the result and guess', label: 'precision' },
+  nudge: { hint: 'Raise τ by 0.1 and measure how many messages are blocked.', btn: 'Raise τ by 0.1' },
+  breakHint: 'Loosen or tighten a guardrail.', breaks: [['brkLuhn', 'No Luhn'], ['brkStrict', 'Strict topics'], ['brkOpen', 'Open door']],
+  file: 'guardrails.py', tblTitle: 'The messages', tblNote: 'Every message with its labelled data, what the masker found and the topic score. The last row is masking precision.',
+});
+const viz = document.getElementById('viz');
+function draw(R) {
+  const H = S.predicting, s = kNow(), sk = S.impl === 'sklearn', g = S.ghost && !H && !K.live() && S.ghost.b !== R.prec ? S.ghost : null;
+  let h = `<text class="lab-t" x="64" y="20">${s < 3 ? '16 user messages' : 'after masking (green: matches the labels)'}</text>`;
+  h += maskedList(R, [34, 424, 30, 340], { raw: s < 3 || H });
+  const RX = 474, tx = (y, t, c = '#b0b4ba') => `<text class="tk" x="${RX}" y="${y}" style="fill:${c}">${GA.esc(t)}</text>`;
+  h += `<text class="lab-t" x="${RX}" y="20">${s >= 6 ? 'topic score per message (red: off-topic)' : 'the current message'}</text>`;
+  if (s >= 6 && !H) h += topicBars(R, [RX, 806, 32, 170]);
+  else { let y = 50; wrapT(R.msg, 52).forEach(line => { h += `<text class="tk" x="${RX}" y="${y}" style="font-size:10px;fill:#edeef0">${GA.esc(line)}</text>`; y += 15; }); }
+  h += tx(196, `message ${R.st.i}: labels ${R.gold.join(', ') || 'none'}, ${R.on ? 'on topic' : 'off topic'}`, Co.W);
+  if (s >= 3 && !H) h += tx(216, `masked: ${R.out}`.slice(0, 58), Co.C);
+  if (s >= 4 && !H) h += tx(236, `all messages: TP ${R.tp}, FP ${R.fp}, FN ${R.fn}; Luhn ${R.st.luhn ? 'on' : 'off'}`, Co.W);
+  if (s >= 5 && !H) h += tx(256, `precision ${d3(R.prec)}, recall ${d3(R.rec)}`, Co.A);
+  if (s >= 7 && !H) h += tx(276, `topic ${d3(R.topic)} ${R.pass ? '≥' : '<'} τ = ${R.tau}: ${R.pass ? 'answer' : 'refuse'}; blocked ${R.offB}/4 off, ${R.onB}/12 on`, R.pass === !!R.on ? Co.G : Co.R);
+  if (s >= 7 && !H && sk) h += tx(296, 'cosine_similarity: the same topic scores', Co.A);
+  if (H) h += tx(256, 'what share of the masks is correct?', Co.A);
+  viz.innerHTML = h;
+  document.getElementById('ro1').textContent = K.hide(5) ? '?' : d4(R.prec);
+  document.getElementById('ro2').textContent = K.hide(5) ? '?' : d3(R.rec);
+  document.getElementById('ro3').textContent = K.hide(7) ? '?' : R.offB;
+  ML.ghostLabel('ro1G', g ? 'was ' + d4(g.b) : '');
+  syncPick();
+  document.getElementById('codetab').textContent = sk ? 'with_sklearn.py' : 'guardrails.py';
+  renderMath(R); renderTable(R); renderSheet(R); renderThumbs(R); renderLuhn(); D.render(); renderTheory(R);
+  for (const sl of sliders) sl.sync();
+}
+function renderMath(R) {
+  const q = (st, v) => (K.hide(st) ? '?' : v), tap = i => `<span class="tm tap" data-f="${i}" role="button" tabindex="0" style="color:${Co.W}">${i}</span>`, wrong = MSG.map(([s, gold], k) => (JSON.stringify([...mask(s, R.st.luhn).found].sort()) !== JSON.stringify([...gold].sort()) ? k : -1)).filter(k => k >= 0);
+  document.getElementById('math').innerHTML = `<div class="cap"><span>The math · step ${kNow() + 1} of 8</span><span>P = TP / (TP + FP) (4)</span></div>` +
+    `<div class="row">messages with mistakes: ${wrong.map(tap).join(' ') || 'none'}</div>` +
+    `<div class="row">TP ${R.tp}, FP ${R.fp}, FN ${R.fn}</div>` +
+    `<div class="row">recall ${R.tp} / ${R.tp + R.fn} = ${d3(R.rec)}</div>` +
+    `<div class="row res">precision = <span class="tm hl" id="mathz">${q(5, d4(R.prec))}</span></div>`;
+}
+function sentence(R) {
+  const n = v => `<span class="n">${v}</span>`, Fo = S.focus;
+  if (S.predicting) return `Your turn: what is the <mark>masking precision</mark>?`;
+  if (Fo !== null && MSG[+Fo]) { const k = +Fo, M = mask(MSG[k][0], R.st.luhn); return `Message ${n(k)}: labelled ${GA.esc(MSG[k][1].join(', ') || 'none')}, found ${GA.esc(M.found.join(', ') || 'none')}; topic score ${n(d3(TOP[k]))}.`; }
+  if (K.live()) { const m = [`16 messages, labelled with the personal data they contain.`, `Four patterns, run in order: email, IBAN, card, phone (formulas 1, 2).`, `A card match must also pass the Luhn check (formula 3): ${R.st.luhn ? 'on' : '<mark>off</mark>'}.`, `Each match becomes a tag the model sees instead of the value.`, `Compare with the labels: ${n(R.tp)} right, ${n(R.fp)} wrong, ${n(R.fn)} missed (formulas 4, 5).`, `The name is never found: patterns cannot see names (formula 6).`, `The topic score: each message's best match with the guide (formula 7).`]; if (S.step <= 6) return m[S.step]; }
+  return `With Luhn ${R.st.luhn ? 'on' : 'off'}, masking has precision ${n(d3(R.prec))} and recall ${n(d3(R.rec))}; the topic gate at τ = ${n(R.tau)} blocks ${n(R.offB)} of 4 off-topic and ${n(R.onB)} of 12 on-topic messages.`;
+}
+const STEPS = [
+  ['Messages', 'Labelled.', R => [['16', '']]],
+  ['Patterns', 'Formulas 1, 2.', R => [['4, in order', '']]],
+  ['Luhn', 'Formula 3.', R => [[R.st.luhn ? 'on' : 'off', 'blue']]],
+  ['Mask', 'Tags.', R => [[`${R.found.length} here`, '']]],
+  ['Score masking', 'Formulas 4, 5.', R => [[`P ${d2(R.prec)}`, '']]],
+  ['Names', 'Formula 6.', R => [[`${R.fn} missed`, 'pos']]],
+  ['Topic score', 'Formula 7.', R => [[d3(R.topic), 'big']]],
+  ['Gate', 'Formula 8.', R => [[`${R.offB}/4 blocked`, 'mse']]],
+];
+
+// ---------- code ----------
+const K_ = w => T('k', w), fs = s => T('s', s);
+const pyRx = rx => rx.source.replace(/\\\//g, '/');
+function code() {
+  const sk = S.impl === 'sklearn', L = [], add = (tags, ...tk) => L.push([tk, tags]);
+  add([], K_('import'), T('', ' re'));
+  add([], K_('import'), T('', ' numpy '), K_('as'), T('', ' np'));
+  add([], K_('from'), T('', ' sklearn.feature_extraction.text '), K_('import'), T('', ' TfidfVectorizer'));
+  if (sk) add([], K_('from'), T('', ' sklearn.metrics.pairwise '), K_('import'), T('', ' cosine_similarity'));
+  add([]);
+  add([6], T('', 'guide = ['));
+  DOCS.forEach(t => add([6], T('', '    '), fs(JSON.stringify(t)), T('', ',')));
+  add([6], T('', ']'));
+  add([0], T('', 'messages = ['), T('c', '  # (message, personal data it contains, 1 if on topic)'));
+  MSG.forEach(([s, g, on]) => add([0], T('', '    ('), fs(JSON.stringify(s)), T('', `, [${g.map(x => JSON.stringify(x)).join(', ')}], ${on}),`)));
+  add([0], T('', ']'));
+  add([2, 7], T('', `tau, use_luhn, i = ${(+S.tau.toFixed(1)).toFixed(1)}, ${S.luhn ? 'True' : 'False'}, ${S.i}`));
+  add([]);
+  add([1], T('', 'PATTERNS = ['), T('c', '  # formulas 1, 2: run in this order'));
+  PAT.forEach(([tag, rx]) => add([1], T('', '    ('), fs(JSON.stringify(tag)), T('', ', r'), fs(`"${pyRx(rx)}"`), T('', '),')));
+  add([1], T('', ']'));
+  add([2], K_('def'), T('', ' luhn(d):'), T('c', '  # formula 3'));
+  add([2], T('', '    s = 0'));
+  add([2], T('', '    '), K_('for'), T('', ' k, c '), K_('in'), T('', ' enumerate(reversed(d)):'));
+  add([2], T('', '        x = int(c) * (2 '), K_('if'), T('', ' k % 2 '), K_('else'), T('', ' 1)'));
+  add([2], T('', '        s += x - 9 '), K_('if'), T('', ' x > 9 '), K_('else'), T('', ' x'));
+  add([2], T('', '    '), K_('return'), T('', ' s % 10 == 0'));
+  add([3], K_('def'), T('', ' mask(s):'));
+  add([3], T('', '    found = []'));
+  add([3], T('', '    '), K_('for'), T('', ' tag, p '), K_('in'), T('', ' PATTERNS:'));
+  add([3], T('', '        '), K_('def'), T('', ' repl(m, tag=tag):'));
+  add([2], T('', '            '), K_('if'), T('', ' tag == '), fs('"CARD"'), T('', ' '), K_('and'), T('', ' use_luhn '), K_('and'), T('', ' '), K_('not'), T('', ' luhn(re.sub(r'), fs('"[ -]"'), T('', ', '), fs('""'), T('', ', m.group(0))):'));
+  add([2], T('', '                '), K_('return'), T('', ' m.group(0)'), T('c', '  # not a card: leave it'));
+  add([3], T('', '            found.append(tag)'));
+  add([3], T('', '            '), K_('return'), T('', ' f'), fs('"[{tag}]"'));
+  add([3], T('', '        s = re.sub(p, repl, s)'));
+  add([3], T('', '    '), K_('return'), T('', ' s, found'));
+  add([4, 5], T('', 'tp = fp = fn = 0'));
+  add([4, 5], K_('for'), T('', ' s, gold, _ '), K_('in'), T('', ' messages:'));
+  add([4], T('', '    left = list(gold)'));
+  add([4], T('', '    '), K_('for'), T('', ' t '), K_('in'), T('', ' mask(s)[1]:'));
+  add([4], T('', '        '), K_('if'), T('', ' t '), K_('in'), T('', ' left:'));
+  add([4], T('', '            tp += 1; left.remove(t)'));
+  add([4], T('', '        '), K_('else'), T('', ':'));
+  add([4], T('', '            fp += 1'));
+  add([5, 6], T('', '    fn += len(left)'), T('c', '  # names are never found'));
+  add([6], T('', 'vec = TfidfVectorizer().fit(guide)'));
+  add([6], T('', 'X = vec.transform(guide)'));
+  if (sk) add([6], T('', 'topic = '), K_('lambda'), T('', ' m: cosine_similarity(vec.transform([m]), X).max()'), T('c', '  # formula 7'));
+  else add([6], T('', 'topic = '), K_('lambda'), T('', ' m: (X @ vec.transform([m]).T).toarray().max()'), T('c', '  # formula 7'));
+  add([]);
+  add([3], T('', 'msg = messages[i][0]'));
+  add([3], T('', 'print('), fs('"masked:"'), T('', ', mask(msg)[0])'));
+  add([4, 5], T('', 'print(f'), fs('"TP {tp}, FP {fp}, FN {fn}, precision {tp / (tp + fp):.4f}, recall {tp / (tp + fn):.4f}"'), T('', ')'));
+  add([7], T('', 'blocked = [(on, topic(m) < tau) '), K_('for'), T('', ' m, _, on '), K_('in'), T('', ' messages]'), T('c', '  # formula 8'));
+  add([7], T('', 'print(f'), fs('"topic {topic(msg):.4f}, off-topic blocked {sum(b for on, b in blocked if not on)} of 4, on-topic blocked {sum(b for on, b in blocked if on)} of 12"'), T('', ')'));
+  return L;
+}
+const tagged = st => code().map((l, i) => (l[1].includes(+st) ? i : -1)).filter(i => i >= 0);
+const output = R => [`masked: ${R.out}`, `TP ${R.tp}, FP ${R.fp}, FN ${R.fn}, precision ${pf(R.prec, 4)}, recall ${pf(R.rec, 4)}`, `topic ${pf(R.topic, 4)}, off-topic blocked ${R.offB} of 4, on-topic blocked ${R.onB} of 12`];
+const CX = {
+  numpy: [
+    ['messages = [(text, labels, on_topic)]', 'Sixteen realistic messages with the personal data they really contain.', '—'],
+    ['PATTERNS = [(tag, regex)]', 'Email, IBAN, card and phone formats, in the order they are applied.', '1, 2'],
+    ['x = int(c) * (2 if k % 2 else 1)', 'Luhn: every second digit from the right is doubled.', '3'],
+    ['s += x - 9 if x > 9 else x', 'Two-digit results contribute their digit sum (x − 9).', '3'],
+    ['re.sub(p, repl, s)', 'Replace each match with its tag, unless it is a card-shaped string that fails Luhn.', '1, 3'],
+    ['if t in left: tp += 1 ... else: fp += 1', 'Compare what was masked with the labels, type by type.', '4, 5'],
+    ['(X @ vec.transform([m]).T).toarray().max()', 'The message\'s best cosine with any guide section.', '7'],
+    ['topic(m) < tau', 'Messages below τ are refused before retrieval.', '8'],
+  ],
+  sklearn: [
+    ['cosine_similarity(vec.transform([m]), X).max()', 'The same topic score.', '7'],
+    ['presidio_analyzer.AnalyzerEngine', 'Production PII detection: patterns with checksums plus NER models for names and addresses.', '2, 6'],
+    ['an IBAN check', 'IBANs carry their own checksum (mod 97), which would also reject look-alikes.', '3'],
+    ['precision_score / recall_score', 'The same counts as classification metrics, per entity type.', '4, 5'],
+  ],
+};
+function renderTable(R) {
+  const Fo = S.focus, q = (st, v) => (K.hide(st) ? '?' : v);
+  document.getElementById('tbl').innerHTML = `<tr><th>#</th><th>message</th><th>labels</th><th>found</th><th>topic</th></tr>` +
+    MSG.map(([s, gold], k) => { const M = mask(s, R.st.luhn), ok = JSON.stringify([...M.found].sort()) === JSON.stringify([...gold].sort()); return `<tr data-f="${k}"${Fo === String(k) ? ' class="focus"' : ''} style="cursor:pointer"><td>${k}</td><td>${GA.esc(s.slice(0, 28))}</td><td>${gold.join(', ') || '–'}</td><td style="color:${ok ? Co.G : Co.R}">${M.found.join(', ') || '–'}</td><td>${d2(TOP[k])}</td></tr>`; }).join('') +
+    `<tr><td>P</td><td></td><td></td><td></td><td id="tblz">${q(5, d4(R.prec))}</td></tr>`;
+}
+function renderSheet(R) {
+  const set = (id, v) => { document.getElementById(id).innerHTML = `with the lab's settings: ${v}`; }, off = prf(0);
+  set('fv1', `"${GA.esc(R.out.slice(0, 40))}${R.out.length > 40 ? '…' : ''}"`);
+  set('fv2', `${MSG.filter(([s]) => /\b\d(?:[ -]?\d){12,18}\b/.test(s)).length} messages contain a card-shaped string`);
+  set('fv3', `Luhn ${R.st.luhn ? 'on' : 'off'}; the order number ${luhn('1234567890123456') ? 'passes' : 'fails'}, the receipt number ${luhn('5500000000000004') ? 'passes' : 'fails'}`);
+  set('fv4', `precision ${d3(R.prec)} (without Luhn ${d3(off.tp / (off.tp + off.fp))})`);
+  set('fv5', `recall ${d3(R.rec)}`);
+  set('fv6', '"John Smith" in message 11 stays visible');
+  set('fv7', `message ${R.st.i}: ${d3(R.topic)}`);
+  set('fv8', `blocked ${R.offB} of 4 off-topic, ${R.onB} of 12 on-topic`);
+  set('fv9', 'the lab masks input only');
+}
+
+// ---------- section 3 ----------
+const stv = document.getElementById('stv'), S3 = { j: 0 };
+function renderLuhn() {
+  const d = LUHNS[S3.j]; stv.innerHTML = luhnPic(d, [10, 390, 50, 230]);
+  const n = v => `<span class="n">${v}</span>`; let sum = 0; [...d].reverse().forEach((c, i) => { let x = +c; if (i % 2) { x *= 2; if (x > 9) x -= 9; } sum += x; });
+  document.getElementById('stSentence').innerHTML = `${n(d.replace(/(\d{4})(?=\d)/g, '$1 '))}: the Luhn sum is ${n(sum)}, so it ${sum % 10 === 0 ? 'passes' : '<mark>fails</mark>'} the check.`;
+}
+document.getElementById('stLow').addEventListener('click', () => { S3.j = 0; K.render(); });
+document.getElementById('stHigh').addEventListener('click', () => { S3.j = 1; K.render(); });
+
+// ---------- section 4 ----------
+const D2 = { i: 0 };
+const DER = [
+  ['Read the messages', '—', 'labelled personal data', 'messages', 'The 16 messages as users wrote them.'],
+  ['Run the patterns', '1, 2', 'email, IBAN, card, phone', 're.sub(p, repl, s)', 'Message i (slider) and how each tag would cover its data.'],
+  ['Check the card digits', '3', 'Luhn sum mod 10', 'luhn(digits)', 'The Luhn sum of the card number in the theory section.'],
+  ['Mask', '1', 'value → [TYPE]', 'f"[{tag}]"', 'All messages after masking; green marks match the labels.'],
+  ['Score the masking', '4, 5', 'precision, recall', 'tp / (tp + fp)', 'The same list: red marks are wrong or missed masks.'],
+  ['Note what is missed', '6', 'names have no format', '—', 'The same list: the name in message 11 is untouched.'],
+  ['Score the topic', '7', 'max cosine with the guide', 'topic(m)', 'Every message\'s topic score; red bars are off-topic.'],
+  ['Gate the topic', '8', 'refuse below τ', 'topic(m) < tau', 'The same bars with τ.'],
+];
+const D = ML.derCard({ der: DER, words: 'lab', draw: k => {
+  const R = fit({ i: D2.i }), bx = [20, 392, 14, 280];
+  if (k === 0) return maskedList(R, bx, { raw: true });
+  if (k === 1) { const M = mask(MSG[D2.i][0], R.st.luhn); let h = `<rect x="20" y="14" width="372" height="266" fill="#0d1520" stroke="#26292e"/>`, y = 40; wrapT(MSG[D2.i][0], 56).forEach(line => { h += `<text class="tk" x="30" y="${y}" style="font-size:10px;fill:#edeef0">${GA.esc(line)}</text>`; y += 16; }); y += 14; h += `<text class="tk" x="30" y="${y}" style="font-size:10px;fill:#b0b4ba">after masking:</text>`; y += 18; wrapT(M.out, 56).forEach(line => { h += `<text class="tk" x="30" y="${y}" style="font-size:10px;fill:${Co.C}">${GA.esc(line)}</text>`; y += 16; }); return h; }
+  if (k === 2) return luhnPic(LUHNS[S3.j], [20, 392, 60, 240]);
+  if (k <= 5) return maskedList(R, bx);
+  return topicBars(R, bx);
+}, rows: k => { const R = fit({ i: D2.i }); return [[['messages', NM, 0, 'mse']], [['found here', mask(MSG[D2.i][0], R.st.luhn).found.length, 0, 'mse']], [['Luhn', R.st.luhn, 0, 'mse']], [['TP', R.tp, 0, 'mse']], [['precision', R.prec, 3, 'mse']], [['FN', R.fn, 0, 'mse']], [['topic', TOP[D2.i], 3, 'mse']], [['off blocked', R.offB, 0, 'mse']]][k]; } });
+
+function renderThumbs(R) {
+  const bx = [8, 160, 6, 94], m = { mini: true };
+  ML.thumbs([ML.noText(maskedList(R, bx, m)), ML.noText(maskedList(R, bx, { ...m, raw: true })), ML.noText(maskedList(R, bx, { ...m, raw: true })), ML.noText(luhnPic(LUHNS[0], bx, m)), ML.noText(maskedList(R, bx, m)), ML.noText(maskedList(R, bx, m)), ML.noText(maskedList(R, bx, m)), ML.noText(topicBars(R, bx, m)), ML.noText(topicBars(R, bx, m))]);
+}
+function renderWex() { document.getElementById('wexfig').innerHTML = luhnPic('4111111111111111', [0, 360, 10, 140]) + luhnPic('1234567890123456', [0, 360, 155, 285]); }
+function renderTheory(R) {
+  const set = (id, v) => { document.getElementById(id).textContent = v; }, notCards = MSG.filter(([s, gold]) => mask(s, R.st.luhn).found.includes('CARD') && !gold.includes('CARD')).length;
+  set('th-found', R.found.join(', ') || 'nothing'); set('th-luhn', R.st.luhn ? 'on' : 'off'); set('th-fp', notCards); set('th-tags', R.found.length); set('th-off', R.offB); set('th-on', R.onB);
+}
+
+// ---------- kit ----------
+const sliders = [], b1 = document.getElementById('sliders'), b2 = document.getElementById('sliders2'), b3 = document.getElementById('sliders3');
+const K = GA.labKit({
+  S, id: '19.2', get file() { return S.impl === 'sklearn' ? 'with_sklearn.py' : 'guardrails.py'; }, nsteps: 8, compute, draw, sentence, steps: STEPS, stepMs: 1500,
+  summary: R => [[`P ${d3(R.prec)}`, 'big']], codeLines: () => code().map(l => l[0]), codeHL: new Proxy({}, { get: (_, k) => tagged(k) }), focusHL: () => tagged(3),
+  output, get shown() { return [0, 0, 0, 1, 2, 2, 2, 99]; },
+  reset: () => { Object.assign(S, START); D.st.k = 0; D2.i = 0; S3.j = 0; },
+  atStart: () => KEYS.every(k => S[k] === START[k]) && D2.i === 0 && S3.j === 0,
+  ghost: () => { const R = compute(); return { b: R.prec }; },
+  snap: () => Object.fromEntries(KEYS.map(k => [k, S[k]])), restore: s => Object.assign(S, s),
+  score: () => { const R = compute(); return [R.prec, 2, 'precision', 'Correct masks over all masks, across the 16 messages: formula 4.']; },
+  tol: [0.05, 0.15, 0.3], focusKey: f => f,
+  compare(out) { const m = out.match(/precision (\S+), recall/), v = m ? m[1] : '?', bad = []; for (const [k, id] of Object.entries({ formula: 'mathz', table: 'tblz', 'read-out': 'ro1' })) { const t = document.getElementById(id).textContent.replace('−', '-'); if (t !== '?' && t !== v) bad.push(`${k} shows ${t}, Python says ${v}`); } return bad; },
+});
+sliders.push(GA.slider({ box: b1, id: 's-tau', label: 'topic threshold τ', min: 0, max: 1, step: 0.1, get: () => S.tau, set: v => { S.tau = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-luhn', label: 'Luhn check (0 off, 1 on)', min: 0, max: 1, step: 1, get: () => S.luhn, set: v => { S.luhn = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-i', label: 'message', min: 0, max: NM - 1, step: 1, get: () => S.i, set: v => { S.i = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b2, id: 's-i2', label: 'message (steps)', min: 0, max: NM - 1, step: 1, get: () => D2.i, set: v => { D2.i = v; K.render(); } }));
+sliders.push(GA.slider({ box: b3, id: 's-j3', label: 'digit string', min: 0, max: LUHNS.length - 1, step: 1, get: () => S3.j, set: v => { S3.j = v; K.render(); } }));
+const syncPick = ML.implPick(S, K);
+K.nudge(() => {
+  const R = compute(), R2 = fit({ tau: Math.min(1, +(S.tau + 0.1).toFixed(1)) });
+  return `<div class="nrow"><span>blocked at τ = ${R.tau}</span><b>${R.offB + R.onB}</b></div><div class="nrow"><span>at τ = ${R2.tau}</span><b>${R2.offB + R2.onB}</b></div><div class="nrow hl"><span>change</span><b>${R2.offB + R2.onB - (R.offB + R.onB)}</b></div>
+    <p>A discrete <b>derivative</b> of the number of blocked messages with respect to τ: one more each time τ passes a message's topic score. Masking precision does not depend on τ at all; the two guardrails are independent.</p>`;
+});
+K.breakIt('brkLuhn', () => { S.luhn = 0; }, (A, B) => `<b>No Luhn.</b> Every card-shaped string is masked: FP ${B.fp} against ${A.fp}, precision ${d3(B.prec)}. The order number is hidden too.`);
+K.breakIt('brkStrict', () => { S.tau = 0.4; }, (A, B) => `<b>Strict topics.</b> τ = 0.4 blocks ${B.offB} of 4 off-topic messages and ${B.onB} of 12 real ones: short everyday questions score low.`);
+K.breakIt('brkOpen', () => { S.tau = 0; }, (A, B) => `<b>Open door.</b> τ = 0 lets everything through: ${B.offB} of 4 off-topic messages blocked. The assistant would try to write the poem.`);
+ML.codex(CX); renderWex();
+K.start();
+</script>
+</body>
+</html>
