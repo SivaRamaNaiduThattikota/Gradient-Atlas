@@ -153,7 +153,7 @@ window.ROADMAP = [
     ['15.1', 'RAG end to end', 'Retrieve, augment, generate.', 'lessons/15-1-rag-end-to-end.html', 'A question travelling through chunks, scores, a prompt and an answer.'],
     ['15.2', 'Reading documents', 'Headings, paragraphs and tables as structure.', 'lessons/15-2-reading-documents.html', 'A document tree unfolding from raw text into sections.'],
     ['15.3', 'Tokens and tokenizers', 'Why sizes are counted in tokens.', 'lessons/15-3-tokens.html', 'Text split into tokens, and the count that limits a prompt.'],
-    ['15.4', 'Chunking', 'Fixed size, sentences, headings, overlap.', null, 'The same guide cut four ways, and what each cut keeps together.'],
+    ['15.4', 'Chunking', 'Fixed size, sentences, headings, overlap.', 'lessons/15-4-chunking.html', 'The same guide cut four ways, and what each cut keeps together.'],
     ['15.5', 'Chunk-quality filters', 'Contents pages and near-duplicates.', null, 'MinHash signatures catching two chunks that say the same thing.'],
   ]},
   { part: 16, title: 'Finding the', accent: 'right text', blurb: 'Search: from word counts to vectors, and making it fast.', lessons: [

@@ -1,0 +1,467 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>15.4 Chunking · Gradient Atlas</title>
+<meta name="description" content="Chunking for RAG: fixed-size windows with overlap, sentence packing and heading-aware chunks, how many chunks each gives, and how often the right section reaches the top three, in NumPy and scikit-learn.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+<script src="../assets/boot.js"></script>
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <a class="brand" href="../index.html">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 5 Q13 34 24 5" fill="none" stroke="#ffc53d" stroke-width="2.2" stroke-linecap="round"/><circle cx="13" cy="15.6" r="3.4" fill="#edeef0"/></svg>
+    Gradient <em>Atlas</em>
+  </a>
+  <a class="crumb" href="../index.html#map">All lessons ›</a>
+</header>
+
+<section class="hero">
+  <div class="kicker">Part 15 · Documents and chunks</div>
+  <h1><em>Chunking</em></h1>
+  <p class="lede">A section of a guide can be a hundred words or ten pages. Search works on chunks: pieces small enough that a few fit in the prompt, large enough to hold a whole answer. Where the cuts fall matters more than it seems. Cut through the middle of an answer and neither half scores well; make chunks too long and the answer is buried among other topics. This lesson cuts the Tally guide three ways, by a fixed number of words with overlap, by whole sentences, and by headings, and measures how often the right section reaches the top three.</p>
+  <div class="meta">
+    <div><b>Time</b><span>40 min</span></div>
+    <div><b>Level</b><span>After 15.1 to 15.3</span></div>
+    <div class="wide"><b>You will be able to</b><span>implement fixed-size windows with overlap, sentence packing and heading-aware chunking, count the chunks each gives, and measure their effect on retrieval with hit@k rather than guessing</span></div>
+  </div>
+</section>
+
+<h2>1 · The <em>formulas</em></h2>
+<p class="muted">Every formula of chunking, numbered. n is the number of words in the guide, s the chunk size in words, o the overlap as a fraction of s, and k how many chunks are retrieved. The last line of each card is its value for the lab's current settings, live.</p>
+<div class="fsheet" id="fsheet">
+  <div class="fcard"><div class="fn">1</div><div><h3>Fixed-size windows</h3><p class="feq">chunkⱼ = words[j·step : j·step + s]</p><p class="fw">Slide a window of s words along the text. Simple and blind to meaning: cuts fall wherever the count says.</p><div class="fcode"><span>NumPy</span><code>words[i:i + s]</code><span>scikit-learn</span><code>the same</code></div><p class="fv" id="fv1"></p></div></div>
+  <div class="fcard"><div class="fn">2</div><div><h3>Overlap</h3><p class="feq">step = s − round(o·s), &nbsp;at least 1</p><p class="fw">Start each window before the last one ended, so a sentence cut by one window is whole in the next. Costs more chunks.</p><div class="fcode"><span>NumPy</span><code>step = max(1, s - round(o * s))</code><span>scikit-learn</span><code>the same</code></div><p class="fv" id="fv2"></p></div></div>
+  <div class="fcard"><div class="fn">3</div><div><h3>How many chunks</h3><p class="feq">count ≈ ⌈(n − s) / step⌉ + 1</p><p class="fw">More overlap or smaller chunks mean more chunks to embed, store and search.</p><div class="fcode"><span>NumPy</span><code>len(chunks)</code><span>scikit-learn</span><code>the same</code></div><p class="fv" id="fv3"></p></div></div>
+  <div class="fcard"><div class="fn">4</div><div><h3>Sentence packing</h3><p class="feq">add sentences while |chunk| + |sentence| ≤ s</p><p class="fw">Never cut inside a sentence: fill a chunk with whole sentences until the next one would not fit.</p><div class="fcode"><span>NumPy</span><code>re.split(r"(?&lt;=[.!?])\s+", text)</code><span>scikit-learn</span><code>the same</code></div><p class="fv" id="fv4"></p></div></div>
+  <div class="fcard"><div class="fn">5</div><div><h3>Heading-aware chunks</h3><p class="feq">one chunk per section; split by sentences only if |section| &gt; s</p><p class="fw">Use the structure from 15.2: a chunk never mixes two sections, and short sections stay whole.</p><div class="fcode"><span>NumPy</span><code>for title, body in sections: ...</code><span>scikit-learn</span><code>the same</code></div><p class="fv" id="fv5"></p></div></div>
+  <div class="fcard"><div class="fn">6</div><div><h3>Which sections a chunk covers</h3><p class="feq">sec(chunk) = { section of each of its words }</p><p class="fw">A fixed window can straddle a boundary and belong to two sections. That is half a topic of each.</p><div class="fcode"><span>NumPy</span><code>set(owner[i:i + s])</code><span>scikit-learn</span><code>the same</code></div><p class="fv" id="fv6"></p></div></div>
+  <div class="fcard"><div class="fn">7</div><div><h3>Did it help: hit@k</h3><p class="feq">hit@k(q) = 1 if the top k chunks hold ≥ 80% of the right section</p><p class="fw">Chunking is judged by retrieval, not by looks. Count the questions whose answer reaches the prompt nearly whole, not just a few of its words.</p><div class="fcode"><span>NumPy</span><code>sum(j in got for j in sec) / len(sec) &gt;= 0.8</code><span>scikit-learn</span><code>the same</code></div><p class="fv" id="fv7"></p></div></div>
+  <div class="fcard"><div class="fn">8</div><div><h3>Prompt size</h3><p class="feq">prompt words ≈ k · s</p><p class="fw">The other side of the trade: bigger chunks catch more, but k of them fill the window and the bill faster (15.3).</p><div class="fcode"><span>NumPy</span><code>sum(len(chunks[i].split()) for i in top)</code><span>scikit-learn</span><code>the same</code></div><p class="fv" id="fv8"></p></div></div>
+  <div class="fcard"><div class="fn">9</div><div><h3>Add the heading to the text</h3><p class="feq">chunk text = path + ": " + body</p><p class="fw">A chunk cut from the middle of a section has lost its title. Prefixing the heading path gives every piece its topic back (16.4).</p><div class="fcode"><span>NumPy</span><code>f"{title}: {piece}"</code><span>scikit-learn</span><code>the same</code></div><p class="fv" id="fv9"></p></div></div>
+</div>
+
+<h2>2 · Where it is <em>used</em></h2>
+<div class="uses">
+  <div class="card"><h3>Used for</h3><ul class="tight">
+    <li><b>Every RAG index</b>: chunking is the first decision, and the hardest to change later because everything downstream is computed from it.</li>
+    <li><b>Long documents</b>: manuals, contracts and reports that are far longer than a prompt.</li>
+    <li><b>Mixed collections</b>: heading-aware for structured guides, fixed windows for transcripts and chat logs without structure.</li>
+    <li><b>Embedding models</b> with an input limit (often 512 tokens): chunks must fit it.</li>
+  </ul></div>
+  <div class="card"><h3>Not for</h3><ul class="tight">
+    <li><b>Choosing by eye</b>: what looks tidy does not always retrieve better; measure hit@k.</li>
+    <li><b>Tiny chunks</b> of one sentence, which lose context ("Choose Submit." from which screen?).</li>
+    <li><b>Huge chunks</b> that hold many topics and blur the score for each.</li>
+    <li><b>Tables and code</b>: keep them whole or row by row (15.2), never cut mid-row.</li>
+  </ul></div>
+</div>
+
+<h2>3 · The theory, <em>visually</em></h2>
+<p>Chunk size against retrieval, for all three methods. Each curve is hit@3 over the 16 questions as the chunk size goes from 20 to 120 words, with 20% overlap for fixed windows. Small chunks of any kind cut answers apart, so no top 3 holds a whole section; very large fixed windows catch everything but fill the prompt with other topics. Heading-aware chunks follow the guide's own sections, so for sizes above a typical section (about 40 words here) they stop changing at all: every section is one chunk. Switch the wording to see that the user wording problem from 15.1 is not something chunking can fix.</p>
+<div class="card slope">
+  <p class="sentence" id="szSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="szv" viewBox="0 0 400 300" role="img" aria-label="Hit at 3 against chunk size for three chunking methods"></svg>
+  <div class="sliders two" id="sliders3"></div>
+  <div class="vplay-row"><button class="primary" id="szG">Guide wording</button><button class="ghost" id="szU">User wording</button></div>
+</div>
+<div class="th-bar" style="margin-top:18px"><button class="ghost xall" data-scope="th154">Expand all</button></div>
+<div class="theory" id="th154">
+<details class="th"><summary><b>Why overlap helps fixed windows</b><span>A second chance at every boundary</span></summary>
+<div class="thb">
+<p>Without overlap, an answer that straddles a cut is split between two chunks, each with half the words, and neither may score well. With overlap, the text near each cut appears in two windows, so one of them usually holds it whole. The price is more chunks: with the lab's size and overlap, fixed windows give <span class="mono" id="th-fixed"></span> chunks against <span class="mono" id="th-zero"></span> without overlap. It does not always pay: shifting every window also moves where the cuts fall, and on a guide this small that can help or hurt. Here hit@3 is <span class="mono" id="th-ov"></span>. Measure it rather than assume it.</p>
+</div></details>
+<details class="th"><summary><b>Why structure wins on structured text</b><span>Authors already chunked it</span></summary>
+<div class="thb">
+<p>A help guide's sections are written to answer one thing each. Cutting at headings reuses that work: a chunk is a complete answer with its title. Fixed windows ignore it and pay for it in straddling chunks. With the lab's settings, <span class="mono" id="th-straddle"></span> of the fixed windows cover two sections.</p>
+</div></details>
+<details class="th"><summary><b>Small chunks for search, big for answers</b><span>Parent-child retrieval</span></summary>
+<div class="thb">
+<p>A common pattern separates the two jobs: search over small chunks (precise matches), but put the larger parent section into the prompt (complete context). It combines sentence-level precision with section-level answers. The lab's heading-aware chunks are a simple version of this when sections are short.</p>
+</div></details>
+<details class="th"><summary><b>Semantic chunking</b><span>Cut where the topic changes</span></summary>
+<div class="thb">
+<p>Without headings, one can embed every sentence and cut where the similarity between neighbouring sentences drops: a topic change. It costs an embedding per sentence and needs a threshold, and on well-structured text rarely beats headings. Measured the same way, with hit@k on a labelled set, it is just another candidate. The lab's best method on these settings is <span class="mono" id="th-best"></span>.</p>
+</div></details>
+</div>
+
+<h2>4 · Derivation, step by <em>step</em></h2>
+<p>Eight steps from a stream of words to measured chunks: windows (formula 1), overlap (2), the count (3), sentences (4), headings (5), what each chunk covers (6), retrieval (7) and the prompt (8). The slider picks a chunk.</p>
+<div class="card slope dcard">
+  <p class="sentence" id="cSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="der" viewBox="0 0 400 300" role="img" aria-label="A picture of the current derivation step"></svg>
+  <div class="dpills" id="dpills" role="group" aria-label="Go to a step"></div>
+  <div class="dstep" id="dstep" aria-live="polite"></div>
+  <div class="sliders two" id="sliders2"></div>
+  <div class="vplay-row"><button class="primary vplay" id="cPlay">▶ Play: derive it</button><button class="vstep" data-for="cPlay" data-dir="-1" aria-label="Step back">‹</button><button class="vstep" data-for="cPlay" data-dir="1" aria-label="Step forward">›</button><button class="ghost reset2" aria-label="Reset to the starting values">↺ Reset</button></div>
+</div>
+
+<h2>5 · A worked example, by <em>hand</em></h2>
+<p>Twelve words in two sections: A = "Choose New report. Add expenses." (5 words), B = "Choose Submit. Your manager approves it." (6 words, plus a 1-word title "Submit" at the start: 7).</p>
+<div class="wex">
+<ol class="wsteps">
+  <li><b>Fixed windows, s = 4, no overlap (formulas 1, 2).</b> step 4: [Choose New report. Add] [expenses. Submit Choose Submit.] [Your manager approves it.]: 3 chunks; the middle one straddles A and B (formula 6).</li>
+  <li><b>With overlap o = 0.5.</b> step = 4 − 2 = 2: windows start at words 0, 2, 4, 6, 8: <b>5</b> chunks; "Add expenses." now appears whole in one window.</li>
+  <li><b>Sentence packing, s = 4 (formula 4).</b> Sentences of 3, 2, 3, 4 words (the title joins B's first): [Choose New report.] [Add expenses. ...] Each chunk ends on a full stop.</li>
+  <li><b>Heading-aware (formula 5).</b> A and B are each at most s + 3 words: two chunks, exactly the two sections, no straddling.</li>
+  <li><b>Retrieval (formula 7).</b> For "how do I submit", heading-aware returns B alone; the straddling fixed window returns half of A with half of B.</li>
+  <li><b>What happened.</b> Same words, three cuts: only the one that follows the author's structure keeps every answer whole.</li>
+</ol>
+<div class="card wex-fig"><svg class="plot" id="wexfig" viewBox="0 0 360 300" role="img" aria-label="The twelve words cut three ways"></svg></div>
+</div>
+<p class="muted">The same in code: <code>[words[i:i + 4] for i in range(0, 12, 2)]</code> lists the overlapping windows of step 2.</p>
+
+<h2>6 · The <em>lab</em></h2>
+<p class="muted">The Tally guide as one stream of words, coloured by section. Left: the stream with the chunk boundaries of the chosen method (brackets underneath), straddling chunks in red. Right: for every question, whether the top 3 chunks hold at least 80% of the right section (green) or not (red). Change the overlap, the chunk size, the method and the wording. The toggle switches between TF-IDF over the chunks in NumPy and with scikit-learn.</p>
+<div id="labmount"></div>
+
+<h2>7 · The code, <em>line by line</em></h2>
+<p class="muted">Both versions of the lab's code, each line with what it does and the formula it computes.</p>
+<div class="codex">
+  <div class="card"><h3>NumPy, by hand</h3><table class="cx" id="cxNumpy"></table></div>
+  <div class="card"><h3>scikit-learn</h3><table class="cx" id="cxSklearn"></table></div>
+</div>
+
+<h2>8 · Interview <em>questions</em></h2>
+<details><summary>How do you choose a chunking strategy and chunk size?</summary><div class="ans">Start from the documents' structure: if they have reliable headings, chunk by section and split only long sections by sentences or tokens; for unstructured text use sentence-aware windows with some overlap (10 to 20%). Choose sizes in tokens, constrained by the embedding model's input limit and by how many chunks must fit in the prompt. Then measure: build a labelled question set, compute recall or hit@k for a few candidate settings, and pick the smallest chunks that keep recall high, because smaller chunks cost fewer prompt tokens and give sharper matches. Re-check answer quality too, since recall alone ignores whether a chunk holds enough context.</div></details>
+<details><summary>What is chunk overlap for, and what does it cost?</summary><div class="ans">Overlap repeats the end of one chunk at the start of the next, so text near a boundary is complete in at least one chunk; without it, a sentence or step list cut in half may be unretrievable. It costs more chunks (more embeddings, storage and search time) and duplicate content in results: two overlapping chunks can both be retrieved and waste prompt space, which is one reason for diversity re-ranking (16.8). It matters most for fixed-size windows and little for sentence or heading-aware chunks whose boundaries already fall in natural places.</div></details>
+<details><summary>What is parent-child (or small-to-big) retrieval?</summary><div class="ans">The index stores small chunks, such as sentences or short passages, because they match questions precisely, but each small chunk points to a larger parent, such as its section or a window around it. Retrieval finds the best small chunks and then returns their parents (deduplicated) to the prompt, so the model gets enough context to answer. It decouples search granularity from context granularity, at the cost of more complex indexing and larger prompts.</div></details>
+
+<h2>9 · <em>Recap</em></h2>
+<ul class="tight">
+  <li>Fixed windows (1) with overlap (2) are simple but cut anywhere and multiply chunks (3).</li>
+  <li>Sentence packing (4) keeps sentences whole; heading-aware chunks (5) keep sections whole and never straddle (6).</li>
+  <li>Judge by hit@k (7) and prompt size (8), and give cut pieces their heading back (9). Next: filtering out chunks that are not worth keeping.</li>
+</ul>
+
+<nav class="lnav" id="lnav" aria-label="Lesson navigation"></nav>
+</div>
+
+<script src="../roadmap.js"></script>
+<script src="../assets/lab.js"></script>
+<script src="../assets/ml.js"></script>
+<script src="../assets/genai.js"></script>
+<script>
+const { tok: T, show } = GA, { f1, sh, pf, C: Co, npsum } = ML, { GUIDE, QS, text, tfidf, dotSparse, rank } = GENAI;
+const d2 = sh(2), d3 = sh(3), d4 = sh(4);
+const SECS = GUIDE.map((_, i) => text(i)), NS = SECS.length, KTOP = 3, PAL = [Co.A, Co.B, Co.G, Co.C, Co.R];
+const START = { o: 0.2, size: 40, method: 0, wording: 0, impl: 'numpy' };
+const S = { ...START };
+const KEYS = Object.keys(START);
+const WORDS = [], OWNER = []; SECS.forEach((t, i) => t.split(/\s+/).filter(Boolean).forEach(w => { WORDS.push(w); OWNER.push(i); }));
+const sentences = t => t.split(/(?<=[.!?])\s+/).filter(Boolean);
+function makeChunks(method, size, o) {
+  const out = [];
+  if (method === 0) { const step = Math.max(1, size - Math.round(o * size)); for (let i = 0; i < WORDS.length; i += step) { out.push({ text: WORDS.slice(i, i + size).join(' '), secs: [...new Set(OWNER.slice(i, i + size))], start: i, end: Math.min(i + size, WORDS.length) }); if (i + size >= WORDS.length) break; } return out; }
+  // sentence packing over the whole guide (method 1), or within each section (method 2)
+  const groups = method === 1 ? [SECS.map((t, i) => sentences(t).map(s => [s, i])).flat()] : SECS.map((t, i) => sentences(t).map(s => [s, i]));
+  let pos = 0;
+  for (const g of groups) {
+    let cur = [], n = 0;
+    const flush = () => { if (cur.length) { const w = cur.map(c => c[0]).join(' '); out.push({ text: w, secs: [...new Set(cur.map(c => c[1]))], start: pos - n, end: pos }); } };
+    for (const [s, i] of g) { const len = s.split(/\s+/).filter(Boolean).length; if (cur.length && n + len > size) { flush(); const keep = o > 0 ? [cur.at(-1)] : []; cur = keep; n = keep.reduce((a, c) => a + c[0].split(/\s+/).filter(Boolean).length, 0); } cur.push([s, i]); n += len; pos += len; }
+    flush();
+  }
+  return out;
+}
+function fit(o = {}) {
+  const st = { ...S, ...o }, ch = makeChunks(st.method, st.size, st.o), TF = tfidf(ch.map(c => c.text));
+  const res = QS.map(q => { const v = TF.vec(q[st.wording]), s = TF.rows.map(r => dotSparse(v, r)), top = rank(s).slice(0, KTOP), got = new Set(); top.forEach(i => { for (let j = ch[i].start; j < ch[i].end; j++) got.add(j); }); let a = 0, nn = 0; OWNER.forEach((ow, j) => { if (ow === q[2]) { nn++; if (got.has(j)) a++; } }); const cov = a / nn; return { top, cov, hit: cov >= 0.8, words: npsum(top.map(i => ch[i].text.split(/\s+/).filter(Boolean).length)) }; });
+  const hits = res.filter(r => r.hit).length, straddle = ch.filter(c => c.secs.length > 1).length;
+  return { st, ch, res, hits, straddle, mean: npsum(ch.map(c => c.text.split(/\s+/).filter(Boolean).length)) / ch.length, pw: npsum(res.map(r => r.words)) / QS.length };
+}
+const compute = () => fit();
+const LAST = 7, kNow = () => (K.live() ? S.step : LAST);
+
+// ---------- pictures ----------
+function stream(R, [l, r, t, b], o = {}) {
+  const per = 60, rows = Math.ceil(WORDS.length / per), rh = (b - t) / rows, cw = (r - l) / per;
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  for (let i = 0; i < WORDS.length; i++) { const x = l + (i % per) * cw, y = t + Math.floor(i / per) * rh; h += `<rect x="${f1(x)}" y="${f1(y + 1)}" width="${f1(cw + 0.2)}" height="${f1(Math.max(rh * 0.5, 0.6))}" fill="${PAL[OWNER[i] % 5]}" opacity="${o.focusSec != null && OWNER[i] !== o.focusSec ? 0.2 : 0.75}"/>`; }
+  if (o.chunks !== false) (o.only != null ? [R.ch[o.only]].filter(Boolean) : R.ch).forEach((c, k) => { for (let i = c.start; i < c.end; i++) { const x = l + (i % per) * cw, y = t + Math.floor(i / per) * rh + rh * 0.58 + (k % 2) * rh * 0.18; h += `<rect x="${f1(x)}" y="${f1(y)}" width="${f1(cw + 0.2)}" height="${f1(Math.max(rh * 0.14, 0.5))}" fill="${c.secs.length > 1 ? Co.R : Co.W}" opacity=".8"/>`; } });
+  return h;
+}
+function hitGrid(R, [l, r, t, b], o = {}) {
+  const bw = (r - l) / QS.length;
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  R.res.forEach((x, q) => { h += `<rect x="${f1(l + q * bw + 2)}" y="${t + 4}" width="${f1(bw - 4)}" height="${b - t - 8}" rx="3" fill="${x.hit ? Co.G : Co.R}" opacity="${o.focus != null && o.focus !== q ? 0.3 : 0.8}"/>`; if (!o.mini) h += `<text class="tk" x="${f1(l + q * bw + bw / 2)}" y="${b + 12}" text-anchor="middle" style="font-size:9px">${q}</text>`; });
+  return h;
+}
+function lenBars(R, [l, r, t, b], o = {}) {
+  const lens = R.ch.map(c => c.text.split(/\s+/).filter(Boolean).length), mx = Math.max(...lens, R.st.size) * 1.08, bw = (r - l) / lens.length, Y0 = v => b - v / mx * (b - t);
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/><line x1="${l}" x2="${r}" y1="${f1(Y0(R.st.size))}" y2="${f1(Y0(R.st.size))}" stroke="${Co.A}" stroke-dasharray="4 3"/>`;
+  lens.forEach((v, k) => { h += `<rect x="${f1(l + k * bw + 0.5)}" y="${f1(Y0(v))}" width="${f1(Math.max(bw - 1, 0.5))}" height="${f1(b - Y0(v))}" fill="${R.ch[k].secs.length > 1 ? Co.R : Co.B}" opacity="${o.focus != null && o.focus !== k ? 0.3 : 0.85}"/>`; });
+  if (!o.mini) h += `<text class="tk" x="${r - 4}" y="${f1(Y0(R.st.size) - 4)}" text-anchor="end" style="fill:${Co.A}">size s = ${R.st.size}</text>`;
+  return h;
+}
+const SZC = new Map();
+function sizeCurves(w) { if (!SZC.has(w)) SZC.set(w, [0, 1, 2].map(m => Array.from({ length: 11 }, (_, k) => fit({ method: m, size: 20 + 10 * k, o: 0.2, wording: w }).hits))); return SZC.get(w); }
+function curvePlot(w, [l, r, t, b], o = {}) {
+  const C = sizeCurves(w), X0 = k => l + k / 10 * (r - l), Y0 = v => b - v / 16 * (b - t), cols = [Co.R, Co.B, Co.G], names = ['fixed', 'sentences', 'headings'];
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  C.forEach((c, m) => { h += `<polyline points="${c.map((v, k) => `${f1(X0(k))},${f1(Y0(v) + (m - 1) * 1.5)}`).join(' ')}" fill="none" stroke="${cols[m]}" stroke-width="2.2"/>`; if (!o.mini) h += `<text class="tk" x="${r - 4}" y="${f1(Y0(c[10]) - 6 + (m - 1) * 12)}" text-anchor="end" style="fill:${cols[m]}">${names[m]}</text>`; });
+  if (!o.mini) { for (let k = 0; k <= 10; k += 2) h += `<text class="tk" x="${f1(X0(k))}" y="${b + 13}" text-anchor="middle">${20 + 10 * k}</text>`; for (const v of [0, 8, 16]) h += `<text class="tk" x="${l - 4}" y="${f1(Y0(v) + 4)}" text-anchor="end">${v}</text>`; }
+  return { h, C };
+}
+document.getElementById('labmount').outerHTML = ML.labHTML({
+  vizLabel: 'The guide as a stream of words with chunk boundaries, and which questions reach their section in the top three', mathLabel: 'The chunking rule with the current numbers',
+  readouts: [['chunks', 'ro2'], ['straddling', 'ro3'], ['hit@3', 'ro1']],
+  tools: ['<b>Predict, then reveal:</b> press "Hide the result and guess", estimate how many questions get their section into the top 3, then press Reveal.', '<b>Tap to follow:</b> tap a question in the math or a row of the table to see its result.', '<b>Nudge:</b> add 10 words to the chunk size and see what happens to hit@3.', '<b>Break it:</b> "Tiny chunks", "No overlap" and "Huge chunks" cut answers apart, leave boundaries unprotected, and blur topics together.', '<b>Ghost trail:</b> while you slide, "was …" shows the old hit count.'],
+  pred: { hint: 'Think about how often a chunk of this size cuts a section in two, then guess hit@3 out of 16.', btn: 'Hide the result and guess', label: 'hits' },
+  nudge: { hint: 'Add 10 words to the chunk size and measure the change in hit@3.', btn: 'Add 10 words' },
+  breakHint: 'Push the chunker to an extreme.', breaks: [['brkTiny', 'Tiny chunks'], ['brkNone', 'No overlap'], ['brkHuge', 'Huge chunks']],
+  file: 'chunk.py', tblTitle: 'Every question', tblNote: 'For each question, whether its section reached the top 3 chunks and the prompt words those chunks add up to. The last row is hit@3.',
+});
+const viz = document.getElementById('viz');
+function draw(R) {
+  const H = S.predicting, s = kNow(), sk = S.impl === 'sklearn', g = S.ghost && !H && !K.live() && S.ghost.h !== R.hits ? S.ghost : null, Fo = S.focus === null ? null : +S.focus;
+  let h = `<text class="lab-t" x="64" y="20">${s === 0 ? 'the guide as one stream of words' : `${['fixed windows', 'sentence chunks', 'heading-aware chunks'][R.st.method]}: ${R.ch.length} chunks`}</text>`;
+  h += stream(R, [34, 424, 30, 340], { chunks: s >= 1, focusSec: Fo !== null ? QS[Fo][2] : null });
+  const RX = 474, tx = (y, t, c = '#b0b4ba') => `<text class="tk" x="${RX}" y="${y}" style="fill:${c}">${GA.esc(t)}</text>`;
+  h += `<text class="lab-t" x="${RX}" y="20">right section in the top 3?</text>`;
+  if (s >= 6 && !H) h += hitGrid(R, [RX, 806, 30, 110], { focus: Fo });
+  h += tx(146, `method ${['fixed', 'sentences', 'headings'][R.st.method]}, size ${R.st.size}, overlap ${R.st.o.toFixed(1)}`, Co.W);
+  h += tx(166, `${R.st.wording ? 'user' : 'guide'} wording, k = ${KTOP}`);
+  if (s >= 3 && !H) h += tx(190, `${R.ch.length} chunks, ${d2(R.mean)} words on average`, Co.B);
+  if (s >= 5 && !H) h += tx(210, `${R.straddle} chunks straddle two sections`, R.straddle ? Co.R : Co.G);
+  if (s >= 6 && !H) h += tx(234, `hit@3: ${R.hits} of 16 questions`, Co.A);
+  if (s >= 7 && !H) h += tx(254, `prompt: ${d2(R.pw)} words on average`);
+  if (s >= 7 && !H && sk) h += tx(274, 'TfidfVectorizer over the chunks: the same', Co.A);
+  if (H) h += tx(234, 'how many of 16 get their section?', Co.A);
+  viz.innerHTML = h;
+  document.getElementById('ro1').textContent = K.hide(6) ? '?' : R.hits;
+  document.getElementById('ro2').textContent = K.hide(3) ? '?' : R.ch.length;
+  document.getElementById('ro3').textContent = K.hide(5) ? '?' : R.straddle;
+  ML.ghostLabel('ro1G', g ? 'was ' + g.h : '');
+  syncPick();
+  document.getElementById('codetab').textContent = sk ? 'with_sklearn.py' : 'chunk.py';
+  renderMath(R); renderTable(R); renderSheet(R); renderThumbs(R); renderCurves(); D.render(); renderTheory(R);
+  for (const sl of sliders) sl.sync();
+}
+function renderMath(R) {
+  const q = (st, v) => (K.hide(st) ? '?' : v), tap = i => `<span class="tm tap" data-f="${i}" role="button" tabindex="0" style="color:${R.res[i].hit ? Co.G : Co.R}">${i}</span>`, step = Math.max(1, R.st.size - Math.round(R.st.o * R.st.size));
+  document.getElementById('math').innerHTML = `<div class="cap"><span>The math · step ${kNow() + 1} of 8</span><span>hit@k (7)</span></div>` +
+    `<div class="row">questions: ${R.res.map((_, i) => tap(i)).join(' ')}</div>` +
+    `<div class="row">${R.st.method === 0 ? `step = ${R.st.size} − round(${R.st.o.toFixed(1)} × ${R.st.size}) = ${step}` : `whole sentences, at most ${R.st.size} words`}</div>` +
+    `<div class="row">${q(3, R.ch.length)} chunks · ${q(5, R.straddle)} straddling</div>` +
+    `<div class="row res">hit@3 = <span class="tm hl" id="mathz">${q(6, R.hits)}</span> of 16</div>`;
+}
+function sentence(R) {
+  const n = v => `<span class="n">${v}</span>`, Fo = S.focus;
+  if (S.predicting) return `Your turn: for how many of the 16 questions does the <mark>right section</mark> reach the top 3?`;
+  if (Fo !== null && QS[+Fo]) { const i = +Fo, x = R.res[i]; return `"${GA.esc(QS[i][R.st.wording])}": top chunks ${x.top.join(', ')}, ${x.hit ? 'one of them covers' : '<mark>none covers</mark>'} section ${n(QS[i][2])}, "${GA.esc(GUIDE[QS[i][2]][1])}".`; }
+  if (K.live()) { const m = [`The guide as ${n(WORDS.length)} words, coloured by section.`, `Cut it into chunks by the chosen method (formulas 1, 4, 5).`, R.st.method === 0 ? `Windows start every ${n(Math.max(1, R.st.size - Math.round(R.st.o * R.st.size)))} words: the <mark>overlap</mark> (formula 2).` : `Chunks end on full stops (formula 4).`, `${n(R.ch.length)} chunks (formula 3).`, `Each chunk keeps the list of sections it covers (formula 6).`, `${n(R.straddle)} chunks <mark>straddle</mark> two sections.`, `Score all 16 questions: ${n(R.hits)} get their section into the top 3 (formula 7).`]; if (S.step <= 6) return m[S.step]; }
+  return `${['Fixed windows', 'Sentence chunks', 'Heading-aware chunks'][R.st.method]} of ${n(R.st.size)} words: ${n(R.ch.length)} chunks, ${n(R.straddle)} straddling, hit@3 ${n(R.hits)} of 16.`;
+}
+const STEPS = [
+  ['Words', 'One stream.', R => [[`${WORDS.length} words`, '']]],
+  ['Cut', 'Formulas 1, 4, 5.', R => [[['fixed', 'sentences', 'headings'][R.st.method], '']]],
+  ['Overlap', 'Formula 2.', R => [[`o = ${R.st.o.toFixed(1)}`, 'blue']]],
+  ['Count', 'Formula 3.', R => [[`${R.ch.length} chunks`, 'pos']]],
+  ['Sections', 'Formula 6.', R => [['covered', '']]],
+  ['Straddle', 'Formula 6.', R => [[`${R.straddle}`, '']]],
+  ['Retrieve', 'Formula 7.', R => [[`hit@3 ${R.hits}`, 'big']]],
+  ['Prompt', 'Formula 8.', R => [[`${d2(R.pw)} words`, 'mse']]],
+];
+
+// ---------- code ----------
+const K_ = w => T('k', w), fs = s => T('s', s);
+function code() {
+  const sk = S.impl === 'sklearn', L = [], add = (tags, ...tk) => L.push([tk, tags]);
+  add([], K_('import'), T('', ' re'));
+  add([], K_('import'), T('', ' numpy '), K_('as'), T('', ' np'));
+  if (sk) { add([], K_('from'), T('', ' sklearn.feature_extraction.text '), K_('import'), T('', ' TfidfVectorizer')); add([], K_('from'), T('', ' sklearn.metrics.pairwise '), K_('import'), T('', ' cosine_similarity')); }
+  add([]);
+  add([0], T('', 'sections = ['));
+  SECS.forEach(t => add([0], T('', '    '), fs(JSON.stringify(t)), T('', ',')));
+  add([0], T('', ']'));
+  add([0], T('', 'questions = ['));
+  QS.forEach(q => add([0], T('', '    ('), fs(JSON.stringify(q[S.wording])), T('', `, ${q[2]}),`)));
+  add([0], T('', ']'));
+  add([0], T('', `o, size, method, k = ${S.o.toFixed(1)}, ${S.size}, ${S.method}, ${KTOP}`), T('c', '  # method: 0 fixed, 1 sentences, 2 headings'));
+  add([]);
+  add([1, 2], T('', 'words, owner = [], []'));
+  add([1], K_('for'), T('', ' i, t '), K_('in'), T('', ' enumerate(sections):'));
+  add([1], T('', '    words += t.split(); owner += [i] * len(t.split())'), T('c', '  # the section of every word'));
+  add([1, 2], T('', 'chunks = []'), T('c', '  # (text, first word, end word)'));
+  add([1, 2], K_('if'), T('', ' method == 0:'));
+  add([2], T('', '    step = max(1, size - round(o * size))'), T('c', '  # formula 2'));
+  add([1], T('', '    '), K_('for'), T('', ' i '), K_('in'), T('', ' range(0, len(words), step):'));
+  add([1], T('', '        chunks.append(('), fs('" "'), T('', '.join(words[i:i + size]), i, min(i + size, len(words))))'), T('c', '  # formula 1'));
+  add([1], T('', '        '), K_('if'), T('', ' i + size >= len(words):'));
+  add([1], T('', '            '), K_('break'));
+  add([4], K_('else'), T('', ':'));
+  add([4], T('', '    sent = [[(s, i) '), K_('for'), T('', ' i, t '), K_('in'), T('', ' enumerate(sections) '), K_('for'), T('', ' s '), K_('in'), T('', ' re.split(r'), fs('"(?<=[.!?])\\s+"'), T('', ', t)]]'), T('c', '  # formula 4'));
+  add([4], T('', '    '), K_('if'), T('', ' method == 2:'));
+  add([4], T('', '        sent = [[(s, i) '), K_('for'), T('', ' s '), K_('in'), T('', ' re.split(r'), fs('"(?<=[.!?])\\s+"'), T('', ', t)] '), K_('for'), T('', ' i, t '), K_('in'), T('', ' enumerate(sections)]'), T('c', '  # formula 5'));
+  add([4], T('', '    pos = 0'));
+  add([4], T('', '    '), K_('for'), T('', ' group '), K_('in'), T('', ' sent:'));
+  add([4], T('', '        cur, n = [], 0'));
+  add([4], T('', '        '), K_('for'), T('', ' s, i '), K_('in'), T('', ' group:'));
+  add([4], T('', '            '), K_('if'), T('', ' cur '), K_('and'), T('', ' n + len(s.split()) > size:'));
+  add([4], T('', '                chunks.append(('), fs('" "'), T('', '.join(x '), K_('for'), T('', ' x, _ '), K_('in'), T('', ' cur), pos - n, pos))'));
+  add([4], T('', '                cur = cur[-1:] '), K_('if'), T('', ' o > 0 '), K_('else'), T('', ' []'), T('c', '  # carry the last sentence over'));
+  add([4], T('', '                n = sum(len(x.split()) '), K_('for'), T('', ' x, _ '), K_('in'), T('', ' cur)'));
+  add([4], T('', '            cur.append((s, i)); n += len(s.split()); pos += len(s.split())'));
+  add([4], T('', '        '), K_('if'), T('', ' cur:'));
+  add([4], T('', '            chunks.append(('), fs('" "'), T('', '.join(x '), K_('for'), T('', ' x, _ '), K_('in'), T('', ' cur), pos - n, pos))'));
+  add([3, 5], T('', 'print(f'), fs('"{len(chunks)} chunks, {sum(len(set(owner[a:b])) > 1 for _, a, b in chunks)} straddle two sections"'), T('', ')'), T('c', '  # formulas 3, 6'));
+  add([]);
+  if (sk) {
+    add([6], T('', 'vec = TfidfVectorizer().fit([c[0] '), K_('for'), T('', ' c '), K_('in'), T('', ' chunks])'));
+    add([6], T('', 'X = vec.transform([c[0] '), K_('for'), T('', ' c '), K_('in'), T('', ' chunks])'));
+    add([6], T('', 'score = '), K_('lambda'), T('', ' q: cosine_similarity(vec.transform([q]), X)[0]'));
+  } else {
+    add([6], T('', 'tok = '), K_('lambda'), T('', ' s: re.findall(r'), fs('"\\b\\w\\w+\\b"'), T('', ', s.lower())'));
+    add([6], T('', 'vocab = sorted({w '), K_('for'), T('', ' c '), K_('in'), T('', ' chunks '), K_('for'), T('', ' w '), K_('in'), T('', ' tok(c[0])}); col = {w: j '), K_('for'), T('', ' j, w '), K_('in'), T('', ' enumerate(vocab)}'));
+    add([6], K_('def'), T('', ' counts(s):'));
+    add([6], T('', '    v = np.zeros(len(vocab))'));
+    add([6], T('', '    '), K_('for'), T('', ' w '), K_('in'), T('', ' tok(s):'));
+    add([6], T('', '        '), K_('if'), T('', ' w '), K_('in'), T('', ' col: v[col[w]] += 1'));
+    add([6], T('', '    '), K_('return'), T('', ' v'));
+    add([6], T('', 'C = np.array([counts(c[0]) '), K_('for'), T('', ' c '), K_('in'), T('', ' chunks])'));
+    add([6], T('', 'idf = np.log((len(C) + 1) / ((C > 0).sum(axis=0) + 1)) + 1'));
+    add([6], T('', 'X = C * idf / np.linalg.norm(C * idf, axis=1, keepdims='), K_('True'), T('', ')'));
+    add([6], T('', 'score = '), K_('lambda'), T('', ' q: X @ (counts(q) * idf / np.linalg.norm(counts(q) * idf))'));
+  }
+  add([6, 7], T('', 'hits, words = 0, 0'));
+  add([6, 7], K_('for'), T('', ' q, right '), K_('in'), T('', ' questions:'));
+  add([6], T('', '    top = np.argsort(-score(q), kind='), fs('"stable"'), T('', ')[:k]'));
+  add([6], T('', '    got = {j '), K_('for'), T('', ' i '), K_('in'), T('', ' top '), K_('for'), T('', ' j '), K_('in'), T('', ' range(chunks[i][1], chunks[i][2])}'));
+  add([6], T('', '    sec = [j '), K_('for'), T('', ' j, w '), K_('in'), T('', ' enumerate(owner) '), K_('if'), T('', ' w == right]'));
+  add([6], T('', '    hits += sum(j '), K_('in'), T('', ' got '), K_('for'), T('', ' j '), K_('in'), T('', ' sec) / len(sec) >= 0.8'), T('c', '  # formula 7'));
+  add([7], T('', '    words += sum(len(chunks[i][0].split()) '), K_('for'), T('', ' i '), K_('in'), T('', ' top)'), T('c', '  # formula 8'));
+  add([6, 7], T('', 'print(f'), fs('"hit@{k}: {hits} of {len(questions)}, prompt {words / len(questions):.2f} words on average"'), T('', ')'));
+  return L;
+}
+const tagged = st => code().map((l, i) => (l[1].includes(+st) ? i : -1)).filter(i => i >= 0);
+const output = R => [`${R.ch.length} chunks, ${R.straddle} straddle two sections`, `hit@3: ${R.hits} of 16, prompt ${pf(R.pw, 2)} words on average`];
+const CX = {
+  numpy: [
+    ['step = max(1, size - round(o * size))', 'How far each window moves; the rest of the window is shared with the previous one.', '2'],
+    ['words[i:i + size], set(owner[i:i + size])', 'A window of words, and which sections those words came from.', '1, 6'],
+    ['re.split(r"(?<=[.!?])\\s+", t)', 'Split after every full stop, question or exclamation mark.', '4'],
+    ['if cur and n + len(s.split()) > size', 'The next sentence would overflow: close the chunk first.', '4'],
+    ['cur = cur[-1:] if o > 0 else []', 'With overlap, the last sentence starts the next chunk too.', '2'],
+    ['method == 2: one group per section', 'Pack sentences inside each section only, so chunks never mix sections.', '5'],
+    ['sum(j in got for j in sec) / len(sec) >= 0.8', 'A hit if the top k chunks together hold at least 80% of the right section\'s words.', '7'],
+  ],
+  sklearn: [
+    ['TfidfVectorizer().fit([c[0] for c in chunks])', 'TF-IDF over the chunks, so idf counts chunks rather than sections.', '7'],
+    ['cosine_similarity(vec.transform([q]), X)[0]', 'The question against every chunk.', '7'],
+    ['the chunking', 'Plain Python either way: libraries such as LangChain\'s text splitters do the same window and sentence packing.', '1 to 6'],
+    ['np.argsort(-score(q), kind="stable")[:k]', 'The top k chunks, ties in chunk order.', '7'],
+    ['words / len(questions)', 'The average number of words the top 3 chunks would add to a prompt.', '8'],
+  ],
+};
+function renderTable(R) {
+  const Fo = S.focus, q = (st, v) => (K.hide(st) ? '?' : v);
+  document.getElementById('tbl').innerHTML = `<tr><th>#</th><th>question</th><th>hit</th><th>words</th></tr>` +
+    R.res.map((x, i) => `<tr data-f="${i}"${Fo === String(i) ? ' class="focus"' : ''} style="cursor:pointer"><td>${i}</td><td>${GA.esc(QS[i][R.st.wording])}</td><td style="color:${x.hit ? Co.G : Co.R}">${q(6, x.hit ? 'yes' : 'no')}</td><td>${q(7, x.words)}</td></tr>`).join('') +
+    `<tr><td>hit@3</td><td></td><td></td><td id="tblz">${q(6, R.hits)}</td></tr>`;
+}
+function renderSheet(R) {
+  const set = (id, v) => { document.getElementById(id).innerHTML = `with the lab's settings: ${v}`; }, F = fit({ method: 0 }), step = Math.max(1, R.st.size - Math.round(R.st.o * R.st.size));
+  set('fv1', `${F.ch.length} fixed windows of ${R.st.size} words over ${WORDS.length}`);
+  set('fv2', `step ${step}: each window repeats ${R.st.size - step} words`);
+  set('fv3', `≈ ⌈(${WORDS.length} − ${R.st.size}) / ${step}⌉ + 1 = ${Math.ceil((WORDS.length - R.st.size) / step) + 1}; actual ${F.ch.length}`);
+  set('fv4', `${fit({ method: 1 }).ch.length} sentence chunks`);
+  set('fv5', `${fit({ method: 2 }).ch.length} heading-aware chunks for ${NS} sections`);
+  set('fv6', `${R.straddle} chunks cover two sections`);
+  set('fv7', `hit@3 = ${R.hits} of 16`);
+  set('fv8', `about ${d2(R.pw)} words per prompt`);
+  set('fv9', `a cut piece of "${GA.esc(GUIDE[6][1])}" would start "${GA.esc(GUIDE[6][1])}: …"`);
+}
+
+// ---------- section 3 ----------
+const szv = document.getElementById('szv'), S3 = { w: 0 };
+function renderCurves() {
+  const { h, C } = curvePlot(S3.w, [40, 390, 16, 250]);
+  szv.innerHTML = h + `<text class="tk" x="215" y="282" text-anchor="middle" style="fill:#b0b4ba">chunk size in words · up: hit@3 of 16</text>`;
+  const n = v => `<span class="n">${v}</span>`, best = C.map(c => Math.max(...c));
+  document.getElementById('szSentence').innerHTML = `With ${S3.w ? 'user' : 'guide'} wording the best hit@3 is ${n(best[0])} for fixed windows, ${n(best[1])} for sentences and ${n(best[2])} for heading-aware chunks.`;
+}
+document.getElementById('szG').addEventListener('click', () => { S3.w = 0; K.render(); });
+document.getElementById('szU').addEventListener('click', () => { S3.w = 1; K.render(); });
+
+// ---------- section 4 ----------
+const D2 = { c: 3 };
+const DER = [
+  ['Lay the words in a row', '1', 'guide → w₁, w₂, …, wₙ with the section of each', 'words += t.split(); owner += [i] * ...', 'The guide as one stream of words, each coloured by the section it came from. Every chunking method cuts this row.'],
+  ['Slide a window', '1', 'chunkⱼ = w[j·step : j·step + s]', 'words[i:i + size]', 'One chunk of the lab\'s method (slider) marked under the words. Fixed windows ignore colours: a window may start mid-sentence and end in another section.'],
+  ['Overlap the windows', '2', 'step = s − round(o·s)', 'step = max(1, size - round(o * size))', 'All chunks marked underneath, alternating rows so overlaps show. Words near every cut belong to two chunks.'],
+  ['Count the chunks', '3', 'count ≈ ⌈(n − s)/step⌉ + 1', 'len(chunks)', 'Every chunk\'s length against the size s (dashed). Fixed windows are all s except the last; sentence chunks are shorter, ending on full stops.'],
+  ['Pack whole sentences', '4', 'add a sentence if |chunk| + |sentence| ≤ s', 're.split(r"(?<=[.!?])\\s+", t)', 'Sentence chunks over the stream: every boundary now falls on a full stop, though still possibly between sections.'],
+  ['Respect the headings', '5, 6', 'chunks never cross a section boundary', 'one group per section', 'Heading-aware chunks: each lies inside one colour. No chunk straddles two sections (no red).'],
+  ['Measure retrieval', '7', 'hit@3 = #{q : |sec(q) ∩ top₃(q)| ≥ 0.8 |sec(q)|}', 'sum(j in got for j in sec) / len(sec) >= 0.8', 'Every question, green if its top 3 chunks hold at least 80% of its section. This, not the look of the cuts, decides the method.'],
+  ['Count the prompt', '8', 'prompt ≈ Σ_{top k} |chunk|', 'sum(len(chunks[i][0].split()) for i in top)', 'Chunk lengths again: the top 3 of these go into every prompt, so larger chunks buy recall with tokens.'],
+];
+const D = ML.derCard({ der: DER, words: 'lab', draw: k => {
+  const R = fit(), bx = [20, 392, 14, 260];
+  if (k === 0) return stream(R, bx, { chunks: false });
+  if (k === 1) return stream(R, bx, { only: Math.min(D2.c, R.ch.length - 1) });
+  if (k === 2) return stream(fit({ method: 0 }), bx);
+  if (k === 3) return lenBars(R, bx, { focus: Math.min(D2.c, R.ch.length - 1) });
+  if (k === 4) return stream(fit({ method: 1 }), bx);
+  if (k === 5) return stream(fit({ method: 2 }), bx);
+  if (k === 6) return hitGrid(R, [20, 392, 60, 220]);
+  return lenBars(R, bx);
+}, rows: k => { const R = fit(), c = R.ch[Math.min(D2.c, R.ch.length - 1)]; return [[['words', WORDS.length, 0, 'mse']], [['chunk words', c.text.split(/\s+/).length, 0, 'mse']], [['step', Math.max(1, R.st.size - Math.round(R.st.o * R.st.size)), 0, 'mse']], [['chunks', R.ch.length, 0, 'mse']], [['sentence chunks', fit({ method: 1 }).ch.length, 0, 'mse']], [['straddling', fit({ method: 2 }).straddle, 0, 'mse']], [['hit@3', R.hits, 0, 'mse']], [['prompt words', R.pw, 2, 'mse']]][k]; } });
+
+function renderThumbs(R) {
+  const bx = [8, 160, 6, 94], m = { mini: true };
+  ML.thumbs([stream(fit({ method: 0 }), bx), stream(fit({ method: 0, o: 0.5 }), bx), ML.noText(lenBars(R, bx, m)), stream(fit({ method: 1 }), bx), stream(fit({ method: 2 }), bx), stream(R, bx), ML.noText(hitGrid(R, bx, m)), ML.noText(lenBars(R, bx, m)), ML.noText(curvePlot(0, bx, m).h)]);
+}
+function renderWex() {
+  const A = 'Choose New report. Add expenses.'.split(' '), B = 'Submit Choose Submit. Your manager approves it.'.split(' '), W = [...A, ...B], x0 = 14, cw = 27;
+  let h = '';
+  W.forEach((w, i) => { h += `<rect x="${x0 + i * cw}" y="30" width="${cw - 2}" height="20" fill="${i < A.length ? Co.A : Co.B}" opacity=".6"/><text class="tk" x="${x0 + i * cw + 2}" y="44" style="font-size:7px;fill:${Co.W}">${w.slice(0, 6)}</text>`; });
+  [[[0, 4], [4, 8], [8, 12]], [[0, 4], [2, 6], [4, 8], [6, 10], [8, 12]], [[0, 5], [5, 12]]].forEach((cuts, r) => { const y = 80 + r * 60; h += `<text class="tk" x="${x0}" y="${y - 6}" style="fill:${Co.W}">${['fixed, s = 4', 'fixed, s = 4, overlap 0.5', 'heading-aware'][r]}</text>`; cuts.forEach(([a, b], k) => { const yy = y + (k % 2) * 8, bad = a < A.length && b > A.length; h += `<rect x="${x0 + a * cw}" y="${yy}" width="${(b - a) * cw - 2}" height="6" fill="${bad ? Co.R : Co.W}" opacity=".8"/>`; }); });
+  h += `<text class="tk" x="${x0}" y="282" style="fill:#b0b4ba">red: a chunk that straddles both sections</text>`;
+  document.getElementById('wexfig').innerHTML = h;
+}
+function renderTheory(R) {
+  const set = (id, v) => { document.getElementById(id).textContent = v; }, Fz = fit({ method: 0, o: 0 }), F = fit({ method: 0 }), best = [0, 1, 2].map(m => fit({ method: m }).hits), bi = best.indexOf(Math.max(...best));
+  set('th-fixed', F.ch.length); set('th-zero', Fz.ch.length); set('th-ov', `${F.hits} with overlap and ${Fz.hits} without`); set('th-straddle', `${F.straddle} of ${F.ch.length}`); set('th-best', `${['fixed windows', 'sentence chunks', 'heading-aware chunks'][bi]} (${best[bi]} of 16)`);
+}
+
+// ---------- kit ----------
+const sliders = [], b1 = document.getElementById('sliders'), b2 = document.getElementById('sliders2'), b3 = document.getElementById('sliders3');
+const K = GA.labKit({
+  S, id: '15.4', get file() { return S.impl === 'sklearn' ? 'with_sklearn.py' : 'chunk.py'; }, nsteps: 8, compute, draw, sentence, steps: STEPS, stepMs: 1500,
+  summary: R => [[`hit@3 ${R.hits}`, 'big']], codeLines: () => code().map(l => l[0]), codeHL: new Proxy({}, { get: (_, k) => tagged(k) }), focusHL: () => tagged(6),
+  output, get shown() { return [0, 0, 0, 1, 1, 1, 2, 99]; },
+  reset: () => { Object.assign(S, START); D.st.k = 0; D2.c = 3; S3.w = 0; },
+  atStart: () => KEYS.every(k => S[k] === START[k]) && D2.c === 3 && S3.w === 0,
+  ghost: () => { const R = compute(); return { h: R.hits }; },
+  snap: () => Object.fromEntries(KEYS.map(k => [k, S[k]])), restore: s => Object.assign(S, s),
+  score: () => { const R = compute(); return [R.hits, 0, 'hits', 'Questions whose section is covered by one of their top 3 chunks.']; },
+  tol: [0, 1, 3], focusKey: f => f,
+  compare(out) { const m = out.match(/hit@3: (\d+)/), v = m ? m[1] : '?', bad = []; for (const [k, id] of Object.entries({ formula: 'mathz', table: 'tblz', 'read-out': 'ro1' })) { const t = document.getElementById(id).textContent; if (t !== '?' && t !== v) bad.push(`${k} shows ${t}, Python says ${v}`); } return bad; },
+});
+sliders.push(GA.slider({ box: b1, id: 's-o', label: 'overlap o', min: 0, max: 0.5, step: 0.1, get: () => S.o, set: v => { S.o = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-s', label: 'chunk size s (words)', min: 20, max: 120, step: 10, get: () => S.size, set: v => { S.size = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-m', label: 'method (0 fixed, 1 sentences, 2 headings)', min: 0, max: 2, step: 1, get: () => S.method, set: v => { S.method = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-w', label: 'wording (0 guide, 1 user)', min: 0, max: 1, step: 1, get: () => S.wording, set: v => { S.wording = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b2, id: 's-c2', label: 'chunk (steps 2 and 4)', min: 0, max: 30, step: 1, get: () => D2.c, set: v => { D2.c = v; K.render(); } }));
+sliders.push(GA.slider({ box: b3, id: 's-w3', label: 'wording (0 guide, 1 user)', min: 0, max: 1, step: 1, get: () => S3.w, set: v => { S3.w = v; K.render(); } }));
+const syncPick = ML.implPick(S, K);
+K.nudge(() => {
+  const R = compute(), R2 = fit({ size: Math.min(120, S.size + 10) });
+  return `<div class="nrow"><span>hit@3 at ${R.st.size} words</span><b>${R.hits}</b></div><div class="nrow"><span>at ${R2.st.size}</span><b>${R2.hits}</b></div><div class="nrow hl"><span>change</span><b>${show(R2.hits - R.hits, 0)}</b></div>
+    <p>A discrete <b>derivative</b> of hit@3 with respect to chunk size. It is not smooth and not always positive: bigger chunks cover more but blur topics. The prompt grows from ${d2(R.pw)} to ${d2(R2.pw)} words on average, a cost that rises steadily.</p>`;
+});
+K.breakIt('brkTiny', () => { S.method = 0; S.size = 20; S.o = 0; }, (A, B) => `<b>Tiny chunks.</b> Fixed windows of 20 words with no overlap: ${B.ch.length} chunks, ${B.straddle} straddling, hit@3 ${B.hits} of 16. Many answers are cut in half.`);
+K.breakIt('brkNone', () => { S.o = 0; }, (A, B) => `<b>No overlap.</b> ${B.ch.length} chunks instead of ${A.ch.length}, hit@3 ${B.hits} against ${A.hits}. ${S.method === 0 ? 'Text at every boundary now appears in only one window.' : 'For sentence and heading chunks overlap matters less: their boundaries already fall at full stops.'}`);
+K.breakIt('brkHuge', () => { S.method = 0; S.size = 120; }, (A, B) => `<b>Huge chunks.</b> Windows of 120 words hold three or four sections each: hit@3 ${B.hits} of 16, but the prompt is ${d2(B.pw)} words on average, and every chunk mixes topics.`);
+ML.codex(CX); renderWex();
+K.start();
+</script>
+</body>
+</html>
