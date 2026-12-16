@@ -1,0 +1,480 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>15.2 Reading documents · Gradient Atlas</title>
+<meta name="description" content="Reading documents for RAG: blocks and heading levels, the section tree, heading paths, tables turned into sentences, merging tiny sections and spotting a contents page, with regular expressions and with Python's html.parser.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+<script src="../assets/boot.js"></script>
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <a class="brand" href="../index.html">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 5 Q13 34 24 5" fill="none" stroke="#ffc53d" stroke-width="2.2" stroke-linecap="round"/><circle cx="13" cy="15.6" r="3.4" fill="#edeef0"/></svg>
+    Gradient <em>Atlas</em>
+  </a>
+  <a class="crumb" href="../index.html#map">All lessons ›</a>
+</header>
+
+<section class="hero">
+  <div class="kicker">Part 15 · Documents and chunks</div>
+  <h1>Reading <em>documents</em></h1>
+  <p class="lede">Before anything can be searched, a document has to be read: not as one long string, but as the structure its author gave it. Headings, paragraphs, lists and tables. A Word file or a web page stores that structure as tags. Reading it well decides what a chunk can be: a whole section under its heading, a table that still makes sense, and no contents page pretending to be content. This lesson parses an HTML version of the Tally guide into sections, two ways, and measures what each choice does.</p>
+  <div class="meta">
+    <div><b>Time</b><span>35 min</span></div>
+    <div><b>Level</b><span>After 15.1</span></div>
+    <div class="wide"><b>You will be able to</b><span>turn tagged text into blocks, build the section tree from heading levels, attach heading paths, turn table rows into sentences, merge sections that are too short, and explain why a contents page wrecks keyword search</span></div>
+  </div>
+</section>
+
+<h2>1 · The <em>formulas</em></h2>
+<p class="muted">Every rule of document reading, numbered. A block bⱼ is one heading, paragraph, list item or table row, ℓ(b) a heading's level (1 for the title, 2 for a part, 3 for a section), L the level the guide is split at and m the minimum section length in words. The last line of each card is its value for the lab's current settings, live.</p>
+<div class="fsheet" id="fsheet">
+  <div class="fcard"><div class="fn">1</div><div><h3>A document is a list of blocks</h3><p class="feq">doc = [(type₁, text₁), (type₂, text₂), …]</p><p class="fw">Flatten the file into blocks in reading order, keeping each one's type. Everything later works on this list.</p><div class="fcode"><span>re</span><code>re.findall(r"&lt;(h[1-3]|p|li|tr)&gt;(.*?)&lt;/\1&gt;", html)</code><span>html.parser</span><code>HTMLParser.handle_starttag</code></div><p class="fv" id="fv1"></p></div></div>
+  <div class="fcard"><div class="fn">2</div><div><h3>Heading levels</h3><p class="feq">ℓ(hk) = k; paragraphs, items and rows have no level</p><p class="fw">h1 is the title, h2 a part, h3 a section. In a Word file the same comes from the paragraph styles Heading 1, Heading 2, Heading 3.</p><div class="fcode"><span>re</span><code>int(tag[1])</code><span>html.parser</span><code>the same</code></div><p class="fv" id="fv2"></p></div></div>
+  <div class="fcard"><div class="fn">3</div><div><h3>A section</h3><p class="feq">section(h) = the blocks after h up to the next heading with ℓ ≤ L</p><p class="fw">Split at level L: every heading of level L or above starts a new section, and everything until the next one belongs to it.</p><div class="fcode"><span>re</span><code>if level &lt;= L: sections.append(...)</code><span>html.parser</span><code>the same</code></div><p class="fv" id="fv3"></p></div></div>
+  <div class="fcard"><div class="fn">4</div><div><h3>The heading path</h3><p class="feq">path(s) = h₂ › h₃ (the headings above it)</p><p class="fw">"Payments › Changing your bank account" says more than "Changing your bank account". Keep it with the chunk: it helps search (16.4) and citations.</p><div class="fcode"><span>re</span><code>" › ".join(stack)</code><span>html.parser</span><code>the same</code></div><p class="fv" id="fv4"></p></div></div>
+  <div class="fcard"><div class="fn">5</div><div><h3>Length in words</h3><p class="feq">|s| = number of whitespace-separated words</p><p class="fw">The quick size measure; 15.3 replaces it with tokens. Sections of a few words are usually a heading with nothing under it.</p><div class="fcode"><span>re</span><code>len(text.split())</code><span>html.parser</span><code>the same</code></div><p class="fv" id="fv5"></p></div></div>
+  <div class="fcard"><div class="fn">6</div><div><h3>Tables as sentences</h3><p class="feq">row → "header₁: cell₁. header₂: cell₂."</p><p class="fw">A table read cell by cell becomes "Meals 40 euros Hotels 180 euros". Pairing each cell with its column header keeps what each number means.</p><div class="fcode"><span>re</span><code>". ".join(f"{h}: {c}" for h, c in zip(head, cells))</code><span>html.parser</span><code>the same</code></div><p class="fv" id="fv6"></p></div></div>
+  <div class="fcard"><div class="fn">7</div><div><h3>Merge tiny sections</h3><p class="feq">if |s| &lt; m, append s to the section before it</p><p class="fw">A part heading with no text of its own, or a one-line note, is too small to be a useful chunk.</p><div class="fcode"><span>re</span><code>if len(words) &lt; m: merged[-1] += ...</code><span>html.parser</span><code>the same</code></div><p class="fv" id="fv7"></p></div></div>
+  <div class="fcard"><div class="fn">8</div><div><h3>Spot a contents page</h3><p class="feq">contents if most of its lines equal other headings</p><p class="fw">A contents page contains every heading, so it shares words with every question and outranks real sections. Detect it and drop it (15.5).</p><div class="fcode"><span>re</span><code>sum(li in titles for li in items) / len(items)</code><span>html.parser</span><code>the same</code></div><p class="fv" id="fv8"></p></div></div>
+  <div class="fcard"><div class="fn">9</div><div><h3>Keep the metadata</h3><p class="feq">chunk = (text, path, source, position)</p><p class="fw">Every chunk remembers where it came from, so an answer can cite "Tally guide › Payments" and a re-sync can replace it.</p><div class="fcode"><span>re</span><code>{"path": ..., "text": ...}</code><span>html.parser</span><code>the same</code></div><p class="fv" id="fv9"></p></div></div>
+</div>
+
+<h2>2 · Where it is <em>used</em></h2>
+<div class="uses">
+  <div class="card"><h3>Used for</h3><ul class="tight">
+    <li><b>Ingesting manuals, policies and web pages</b> into a RAG index, keeping their sections.</li>
+    <li><b>Word files</b>: a .docx is a zip of XML where paragraph styles mark the headings; the same rules apply.</li>
+    <li><b>Tables</b>: price lists, limits and settings, which users ask about more than anything else.</li>
+    <li><b>Citations</b>: the heading path tells the user where to read more.</li>
+  </ul></div>
+  <div class="card"><h3>Not for</h3><ul class="tight">
+    <li><b>Scanned PDFs</b>: they are pictures; they need OCR first, and their structure has to be guessed from layout.</li>
+    <li><b>Documents without headings</b>, where structure must come from fixed-size or sentence chunking (15.4).</li>
+    <li><b>Screenshots</b> of screens: the words in them are invisible to a text parser.</li>
+    <li><b>Messy HTML</b> with nested layout tables: use a real parser, not a regular expression.</li>
+  </ul></div>
+</div>
+
+<h2>3 · The theory, <em>visually</em></h2>
+<p>What a contents page does to search. The guide starts with a contents page: one line per section title. Keep it as a chunk and score all 16 questions in the guide's own words with TF-IDF (15.1). Each bar is the rank the contents page reaches for one question; red bars are inside the top k. Because it holds every title, it shares words with almost every question and lands in second or third place for most of them. It never answers anything, so every slot it takes is wasted prompt space. In this guide every section starts with its own title, so the right section still ranks first; in guides whose sections do not repeat their titles, or with everyday wording, the contents page can push the answer out of the top k altogether.</p>
+<div class="card slope">
+  <p class="sentence" id="ctSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="ctv" viewBox="0 0 400 300" role="img" aria-label="The rank of the contents page for every question"></svg>
+  <div class="sliders two" id="sliders3"></div>
+  <div class="vplay-row"><button class="primary" id="ctOne">k = 1</button><button class="ghost" id="ctThree">k = 3</button></div>
+</div>
+<div class="th-bar" style="margin-top:18px"><button class="ghost xall" data-scope="th152">Expand all</button></div>
+<div class="theory" id="th152">
+<details class="th"><summary><b>Structure is in the tags</b><span>HTML, Word, Markdown</span></summary>
+<div class="thb">
+<p>HTML marks headings with h1 to h6; Word stores each paragraph with a style name such as Heading2 inside document.xml; Markdown uses # signs. A good reader maps all of them to the same list of typed blocks. The lab's guide has <span class="mono" id="th-blocks"></span> blocks.</p>
+</div></details>
+<details class="th"><summary><b>Which level to split at</b><span>Big or small sections</span></summary>
+<div class="thb">
+<p>Split at the part level and each chunk is a whole part, several topics mixed, which dilutes its score for any one question. Split at the section level and each chunk is one topic. The right level is the one whose sections answer one question each; with the lab's level, sections average <span class="mono" id="th-avg"></span> words.</p>
+</div></details>
+<details class="th"><summary><b>Why tables need care</b><span>Numbers without names</span></summary>
+<div class="thb">
+<p>Read cell by cell, a table loses which number belongs to which row and column: "Meals 40 Hotels 180" is ambiguous once chunked or embedded. Turning each row into a sentence with its headers ("Category: Meals. Limit: 40 euros per person.") keeps the meaning in every chunk. In the lab the table is <span class="mono" id="th-table"></span>.</p>
+</div></details>
+<details class="th"><summary><b>Why not a regular expression?</b><span>And when it is fine</span></summary>
+<div class="thb">
+<p>A regular expression works on clean, flat, generated HTML like this guide's, and both versions in the lab give the same sections. Real web pages nest tags, leave some unclosed and hide text in attributes; a parser such as html.parser handles all of that. Use the parser by default. The lab's two readers agree on <span class="mono" id="th-agree"></span> sections.</p>
+</div></details>
+</div>
+
+<h2>4 · Derivation, step by <em>step</em></h2>
+<p>Eight steps from raw tagged text to sections ready for chunking: blocks (formula 1), levels (2), splitting (3), paths (4), lengths (5), tables (6), merging (7) and the contents page (8). The slider picks a section.</p>
+<div class="card slope dcard">
+  <p class="sentence" id="cSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="der" viewBox="0 0 400 300" role="img" aria-label="A picture of the current derivation step"></svg>
+  <div class="dpills" id="dpills" role="group" aria-label="Go to a step"></div>
+  <div class="dstep" id="dstep" aria-live="polite"></div>
+  <div class="sliders two" id="sliders2"></div>
+  <div class="vplay-row"><button class="primary vplay" id="cPlay">▶ Play: derive it</button><button class="vstep" data-for="cPlay" data-dir="-1" aria-label="Step back">‹</button><button class="vstep" data-for="cPlay" data-dir="1" aria-label="Step forward">›</button><button class="ghost reset2" aria-label="Reset to the starting values">↺ Reset</button></div>
+</div>
+
+<h2>5 · A worked example, by <em>hand</em></h2>
+<p>A short page: <code>&lt;h2&gt;Payments&lt;/h2&gt; &lt;h3&gt;When you get paid&lt;/h3&gt; &lt;p&gt;Every Thursday.&lt;/p&gt; &lt;h3&gt;Bank&lt;/h3&gt; &lt;p&gt;Update it in your profile.&lt;/p&gt;</code></p>
+<div class="wex">
+<ol class="wsteps">
+  <li><b>Blocks (formula 1).</b> (h2, Payments), (h3, When you get paid), (p, Every Thursday.), (h3, Bank), (p, Update it in your profile.).</li>
+  <li><b>Split at L = 3 (formula 3).</b> Three sections start: "Payments" (no text of its own), "When you get paid", "Bank".</li>
+  <li><b>Paths (formula 4).</b> "Payments", "Payments › When you get paid", "Payments › Bank".</li>
+  <li><b>Lengths (formula 5).</b> 1, 2 and 5 words of body... "Payments" has 0 words under it.</li>
+  <li><b>Merge with m = 3 (formula 7).</b> "Payments" has nothing before it, so it stays as a header for what follows; "When you get paid" (2 words) is merged into it: "Payments › When you get paid: Every Thursday." Two sections remain.</li>
+  <li><b>Split at L = 2 instead.</b> One section: "Payments", holding both topics, 7 words: fewer, larger chunks that mix two answers.</li>
+</ol>
+<div class="card wex-fig"><svg class="plot" id="wexfig" viewBox="0 0 360 300" role="img" aria-label="The short page as a tree, split at two levels"></svg></div>
+</div>
+<p class="muted">The same in code: <code>re.findall(r"&lt;(h[1-3]|p)&gt;(.*?)&lt;/\1&gt;", page)</code> gives the five (tag, text) pairs of step 1.</p>
+
+<h2>6 · The <em>lab</em></h2>
+<p class="muted">The Tally guide as one HTML page: a title, a contents list, eight parts, eighteen sections and one table of spending limits. Left: the document as a tree of blocks, coloured by the section each block ends up in. Right: the resulting sections and their lengths. Change the minimum length m (in hundreds of words, so 0.2 is 20 words), the heading level to split at, how the table is read, and whether the contents page is dropped. The toggle switches between reading with a regular expression and with Python's html.parser.</p>
+<div id="labmount"></div>
+
+<h2>7 · The code, <em>line by line</em></h2>
+<p class="muted">Both versions of the lab's code, each line with what it does and the formula it computes.</p>
+<div class="codex">
+  <div class="card"><h3>Regular expression, by hand</h3><table class="cx" id="cxNumpy"></table></div>
+  <div class="card"><h3>html.parser</h3><table class="cx" id="cxSklearn"></table></div>
+</div>
+
+<h2>8 · Interview <em>questions</em></h2>
+<details><summary>How would you ingest a set of Word or HTML documents for RAG?</summary><div class="ans">Parse each file into an ordered list of typed blocks rather than plain text: headings with their levels (from HTML tags or Word paragraph styles), paragraphs, list items and tables. Build the section tree from the heading levels and split at the level whose sections each answer one kind of question, keeping the heading path and the source with every section as metadata. Convert tables row by row into sentences that pair each cell with its column header. Drop or down-weight contents pages, headers and footers, merge sections too short to stand alone, and then chunk long sections further by tokens. Record a document version or hash so that a re-sync can replace exactly the changed chunks.</div></details>
+<details><summary>Why is a contents page harmful in a retrieval index?</summary><div class="ans">It lists every heading of the document in a few lines, so it shares words with almost every question while containing no answers. With keyword scoring it often ranks above the real section, and with embeddings it lands near the centre of every topic. It then takes a slot in the top k and in the prompt, and can even be cited as a source. The fix is to detect it during ingestion, for example a section whose lines mostly match other headings, and drop it, or at least exclude it from retrieval.</div></details>
+<details><summary>How should tables be represented in chunks?</summary><div class="ans">Not as cells read left to right, which separates numbers from their meaning, but as one sentence or line per row that repeats the column headers, such as "Category: Meals. Limit: 40 euros per person." That keeps each row self-explanatory even when the chunk boundary falls inside the table and makes both keyword and embedding search work on the meaning. Very large tables are better stored in a database and queried with a tool (text-to-SQL), with a summary of the table indexed for retrieval; small reference tables can also be kept whole as Markdown in one chunk.</div></details>
+
+<h2>9 · <em>Recap</em></h2>
+<ul class="tight">
+  <li>Read the file as typed blocks (1) with heading levels (2); a section is everything under a heading down to the next one at the split level (3).</li>
+  <li>Keep each section's heading path (4) and length (5); turn table rows into sentences (6); merge sections that are too short (7).</li>
+  <li>Drop the contents page (8) and keep metadata with every chunk (9). Next: tokens, the unit that sizes everything.</li>
+</ul>
+
+<nav class="lnav" id="lnav" aria-label="Lesson navigation"></nav>
+</div>
+
+<script src="../roadmap.js"></script>
+<script src="../assets/lab.js"></script>
+<script src="../assets/ml.js"></script>
+<script src="../assets/genai.js"></script>
+<script>
+const { tok: T, show } = GA, { f1, sh, pf, C: Co, npsum } = ML, { GUIDE, QS, text, tfidf, dotSparse, rank } = GENAI;
+const d2 = sh(2), d3 = sh(3), d4 = sh(4);
+// the guide as one HTML page: title, contents list, parts as h2, sections as h3, one table under Policies
+const TABLE = [['Category', 'Limit'], ['Meals', '40 euros per person'], ['Hotels', '180 euros per night']];
+function buildHTML() {
+  const parts = [...new Set(GUIDE.map(g => g[0]))];
+  let h = '<h1>Tally help guide</h1><h2>Contents</h2>' + GUIDE.map(g => `<li>${g[1]}</li>`).join('');
+  parts.forEach(p => { h += `<h2>${p}</h2>`; GUIDE.filter(g => g[0] === p).forEach(g => { h += `<h3>${g[1]}</h3><p>${g[2]}</p>`; if (g[1] === 'Spending limits') h += '<table>' + TABLE.map((r, k) => `<tr>${r.map(c => (k ? `<td>${c}</td>` : `<th>${c}</th>`)).join('')}</tr>`).join('') + '</table>'; }); });
+  return h;
+}
+const HTML = buildHTML();
+const START = { m: 0.2, level: 3, table: 1, drop: 0, impl: 'numpy' };
+const S = { ...START };
+const KEYS = Object.keys(START);
+// formula 1: blocks in reading order; a table row becomes ("tr", [cells]) with header rows marked
+function blocks() {
+  const out = [], re = /<(h[1-3]|p|li|tr)>([\s\S]*?)<\/\1>/g; let m;
+  while ((m = re.exec(HTML))) { if (m[1] === 'tr') { const cells = [...m[2].matchAll(/<t[hd]>([\s\S]*?)<\/t[hd]>/g)].map(x => x[1]); out.push(['tr', cells, m[2].includes('<th>')]); } else out.push([m[1], m[2]]); }
+  return out;
+}
+const BLOCKS = blocks();
+function readDoc(st) {
+  const secs = [], stack = []; let head = null;
+  for (const b of BLOCKS) {
+    const [tag] = b;
+    if (tag[0] === 'h') {
+      const lv = +tag[1]; stack.splice(lv - 1); stack[lv - 1] = b[1];
+      if (lv <= st.level) secs.push({ path: stack.filter(Boolean).slice(1).join(' › ') || stack[0], lines: [], lv, blocks: [] });
+      else if (secs.length) secs.at(-1).lines.push(b[1]);
+      if (secs.length) secs.at(-1).blocks.push(b);
+      continue;
+    }
+    if (!secs.length) continue;
+    const s = secs.at(-1); s.blocks.push(b);
+    if (tag === 'tr') { if (b[2]) { head = b[1]; continue; } if (st.table === 0) continue; s.lines.push(st.table === 1 ? b[1].map((c, j) => `${head[j]}: ${c}`).join('. ') + '.' : b[1].join(' ')); }
+    else s.lines.push(b[1]);
+  }
+  let out = secs.map(s => ({ ...s, text: s.lines.join(' ') }));
+  const titles = new Set(GUIDE.map(g => g[1])), isContents = s => { const items = s.blocks.filter(b => b[0] === 'li'); return items.length > 0 && items.filter(b => titles.has(b[1])).length / items.length > 0.5; };
+  out.forEach(s => { s.contents = isContents(s); });
+  if (st.drop) out = out.filter(s => !s.contents);
+  const minw = Math.round(st.m * 100), merged = [];
+  for (const s of out) { const n = s.text.split(/\s+/).filter(Boolean).length; if (merged.length && n < minw) { const p = merged.at(-1); p.text = (p.text + ' ' + s.path + ': ' + s.text).trim(); p.n = p.text.split(/\s+/).filter(Boolean).length; p.parts.push(s.path); } else merged.push({ ...s, n, parts: [s.path] }); }
+  return merged;
+}
+function fit(o = {}) { const st = { ...S, ...o }, secs = readDoc(st); return { st, secs, total: npsum(secs.map(s => s.n)), cont: secs.findIndex(s => s.contents) }; }
+const compute = () => fit();
+const LAST = 7, kNow = () => (K.live() ? S.step : LAST);
+const PAL = [Co.A, Co.B, Co.G, Co.C, Co.R];
+
+// ---------- pictures ----------
+function tree(R, [l, r, t, b], o = {}) {
+  const rows = BLOCKS.filter(x => x[0] !== 'li' || o.items), rh = (b - t) / rows.length, owner = []; let si = -1;
+  const secOf = new Map(); R.secs.forEach((s, k) => s.blocks.forEach(x => secOf.set(x, k)));
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  rows.forEach((x, k) => { const y = t + k * rh, ind = x[0] === 'h1' ? 0 : x[0] === 'h2' ? 10 : x[0] === 'h3' ? 20 : 30, sk = secOf.get(x), col = o.plain || sk === undefined ? '#5a6169' : PAL[sk % 5], label = x[0] === 'tr' ? `row: ${x[1].join(' | ')}` : x[1], w = x[0][0] === 'h' ? 0.95 : 0.6; h += `<rect x="${f1(l + 4 + ind)}" y="${f1(y + 1)}" width="${f1((r - l - 10 - ind) * (x[0] === 'p' ? 1 : w))}" height="${f1(Math.max(rh - 2, 0.6))}" rx="1" fill="${col}" opacity="${x[0][0] === 'h' ? 0.9 : 0.35}"/>`; if (rh > 6 && !o.mini) h += `<text class="tk" x="${f1(l + 8 + ind)}" y="${f1(y + rh * 0.78)}" style="font-size:${Math.min(9, rh - 1)}px;fill:${Co.W}">${GA.esc((x[0] + ' ' + label).slice(0, 44))}</text>`; });
+  return h;
+}
+function secBars(R, [l, r, t, b], o = {}) {
+  const top = Math.max(...R.secs.map(s => s.n), 40) * 1.08, rh = (b - t) / Math.max(R.secs.length, 1), minw = Math.round(R.st.m * 100), off = Math.min(150, (r - l) * 0.35), X0 = v => l + off + v / top * (r - l - off - 6);
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/><line x1="${f1(X0(minw))}" x2="${f1(X0(minw))}" y1="${t}" y2="${b}" stroke="${Co.R}" stroke-dasharray="4 3"/>`;
+  R.secs.forEach((s, k) => { const y = t + k * rh, dim = o.focus != null && o.focus !== k; h += `<text class="tk" x="${l + 4}" y="${f1(y + rh * 0.75)}" style="font-size:${Math.min(9, rh - 1)}px;fill:${s.contents ? Co.R : '#b0b4ba'}" opacity="${dim ? 0.3 : 1}">${GA.esc(s.path.slice(0, 26))}</text><rect x="${f1(X0(0))}" y="${f1(y + 1)}" width="${f1(X0(s.n) - X0(0))}" height="${f1(Math.max(rh - 2, 1))}" fill="${s.contents ? Co.R : PAL[k % 5]}" opacity="${dim ? 0.3 : 0.85}"/>`; });
+  return h;
+}
+function contentsRanks(k, [l, r, t, b], o = {}) {
+  const docs = [GUIDE.map(g => g[1]).join(' '), ...GUIDE.map((_, i) => text(i))], TF = tfidf(docs), TF0 = tfidf(docs.slice(1));
+  const rk = QS.map(q => { const v = TF.vec(q[0]), s = TF.rows.map(rr => dotSparse(v, rr)); return rank(s).indexOf(0) + 1; }), bw = (r - l) / QS.length, Y0 = v => t + (v - 1) / 18 * (b - t);
+  const lost = QS.filter(q => { const v = TF.vec(q[0]), s = TF.rows.map(rr => dotSparse(v, rr)), v0 = TF0.vec(q[0]), s0 = TF0.rows.map(rr => dotSparse(v0, rr)); return rank(s0).indexOf(q[2]) < k && rank(s).indexOf(q[2] + 1) >= k; }).length;
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  rk.forEach((v, q) => { h += `<rect x="${f1(l + q * bw + 2)}" y="${t}" width="${f1(bw - 4)}" height="${f1(Y0(v) - t + 4)}" fill="${v <= k ? Co.R : '#5a6169'}" opacity=".85"/>`; });
+  h += `<line x1="${l}" x2="${r}" y1="${f1(Y0(k + 0.5))}" y2="${f1(Y0(k + 0.5))}" stroke="${Co.A}" stroke-dasharray="4 3"/>`;
+  if (!o.mini) { for (const v of [1, 5, 10, 15, 19]) h += `<text class="tk" x="${l - 4}" y="${f1(Y0(v) + 4)}" text-anchor="end">${v}</text>`; h += `<text class="tk" x="${r - 4}" y="${b - 6}" text-anchor="end">one bar per question; down = worse rank</text>`; }
+  return { h, rk, lost };
+}
+function rawView([l, r, t, b]) { const s = HTML.slice(0, 900), cw = 6.1, per = Math.floor((r - l - 12) / cw); let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" rx="6" fill="#0d1520" stroke="#26292e"/>`; for (let k = 0, y = t + 14; k * per < s.length && y < b - 4; k++, y += 12) h += `<text class="tk" x="${l + 6}" y="${y}" style="font-size:10px">${GA.esc(s.slice(k * per, (k + 1) * per))}</text>`; return h; }
+document.getElementById('labmount').outerHTML = ML.labHTML({
+  vizLabel: 'The document as a tree of blocks coloured by section, and every resulting section\'s length', mathLabel: 'The splitting rule with the current numbers',
+  readouts: [['words in all', 'ro2'], ['contents kept', 'ro3'], ['sections', 'ro1']],
+  tools: ['<b>Predict, then reveal:</b> press "Hide the result and guess", estimate how many sections the reader will produce, then press Reveal.', '<b>Tap to follow:</b> tap a section in the math or a row of the table to light it up.', '<b>Nudge:</b> add 0.1 to m and see how many sections merge.', '<b>Break it:</b> "Split at parts", "Cells only" and "Keep contents" give mixed chunks, numbers without meaning, and a chunk of titles.', '<b>Ghost trail:</b> while you slide, "was …" shows the old number of sections.'],
+  pred: { hint: 'Count the headings at the split level, then subtract the ones too short to stand alone.', btn: 'Hide the result and guess', label: 'sections' },
+  nudge: { hint: 'Add 0.1 to m (10 words) and measure the change in the number of sections.', btn: 'Add 0.1 to m' },
+  breakHint: 'Push the reader to an extreme.', breaks: [['brkParts', 'Split at parts'], ['brkCells', 'Cells only'], ['brkKeep', 'Keep contents']],
+  file: 'read_doc.py', tblTitle: 'Every section', tblNote: 'Each section\'s heading path and length in words. The last row is the number of sections.',
+});
+document.querySelector('[data-pick="numpy"]') || 0;
+const viz = document.getElementById('viz');
+function draw(R) {
+  const H = S.predicting, s = kNow(), sk = S.impl === 'sklearn', g = S.ghost && !H && !K.live() && S.ghost.n !== R.secs.length ? S.ghost : null, Fo = S.focus === null ? null : +S.focus;
+  let h = `<text class="lab-t" x="64" y="20">${s === 0 ? 'the raw HTML' : s <= 2 || H ? 'blocks in reading order' : 'blocks, coloured by section'}</text>`;
+  h += s === 0 ? rawView([34, 424, 30, 340]) : tree(R, [34, 424, 30, 340], { plain: s <= 2 || H, items: true });
+  const RX = 474, tx = (y, t, c = '#b0b4ba') => `<text class="tk" x="${RX}" y="${y}" style="fill:${c}">${GA.esc(t)}</text>`;
+  h += `<text class="lab-t" x="${RX}" y="20">the sections</text>`;
+  if (s >= 4 && !H) h += secBars(R, [RX, 806, 30, 236], { focus: Fo });
+  h += tx(256, `split at h${R.st.level}, m = ${Math.round(R.st.m * 100)} words, table ${['dropped', 'as sentences', 'as cells'][R.st.table]}`, Co.W);
+  h += tx(276, `${BLOCKS.length} blocks, contents page ${R.st.drop ? 'dropped' : 'kept'}`);
+  if (s >= 5 && !H) h += tx(296, `${R.secs.length} sections, ${R.total} words in all`, Co.A);
+  if (s >= 7 && !H && sk) h += tx(316, 'html.parser: the same blocks', Co.A);
+  if (H) h += tx(296, 'how many sections?', Co.A);
+  viz.innerHTML = h;
+  document.getElementById('ro1').textContent = K.hide(5) ? '?' : R.secs.length;
+  document.getElementById('ro2').textContent = K.hide(5) ? '?' : R.total;
+  document.getElementById('ro3').textContent = R.cont >= 0 ? 'yes' : 'no';
+  ML.ghostLabel('ro1G', g ? 'was ' + g.n : '');
+  syncPick();
+  document.getElementById('codetab').textContent = sk ? 'with_html_parser.py' : 'read_doc.py';
+  renderMath(R); renderTable(R); renderSheet(R); renderThumbs(R); renderContents(); D.render(); renderTheory(R);
+  for (const sl of sliders) sl.sync();
+}
+function renderMath(R) {
+  const q = (st, v) => (K.hide(st) ? '?' : v), tap = k => `<span class="tm tap" data-f="${k}" role="button" tabindex="0" style="color:${PAL[k % 5]}">${k}</span>`, hs = BLOCKS.filter(b => b[0][0] === 'h' && +b[0][1] <= R.st.level).length;
+  document.getElementById('math').innerHTML = `<div class="cap"><span>The math · step ${kNow() + 1} of 8</span><span>split at ℓ ≤ L (3)</span></div>` +
+    `<div class="row">sections: ${R.secs.slice(0, 14).map((_, k) => tap(k)).join(' ')}${R.secs.length > 14 ? ' …' : ''}</div>` +
+    `<div class="row">headings with ℓ ≤ ${R.st.level}: ${hs} (title included)</div>` +
+    `<div class="row">merged below ${Math.round(R.st.m * 100)} words: ${q(5, R.secs.reduce((a, s) => a + s.parts.length - 1, 0))}</div>` +
+    `<div class="row res">sections = <span class="tm hl" id="mathz">${q(5, R.secs.length)}</span></div>`;
+}
+function sentence(R) {
+  const n = v => `<span class="n">${v}</span>`, Fo = S.focus;
+  if (S.predicting) return `Your turn: how many <mark>sections</mark> will the reader produce?`;
+  if (Fo !== null && R.secs[+Fo]) { const s = R.secs[+Fo]; return `Section ${n(+Fo)}, "${GA.esc(s.path)}": ${n(s.n)} words${s.parts.length > 1 ? `, with ${n(s.parts.length - 1)} merged into it` : ''}${s.contents ? ', the <mark>contents page</mark>' : ''}.`; }
+  if (K.live()) { const m = [`The guide as raw HTML: tags and text.`, `Read it into ${n(BLOCKS.length)} <mark>blocks</mark> (formula 1).`, `Headings have <mark>levels</mark> (formula 2): title, parts, sections.`, `Split at level ${n(R.st.level)} (formula 3): each colour is one section.`, `Each section keeps its <mark>heading path</mark> and length (formulas 4, 5).`, `Merge sections under ${n(Math.round(R.st.m * 100))} words (formula 7): ${n(R.secs.length)} left.`, `The table is read ${['not at all', 'as sentences', 'as bare cells'][R.st.table]} (formula 6).`]; if (S.step <= 6) return m[S.step]; }
+  return `Split at h${n(R.st.level)} with m = ${n(Math.round(R.st.m * 100))} words: ${n(R.secs.length)} sections, ${R.cont >= 0 ? '<mark>the contents page among them</mark>' : 'no contents page'}.`;
+}
+const STEPS = [
+  ['Raw HTML', 'Tags and text.', R => [['1 page', '']]],
+  ['Blocks', 'Formula 1.', R => [[`${BLOCKS.length} blocks`, '']]],
+  ['Levels', 'Formula 2.', R => [['h1, h2, h3', 'blue']]],
+  ['Split', 'Formula 3.', R => [[`at h${R.st.level}`, 'pos']]],
+  ['Paths', 'Formulas 4, 5.', R => [['path + length', '']]],
+  ['Merge', 'Formula 7.', R => [[`${R.secs.length} sections`, 'big']]],
+  ['Tables', 'Formula 6.', R => [[['dropped', 'sentences', 'cells'][R.st.table], '']]],
+  ['Contents', 'Formula 8.', R => [[R.cont >= 0 ? 'kept' : 'dropped', 'mse']]],
+];
+
+// ---------- code ----------
+const K_ = w => T('k', w), fs = s => T('s', s);
+function code() {
+  const sk = S.impl === 'sklearn', L = [], add = (tags, ...tk) => L.push([tk, tags]);
+  add([], K_('import'), T('', ' re'));
+  if (sk) add([], K_('from'), T('', ' html.parser '), K_('import'), T('', ' HTMLParser'));
+  add([]);
+  add([0], T('', 'html = ('));
+  for (let k = 0; k < HTML.length; k += 96) add([0], T('', '    '), fs(JSON.stringify(HTML.slice(k, k + 96))));
+  add([0], T('', ')'));
+  add([0], T('', `m, level, table, drop = ${S.m.toFixed(1)}, ${S.level}, ${S.table}, ${S.drop}`), T('c', '  # table: 0 drop, 1 sentences, 2 cells'));
+  add([]);
+  if (sk) {
+    add([1], K_('class'), T('', ' Blocks(HTMLParser):'), T('c', '  # formula 1 with a real parser'));
+    add([1], T('', '    '), K_('def'), T('', ' __init__(self):'));
+    add([1], T('', '        super().__init__(); self.out, self.tag, self.cells, self.th = [], '), K_('None'), T('', ', [], '), K_('False'));
+    add([1], T('', '    '), K_('def'), T('', ' handle_starttag(self, tag, attrs):'));
+    add([1], T('', '        '), K_('if'), T('', ' tag '), K_('in'), T('', ' ('), fs('"h1"'), T('', ', '), fs('"h2"'), T('', ', '), fs('"h3"'), T('', ', '), fs('"p"'), T('', ', '), fs('"li"'), T('', ', '), fs('"td"'), T('', ', '), fs('"th"'), T('', '):'));
+    add([1], T('', '            self.tag, self.buf = tag, '), fs('""'));
+    add([1], T('', '        '), K_('if'), T('', ' tag == '), fs('"tr"'), T('', ':'));
+    add([1], T('', '            self.cells, self.th = [], '), K_('False'));
+    add([1], T('', '    '), K_('def'), T('', ' handle_data(self, data):'));
+    add([1], T('', '        '), K_('if'), T('', ' self.tag: self.buf += data'));
+    add([1], T('', '    '), K_('def'), T('', ' handle_endtag(self, tag):'));
+    add([1], T('', '        '), K_('if'), T('', ' tag '), K_('in'), T('', ' ('), fs('"td"'), T('', ', '), fs('"th"'), T('', '):'));
+    add([1], T('', '            self.cells.append(self.buf); self.th |= tag == '), fs('"th"'), T('', '; self.tag = '), K_('None'));
+    add([1], T('', '        '), K_('elif'), T('', ' tag == '), fs('"tr"'), T('', ':'));
+    add([1], T('', '            self.out.append(('), fs('"tr"'), T('', ', self.cells, self.th))'));
+    add([1], T('', '        '), K_('elif'), T('', ' tag == self.tag:'));
+    add([1], T('', '            self.out.append((tag, self.buf)); self.tag = '), K_('None'));
+    add([1], T('', 'p = Blocks(); p.feed(html); blocks = p.out'));
+  } else {
+    add([1], T('', 'blocks = []'));
+    add([1], K_('for'), T('', ' tag, body '), K_('in'), T('', ' re.findall(r'), fs('"<(h[1-3]|p|li|tr)>(.*?)</\\1>"'), T('', ', html, re.S):'), T('c', '  # formula 1'));
+    add([1], T('', '    '), K_('if'), T('', ' tag == '), fs('"tr"'), T('', ':'));
+    add([1, 6], T('', '        blocks.append(('), fs('"tr"'), T('', ', re.findall(r'), fs('"<t[hd]>(.*?)</t[hd]>"'), T('', ', body), '), fs('"<th>"'), T('', ' '), K_('in'), T('', ' body))'));
+    add([1], T('', '    '), K_('else'), T('', ':'));
+    add([1], T('', '        blocks.append((tag, body))'));
+  }
+  add([]);
+  add([2, 3, 4], T('', 'secs, stack, head = [], [], '), K_('None'));
+  add([2, 3, 4], K_('for'), T('', ' b '), K_('in'), T('', ' blocks:'));
+  add([2], T('', '    '), K_('if'), T('', ' b[0][0] == '), fs('"h"'), T('', ':'));
+  add([2, 4], T('', '        lv = int(b[0][1]); stack[lv - 1:] = [b[1]]'), T('c', '  # formula 2'));
+  add([3, 4], T('', '        '), K_('if'), T('', ' lv <= level:'), T('c', '  # formula 3: a new section'));
+  add([3, 4], T('', '            secs.append({'), fs('"path"'), T('', ': '), fs('" › "'), T('', '.join(stack[1:]) '), K_('or'), T('', ' stack[0], '), fs('"lines"'), T('', ': [], '), fs('"items"'), T('', ': []})'));
+  add([3], T('', '        '), K_('elif'), T('', ' secs:'));
+  add([3], T('', '            secs[-1]['), fs('"lines"'), T('', '].append(b[1])'));
+  add([3], T('', '        '), K_('continue'));
+  add([3], T('', '    '), K_('if'), T('', ' '), K_('not'), T('', ' secs:'));
+  add([3], T('', '        '), K_('continue'));
+  add([6], T('', '    '), K_('if'), T('', ' b[0] == '), fs('"tr"'), T('', ':'));
+  add([6], T('', '        '), K_('if'), T('', ' b[2]:'));
+  add([6], T('', '            head = b[1]; '), K_('continue'));
+  add([6], T('', '        '), K_('if'), T('', ' table: secs[-1]['), fs('"lines"'), T('', '].append('), fs('". "'), T('', '.join(f'), fs('"{h}: {c}"'), T('', ' '), K_('for'), T('', ' h, c '), K_('in'), T('', ' zip(head, b[1])) + '), fs('"."'), T('', ' '), K_('if'), T('', ' table == 1 '), K_('else'), T('', ' '), fs('" "'), T('', '.join(b[1]))'), T('c', '  # formula 6'));
+  add([3], T('', '    '), K_('else'), T('', ':'));
+  add([3], T('', '        secs[-1]['), fs('"lines"'), T('', '].append(b[1])'));
+  add([8], T('', '        '), K_('if'), T('', ' b[0] == '), fs('"li"'), T('', ': secs[-1]['), fs('"items"'), T('', '].append(b[1])'));
+  add([8], T('', 'titles = set(re.findall(r'), fs('"<h3>(.*?)</h3>"'), T('', ', html))'));
+  add([8], K_('for'), T('', ' s '), K_('in'), T('', ' secs:'), T('c', '  # formula 8'));
+  add([8], T('', '    s['), fs('"contents"'), T('', '] = bool(s['), fs('"items"'), T('', ']) '), K_('and'), T('', ' sum(i '), K_('in'), T('', ' titles '), K_('for'), T('', ' i '), K_('in'), T('', ' s['), fs('"items"'), T('', ']) / len(s['), fs('"items"'), T('', ']) > 0.5'));
+  add([8], T('', 'secs = [s '), K_('for'), T('', ' s '), K_('in'), T('', ' secs '), K_('if'), T('', ' '), K_('not'), T('', ' (drop '), K_('and'), T('', ' s['), fs('"contents"'), T('', '])]'));
+  add([5], T('', 'merged = []'));
+  add([5], K_('for'), T('', ' s '), K_('in'), T('', ' secs:'), T('c', '  # formula 7'));
+  add([5], T('', '    body = '), fs('" "'), T('', '.join(s['), fs('"lines"'), T('', '])'));
+  add([5], T('', '    '), K_('if'), T('', ' merged '), K_('and'), T('', ' len(body.split()) < round(m * 100):'));
+  add([5], T('', '        merged[-1]['), fs('"text"'), T('', '] = (merged[-1]['), fs('"text"'), T('', '] + '), fs('" "'), T('', ' + s['), fs('"path"'), T('', '] + '), fs('": "'), T('', ' + body).strip()'));
+  add([5], T('', '    '), K_('else'), T('', ':'));
+  add([5], T('', '        merged.append({'), fs('"path"'), T('', ': s['), fs('"path"'), T('', '], '), fs('"text"'), T('', ': body})'));
+  add([5], T('', 'print(f'), fs('"{len(merged)} sections, {sum(len(s[\'text\'].split()) for s in merged)} words"'), T('', ')'));
+  add([4, 5], K_('for'), T('', ' s '), K_('in'), T('', ' merged:'));
+  add([4, 5], T('', '    print(f'), fs('"  {s[\'path\']}: {len(s[\'text\'].split())} words"'), T('', ')'));
+  return L;
+}
+const tagged = st => code().map((l, i) => (l[1].includes(+st) ? i : -1)).filter(i => i >= 0);
+const output = R => [`${R.secs.length} sections, ${R.total} words`, ...R.secs.map(s => `  ${s.path}: ${s.n} words`)];
+const CX = {
+  numpy: [
+    ['re.findall(r"<(h[1-3]|p|li|tr)>(.*?)</\\1>", html, re.S)', 'Every heading, paragraph, list item and table row with its tag; \\1 makes the closing tag match the opening one.', '1'],
+    ['re.findall(r"<t[hd]>(.*?)</t[hd]>", body)', 'The cells of a row; a row with th cells is the header.', '6'],
+    ['stack[lv - 1:] = [b[1]]', 'The current heading at each level: a deeper heading replaces everything below its level.', '2, 4'],
+    ['if lv <= level: secs.append(...)', 'A heading at or above the split level starts a section, with its path.', '3, 4'],
+    ['f"{h}: {c}" for h, c in zip(head, b[1])', 'A table row as a sentence, every cell with its column name.', '6'],
+    ['sum(i in titles ...) / len(...) > 0.5', 'Mostly section titles: a contents page.', '8'],
+    ['if merged and len(body.split()) < round(m * 100)', 'Too short: append it, with its path, to the section before.', '5, 7'],
+  ],
+  sklearn: [
+    ['class Blocks(HTMLParser)', 'A real HTML parser calls back for every start tag, text and end tag; the class collects the same blocks.', '1'],
+    ['handle_starttag / handle_data / handle_endtag', 'Remember which tag is open, add its text, store the block when it closes.', '1'],
+    ['self.th |= tag == "th"', 'Mark header rows of the table.', '6'],
+    ['p.feed(html)', 'Run the parser over the whole page; it copes with nesting and unclosed tags that a regular expression would not.', '1'],
+    ['the rest', 'Splitting, paths, tables and merging are the same plain Python.', '2 to 8'],
+  ],
+};
+function renderTable(R) {
+  const Fo = S.focus, q = (st, v) => (K.hide(st) ? '?' : v);
+  document.getElementById('tbl').innerHTML = `<tr><th>#</th><th>heading path</th><th>words</th></tr>` +
+    R.secs.map((s, k) => `<tr data-f="${k}"${Fo === String(k) ? ' class="focus"' : ''} style="cursor:pointer"><td style="color:${PAL[k % 5]}">${k}</td><td>${GA.esc(s.path)}</td><td>${q(5, s.n)}</td></tr>`).join('') +
+    `<tr><td>sections</td><td></td><td id="tblz">${q(5, R.secs.length)}</td></tr>`;
+}
+function renderSheet(R) {
+  const set = (id, v) => { document.getElementById(id).innerHTML = `with the lab's settings: ${v}`; }, cnt = t => BLOCKS.filter(b => b[0] === t).length, lim = R.secs.find(s => s.path.includes('Spending')) || R.secs[0];
+  set('fv1', `${BLOCKS.length} blocks: ${cnt('h1')} h1, ${cnt('h2')} h2, ${cnt('h3')} h3, ${cnt('p')} p, ${cnt('li')} li, ${cnt('tr')} rows`);
+  set('fv2', `splitting at level ${R.st.level}`);
+  set('fv3', `${R.secs.length} sections after merging`);
+  set('fv4', `e.g. "${GA.esc((R.secs[3] || R.secs[0]).path)}"`);
+  set('fv5', `shortest ${Math.min(...R.secs.map(s => s.n))}, longest ${Math.max(...R.secs.map(s => s.n))} words`);
+  set('fv6', R.st.table === 1 ? 'rows read as "Category: Meals. Limit: 40 euros per person."' : R.st.table === 2 ? 'rows read as "Meals 40 euros per person"' : 'rows dropped');
+  set('fv7', `minimum ${Math.round(R.st.m * 100)} words: ${R.secs.reduce((a, s) => a + s.parts.length - 1, 0)} merged`);
+  set('fv8', R.st.drop ? 'contents page dropped' : `contents page kept as section ${R.cont}`);
+  set('fv9', `${lim.path.split(' › ')[0]} chunk keeps its path for citations`);
+}
+
+// ---------- section 3 ----------
+const ctv = document.getElementById('ctv'), S3 = { rep: 3 };
+function renderContents() {
+  const { h, rk, lost } = contentsRanks(S3.rep, [30, 390, 14, 250]);
+  ctv.innerHTML = h;
+  const n = v => `<span class="n">${v}</span>`;
+  document.getElementById('ctSentence').innerHTML = `With k = ${n(S3.rep)}, the contents page takes one of the top ${n(S3.rep)} slots for ${n(rk.filter(v => v <= S3.rep).length)} of 16 questions: a place in the prompt spent on ${n(GUIDE.length)} titles that answer nothing.`;
+}
+document.getElementById('ctOne').addEventListener('click', () => { S3.rep = 1; K.render(); });
+document.getElementById('ctThree').addEventListener('click', () => { S3.rep = 3; K.render(); });
+
+// ---------- section 4 ----------
+const D2 = { i: 3 };
+const DER = [
+  ['Read the tags', '1', 'html → [(tag, text), …] in reading order', 're.findall(r"<(h[1-3]|p|li|tr)>(.*?)</\\1>", html)', 'The start of the raw page. Text sits between tags; the tags say what kind of text it is.'],
+  ['Give headings a level', '2', 'ℓ(h1) = 1, ℓ(h2) = 2, ℓ(h3) = 3', 'int(tag[1])', 'All blocks as a tree, indented by level: title, contents, parts and sections, with paragraphs and table rows under their headings.'],
+  ['Split at a level', '3', 'new section at every h with ℓ(h) ≤ L', 'if lv <= level: secs.append(...)', 'The same tree coloured by the section each block lands in. Every colour change is a chunk boundary.'],
+  ['Keep the path', '4', 'path = h₂ › h₃', '" › ".join(stack[1:])', 'Each section\'s heading path and length. The path is extra text that says what the section is about, even when its body never repeats the title.'],
+  ['Turn rows into sentences', '6', '(Meals, 40 euros per person) → "Category: Meals. Limit: 40 euros per person."', 'f"{h}: {c}" for h, c in zip(head, cells)', 'Sections by length again: with the table read as sentences, Spending limits grows by its two rows, each now meaningful on its own.'],
+  ['Merge the tiny ones', '7', '|s| < m  ⇒  previous ← previous + s', 'if len(body.split()) < round(m * 100)', 'The red line is the minimum length m. Sections left of it are merged into the one before, with their path kept inside the text.'],
+  ['Find the contents page', '8', 'contents ⇔ share of items that are titles > ½', 'sum(i in titles ...) / len(...) > 0.5', 'The contents page in red: all titles, no answers. Section 3 measures what it does to search.'],
+  ['Hand over to chunking', '9', 'chunk = (text, path, source, position)', '{"path": ..., "text": ...}', 'The final sections with their metadata, ready for chunking by tokens (15.4).'],
+];
+const D = ML.derCard({ der: DER, words: 'lab', draw: k => {
+  const R = fit(), bx = [20, 392, 14, 260];
+  if (k === 0) return rawView(bx);
+  if (k === 1) return tree(R, bx, { plain: true, items: true });
+  if (k === 2) return tree(R, bx, { items: true });
+  if (k === 6) return secBars(fit({ drop: 0 }), bx);
+  return secBars(R, bx, { focus: k === 3 ? Math.min(D2.i, R.secs.length - 1) : null });
+}, rows: k => { const R = fit(), s = R.secs[Math.min(D2.i, R.secs.length - 1)]; return [[['blocks', BLOCKS.length, 0, 'mse']], [['h3 headings', BLOCKS.filter(b => b[0] === 'h3').length, 0, 'mse']], [['sections', R.secs.length, 0, 'mse']], [['words in s', s.n, 0, 'mse']], [['table mode', R.st.table, 0, 'mse']], [['m (words)', Math.round(R.st.m * 100), 0, 'mse']], [['contents', R.cont >= 0 ? 1 : 0, 0, 'mse']], [['words', R.total, 0, 'mse']]][k]; } });
+
+function renderThumbs(R) {
+  const bx = [8, 160, 6, 94], m = { mini: true };
+  ML.thumbs([ML.noText(tree(R, bx, { ...m, plain: true, items: true })), ML.noText(tree(R, bx, { ...m, plain: true })), ML.noText(tree(R, bx, { ...m, items: true })), ML.noText(secBars(R, bx)), ML.noText(secBars(R, bx)), ML.noText(secBars(fit({ table: 1 }), bx)), ML.noText(secBars(fit({ m: 0.5 }), bx)), ML.noText(contentsRanks(3, bx, m).h), ML.noText(secBars(R, bx))]);
+}
+function renderWex() {
+  const rows = [['h2', 'Payments', 0], ['h3', 'When you get paid', 1], ['p', 'Every Thursday.', 2], ['h3', 'Bank', 1], ['p', 'Update it in your profile.', 2]];
+  let h = '';
+  rows.forEach(([tg, tx, ind], k) => { const y = 30 + k * 34; h += `<rect x="${20 + ind * 22}" y="${y}" width="${200 - ind * 22}" height="26" rx="4" fill="${k < 3 ? Co.B : Co.G}" opacity="${tg === 'p' ? 0.35 : 0.85}"/><text class="tk" x="${28 + ind * 22}" y="${y + 17}" style="fill:${Co.W}">${tg}: ${tx}</text>`; });
+  h += `<text class="tk" x="240" y="60" style="fill:${Co.B}">section 1</text><text class="tk" x="240" y="60" dy="16" style="fill:#b0b4ba">(m = 3 merges</text><text class="tk" x="240" y="92" style="fill:#b0b4ba">"When you get paid")</text><text class="tk" x="240" y="146" style="fill:${Co.G}">section 2</text>`;
+  h += `<text class="tk" x="20" y="226" style="fill:#b0b4ba">split at L = 3: two sections after merging</text><text class="tk" x="20" y="244" style="fill:#b0b4ba">split at L = 2: one section, 7 words, two topics</text>`;
+  document.getElementById('wexfig').innerHTML = h;
+}
+function renderTheory(R) {
+  const set = (id, v) => { document.getElementById(id).textContent = v; }, Rb = fit({ impl: 'sklearn' });
+  set('th-blocks', BLOCKS.length); set('th-avg', d2(R.total / R.secs.length)); set('th-table', ['dropped', 'read as sentences', 'read as bare cells'][R.st.table]); set('th-agree', `${Rb.secs.length} of ${R.secs.length}`);
+}
+
+// ---------- kit ----------
+const sliders = [], b1 = document.getElementById('sliders'), b2 = document.getElementById('sliders2'), b3 = document.getElementById('sliders3');
+const K = GA.labKit({
+  S, id: '15.2', get file() { return S.impl === 'sklearn' ? 'with_html_parser.py' : 'read_doc.py'; }, nsteps: 8, compute, draw, sentence, steps: STEPS, stepMs: 1500,
+  summary: R => [[`${R.secs.length} sections`, 'big']], codeLines: () => code().map(l => l[0]), codeHL: new Proxy({}, { get: (_, k) => tagged(k) }), focusHL: () => tagged(5),
+  output, get shown() { return [0, 0, 0, 0, 0, 99, 99, 99]; },
+  reset: () => { Object.assign(S, START); D.st.k = 0; D2.i = 3; S3.rep = 3; },
+  atStart: () => KEYS.every(k => S[k] === START[k]) && D2.i === 3 && S3.rep === 3,
+  ghost: () => { const R = compute(); return { n: R.secs.length }; },
+  snap: () => Object.fromEntries(KEYS.map(k => [k, S[k]])), restore: s => Object.assign(S, s),
+  score: () => { const R = compute(); return [R.secs.length, 0, 'sections', 'Headings at the split level, minus the ones merged for being too short.']; },
+  tol: [0, 1, 3], focusKey: f => f,
+  compare(out) { const m = out.match(/(\d+) sections,/), v = m ? m[1] : '?', bad = []; for (const [k, id] of Object.entries({ formula: 'mathz', table: 'tblz', 'read-out': 'ro1' })) { const t = document.getElementById(id).textContent; if (t !== '?' && t !== v) bad.push(`${k} shows ${t}, Python says ${v}`); } return bad; },
+});
+sliders.push(GA.slider({ box: b1, id: 's-m', label: 'minimum length m (×100 words)', min: 0, max: 0.6, step: 0.1, get: () => S.m, set: v => { S.m = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-lv', label: 'split at heading level', min: 2, max: 3, step: 1, get: () => S.level, set: v => { S.level = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-tb', label: 'table (0 drop, 1 sentences, 2 cells)', min: 0, max: 2, step: 1, get: () => S.table, set: v => { S.table = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-dr', label: 'drop the contents page', min: 0, max: 1, step: 1, get: () => S.drop, set: v => { S.drop = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b2, id: 's-i2', label: 'section (step 4)', min: 0, max: 18, step: 1, get: () => D2.i, set: v => { D2.i = v; K.render(); } }));
+sliders.push(GA.slider({ box: b3, id: 's-r3', label: 'top k', min: 1, max: 6, step: 1, get: () => S3.rep, set: v => { S3.rep = v; K.render(); } }));
+const syncPick = ML.implPick(S, K, 'impl', 'fpick', [['numpy', 're'], ['sklearn', 'html.parser']]);
+K.nudge(() => {
+  const R = compute(), R2 = fit({ m: Math.min(0.6, +(S.m + 0.1).toFixed(1)) });
+  return `<div class="nrow"><span>sections at m = ${Math.round(R.st.m * 100)} words</span><b>${R.secs.length}</b></div><div class="nrow"><span>at ${Math.round(R2.st.m * 100)}</span><b>${R2.secs.length}</b></div><div class="nrow hl"><span>change</span><b>${show(R2.secs.length - R.secs.length, 0)}</b></div>
+    <p>A discrete <b>derivative</b> of the number of sections with respect to m. Raising the minimum can only merge more, never split, so it is never positive; the total number of words stays ${R2.total}, only the boundaries move.</p>`;
+});
+K.breakIt('brkParts', () => { S.level = 2; }, (A, B) => `<b>Split at parts.</b> ${B.secs.length} sections instead of ${A.secs.length}: each now mixes several topics, averaging ${d2(B.total / B.secs.length)} words. A question about mileage has to compete with everything else in Expense reports.`);
+K.breakIt('brkCells', () => { S.table = 2; }, (A, B) => `<b>Cells only.</b> The table reads "Meals 40 euros per person Hotels 180 euros per night": the numbers survive, but which column they belong to does not, and a chunk boundary inside it would leave a bare "180 euros per night".`);
+K.breakIt('brkKeep', () => { S.drop = 0; S.level = 3; }, (A, B) => `<b>Keep contents.</b> The contents page stays as a section of ${B.secs[B.cont] ? B.secs[B.cont].n : 0} words made only of titles. Section 3 shows it ranking first for many questions in the guide's own words.`);
+ML.codex(CX); renderWex();
+K.start();
+</script>
+</body>
+</html>
