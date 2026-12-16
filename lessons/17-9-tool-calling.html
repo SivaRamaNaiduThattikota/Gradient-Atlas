@@ -1,0 +1,467 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>17.9 Tool calling and a tiny agent · Gradient Atlas</title>
+<meta name="description" content="Tool calling and the agent loop: tool schemas, a call as structured output, executing it, feeding the observation back, retries on failure, a step budget, the probability of finishing and the growing token cost, in NumPy and plain Python.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+<script src="../assets/boot.js"></script>
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <a class="brand" href="../index.html">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 5 Q13 34 24 5" fill="none" stroke="#ffc53d" stroke-width="2.2" stroke-linecap="round"/><circle cx="13" cy="15.6" r="3.4" fill="#edeef0"/></svg>
+    Gradient <em>Atlas</em>
+  </a>
+  <a class="crumb" href="../index.html#map">All lessons ›</a>
+</header>
+
+<section class="hero">
+  <div class="kicker">Part 17 · Building the answer</div>
+  <h1>Tool calling and a tiny <em>agent</em></h1>
+  <p class="lede">"Is a 52-dollar dinner within the meal limit?" cannot be answered from the guide's text alone. Someone has to convert dollars to euros and look up the limit, then compare. Tool calling lets the model ask for that work. It writes a structured call, <code>fx(52, "USD")</code>, the program runs it, and the result goes back into the conversation. An agent repeats this until it can answer: decide, act, observe, repeat. This lesson builds the loop with five small tools and eight tasks. A scripted stand-in plays the model's decisions, so the loop itself is easy to follow. Then it adds what makes agents hard in practice: tools that fail, a step budget, and a context that grows with every step.</p>
+  <div class="meta">
+    <div><b>Time</b><span>40 min</span></div>
+    <div><b>Level</b><span>After 17.8</span></div>
+    <div class="wide"><b>You will be able to</b><span>describe tools with schemas, run the decide-act-observe loop, handle tool errors with retries, set a step budget, compute the chance of finishing, and estimate an agent's token cost</span></div>
+  </div>
+</section>
+
+<h2>1 · The <em>formulas</em></h2>
+<p class="muted">Every formula of the agent loop, numbered. A task's plan needs L tool calls; each call fails with probability f and is then retried; the agent has a budget of S steps, one of which writes the answer. The last line of each card is its value for the lab's current settings, live.</p>
+<div class="fsheet" id="fsheet">
+  <div class="fcard"><div class="fn">1</div><div><h3>A tool</h3><p class="feq">name, description, parameters (JSON Schema) → function</p><p class="fw">The model sees only the description and the schema; the program holds the code. A clear description is what makes the model call it at the right time.</p><div class="fcode"><span>NumPy</span><code>TOOLS = {"fx": fx, ...}</code><span>Python</span><code>{"name": "fx", "parameters": {...}}</code></div><p class="fv" id="fv1"></p></div></div>
+  <div class="fcard"><div class="fn">2</div><div><h3>A tool call</h3><p class="feq">{"name": "fx", "arguments": {"amount": 52, "currency": "USD"}}</p><p class="fw">Structured output (17.8) whose schema is the tool's parameters. Invalid calls are rejected and retried like any other output.</p><div class="fcode"><span>NumPy</span><code>name, args = plan[k]</code><span>Python</span><code>call.function.arguments</code></div><p class="fv" id="fv2"></p></div></div>
+  <div class="fcard"><div class="fn">3</div><div><h3>The loop</h3><p class="feq">repeat: decide → act → observe, until answer or S steps</p><p class="fw">Each step is one model call: either a tool call, whose result is appended to the conversation, or the final answer.</p><div class="fcode"><span>NumPy</span><code>while k &lt; len(plan): ...</code><span>Python</span><code>while True: msg = llm(messages, tools)</code></div><p class="fv" id="fv3"></p></div></div>
+  <div class="fcard"><div class="fn">4</div><div><h3>Observation</h3><p class="feq">messages ← messages + [tool result]</p><p class="fw">The tool's output, as text, becomes part of the next prompt. The model reasons over it like over retrieved chunks.</p><div class="fcode"><span>NumPy</span><code>obs.append(result)</code><span>Python</span><code>{"role": "tool", "content": str(result)}</code></div><p class="fv" id="fv4"></p></div></div>
+  <div class="fcard"><div class="fn">5</div><div><h3>Failure and retry</h3><p class="feq">P(call fails) = f, then try again</p><p class="fw">Timeouts and errors happen. The loop shows the error to the model, which usually repeats the call; each attempt costs a step.</p><div class="fcode"><span>NumPy</span><code>if rs.random_sample() &lt; f: continue</code><span>Python</span><code>except TimeoutError: ...</code></div><p class="fv" id="fv5"></p></div></div>
+  <div class="fcard"><div class="fn">6</div><div><h3>Chance of finishing</h3><p class="feq">P(done) = Σ_{k=0}^{S−1−L} C(L−1+k, k) (1 − f)^L f^k</p><p class="fw">L successful calls with at most S − 1 − L failures among them, leaving one step for the answer: a negative binomial sum.</p><div class="fcode"><span>NumPy</span><code>sum(comb(L - 1 + k, k) * (1 - f) ** L * f ** k ...)</code><span>Python</span><code>math.comb</code></div><p class="fv" id="fv6"></p></div></div>
+  <div class="fcard"><div class="fn">7</div><div><h3>Context grows</h3><p class="feq">tokens(step t) = base + Σ_{i&lt;t} |obs_i|</p><p class="fw">Every step resends the whole conversation, so an agent's input tokens grow with each step and its cost grows faster than its step count.</p><div class="fcode"><span>NumPy</span><code>tokens += 200 + 30 * len(obs)</code><span>Python</span><code>usage.prompt_tokens</code></div><p class="fv" id="fv7"></p></div></div>
+  <div class="fcard"><div class="fn">8</div><div><h3>A step budget</h3><p class="feq">stop after S steps</p><p class="fw">Without a limit, a confused agent loops forever and bills for it. With one, it gives up and says so.</p><div class="fcode"><span>NumPy</span><code>if steps == S: return "gave up"</code><span>Python</span><code>max_iterations=S</code></div><p class="fv" id="fv8"></p></div></div>
+  <div class="fcard"><div class="fn">9</div><div><h3>Tool errors as answers</h3><p class="feq">"not found" is an observation, not a crash</p><p class="fw">A tool that reports "no per diem for Japan" lets the agent answer "not covered" (17.3) instead of inventing a number.</p><div class="fcode"><span>NumPy</span><code>return "not found"</code><span>Python</span><code>—</code></div><p class="fv" id="fv9"></p></div></div>
+</div>
+
+<h2>2 · Where it is <em>used</em></h2>
+<div class="uses">
+  <div class="card"><h3>Used for</h3><ul class="tight">
+    <li><b>Arithmetic and look-ups</b> the model should not do in its head: conversions, limits, totals.</li>
+    <li><b>Live data</b>: balances, report statuses, calendar slots, anything not in the documents.</li>
+    <li><b>Actions</b>: creating a report, sending a reminder, filing a ticket (with confirmation, 19.2).</li>
+    <li><b>Retrieval as a tool</b>: letting the model decide when and what to search.</li>
+  </ul></div>
+  <div class="card"><h3>Not for</h3><ul class="tight">
+    <li><b>Simple look-up questions</b> that one retrieval and one answer handle faster and cheaper.</li>
+    <li><b>Unbounded loops</b>: always cap steps, tokens and time.</li>
+    <li><b>Dangerous actions without a check</b>: deleting, paying, emailing outside the company.</li>
+    <li><b>Trusting tool output blindly</b>: it can contain injected instructions too (19.1).</li>
+  </ul></div>
+</div>
+
+<h2>3 · The theory, <em>visually</em></h2>
+<p>How much budget a plan needs. Each curve is a plan of L tool calls, from 1 to 5. It shows the probability of finishing within S steps (formula 6), when each call fails with the chosen probability and is retried. A plan needs at least L + 1 steps, one per call and one to answer. Extra steps are slack for failures. Longer plans need more slack for the same reliability, which is one reason short plans and reliable tools matter more than clever agents. Move f to see the curves spread.</p>
+<div class="card slope">
+  <p class="sentence" id="stSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="stv" viewBox="0 0 400 300" role="img" aria-label="Probability of finishing against the step budget for plans of 1 to 5 calls"></svg>
+  <div class="sliders two" id="sliders3"></div>
+  <div class="vplay-row"><button class="primary" id="stLow">f = 0.1</button><button class="ghost" id="stHigh">f = 0.5</button></div>
+</div>
+<div class="th-bar" style="margin-top:18px"><button class="ghost xall" data-scope="th179">Expand all</button></div>
+<div class="theory" id="th179">
+<details class="th"><summary><b>What the model actually does</b><span>Choosing the next call</span></summary>
+<div class="thb">
+<p>In a real agent, the model reads the task, the tool descriptions and the observations so far, then writes either a tool call or an answer. Here those choices are scripted, so every run is reproducible and the loop's mechanics are visible. A real model may also choose a wrong tool, wrong arguments or an unnecessary call, and each costs steps too. The lab's task needs <span class="mono" id="th-l"></span> call(s).</p>
+</div></details>
+<details class="th"><summary><b>ReAct</b><span>Reason and act, interleaved</span></summary>
+<div class="thb">
+<p>The ReAct pattern (Yao et al., 2022) has the model write a short thought before each action and read each observation before the next thought. Modern APIs build this in: the model returns tool calls and the application returns results. The structure is the same as the lab's loop; with the lab's settings the agent takes <span class="mono" id="th-steps"></span> steps on this task.</p>
+</div></details>
+<details class="th"><summary><b>Why agents get expensive</b><span>Quadratic context</span></summary>
+<div class="thb">
+<p>A ten-step agent sends its instructions ten times and its first observation nine times. Input tokens grow roughly with the square of the number of steps. Summarising old observations, trimming tool outputs and caching the fixed prefix all help. Here one task costs <span class="mono" id="th-tok"></span> input tokens.</p>
+</div></details>
+<details class="th"><summary><b>Reliability multiplies</b><span>Every call must succeed</span></summary>
+<div class="thb">
+<p>If each of L independent steps succeeds with probability q, the whole task succeeds with q^L without retries: 0.95⁵ is 0.77. Retries and budgets buy back reliability at a cost. With the lab's settings, <span class="mono" id="th-solved"></span> of 8 tasks finish.</p>
+</div></details>
+</div>
+
+<h2>4 · Derivation, step by <em>step</em></h2>
+<p>Eight steps: the task, the tools (formula 1), the first call (2), running it (3), the observation (4), a failure and retry (5), the answer within budget (6, 8), and the cost (7). The slider picks a task.</p>
+<div class="card slope dcard">
+  <p class="sentence" id="cSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="der" viewBox="0 0 400 300" role="img" aria-label="A picture of the current derivation step"></svg>
+  <div class="dpills" id="dpills" role="group" aria-label="Go to a step"></div>
+  <div class="dstep" id="dstep" aria-live="polite"></div>
+  <div class="sliders two" id="sliders2"></div>
+  <div class="vplay-row"><button class="primary vplay" id="cPlay">▶ Play: derive it</button><button class="vstep" data-for="cPlay" data-dir="-1" aria-label="Step back">‹</button><button class="vstep" data-for="cPlay" data-dir="1" aria-label="Step forward">›</button><button class="ghost reset2" aria-label="Reset to the starting values">↺ Reset</button></div>
+</div>
+
+<h2>5 · A worked example, by <em>hand</em></h2>
+<p>"Is a 52-dollar dinner within the meal limit?" The plan has L = 2 calls; f = 0.2; the budget is S = 4 steps.</p>
+<div class="wex">
+<ol class="wsteps">
+  <li><b>Step 1 (formulas 2, 3).</b> Call <code>fx(52, "USD")</code>. The tool returns 47.84 (52 × 0.92).</li>
+  <li><b>Step 2 (formula 4).</b> With 47.84 in the conversation, call <code>limit("meal")</code>: 40.</li>
+  <li><b>Step 3.</b> Answer: 47.84 &gt; 40, "over the limit by 7.84 euros". Done in 3 of 4 steps.</li>
+  <li><b>With a failure (formula 5).</b> If step 1 times out, step 2 repeats it, step 3 gets the limit and step 4 answers. Still done, with no slack left.</li>
+  <li><b>Chance of finishing (formula 6).</b> S − 1 − L = 1 failure allowed: 0.8² × (1 + 2 × 0.2) = 0.64 × 1.4 = <b>0.896</b>.</li>
+  <li><b>Tokens (formula 7).</b> With 200 base tokens and 30 per observation: 200 + 230 + 260 = <b>690</b> input tokens over 3 steps, against 200 for a single answer.</li>
+</ol>
+<div class="card wex-fig"><svg class="plot" id="wexfig" viewBox="0 0 360 300" role="img" aria-label="The three steps of the worked example"></svg></div>
+</div>
+<p class="muted">The same in code: <code>sum(comb(1 + k, k) * 0.8 ** 2 * 0.2 ** k for k in range(2))</code> is <code>0.896</code>.</p>
+
+<h2>6 · The <em>lab</em></h2>
+<p class="muted">Eight tasks about the Tally guide and five tools: <code>search</code>, <code>limit</code>, <code>per_diem</code>, <code>fx</code> and <code>multiply</code>/<code>add</code>. A scripted plan plays the model's choices; each tool call fails with probability f (drawn from RandomState(task)), and failed calls are repeated. Left: the current task's loop, step by step, with failures in red and the budget line. Right: tasks finished out of 8 against the step budget for several failure rates. Change f, the budget S and the task. The toggle switches between NumPy's random numbers and Python's math.comb for formula 6.</p>
+<div id="labmount"></div>
+
+<h2>7 · The code, <em>line by line</em></h2>
+<p class="muted">Both versions of the lab's code, each line with what it does and the formula it computes.</p>
+<div class="codex">
+  <div class="card"><h3>NumPy</h3><table class="cx" id="cxNumpy"></table></div>
+  <div class="card"><h3>Plain Python</h3><table class="cx" id="cxSklearn"></table></div>
+</div>
+
+<h2>8 · Interview <em>questions</em></h2>
+<details><summary>How does tool calling work in an LLM application?</summary><div class="ans">The application describes each tool to the model with a name, a description and a JSON Schema for its arguments. When the model decides a tool is needed, it returns a structured tool call instead of text. The application validates the arguments, executes the function, and appends the result to the conversation as a tool message. The model is called again with the result and either calls another tool or writes the answer. The model never runs code itself; the application controls what can be executed, with what permissions and limits.</div></details>
+<details><summary>What makes agents unreliable, and how do you make them robust?</summary><div class="ans">Errors compound: every step can fail (wrong tool, bad arguments, tool errors, misread observations), and a task needs all of its steps to succeed, so reliability falls with plan length. Context grows each step, raising cost and latency and diluting attention. Robustness comes from few, well-described tools with strict argument validation; returning errors as observations so the model can recover; retries with limits; step, token and time budgets; deterministic code for anything that need not be decided by the model; human confirmation for side effects; and evaluation on full task trajectories, not single calls.</div></details>
+<details><summary>When would you not use an agent?</summary><div class="ans">When the workflow is known in advance. If every question follows retrieve-then-answer, or extract-then-validate, a fixed pipeline is cheaper, faster, easier to test and more predictable than letting a model choose steps. Agents pay off when the sequence of actions depends on intermediate results and cannot be enumerated beforehand. Even then, constraining the agent to a small tool set and a short budget, or using a fixed plan with the model filling in arguments, often gives most of the benefit with fewer failure modes.</div></details>
+
+<h2>9 · <em>Recap</em></h2>
+<ul class="tight">
+  <li>Tools are schemas plus code (1); a call is structured output (2); the loop decides, acts and observes (3, 4).</li>
+  <li>Failures cost retries (5); the chance of finishing within S steps is a negative binomial sum (6); budgets stop runaway loops (8).</li>
+  <li>Context grows every step (7); "not found" is a valid observation (9). Part 17 is complete. Next: evaluating all of it.</li>
+</ul>
+
+<nav class="lnav" id="lnav" aria-label="Lesson navigation"></nav>
+</div>
+
+<script src="../roadmap.js"></script>
+<script src="../assets/lab.js"></script>
+<script src="../assets/ml.js"></script>
+<script src="../assets/genai.js"></script>
+<script>
+const { tok: T, show } = GA, { f1, sh, pf, C: Co, npsum } = ML, { GUIDE, words } = GENAI;
+const d2 = sh(2), d3 = sh(3), d4 = sh(4);
+const LIMITS = { meal: 40, hotel: 180 }, PER_DIEM = { Germany: 45, France: 50, Spain: 40, UK: 55 }, FX = { EUR: 1.0, USD: 0.92, GBP: 1.17 };
+const DOCW = GUIDE.map(g => new Set(words(`${g[1]} ${g[2]}`)));
+const TOOLS = {
+  search: q => { const qw = new Set(words(q)); let bi = 0, bv = -1; DOCW.forEach((w, i) => { let c = 0; qw.forEach(x => { if (w.has(x)) c++; }); if (c > bv) { bv = c; bi = i; } }); return `${GUIDE[bi][1]}: ${GUIDE[bi][2].split('. ')[0]}`; },
+  limit: c => (c in LIMITS ? LIMITS[c] : 'not found'),
+  per_diem: c => (c in PER_DIEM ? PER_DIEM[c] : 'not found'),
+  fx: (a, c) => a * FX[c],
+  multiply: (a, b) => a * b,
+  add: (a, b) => a + b,
+};
+const TASKS = [
+  ['What is the meal limit per person?', [['limit', ['meal']]], r => `${r[0]} EUR per person`],
+  ['Is a 52 USD dinner within the meal limit?', [['fx', [52, 'USD']], ['limit', ['meal']]], r => (r[0] <= r[1] ? `within the limit (${r[0].toFixed(2)} EUR)` : `over the limit by ${(r[0] - r[1]).toFixed(2)} EUR`)],
+  ['How much per diem for 3 days in France?', [['per_diem', ['France']], ['multiply', ['$0', 3]]], r => `${r[1]} EUR`],
+  ['Is a 150 GBP hotel night within the limit?', [['fx', [150, 'GBP']], ['limit', ['hotel']]], r => (r[0] <= r[1] ? `within the limit (${r[0].toFixed(2)} EUR)` : `over the limit by ${(r[0] - r[1]).toFixed(2)} EUR`)],
+  ['How do I dispute a charge?', [['search', ['how do I dispute a charge']]], r => r[0]],
+  ['Per diem for 2 days in Germany and 2 in Spain?', [['per_diem', ['Germany']], ['per_diem', ['Spain']], ['multiply', ['$0', 2]], ['multiply', ['$1', 2]], ['add', ['$2', '$3']]], r => `${r[4]} EUR`],
+  ['Is a 45 EUR lunch within the meal limit?', [['limit', ['meal']]], r => (45 <= r[0] ? 'within the limit' : `over the limit by ${45 - r[0]} EUR`)],
+  ['What is the per diem in Japan?', [['per_diem', ['Japan']]], r => (r[0] === 'not found' ? 'not covered by the guide' : `${r[0]} EUR`)],
+];
+const NT = TASKS.length, BASE = 200, PER = 30;
+const pyRepr = v => (typeof v === 'string' ? `'${v}'` : String(v));
+function run(ti, f, S) {
+  const rs = ML.RandomState(ti), [, plan, ans] = TASKS[ti], res = [], log = []; let steps = 0, k = 0, tokens = 0;
+  while (k < plan.length) {
+    if (steps === S) return { done: false, steps, log, tokens, res };
+    tokens += BASE + PER * log.length; steps++;
+    const [name, args0] = plan[k], args = args0.map(a => (typeof a === 'string' && a[0] === '$' ? res[+a.slice(1)] : a)), call = `${name}(${args.map(pyRepr).join(', ')})`;
+    if (rs.random() < f) { log.push([call, 'error: timeout', false]); continue; }
+    const out = TOOLS[name](...args); res.push(out); log.push([call, String(out), true]); k++;
+  }
+  if (steps === S) return { done: false, steps, log, tokens, res };
+  tokens += BASE + PER * log.length; steps++;
+  return { done: true, steps, log, tokens, res, answer: ans(res) };
+}
+function comb(n, k) { let r = 1; for (let i = 1; i <= k; i++) r = r * (n - k + i) / i; return Math.round(r); }
+function pDone(L, f, S) { let s = 0; for (let k = 0; k <= S - 1 - L; k++) s += comb(L - 1 + k, k) * (1 - f) ** L * f ** k; return s; }
+const START = { f: 0.2, s: 4, t: 1, impl: 'numpy' };
+const S = { ...START };
+const KEYS = Object.keys(START);
+const MC = new Map(), meas = (f, s) => { const key = `${f}|${s}`; if (!MC.has(key)) { const R = TASKS.map((_, i) => run(i, f, s)); MC.set(key, { runs: R, solved: R.filter(x => x.done).length, steps: npsum(R.map(x => x.steps)) / NT, tokens: npsum(R.map(x => x.tokens)) / NT }); } return MC.get(key); };
+function fit(o = {}) { const st = { ...S, ...o }, f = +st.f.toFixed(1), M = meas(f, st.s), cur = M.runs[st.t]; return { st, f, ...M, cur, task: TASKS[st.t], L: TASKS[st.t][1].length, pd: pDone(TASKS[st.t][1].length, f, st.s) }; }
+const compute = () => fit();
+const LAST = 7, kNow = () => (K.live() ? S.step : LAST);
+
+// ---------- pictures ----------
+function loop(R, [l, r, t, b], o = {}) {
+  const lg = o.upto != null ? R.cur.log.slice(0, o.upto) : R.cur.log, rows = lg.length + 1, rh = Math.min(30, (b - t - 30) / Math.max(rows, R.st.s + 1)), x0 = l + 30;
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  if (!o.mini) h += `<text class="tk" x="${l + 8}" y="${t + 16}" style="font-size:10px;fill:${Co.C}">${GA.esc(R.task[0])}</text>`;
+  lg.forEach(([call, out, ok], k) => { const y = t + 26 + k * rh; h += `<rect x="${f1(x0)}" y="${f1(y)}" width="${f1(r - x0 - 8)}" height="${f1(Math.max(rh - 4, 0.6))}" rx="5" fill="${ok ? Co.B : Co.R}" opacity=".22" stroke="${ok ? Co.B : Co.R}"/>`; if (!o.mini) h += `<text class="tk" x="${l + 8}" y="${f1(y + rh * 0.55)}" style="font-size:9px;fill:#b0b4ba">${k + 1}</text><text class="tk" x="${f1(x0 + 6)}" y="${f1(y + rh * 0.55)}" style="font-size:9px;fill:#edeef0">${GA.esc(call)} → ${GA.esc(out.slice(0, 40))}</text>`; });
+  const yA = t + 26 + lg.length * rh;
+  if (o.upto == null || o.upto >= R.cur.log.length) { if (R.cur.done) { h += `<rect x="${f1(x0)}" y="${f1(yA)}" width="${f1(r - x0 - 8)}" height="${f1(Math.max(rh - 4, 0.6))}" rx="5" fill="${Co.G}" opacity=".25" stroke="${Co.G}"/>`; if (!o.mini) h += `<text class="tk" x="${l + 8}" y="${f1(yA + rh * 0.55)}" style="font-size:9px;fill:#b0b4ba">${R.cur.steps}</text><text class="tk" x="${f1(x0 + 6)}" y="${f1(yA + rh * 0.55)}" style="font-size:9px;fill:${Co.G}">answer: ${GA.esc(R.cur.answer.slice(0, 44))}</text>`; } else if (!o.mini) h += `<text class="tk" x="${f1(x0 + 6)}" y="${f1(yA + rh * 0.55)}" style="font-size:10px;fill:${Co.R}">gave up after ${R.cur.steps} steps</text>`; }
+  const yB = t + 26 + R.st.s * rh - 2; if (yB < b) h += `<line x1="${l}" x2="${r}" y1="${f1(yB)}" y2="${f1(yB)}" stroke="${Co.A}" stroke-dasharray="5 3"/>${o.mini ? '' : `<text class="tk" x="${r - 6}" y="${f1(yB - 3)}" text-anchor="end" style="fill:${Co.A};font-size:9px">budget S = ${R.st.s}</text>`}`;
+  return h;
+}
+function budgetCurves(sNow, [l, r, t, b], o = {}) {
+  const ss = Array.from({ length: 10 }, (_, k) => k + 1), fs = [0, 0.2, 0.4, 0.6], cl = [Co.G, Co.B, Co.A, Co.R], X0 = s => l + (s - 1) / 9 * (r - l), Y0 = v => b - v / NT * (b - t);
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  fs.forEach((f, j) => { const A = ss.map(s => meas(f, s).solved); h += `<polyline points="${A.map((v, k) => `${f1(X0(ss[k]))},${f1(Y0(v))}`).join(' ')}" fill="none" stroke="${cl[j]}" stroke-width="2"/>`; if (!o.mini) h += `<text class="tk" x="${r - 4}" y="${f1(Y0(A[9]) + 12 + j * 0)}" text-anchor="end" style="font-size:9px;fill:${cl[j]}">f = ${f}</text>`; });
+  if (sNow != null) h += `<line x1="${f1(X0(sNow))}" x2="${f1(X0(sNow))}" y1="${t}" y2="${b}" stroke="${Co.C}" stroke-dasharray="3 3"/>`;
+  if (!o.mini) h += `<text class="tk" x="${l + 4}" y="${t + 12}" style="fill:#b0b4ba">tasks finished (of 8)</text><text class="tk" x="${l}" y="${b + 12}">S = 1</text><text class="tk" x="${r}" y="${b + 12}" text-anchor="end">10</text>`;
+  return h;
+}
+function theory(f, [l, r, t, b], o = {}) {
+  const ss = Array.from({ length: 12 }, (_, k) => k + 1), cl = [Co.G, Co.B, Co.C, Co.A, Co.R], X0 = s => l + (s - 1) / 11 * (r - l), Y0 = v => b - v * (b - t);
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  [1, 2, 3, 4, 5].forEach((L, j) => { const A = ss.map(s => pDone(L, f, s)); h += `<polyline points="${A.map((v, k) => `${f1(X0(ss[k]))},${f1(Y0(v))}`).join(' ')}" fill="none" stroke="${cl[j]}" stroke-width="2"/>`; if (!o.mini) h += `<text class="tk" x="${f1(X0(L + 1) + 2)}" y="${f1(Y0(A[L]) + 12)}" style="font-size:9px;fill:${cl[j]}">L=${L}</text>`; });
+  if (!o.mini) h += `<text class="tk" x="${l}" y="${b + 12}">S = 1</text><text class="tk" x="${r}" y="${b + 12}" text-anchor="end">12 steps</text><text class="tk" x="${l + 4}" y="${t + 12}" style="fill:#b0b4ba">P(finish within S)</text>`;
+  return h;
+}
+function toolCards([l, r, t, b]) { const items = [['search(query)', 'best-matching guide section'], ['limit(category)', 'meal 40, hotel 180 EUR'], ['per_diem(country)', 'daily allowance in EUR'], ['fx(amount, currency)', 'convert to EUR'], ['multiply(a, b) / add(a, b)', 'arithmetic']]; let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`; items.forEach(([n, d], k) => { const y = t + 14 + k * 48; h += `<rect x="${l + 10}" y="${y}" width="${r - l - 20}" height="38" rx="7" fill="${Co.B}" opacity=".15" stroke="${Co.B}"/><text class="tk" x="${l + 20}" y="${y + 16}" style="fill:#edeef0;font-size:10px">${n}</text><text class="tk" x="${l + 20}" y="${y + 31}" style="fill:#b0b4ba;font-size:9px">${d}</text>`; }); return h; }
+document.getElementById('labmount').outerHTML = ML.labHTML({
+  vizLabel: 'The agent loop for one task, step by step, against the step budget, and tasks finished against the budget', mathLabel: 'The chance of finishing with the current numbers',
+  readouts: [['this task', 'ro2'], ['tokens per task', 'ro3'], ['tasks finished (8)', 'ro1']],
+  tools: ['<b>Predict, then reveal:</b> press "Hide the result and guess", estimate how many of 8 tasks finish, then press Reveal.', '<b>Tap to follow:</b> tap a task in the math or a row of the table to light it up.', '<b>Nudge:</b> raise f by 0.1 and see how many tasks still finish.', '<b>Break it:</b> "No slack", "Flaky tools" and "Generous budget" show the budget\'s role.', '<b>Ghost trail:</b> while you slide, "was …" shows the old count.'],
+  pred: { hint: 'Plans need 1 to 5 calls plus an answer; with S = 4 the five-call task cannot finish even with no failures.', btn: 'Hide the result and guess', label: 'tasks' },
+  nudge: { hint: 'Raise f by 0.1 and measure the change in tasks finished.', btn: 'Raise f by 0.1' },
+  breakHint: 'Push the budget or the failures to an extreme.', breaks: [['brkTight', 'No slack'], ['brkFlaky', 'Flaky tools'], ['brkBig', 'Generous budget']],
+  file: 'agent.py', tblTitle: 'The tasks', tblNote: 'Each task with its plan length, steps taken, tokens and result. The last row is tasks finished.',
+});
+const viz = document.getElementById('viz');
+function draw(R) {
+  const H = S.predicting, s = kNow(), sk = S.impl === 'sklearn', g = S.ghost && !H && !K.live() && S.ghost.b !== R.solved ? S.ghost : null;
+  let h = `<text class="lab-t" x="64" y="20">${s < 1 ? 'the tools the model can call' : `task ${R.st.t}: the loop`}</text>`;
+  h += s < 1 ? toolCards([34, 424, 30, 290]) : loop(R, [34, 424, 30, 340], { upto: s < 3 ? 1 : s < 5 ? Math.min(2, R.cur.log.length) : null });
+  const RX = 474, tx = (y, t, c = '#b0b4ba') => `<text class="tk" x="${RX}" y="${y}" style="fill:${c}">${GA.esc(t)}</text>`;
+  h += `<text class="lab-t" x="${RX}" y="20">tasks finished against the budget</text>`;
+  if (s >= 7 && !H) h += budgetCurves(R.st.s, [RX, 806, 32, 170]);
+  h += tx(196, `plan: ${R.L} call(s); f = ${R.f}; budget ${R.st.s} steps`, Co.W);
+  if (s >= 5 && !H) h += tx(216, `${R.cur.log.filter(x => !x[2]).length} failure(s), ${R.cur.steps} steps, ${R.cur.tokens} input tokens`, R.cur.done ? Co.W : Co.R);
+  if (s >= 6 && !H) h += tx(236, R.cur.done ? `answer: ${R.cur.answer}`.slice(0, 56) : 'gave up: budget used', R.cur.done ? Co.G : Co.R);
+  if (s >= 6 && !H) h += tx(256, `P(finish) for L = ${R.L}, S = ${R.st.s}: ${d3(R.pd)}`, Co.W);
+  if (s >= 7 && !H) h += tx(276, `all 8 tasks: ${R.solved} finished, ${d2(R.steps)} steps, ${d2(R.tokens)} tokens each`, Co.A);
+  if (s >= 7 && !H && sk) h += tx(296, 'math.comb: the same probabilities', Co.A);
+  if (H) h += tx(256, 'how many of 8 tasks finish?', Co.A);
+  viz.innerHTML = h;
+  document.getElementById('ro1').textContent = K.hide(7) ? '?' : R.solved;
+  document.getElementById('ro2').textContent = K.hide(6) ? '?' : (R.cur.done ? `done in ${R.cur.steps}` : 'gave up');
+  document.getElementById('ro3').textContent = K.hide(7) ? '?' : d4(R.tokens);
+  ML.ghostLabel('ro1G', g ? 'was ' + g.b : '');
+  syncPick();
+  document.getElementById('codetab').textContent = sk ? 'with_math.py' : 'agent.py';
+  renderMath(R); renderTable(R); renderSheet(R); renderThumbs(R); renderTheoryCard(); D.render(); renderTheory(R);
+  for (const sl of sliders) sl.sync();
+}
+function renderMath(R) {
+  const q = (st, v) => (K.hide(st) ? '?' : v), tap = i => `<span class="tm tap" data-f="${i}" role="button" tabindex="0" style="color:${R.runs[i].done ? Co.G : Co.R}">${i}</span>`, L = R.L, ks = Array.from({ length: Math.max(R.st.s - L, 0) }, (_, k) => k);
+  document.getElementById('math').innerHTML = `<div class="cap"><span>The math · step ${kNow() + 1} of 8</span><span>P = Σ C(L−1+k, k)(1−f)^L f^k (6)</span></div>` +
+    `<div class="row">tasks: ${Array.from({ length: NT }, (_, i) => tap(i)).join(' ')}</div>` +
+    `<div class="row">L = ${L}, S = ${R.st.s}: ${ks.length ? ks.map(k => `C(${L - 1 + k},${k})·${d1(1 - R.f)}^${L}·${d1(R.f)}^${k}`).slice(0, 3).join(' + ') + (ks.length > 3 ? ' + …' : '') : 'no budget for this plan'} = ${d3(R.pd)}</div>` +
+    `<div class="row">this run: ${R.cur.done ? `finished in ${R.cur.steps}` : 'gave up'}</div>` +
+    `<div class="row res">tasks finished = <span class="tm hl" id="mathz">${q(7, R.solved)}</span></div>`;
+}
+const d1 = v => (+v.toFixed(1)).toString();
+function sentence(R) {
+  const n = v => `<span class="n">${v}</span>`, Fo = S.focus;
+  if (S.predicting) return `Your turn: how many of the 8 tasks <mark>finish</mark> within the budget?`;
+  if (Fo !== null && +Fo < NT) { const x = R.runs[+Fo]; return `Task ${n(+Fo)} ("${GA.esc(TASKS[+Fo][0])}"): ${x.done ? `done in ${n(x.steps)} steps` : `<mark>gave up</mark> after ${n(x.steps)}`}, ${n(x.tokens)} tokens.`; }
+  if (K.live()) { const first = R.cur.log[0], m = [`Five tools, each a name, a description and parameters (formula 1).`, `The task: "${GA.esc(R.task[0])}". The model writes its first call (formula 2).`, `The program runs ${first ? GA.esc(first[0]) : 'it'} (formula 3).`, `The result goes back into the conversation (formula 4).`, `If a call fails, the next step repeats it (formula 5).`, `The loop continues until the plan is done or the budget of ${n(R.st.s)} runs out (formula 8).`, R.cur.done ? `Answer: "${GA.esc(R.cur.answer)}".` : `The budget ran out: the agent gives up.`]; if (S.step <= 6) return m[S.step]; }
+  return `With f = ${n(R.f)} and a budget of ${n(R.st.s)} steps, ${n(R.solved)} of 8 tasks finish, using ${n(d2(R.steps))} steps and ${n(d2(R.tokens))} input tokens on average.`;
+}
+const STEPS = [
+  ['Tools', 'Formula 1.', R => [['5 tools', '']]],
+  ['First call', 'Formula 2.', R => [[R.cur.log[0] ? R.cur.log[0][0].split('(')[0] : '–', '']]],
+  ['Run it', 'Formula 3.', R => [[R.cur.log[0] ? R.cur.log[0][1].slice(0, 10) : '–', 'blue']]],
+  ['Observe', 'Formula 4.', R => [[`${R.cur.log.length} obs`, '']]],
+  ['Retry', 'Formula 5.', R => [[`${R.cur.log.filter(x => !x[2]).length} failures`, '']]],
+  ['Budget', 'Formula 8.', R => [[`${R.cur.steps} of ${R.st.s}`, 'pos']]],
+  ['Answer', 'Formula 6.', R => [[R.cur.done ? 'done' : 'gave up', 'big']]],
+  ['All tasks', 'Formula 7.', R => [[`${R.solved} of 8`, 'mse']]],
+];
+
+// ---------- code ----------
+const K_ = w => T('k', w), fs = s => T('s', s);
+function code() {
+  const pm = S.impl === 'sklearn', L = [], add = (tags, ...tk) => L.push([tk, tags]);
+  add([], K_('import'), T('', ' re'));
+  add([], K_('import'), T('', ' numpy '), K_('as'), T('', ' np'));
+  if (pm) add([], K_('from'), T('', ' math '), K_('import'), T('', ' comb'));
+  add([]);
+  add([0], T('', 'guide = ['));
+  GUIDE.forEach(g => add([0], T('', '    ('), fs(JSON.stringify(g[1])), T('', ', '), fs(JSON.stringify(g[2])), T('', '),')));
+  add([0], T('', ']'));
+  add([4, 5], T('', `f, S, ti = ${(+S.f.toFixed(1)).toFixed(1)}, ${S.s}, ${S.t}`), T('c', '  # failure rate, step budget, task'));
+  add([0], T('', 'words = '), K_('lambda'), T('', ' s: set(re.findall(r'), fs('"\\b\\w\\w+\\b"'), T('', ', s.lower()))'));
+  add([0], T('', 'LIMITS, PER_DIEM = {'), fs('"meal"'), T('', ': 40, '), fs('"hotel"'), T('', ': 180}, {'), fs('"Germany"'), T('', ': 45, '), fs('"France"'), T('', ': 50, '), fs('"Spain"'), T('', ': 40, '), fs('"UK"'), T('', ': 55}'));
+  add([0], T('', 'FX = {'), fs('"EUR"'), T('', ': 1.0, '), fs('"USD"'), T('', ': 0.92, '), fs('"GBP"'), T('', ': 1.17}'));
+  add([0], K_('def'), T('', ' search(q):'), T('c', '  # the section sharing most words with the query'));
+  add([0], T('', '    i = max(range(len(guide)), key='), K_('lambda'), T('', ' i: len(words(q) & words(guide[i][0] + '), fs('" "'), T('', ' + guide[i][1])))'));
+  add([0], T('', '    '), K_('return'), T('', ' f'), fs('"{guide[i][0]}: {guide[i][1].split(\'. \')[0]}"'));
+  add([0, 9], T('', 'TOOLS = {'), fs('"search"'), T('', ': search, '), fs('"limit"'), T('', ': '), K_('lambda'), T('', ' c: LIMITS.get(c, '), fs('"not found"'), T('', '),'), T('c', '  # formulas 1, 9'));
+  add([0, 9], T('', '         '), fs('"per_diem"'), T('', ': '), K_('lambda'), T('', ' c: PER_DIEM.get(c, '), fs('"not found"'), T('', '),'));
+  add([0], T('', '         '), fs('"fx"'), T('', ': '), K_('lambda'), T('', ' a, c: a * FX[c], '), fs('"multiply"'), T('', ': '), K_('lambda'), T('', ' a, b: a * b, '), fs('"add"'), T('', ': '), K_('lambda'), T('', ' a, b: a + b}'));
+  add([1], T('', 'over = '), K_('lambda'), T('', ' a, lim: f'), fs('"within the limit ({a:.2f} EUR)"'), T('', ' '), K_('if'), T('', ' a <= lim '), K_('else'), T('', ' f'), fs('"over the limit by {a - lim:.2f} EUR"'));
+  add([1], T('', 'TASKS = ['), T('c', '  # (task, the calls the model chooses, how it writes the answer)'));
+  add([1], T('', '    ('), fs('"What is the meal limit per person?"'), T('', ', [('), fs('"limit"'), T('', ', ['), fs('"meal"'), T('', '])], '), K_('lambda'), T('', ' r: f'), fs('"{r[0]} EUR per person"'), T('', '),'));
+  add([1], T('', '    ('), fs('"Is a 52 USD dinner within the meal limit?"'), T('', ', [('), fs('"fx"'), T('', ', [52, '), fs('"USD"'), T('', ']), ('), fs('"limit"'), T('', ', ['), fs('"meal"'), T('', '])], '), K_('lambda'), T('', ' r: over(r[0], r[1])),'));
+  add([1], T('', '    ('), fs('"How much per diem for 3 days in France?"'), T('', ', [('), fs('"per_diem"'), T('', ', ['), fs('"France"'), T('', ']), ('), fs('"multiply"'), T('', ', ['), fs('"$0"'), T('', ', 3])], '), K_('lambda'), T('', ' r: f'), fs('"{r[1]} EUR"'), T('', '),'));
+  add([1], T('', '    ('), fs('"Is a 150 GBP hotel night within the limit?"'), T('', ', [('), fs('"fx"'), T('', ', [150, '), fs('"GBP"'), T('', ']), ('), fs('"limit"'), T('', ', ['), fs('"hotel"'), T('', '])], '), K_('lambda'), T('', ' r: over(r[0], r[1])),'));
+  add([1], T('', '    ('), fs('"How do I dispute a charge?"'), T('', ', [('), fs('"search"'), T('', ', ['), fs('"how do I dispute a charge"'), T('', '])], '), K_('lambda'), T('', ' r: r[0]),'));
+  add([1], T('', '    ('), fs('"Per diem for 2 days in Germany and 2 in Spain?"'), T('', ', [('), fs('"per_diem"'), T('', ', ['), fs('"Germany"'), T('', ']), ('), fs('"per_diem"'), T('', ', ['), fs('"Spain"'), T('', ']),'));
+  add([1], T('', '        ('), fs('"multiply"'), T('', ', ['), fs('"$0"'), T('', ', 2]), ('), fs('"multiply"'), T('', ', ['), fs('"$1"'), T('', ', 2]), ('), fs('"add"'), T('', ', ['), fs('"$2"'), T('', ', '), fs('"$3"'), T('', '])], '), K_('lambda'), T('', ' r: f'), fs('"{r[4]} EUR"'), T('', '),'));
+  add([1], T('', '    ('), fs('"Is a 45 EUR lunch within the meal limit?"'), T('', ', [('), fs('"limit"'), T('', ', ['), fs('"meal"'), T('', '])], '), K_('lambda'), T('', ' r: '), fs('"within the limit"'), T('', ' '), K_('if'), T('', ' 45 <= r[0] '), K_('else'), T('', ' f'), fs('"over the limit by {45 - r[0]} EUR"'), T('', '),'));
+  add([1, 9], T('', '    ('), fs('"What is the per diem in Japan?"'), T('', ', [('), fs('"per_diem"'), T('', ', ['), fs('"Japan"'), T('', '])], '), K_('lambda'), T('', ' r: '), fs('"not covered by the guide"'), T('', ' '), K_('if'), T('', ' r[0] == '), fs('"not found"'), T('', ' '), K_('else'), T('', ' f'), fs('"{r[0]} EUR"'), T('', '),'));
+  add([1], T('', ']'));
+  add([]);
+  add([2, 3, 4, 5, 6], K_('def'), T('', ' run(i):'), T('c', '  # formula 3: decide, act, observe'));
+  add([4], T('', '    rs = np.random.RandomState(i)'));
+  add([2], T('', '    _, plan, answer = TASKS[i]'));
+  add([3], T('', '    res, log, steps, k, tokens = [], [], 0, 0, 0'));
+  add([2], T('', '    '), K_('while'), T('', ' k < len(plan):'));
+  add([5], T('', '        '), K_('if'), T('', ' steps == S:'), T('c', '  # formula 8'));
+  add([5], T('', '            '), K_('return'), T('', ' '), K_('None'), T('', ', steps, tokens, log'));
+  add([6], T('', '        tokens, steps = tokens + 200 + 30 * len(log), steps + 1'), T('c', '  # formula 7: the context grows'));
+  add([2], T('', '        name, args = plan[k]'));
+  add([2], T('', '        args = [res[int(a[1:])] '), K_('if'), T('', ' isinstance(a, str) '), K_('and'), T('', ' a.startswith('), fs('"$"'), T('', ') '), K_('else'), T('', ' a '), K_('for'), T('', ' a '), K_('in'), T('', ' args]'));
+  add([2], T('', '        call = f'), fs('"{name}({\', \'.join(map(repr, args))})"'), T('c', '  # formula 2'));
+  add([4], T('', '        '), K_('if'), T('', ' rs.random_sample() < f:'), T('c', '  # formula 5: a failed call'));
+  add([4], T('', '            log.append(f'), fs('"{call} -> error: timeout"'), T('', ')'));
+  add([4], T('', '            '), K_('continue'));
+  add([3], T('', '        out = TOOLS[name](*args)'));
+  add([3], T('', '        res.append(out); log.append(f'), fs('"{call} -> {out}"'), T('', '); k += 1'), T('c', '  # formula 4'));
+  add([5], T('', '    '), K_('if'), T('', ' steps == S:'));
+  add([5], T('', '        '), K_('return'), T('', ' '), K_('None'), T('', ', steps, tokens, log'));
+  add([6], T('', '    '), K_('return'), T('', ' answer(res), steps + 1, tokens + 200 + 30 * len(log), log'));
+  if (pm) add([6], T('', 'p_done = '), K_('lambda'), T('', ' L: sum(comb(L - 1 + k, k) * (1 - f) ** L * f ** k '), K_('for'), T('', ' k '), K_('in'), T('', ' range(S - L))'), T('c', '  # formula 6'));
+  else add([6], T('', 'p_done = '), K_('lambda'), T('', ' L: sum(np.prod(np.arange(L, L + k)) / np.prod(np.arange(1, k + 1)) * (1 - f) ** L * f ** k '), K_('for'), T('', ' k '), K_('in'), T('', ' range(S - L))'), T('c', '  # formula 6'));
+  add([]);
+  add([3], T('', 'ans, steps, tokens, log = run(ti)'));
+  add([3], T('', 'print('), fs('"\\n"'), T('', '.join(log))'));
+  add([6], T('', 'print(f'), fs('"answer: {ans}, steps {steps}, tokens {tokens}, P(finish) {p_done(len(TASKS[ti][1])):.4f}"'), T('', ')'));
+  add([7], T('', 'runs = [run(i) '), K_('for'), T('', ' i '), K_('in'), T('', ' range(len(TASKS))]'));
+  add([7], T('', 'print(f'), fs('"finished {sum(r[0] is not None for r in runs)} of 8, mean steps {np.mean([r[1] for r in runs]):.4f}, mean tokens {np.mean([r[2] for r in runs]):.4f}"'), T('', ')'));
+  return L;
+}
+const tagged = st => code().map((l, i) => (l[1].includes(+st) ? i : -1)).filter(i => i >= 0);
+const output = R => [...R.cur.log.map(([c, o]) => `${c} -> ${o}`), `answer: ${R.cur.done ? R.cur.answer : 'None'}, steps ${R.cur.steps}, tokens ${R.cur.done ? R.cur.tokens : R.cur.tokens}, P(finish) ${pf(R.pd, 4)}`, `finished ${R.solved} of 8, mean steps ${pf(R.steps, 4)}, mean tokens ${pf(R.tokens, 4)}`];
+const CX = {
+  numpy: [
+    ['TOOLS = {"search": ..., "limit": ..., ...}', 'The functions the program will run; the model only names them.', '1'],
+    ['TASKS = [(task, plan, answer)]', 'A scripted stand-in for the model: which calls it makes and how it phrases the answer.', '2'],
+    ['res[int(a[1:])] if a.startswith("$")', 'An argument that refers to an earlier result, as a model would copy it from the conversation.', '4'],
+    ['if steps == S: return None, ...', 'The budget: give up rather than loop on.', '8'],
+    ['rs.random_sample() < f', 'A seeded tool failure; the next step repeats the same call.', '5'],
+    ['tokens + 200 + 30 * len(log)', 'Each step resends the base prompt plus every observation so far.', '7'],
+    ['np.prod(np.arange(L, L + k)) / np.prod(np.arange(1, k + 1))', 'The binomial coefficient C(L − 1 + k, k) from products.', '6'],
+  ],
+  sklearn: [
+    ['math.comb(L - 1 + k, k)', 'The same coefficient, exactly, from the standard library.', '6'],
+    ['tools=[{"type": "function", "function": {...}}]', 'How the tools are described to a real model API, with a JSON Schema for the parameters.', '1'],
+    ['msg.tool_calls[0].function.arguments', 'The model\'s call: a JSON string to validate (17.8) before running.', '2'],
+    ['{"role": "tool", "content": str(out)}', 'The observation appended to the conversation.', '4'],
+  ],
+};
+function renderTable(R) {
+  const Fo = S.focus, q = (st, v) => (K.hide(st) ? '?' : v);
+  document.getElementById('tbl').innerHTML = `<tr><th>#</th><th>task</th><th>L</th><th>steps</th><th>result</th></tr>` +
+    TASKS.map((t, i) => `<tr data-f="${i}"${Fo === String(i) ? ' class="focus"' : ''} style="cursor:pointer"><td>${i}</td><td>${GA.esc(t[0].slice(0, 30))}</td><td>${t[1].length}</td><td>${R.runs[i].steps}</td><td style="color:${R.runs[i].done ? Co.G : Co.R}">${R.runs[i].done ? 'done' : 'gave up'}</td></tr>`).join('') +
+    `<tr><td>done</td><td></td><td></td><td></td><td id="tblz">${q(7, R.solved)}</td></tr>`;
+}
+function renderSheet(R) {
+  const set = (id, v) => { document.getElementById(id).innerHTML = `with the lab's settings: ${v}`; }, c0 = R.cur.log[0];
+  set('fv1', 'five tools: search, limit, per_diem, fx, multiply/add');
+  set('fv2', c0 ? GA.esc(c0[0]) : 'no call');
+  set('fv3', `${R.cur.steps} steps for task ${R.st.t}`);
+  set('fv4', c0 ? `first observation: ${GA.esc(c0[1].slice(0, 40))}` : '–');
+  set('fv5', `${R.cur.log.filter(x => !x[2]).length} failed call(s) on this task`);
+  set('fv6', `P(finish) = ${d3(R.pd)} for L = ${R.L}, S = ${R.st.s}`);
+  set('fv7', `${R.cur.tokens} input tokens for this task`);
+  set('fv8', `${NT - R.solved} task(s) gave up`);
+  set('fv9', `task 7 answers "${GA.esc(run(7, R.f, Math.max(R.st.s, 3)).answer || 'gave up')}"`);
+}
+
+// ---------- section 3 ----------
+const stv = document.getElementById('stv'), S3 = { f: 0.2 };
+function renderTheoryCard() {
+  stv.innerHTML = theory(S3.f, [40, 380, 16, 256]) + `<text class="tk" x="210" y="290" text-anchor="middle" style="fill:#b0b4ba">step budget S · f = ${S3.f.toFixed(1)}</text>`;
+  const need = L => { for (let s = 1; s <= 30; s++) if (pDone(L, S3.f, s) >= 0.95) return s; return '>30'; }, n = v => `<span class="n">${v}</span>`;
+  document.getElementById('stSentence').innerHTML = `At f = ${n(S3.f.toFixed(1))}, reaching a 95% chance of finishing takes ${n(need(1))} steps for a 1-call plan and ${n(need(5))} for a 5-call plan.`;
+}
+document.getElementById('stLow').addEventListener('click', () => { S3.f = 0.1; K.render(); });
+document.getElementById('stHigh').addEventListener('click', () => { S3.f = 0.5; K.render(); });
+
+// ---------- section 4 ----------
+const D2 = { t: 1 };
+const DER = [
+  ['Read the task', '—', 'question needing tools', 'TASKS[i]', 'The five tools the model can call.'],
+  ['Describe the tools', '1', 'name + schema', 'TOOLS = {...}', 'Task i (slider): the first step of its loop.'],
+  ['Write the first call', '2', '{"name": ..., "arguments": ...}', 'call = f"{name}(...)"', 'The same first step: the call and its result.'],
+  ['Run and observe', '3, 4', 'messages += [result]', 'out = TOOLS[name](*args)', 'The first two steps: each observation is in the context for the next decision.'],
+  ['Retry on failure', '5', 'P(fail) = f', 'rs.random_sample() < f', 'The same two steps; a red one is a failed call that the next step repeats.'],
+  ['Stay within budget', '8', 'steps ≤ S', 'if steps == S: return None', 'The whole loop with the budget line.'],
+  ['Answer', '6', 'P(finish within S)', 'answer(res)', 'The probability of finishing against the budget for plans of 1 to 5 calls.'],
+  ['Count the cost', '7', 'Σ (base + 30 · observations)', 'tokens += 200 + 30 * len(log)', 'Tasks finished against the budget for four failure rates.'],
+];
+const D = ML.derCard({ der: DER, words: 'lab', draw: k => {
+  const R = fit({ t: D2.t }), bx = [20, 392, 14, 286];
+  if (k === 0) return toolCards(bx);
+  if (k <= 2) return loop(R, bx, { upto: 1 });
+  if (k <= 4) return loop(R, bx, { upto: Math.min(2, R.cur.log.length) });
+  if (k === 5) return loop(R, bx);
+  if (k === 6) return theory(R.f, [40, 392, 20, 250]);
+  return budgetCurves(R.st.s, [40, 392, 20, 250]);
+}, rows: k => { const R = fit({ t: D2.t }); return [[['tools', 5, 0, 'mse']], [['plan', R.L, 0, 'mse']], [['observations', R.cur.log.length, 0, 'mse']], [['successes', R.cur.res.length, 0, 'mse']], [['failures', R.cur.log.filter(x => !x[2]).length, 0, 'mse']], [['steps', R.cur.steps, 0, 'mse']], [['P(finish)', R.pd, 3, 'mse']], [['tokens', R.cur.tokens, 0, 'mse']]][k]; } });
+
+function renderThumbs(R) {
+  const bx = [8, 160, 6, 94], m = { mini: true };
+  ML.thumbs([ML.noText(loop(R, bx, m)), ML.noText(toolCards(bx)), ML.noText(loop(R, bx, { ...m, upto: 1 })), ML.noText(loop(R, bx, { ...m, upto: 1 })), ML.noText(loop(R, bx, { ...m, upto: 2 })), ML.noText(loop(R, bx, { ...m, upto: 2 })), ML.noText(loop(R, bx, m)), ML.noText(theory(R.f, bx, m)), ML.noText(budgetCurves(R.st.s, bx, m))]);
+}
+function renderWex() {
+  const steps = [['fx(52, \'USD\')', '47.84', Co.B], ['limit(\'meal\')', '40', Co.B], ['answer', 'over the limit by 7.84 EUR', Co.G]];
+  let h = '';
+  steps.forEach(([a, b, c], k) => { const y = 30 + k * 64; h += `<text class="tk" x="20" y="${y + 22}" style="fill:#b0b4ba">step ${k + 1}</text><rect x="70" y="${y}" width="270" height="40" rx="8" fill="${c}" opacity=".2" stroke="${c}"/><text class="tk" x="82" y="${y + 17}" style="fill:#edeef0">${a}</text><text class="tk" x="82" y="${y + 32}" style="fill:${c}">→ ${b}</text><text class="tk" x="336" y="${y + 17}" text-anchor="end" style="fill:#5a6169;font-size:9px">${200 + 30 * k} tok</text>`; });
+  h += `<line x1="20" x2="340" y1="${30 + 4 * 64 - 12}" y2="${30 + 4 * 64 - 12}" stroke="${Co.A}" stroke-dasharray="5 3"/><text class="tk" x="340" y="${30 + 4 * 64 - 16}" text-anchor="end" style="fill:${Co.A}">budget S = 4</text>`;
+  document.getElementById('wexfig').innerHTML = h;
+}
+function renderTheory(R) {
+  const set = (id, v) => { document.getElementById(id).textContent = v; };
+  set('th-l', R.L); set('th-steps', R.cur.steps); set('th-tok', R.cur.tokens); set('th-solved', R.solved);
+}
+
+// ---------- kit ----------
+const sliders = [], b1 = document.getElementById('sliders'), b2 = document.getElementById('sliders2'), b3 = document.getElementById('sliders3');
+const K = GA.labKit({
+  S, id: '17.9', get file() { return S.impl === 'sklearn' ? 'with_math.py' : 'agent.py'; }, nsteps: 8, compute, draw, sentence, steps: STEPS, stepMs: 1500,
+  summary: R => [[`${R.solved} of 8`, 'big']], codeLines: () => code().map(l => l[0]), codeHL: new Proxy({}, { get: (_, k) => tagged(k) }), focusHL: () => tagged(2),
+  output, get shown() { return [0, 0, 0, 99, 99, 99, 99, 99]; },
+  reset: () => { Object.assign(S, START); D.st.k = 0; D2.t = 1; S3.f = 0.2; },
+  atStart: () => KEYS.every(k => S[k] === START[k]) && D2.t === 1 && S3.f === 0.2,
+  ghost: () => { const R = compute(); return { b: R.solved }; },
+  snap: () => Object.fromEntries(KEYS.map(k => [k, S[k]])), restore: s => Object.assign(S, s),
+  score: () => { const R = compute(); return [R.solved, 0, 'tasks', 'Tasks whose plan and answer fit in the budget despite failures: formulas 5, 6 and 8.']; },
+  tol: [1, 2, 3], focusKey: f => f,
+  compare(out) { const m = out.match(/finished (\d+) of 8/), v = m ? m[1] : '?', bad = []; for (const [k, id] of Object.entries({ formula: 'mathz', table: 'tblz', 'read-out': 'ro1' })) { const t = document.getElementById(id).textContent; if (t !== '?' && t !== v) bad.push(`${k} shows ${t}, Python says ${v}`); } return bad; },
+});
+sliders.push(GA.slider({ box: b1, id: 's-f', label: 'tool failure rate f', min: 0, max: 0.9, step: 0.1, get: () => S.f, set: v => { S.f = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-s', label: 'step budget S', min: 1, max: 10, step: 1, get: () => S.s, set: v => { S.s = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-t', label: 'task', min: 0, max: NT - 1, step: 1, get: () => S.t, set: v => { S.t = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b2, id: 's-t2', label: 'task (steps)', min: 0, max: NT - 1, step: 1, get: () => D2.t, set: v => { D2.t = v; K.render(); } }));
+sliders.push(GA.slider({ box: b3, id: 's-f3', label: 'f', min: 0, max: 0.9, step: 0.1, get: () => S3.f, set: v => { S3.f = +v.toFixed(1); K.render(); } }));
+const syncPick = ML.implPick(S, K, 'impl', 'fpick', [['numpy', 'NumPy'], ['sklearn', 'math.comb']]);
+K.nudge(() => {
+  const R = compute(), R2 = fit({ f: Math.min(0.9, +(S.f + 0.1).toFixed(1)) });
+  return `<div class="nrow"><span>finished at f = ${R.f}</span><b>${R.solved}</b></div><div class="nrow"><span>at f = ${R2.f}</span><b>${R2.solved}</b></div><div class="nrow hl"><span>change</span><b>${R2.solved - R.solved}</b></div>
+    <p>A discrete <b>derivative</b> of tasks finished with respect to the failure rate. In expectation it is the sum over tasks of dP(finish)/df × 0.1, always ≤ 0; with 8 seeded runs it moves in whole tasks.</p>`;
+});
+K.breakIt('brkTight', () => { S.s = 2; }, (A, B) => `<b>No slack.</b> S = 2 fits only one-call plans with no failure: ${B.solved} of 8 finish.`);
+K.breakIt('brkFlaky', () => { S.f = 0.6; }, (A, B) => `<b>Flaky tools.</b> f = 0.6: ${B.solved} of 8 finish within ${B.st.s} steps, at ${d2(B.tokens)} tokens per task against ${d2(A.tokens)}.`);
+K.breakIt('brkBig', () => { S.s = 10; }, (A, B) => `<b>Generous budget.</b> S = 10: ${B.solved} of 8 finish; the extra steps cost nothing unless they are used, but a looping agent would use all of them.`);
+ML.codex(CX); renderWex();
+K.start();
+</script>
+</body>
+</html>
