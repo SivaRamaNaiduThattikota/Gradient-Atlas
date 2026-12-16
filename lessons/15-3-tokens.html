@@ -1,0 +1,459 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>15.3 Tokens and tokenizers · Gradient Atlas</title>
+<meta name="description" content="Tokens for RAG: byte-pair encoding trained on a help guide, pair counts and merges, encoding new text, characters per token, cost per token and the context window, by hand and with collections.Counter.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+<script src="../assets/boot.js"></script>
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <a class="brand" href="../index.html">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 5 Q13 34 24 5" fill="none" stroke="#ffc53d" stroke-width="2.2" stroke-linecap="round"/><circle cx="13" cy="15.6" r="3.4" fill="#edeef0"/></svg>
+    Gradient <em>Atlas</em>
+  </a>
+  <a class="crumb" href="../index.html#map">All lessons ›</a>
+</header>
+
+<section class="hero">
+  <div class="kicker">Part 15 · Documents and chunks</div>
+  <h1>Tokens and <em>tokenizers</em></h1>
+  <p class="lede">A model does not read words or letters. It reads tokens: pieces of text from a fixed vocabulary, common words whole and rare words in parts. Everything in a RAG system is measured in them: how much fits in the prompt, how long a chunk should be, what an answer costs, how long it takes. This lesson trains a small byte-pair-encoding tokenizer on the Tally guide, the same method behind the tokenizers of most large models, and counts what the guide costs in tokens. 8.1 built the algorithm; here the question is what the counts mean for a RAG system.</p>
+  <div class="meta">
+    <div><b>Time</b><span>35 min</span></div>
+    <div><b>Level</b><span>After 15.1 and 8.1</span></div>
+    <div class="wide"><b>You will be able to</b><span>train BPE merges from pair counts, encode new text with them, compute characters per token, price a prompt, check it against a context window, and say why numbers and rare words cost more tokens</span></div>
+  </div>
+</section>
+
+<h2>1 · The <em>formulas</em></h2>
+<p class="muted">Every formula of tokenization for RAG, numbered. A word w is split into symbols, ▁ marks the start of a word, c(w) is how often w occurs in the training text, M the number of merges and p the price per 1,000 tokens. The last line of each card is its value for the lab's current settings, live.</p>
+<div class="fsheet" id="fsheet">
+  <div class="fcard"><div class="fn">1</div><div><h3>Start from characters</h3><p class="feq">w = (▁, w₁, w₂, …, wₙ)</p><p class="fw">Split the text into words and punctuation, then every word into characters, with a start-of-word mark. Any text can be written with these symbols.</p><div class="fcode"><span>by hand</span><code>tuple("▁" + w)</code><span>collections</span><code>Counter(re.findall(...))</code></div><p class="fv" id="fv1"></p></div></div>
+  <div class="fcard"><div class="fn">2</div><div><h3>Count neighbouring pairs</h3><p class="feq">n(a, b) = Σ_w c(w) · #(a, b adjacent in w)</p><p class="fw">How often each pair of symbols appears side by side, weighted by how often each word occurs.</p><div class="fcode"><span>by hand</span><code>pairs[a, b] = pairs.get((a, b), 0) + c</code><span>collections</span><code>pairs[a, b] += c</code></div><p class="fv" id="fv2"></p></div></div>
+  <div class="fcard"><div class="fn">3</div><div><h3>Merge the most frequent</h3><p class="feq">(a*, b*) = argmax n(a, b), ties to the smallest pair</p><p class="fw">Glue the commonest pair into one new symbol everywhere. An explicit tie rule makes the result the same in every implementation.</p><div class="fcode"><span>by hand</span><code>if (-n, pair) &lt; (-bn, best): ...</code><span>collections</span><code>min(pairs, key=lambda p: (-pairs[p], p))</code></div><p class="fv" id="fv3"></p></div></div>
+  <div class="fcard"><div class="fn">4</div><div><h3>The vocabulary</h3><p class="feq">|V| = |characters| + M</p><p class="fw">Each merge adds one symbol. Real tokenizers stop at 30,000 to 200,000; the more merges, the more whole words become one token.</p><div class="fcode"><span>by hand</span><code>len(alphabet) + len(merges)</code><span>collections</span><code>the same</code></div><p class="fv" id="fv4"></p></div></div>
+  <div class="fcard"><div class="fn">5</div><div><h3>Encode new text</h3><p class="feq">apply merge 1, then 2, …, then M, to every word</p><p class="fw">New text is split the same way and the learned merges are replayed in order. Words never seen still encode, just into more, smaller pieces.</p><div class="fcode"><span>by hand</span><code>for pair in merges: sym = merge(sym, pair)</code><span>collections</span><code>the same</code></div><p class="fv" id="fv5"></p></div></div>
+  <div class="fcard"><div class="fn">6</div><div><h3>Characters per token</h3><p class="feq">r = characters / tokens</p><p class="fw">The tokenizer's compression. For English with a large vocabulary about 4; a small vocabulary, rare words, numbers and other languages give less.</p><div class="fcode"><span>by hand</span><code>len(text) / len(tokens)</code><span>collections</span><code>the same</code></div><p class="fv" id="fv6"></p></div></div>
+  <div class="fcard"><div class="fn">7</div><div><h3>Cost</h3><p class="feq">cost = tokens / 1000 × p</p><p class="fw">Models are priced per token, input and output separately (17.7). The retrieved chunks are input tokens on every question.</p><div class="fcode"><span>by hand</span><code>T / 1000 * price</code><span>collections</span><code>the same</code></div><p class="fv" id="fv7"></p></div></div>
+  <div class="fcard"><div class="fn">8</div><div><h3>The context window</h3><p class="feq">system + chunks + question + answer ≤ window</p><p class="fw">A hard limit in tokens. RAG fits within it by sending only the top chunks, which is why chunk sizes are set in tokens (15.4).</p><div class="fcode"><span>by hand</span><code>assert prompt_tokens + max_answer &lt;= window</code><span>collections</span><code>the same</code></div><p class="fv" id="fv8"></p></div></div>
+  <div class="fcard"><div class="fn">9</div><div><h3>What costs more</h3><p class="feq">tokens(w) grows when w is rare in the training text</p><p class="fw">Product names, codes, numbers and words from other languages are split into many pieces. The same sentence can cost twice as much.</p><div class="fcode"><span>by hand</span><code>len(encode("Ä6-XB-209"))</code><span>collections</span><code>the same</code></div><p class="fv" id="fv9"></p></div></div>
+</div>
+
+<h2>2 · Where it is <em>used</em></h2>
+<div class="uses">
+  <div class="card"><h3>Used for</h3><ul class="tight">
+    <li><b>Sizing chunks</b> so a fixed number of them fits in the prompt (15.4, 17.1).</li>
+    <li><b>Estimating cost</b> per question before choosing k or a model (17.7).</li>
+    <li><b>Checking limits</b>: a long document or chat history must be cut to the window.</li>
+    <li><b>Explaining odd behaviour</b>: models are weak at spelling and digit counting because they see tokens, not letters.</li>
+  </ul></div>
+  <div class="card"><h3>Not for</h3><ul class="tight">
+    <li><b>Mixing tokenizers</b>: counts from one model's tokenizer do not hold for another; use the model's own.</li>
+    <li><b>Word counts as a stand-in</b> for tight limits: words to tokens varies with the text.</li>
+    <li><b>Search by itself</b>: tokens are for the model; retrieval (Part 16) uses its own tokenization.</li>
+    <li><b>Training your own</b> for a production model you call through an API: the tokenizer comes with the model.</li>
+  </ul></div>
+</div>
+
+<h2>3 · The theory, <em>visually</em></h2>
+<p>How merges compress text. Train BPE on the guide with more and more merges, and count how many tokens the whole guide becomes. With no merges every character is a token; the first merges glue the commonest pairs, such as "▁a", the start of "a", "and" and "approve", and the count falls fast; later merges build whole words that appear only a few times and help less. The second line, characters per token, rises towards one token per word. Real tokenizers are trained on far more text with far more merges, which is how English reaches about four characters per token.</p>
+<div class="card slope">
+  <p class="sentence" id="cmSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="cmv" viewBox="0 0 400 300" role="img" aria-label="Tokens in the whole guide against the number of merges"></svg>
+  <div class="sliders two" id="sliders3"></div>
+  <div class="vplay-row"><button class="primary" id="cmFew">50 merges</button><button class="ghost" id="cmMany">400 merges</button></div>
+</div>
+<div class="th-bar" style="margin-top:18px"><button class="ghost xall" data-scope="th153">Expand all</button></div>
+<div class="theory" id="th153">
+<details class="th"><summary><b>Why not words, why not letters</b><span>The middle way</span></summary>
+<div class="thb">
+<p>A vocabulary of whole words has no way to write a new word and grows without bound; letters can write anything but make sequences long, and attention costs grow with length squared. Subword tokens sit between: frequent words whole, rare ones in pieces, anything still writable. In the lab, the section has <span class="mono" id="th-wc"></span> words and becomes <span class="mono" id="th-tc"></span> tokens.</p>
+</div></details>
+<details class="th"><summary><b>Byte-level BPE</b><span>No unknown characters</span></summary>
+<div class="thb">
+<p>Production tokenizers start from the 256 byte values instead of characters, so every possible text, any language or emoji, can be encoded without an "unknown" symbol. They also split on spaces and punctuation first with a regular expression, as the lab does, so merges never cross word boundaries. The lab's starting alphabet has <span class="mono" id="th-alpha"></span> symbols.</p>
+</div></details>
+<details class="th"><summary><b>Counting tokens in practice</b><span>Use the model's own</span></summary>
+<div class="thb">
+<p>Use the model's tokenizer (tiktoken for OpenAI models, the provider's token-count endpoint for others) when a limit or a bill matters; a quick estimate of words × 1.3 or characters / 4 is fine for planning. Token counts also differ between languages: the same text in German or Hindi often needs 1.5 to 3 times the tokens of English. The lab's small tokenizer gives <span class="mono" id="th-ratio"></span> characters per token on the guide.</p>
+</div></details>
+<details class="th"><summary><b>Why the answer costs more than the prompt</b><span>Input and output tokens</span></summary>
+<div class="thb">
+<p>Input tokens are processed in parallel in one pass (prefill); output tokens are generated one at a time (decode), so they are slower and usually priced three to five times higher (17.7). A RAG prompt is mostly input: several chunks for a short answer. At the lab's price, the whole guide as input costs <span class="mono" id="th-cost"></span> cents.</p>
+</div></details>
+</div>
+
+<h2>4 · Derivation, step by <em>step</em></h2>
+<p>Eight steps from characters (formula 1) to pair counts (2), merges (3) and the vocabulary (4), then encoding (5), compression (6), cost (7) and the window (8). The slider picks how many merges the picture shows.</p>
+<div class="card slope dcard">
+  <p class="sentence" id="cSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="der" viewBox="0 0 400 300" role="img" aria-label="A picture of the current derivation step"></svg>
+  <div class="dpills" id="dpills" role="group" aria-label="Go to a step"></div>
+  <div class="dstep" id="dstep" aria-live="polite"></div>
+  <div class="sliders two" id="sliders2"></div>
+  <div class="vplay-row"><button class="primary vplay" id="cPlay">▶ Play: derive it</button><button class="vstep" data-for="cPlay" data-dir="-1" aria-label="Step back">‹</button><button class="vstep" data-for="cPlay" data-dir="1" aria-label="Step forward">›</button><button class="ghost reset2" aria-label="Reset to the starting values">↺ Reset</button></div>
+</div>
+
+<h2>5 · A worked example, by <em>hand</em></h2>
+<p>Training text: "report report repay". Words: report (2 times), repay (1).</p>
+<div class="wex">
+<ol class="wsteps">
+  <li><b>Symbols (formula 1).</b> report → ▁ r e p o r t; repay → ▁ r e p a y. 13 + 6 = <b>19</b> symbols for the three words.</li>
+  <li><b>Pairs (formula 2).</b> (▁, r): 2 + 1 = 3. (r, e): 3. (e, p): 3. (p, o): 2, (o, r): 2, (r, t): 2. (p, a): 1, (a, y): 1.</li>
+  <li><b>Merge 1 (formula 3).</b> Three pairs tie at 3; the smallest pair, compared as text, is (e, p). Now report → ▁ r ep o r t.</li>
+  <li><b>Merges 2 and 3.</b> Recount: (▁, r) 3 and (r, ep) 3 tie; the smaller is (r, ep), then (▁, rep). report → ▁rep o r t, repay → ▁rep a y.</li>
+  <li><b>Count (formula 6).</b> 3 merges: report is 4 tokens, repay 3; the text is 4 + 4 + 3 = <b>11</b> tokens for 19 characters (with spaces), 1.73 per token.</li>
+  <li><b>Encode a new word (formula 5).</b> "repeat": ▁ r e p e a t → after the merges ▁rep e a t: <b>4</b> tokens, though "repeat" never appeared.</li>
+</ol>
+<div class="card wex-fig"><svg class="plot" id="wexfig" viewBox="0 0 360 300" role="img" aria-label="The words split into symbols before and after three merges"></svg></div>
+</div>
+<p class="muted">The same in code: the lab's training loop with <code>M = 3</code> on "report report repay" learns the merges <code>[('e', 'p'), ('r', 'ep'), ('▁', 'rep')]</code>.</p>
+
+<h2>6 · The <em>lab</em></h2>
+<p class="muted">BPE trained on the whole Tally guide (about 3,700 characters). Left: one section, split into its tokens with alternating colours. Right: how many tokens each of the 18 sections becomes, and the price of the whole guide. Change the price per 1,000 tokens (in cents), the number of merges, which section is shown, and whether the text is lower-cased first. The toggle switches between the same algorithm written with plain dictionaries and with collections.Counter; no BPE library is available inside this page, and real projects use the model's own tokenizer (tiktoken or Hugging Face tokenizers).</p>
+<div id="labmount"></div>
+
+<h2>7 · The code, <em>line by line</em></h2>
+<p class="muted">Both versions of the lab's code, each line with what it does and the formula it computes.</p>
+<div class="codex">
+  <div class="card"><h3>Plain dictionaries</h3><table class="cx" id="cxNumpy"></table></div>
+  <div class="card"><h3>collections.Counter</h3><table class="cx" id="cxSklearn"></table></div>
+</div>
+
+<h2>8 · Interview <em>questions</em></h2>
+<details><summary>How does byte-pair encoding work?</summary><div class="ans">BPE builds a subword vocabulary from a training corpus. Text is first split into words (usually with a regular expression that separates spaces, punctuation and digits), and each word into characters or bytes. The algorithm counts all adjacent symbol pairs weighted by word frequency, merges the most frequent pair into a new symbol, updates the counts and repeats until the vocabulary reaches the target size. To encode new text it splits it the same way and applies the learned merges in order. Frequent words end up as single tokens, rare words as several pieces, and byte-level BPE can encode any input with no unknown token.</div></details>
+<details><summary>Why do token counts matter in a RAG system?</summary><div class="ans">The context window, the price and the latency are all in tokens. The prompt must hold the system instructions, the retrieved chunks, the question and room for the answer within the window, so chunk sizes and the number of chunks are set in tokens. Input tokens are billed on every question and output tokens cost more per token and dominate latency. Token counts depend on the model's tokenizer, the language and the kind of text (codes and numbers split into many tokens), so estimates should be made with the actual tokenizer when limits are tight, and budgets should leave margin.</div></details>
+<details><summary>Why are language models bad at counting letters?</summary><div class="ans">They never see letters directly: "strawberry" may be a single token or two, so the number of r's is not visible in the input, only learnt indirectly from how tokens relate to their spellings. The same applies to reversing words, counting characters and some arithmetic, where digits are grouped into tokens inconsistently. Tasks that depend on characters work better when the text is spelled out with spaces, or when a tool (code execution) does the counting.</div></details>
+
+<h2>9 · <em>Recap</em></h2>
+<ul class="tight">
+  <li>Start from characters (1), count neighbouring pairs (2), merge the commonest with a fixed tie rule (3); the vocabulary grows by one per merge (4).</li>
+  <li>Encode new text by replaying the merges (5); characters per token measure compression (6).</li>
+  <li>Tokens set the price (7) and the window (8); rare words and codes cost more (9). Next: chunking, now measured in tokens.</li>
+</ul>
+
+<nav class="lnav" id="lnav" aria-label="Lesson navigation"></nav>
+</div>
+
+<script src="../roadmap.js"></script>
+<script src="../assets/lab.js"></script>
+<script src="../assets/ml.js"></script>
+<script src="../assets/genai.js"></script>
+<script>
+const { tok: T, show } = GA, { f1, sh, pf, C: Co, npsum } = ML, { GUIDE, text } = GENAI;
+const d2 = sh(2), d3 = sh(3), d4 = sh(4);
+const DOCS = GUIDE.map((_, i) => text(i)), N = DOCS.length, CORPUS = DOCS.join(' '), JOINED = DOCS.join(' | ');
+const START = { price: 1.0, merges: 150, sec: 6, lower: 1, impl: 'numpy' };
+const S = { ...START };
+const KEYS = Object.keys(START);
+const pre = s => s.match(/\w+|[^\w\s]/g) || [];
+const mergeSym = (sym, [a, b]) => { const out = []; let i = 0; while (i < sym.length) { if (i < sym.length - 1 && sym[i] === a && sym[i + 1] === b) { out.push(a + b); i += 2; } else { out.push(sym[i]); i++; } } return out; };
+const less = (p, q) => (p[0] < q[0] ? true : p[0] > q[0] ? false : p[1] < q[1]);
+// formula 1 to 3: BPE training with the tie rule "highest count, then the smallest pair"
+function train(textIn, M) {
+  const cnt = new Map(); for (const w of pre(textIn)) cnt.set(w, (cnt.get(w) || 0) + 1);
+  let vocab = [...cnt.entries()].map(([w, c]) => [['▁', ...w], c]); const merges = [], alphabet = new Set(vocab.flatMap(v => v[0]));
+  for (let m = 0; m < M; m++) {
+    const pairs = new Map(); for (const [sym, c] of vocab) for (let i = 0; i < sym.length - 1; i++) { const k = sym[i] + '\u0000' + sym[i + 1]; pairs.set(k, (pairs.get(k) || 0) + c); }
+    if (!pairs.size) break;
+    let best = null, bn = -1; for (const [k, n] of pairs) { const p = k.split('\u0000'); if (n > bn || (n === bn && less(p, best))) { best = p; bn = n; } }
+    merges.push([best[0], best[1], bn]); vocab = vocab.map(([sym, c]) => [mergeSym(sym, best), c]);
+  }
+  return { merges, alphabet };
+}
+const encode = (s, merges) => pre(s).flatMap(w => { let sym = ['▁', ...w]; for (const [a, b] of merges) sym = mergeSym(sym, [a, b]); return sym; });
+const CACHE = new Map();
+function model(lower, M) { const k = lower + ':' + M; if (!CACHE.has(k)) CACHE.set(k, train(lower ? CORPUS.toLowerCase() : CORPUS, M)); return CACHE.get(k); }
+function fit(o = {}) {
+  const st = { ...S, ...o }, Mo = model(st.lower, st.merges), prep = s => (st.lower ? s.toLowerCase() : s), toks = DOCS.map(d => encode(prep(d), Mo.merges)), secT = toks[st.sec];
+  const total = npsum(toks.map(t => t.length)), chars = CORPUS.length, cost = total / 1000 * st.price;
+  return { st, Mo, toks, secT, total, chars, cost, vocab: Mo.alphabet.size + Mo.merges.length, words: DOCS[st.sec].split(/\s+/).filter(Boolean).length };
+}
+const compute = () => fit();
+const LAST = 7, kNow = () => (K.live() ? S.step : LAST);
+
+// ---------- pictures ----------
+function tokView(R, toks, [l, r, t, b], o = {}) {
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`, x = l + 6, y = t + 8; const cw = o.mini ? 2.2 : 6.6, lh = o.mini ? 5 : 17;
+  toks.forEach((tk, k) => { const w = Math.max(tk.length, 1) * cw + (o.mini ? 0.6 : 4); if (x + w > r - 4) { x = l + 6; y += lh; } if (y + lh > b) return; const fresh = o.word && tk.startsWith('▁'); h += `<rect x="${f1(x)}" y="${f1(y)}" width="${f1(w - (o.mini ? 0.3 : 2))}" height="${lh - (o.mini ? 1 : 3)}" rx="2" fill="${k % 2 ? Co.B : Co.A}" opacity="${o.focus != null && o.focus !== k ? 0.25 : 0.55}"/>`; if (!o.mini) h += `<text class="tk" x="${f1(x + 2)}" y="${f1(y + lh - 6)}" style="font-size:10px;fill:${Co.W}">${GA.esc(tk.replace('▁', '·'))}</text>`; x += w; });
+  return h;
+}
+function secBars(R, [l, r, t, b], o = {}) {
+  const mx = Math.max(...R.toks.map(t => t.length)) * 1.08, rh = (b - t) / N, off = Math.min(130, (r - l) * 0.35), X0 = v => l + off + v / mx * (r - l - off - 6);
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  R.toks.forEach((tk, i) => { const y = t + i * rh; if (!o.mini) h += `<text class="tk" x="${l + 4}" y="${f1(y + rh * 0.74)}" style="font-size:9px;fill:${i === R.st.sec ? Co.A : '#b0b4ba'}">${GA.esc(GUIDE[i][1].slice(0, 20))}</text>`; h += `<rect x="${f1(X0(0))}" y="${f1(y + 1)}" width="${f1(X0(tk.length) - X0(0))}" height="${f1(Math.max(rh - 2, 0.6))}" fill="${i === R.st.sec ? Co.A : Co.B}" opacity=".85"/>`; if (!o.mini) h += `<text class="tk" x="${f1(X0(tk.length) + 3)}" y="${f1(y + rh * 0.74)}" style="font-size:9px">${tk.length}</text>`; });
+  return h;
+}
+let CURVE = null;
+function curve() { if (CURVE) return CURVE; const full = train(CORPUS.toLowerCase(), 400), ms = []; for (let M = 0; M <= 400; M += 20) { const mm = full.merges.slice(0, M), tot = DOCS.reduce((a, d) => a + encode(d.toLowerCase(), mm).length, 0); ms.push([M, tot]); } return (CURVE = ms); }
+function curvePlot([l, r, t, b], M, o = {}) {
+  const C = curve(), top = C[0][1] * 1.05, X0 = m => l + m / 400 * (r - l), Y0 = v => b - v / top * (b - t), ch = CORPUS.length, words = CORPUS.split(/\s+/).length;
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/><polyline points="${C.map(([m, v]) => `${f1(X0(m))},${f1(Y0(v))}`).join(' ')}" fill="none" stroke="${Co.B}" stroke-width="2.4"/><line x1="${l}" x2="${r}" y1="${f1(Y0(words))}" y2="${f1(Y0(words))}" stroke="${Co.G}" stroke-dasharray="4 3"/>`;
+  const cur = C.reduce((a, c) => (Math.abs(c[0] - M) < Math.abs(a[0] - M) ? c : a)); h += `<circle cx="${f1(X0(cur[0]))}" cy="${f1(Y0(cur[1]))}" r="5" fill="${Co.A}"/>`;
+  if (!o.mini) { h += `<text class="tk" x="${r - 4}" y="${f1(Y0(words) - 5)}" text-anchor="end" style="fill:${Co.G}">one token per word (${words})</text><text class="tk" x="${l + 4}" y="${t + 12}" style="fill:${Co.B}">tokens in the guide</text>`; for (const m of [0, 100, 200, 300, 400]) h += `<text class="tk" x="${f1(X0(m))}" y="${b + 13}" text-anchor="middle">${m}</text>`; }
+  return { h, cur, words, ch };
+}
+function pairBars(R, M, [l, r, t, b]) {
+  const mm = model(R.st.lower, Math.max(M, 1)).merges.slice(Math.max(0, M - 12), M), mx = Math.max(...mm.map(x => x[2]), 1), rh = (b - t) / 12, off = Math.min(150, (r - l) * 0.4);
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  mm.forEach(([a, c, n], k) => { const y = t + k * rh; h += `<text class="tk" x="${l + 6}" y="${f1(y + rh * 0.7)}" style="font-size:10px">${M - mm.length + k + 1}. ${GA.esc((a + ' + ' + c).replace(/▁/g, '·'))}</text><rect x="${f1(l + off)}" y="${f1(y + 1)}" width="${f1(Math.max(0, n / mx * (r - l - off - 46)))}" height="${f1(Math.max(rh - 3, 0.6))}" fill="${Co.B}"/><text class="tk" x="${r - 6}" y="${f1(y + rh * 0.7)}" text-anchor="end" style="font-size:10px">${n}</text>`; });
+  return h;
+}
+document.getElementById('labmount').outerHTML = ML.labHTML({
+  vizLabel: 'One section split into tokens, and the number of tokens of every section', mathLabel: 'The token count with the current numbers',
+  readouts: [['guide tokens', 'ro2'], ['cost (cents)', 'ro3'], ['section tokens', 'ro1']],
+  tools: ['<b>Predict, then reveal:</b> press "Hide the result and guess", estimate how many tokens the section becomes, then press Reveal.', '<b>Tap to follow:</b> tap a token in the math or a row of the table to light it up.', '<b>Nudge:</b> add 10 merges and see how many tokens the guide saves.', '<b>Break it:</b> "No merges", "Keep capitals" and "Many merges" give one token per character, separate tokens for capitalised words, and nearly one per word.', '<b>Ghost trail:</b> while you slide, "was …" shows the old token count.'],
+  pred: { hint: 'Count the section\'s words, then guess how many split into more than one token.', btn: 'Hide the result and guess', label: 'tokens' },
+  nudge: { hint: 'Add 10 merges and measure the change in the guide\'s token count.', btn: 'Add 10 merges' },
+  breakHint: 'Push the tokenizer to an extreme.', breaks: [['brkZero', 'No merges'], ['brkCaps', 'Keep capitals'], ['brkMany', 'Many merges']],
+  file: 'bpe.py', tblTitle: 'The section\'s tokens', tblNote: 'Every token of the section, in order. The last row is the section\'s token count.',
+});
+const viz = document.getElementById('viz');
+function draw(R) {
+  const H = S.predicting, s = kNow(), sk = S.impl === 'sklearn', g = S.ghost && !H && !K.live() && S.ghost.n !== R.secT.length ? S.ghost : null, Fo = S.focus === null ? null : +S.focus;
+  const prep = R.st.lower ? DOCS[R.st.sec].toLowerCase() : DOCS[R.st.sec], view = H || s <= 1 ? encode(prep, []) : s <= 3 ? encode(prep, R.Mo.merges.slice(0, Math.min(10, R.Mo.merges.length))) : R.secT;
+  let h = `<text class="lab-t" x="64" y="20">${H || s <= 1 ? 'the section as characters' : s <= 3 ? 'after the first merges' : `after ${R.Mo.merges.length} merges`}</text>`;
+  h += tokView(R, view, [34, 424, 30, 340], { focus: Fo });
+  const RX = 474, tx = (y, t, c = '#b0b4ba') => `<text class="tk" x="${RX}" y="${y}" style="fill:${c}">${GA.esc(t)}</text>`;
+  h += `<text class="lab-t" x="${RX}" y="20">tokens per section</text>`;
+  if (s >= 5 && !H) h += secBars(R, [RX, 806, 30, 214]);
+  h += tx(236, `${R.Mo.merges.length} merges, vocabulary ${R.vocab}, ${R.st.lower ? 'lower-cased' : 'capitals kept'}`, Co.W);
+  if (s >= 4 && !H) h += tx(256, `section ${R.st.sec}: ${R.words} words → ${R.secT.length} tokens`, Co.A);
+  if (s >= 5 && !H) h += tx(276, `guide: ${R.total} tokens, ${d2(R.chars / R.total)} characters per token`, Co.B);
+  if (s >= 6 && !H) h += tx(296, `at ${R.st.price.toFixed(1)} cents per 1,000: ${d4(R.cost)} cents`, Co.G);
+  if (s >= 7 && !H && sk) h += tx(316, 'collections.Counter: the same merges', Co.A);
+  if (H) h += tx(256, 'how many tokens is this section?', Co.A);
+  viz.innerHTML = h;
+  document.getElementById('ro1').textContent = K.hide(4) ? '?' : R.secT.length;
+  document.getElementById('ro2').textContent = K.hide(5) ? '?' : R.total;
+  document.getElementById('ro3').textContent = K.hide(6) ? '?' : d4(R.cost);
+  ML.ghostLabel('ro1G', g ? 'was ' + g.n : '');
+  syncPick();
+  document.getElementById('codetab').textContent = sk ? 'with_counter.py' : 'bpe.py';
+  renderMath(R); renderTable(R); renderSheet(R); renderThumbs(R); renderCurve(); D.render(); renderTheory(R);
+  for (const sl of sliders) sl.sync();
+}
+function renderMath(R) {
+  const q = (st, v) => (K.hide(st) ? '?' : v), tap = k => `<span class="tm tap" data-f="${k}" role="button" tabindex="0">${GA.esc(R.secT[k].replace('▁', '·'))}</span>`, m1 = R.Mo.merges[0];
+  document.getElementById('math').innerHTML = `<div class="cap"><span>The math · step ${kNow() + 1} of 8</span><span>merge argmax n(a, b) (3)</span></div>` +
+    `<div class="row">tokens: ${R.secT.slice(0, 10).map((_, k) => tap(k)).join(' ')} …</div>` +
+    `<div class="row">first merge ${m1 ? GA.esc((m1[0] + ' + ' + m1[1]).replace(/▁/g, '·')) + ` (${m1[2]} times)` : 'none'}</div>` +
+    `<div class="row">guide ${q(5, R.total)} tokens · ${q(6, d4(R.cost))} cents</div>` +
+    `<div class="row res">section tokens = <span class="tm hl" id="mathz">${q(4, R.secT.length)}</span></div>`;
+}
+function sentence(R) {
+  const n = v => `<span class="n">${v}</span>`, Fo = S.focus;
+  if (S.predicting) return `Your turn: how many <mark>tokens</mark> is "${GA.esc(GUIDE[R.st.sec][1])}"?`;
+  if (Fo !== null && R.secT[+Fo]) { const k = +Fo, tk = R.secT[k]; return `Token ${n(k + 1)}: "${GA.esc(tk.replace('▁', '·'))}", ${tk.startsWith('▁') ? 'the start of a word' : 'inside a word'}, ${n(tk.replace('▁', '').length)} character${tk.length === 2 ? '' : 's'}.`; }
+  if (K.live()) { const m = [`One section of the guide, as text.`, `Split into <mark>characters</mark>, ▁ marking each word's start (formula 1).`, `Count every neighbouring <mark>pair</mark> in the whole guide (formula 2).`, `Merge the most frequent pair, again and again (formula 3).`, `After ${n(R.Mo.merges.length)} merges: ${n(R.secT.length)} tokens for ${n(R.words)} words (formula 5).`, `The whole guide: ${n(R.total)} tokens, ${n(d2(R.chars / R.total))} characters each (formula 6).`, `At ${n(R.st.price.toFixed(1))} cents per 1,000 tokens: ${n(d3(R.cost))} cents (formula 7).`]; if (S.step <= 6) return m[S.step]; }
+  return `With ${n(R.Mo.merges.length)} merges, "${GA.esc(GUIDE[R.st.sec][1])}" is ${n(R.secT.length)} tokens and the whole guide ${n(R.total)}, ${n(d2(R.chars / R.total))} characters per token.`;
+}
+const STEPS = [
+  ['Text', 'One section.', R => [[`${R.words} words`, '']]],
+  ['Characters', 'Formula 1.', R => [[`${encode(DOCS[R.st.sec], []).length} symbols`, '']]],
+  ['Pairs', 'Formula 2.', R => [[R.Mo.merges[0] ? `top ${R.Mo.merges[0][2]}` : '–', 'blue']]],
+  ['Merge', 'Formula 3.', R => [[`${R.Mo.merges.length} merges`, 'pos']]],
+  ['Encode', 'Formula 5.', R => [[`${R.secT.length} tokens`, 'big']]],
+  ['Compress', 'Formula 6.', R => [[`${d2(R.chars / R.total)} chars/token`, '']]],
+  ['Cost', 'Formula 7.', R => [[`${d3(R.cost)} cents`, '']]],
+  ['Window', 'Formula 8.', R => [[`${R.total} of 8,000`, 'mse']]],
+];
+
+// ---------- code ----------
+const K_ = w => T('k', w), fs = s => T('s', s);
+function code() {
+  const sk = S.impl === 'sklearn', L = [], add = (tags, ...tk) => L.push([tk, tags]);
+  add([], K_('import'), T('', ' re'));
+  if (sk) add([], K_('from'), T('', ' collections '), K_('import'), T('', ' Counter'));
+  add([]);
+  add([0], T('', 'guide = ('));
+  for (let k = 0; k < JOINED.length; k += 92) add([0], T('', '    '), fs(JSON.stringify(JOINED.slice(k, k + 92))));
+  add([0], T('', ')'));
+  add([0], T('', `price, M, section, lower = ${S.price.toFixed(1)}, ${S.merges}, ${S.sec}, ${S.lower}`));
+  add([0], T('', 'sections = guide.split('), fs('" | "'), T('', ')'), T('c', '  # the guide joined its sections with " | "'));
+  add([1], T('', 'prep = '), K_('lambda'), T('', ' s: s.lower() '), K_('if'), T('', ' lower '), K_('else'), T('', ' s'));
+  add([1], T('', 'pre = '), K_('lambda'), T('', ' s: re.findall(r'), fs('"\\w+|[^\\w\\s]"'), T('', ', s)'), T('c', '  # words and punctuation'));
+  add([5], K_('def'), T('', ' merge(sym, pair):'));
+  add([5], T('', '    out, i = [], 0'));
+  add([5], T('', '    '), K_('while'), T('', ' i < len(sym):'));
+  add([5], T('', '        '), K_('if'), T('', ' i < len(sym) - 1 '), K_('and'), T('', ' (sym[i], sym[i + 1]) == pair:'));
+  add([5], T('', '            out.append(sym[i] + sym[i + 1]); i += 2'));
+  add([5], T('', '        '), K_('else'), T('', ':'));
+  add([5], T('', '            out.append(sym[i]); i += 1'));
+  add([5], T('', '    '), K_('return'), T('', ' tuple(out)'));
+  if (sk) {
+    add([1], T('', 'vocab = {tuple('), fs('"▁"'), T('', ' + w): c '), K_('for'), T('', ' w, c '), K_('in'), T('', ' Counter(pre(prep(guide.replace('), fs('" | "'), T('', ', '), fs('" "'), T('', ')))).items()}'), T('c', '  # formula 1'));
+    add([3], T('', 'merges = []'));
+    add([3], K_('for'), T('', ' _ '), K_('in'), T('', ' range(M):'));
+    add([2], T('', '    pairs = Counter()'));
+    add([2], T('', '    '), K_('for'), T('', ' sym, c '), K_('in'), T('', ' vocab.items():'));
+    add([2], T('', '        '), K_('for'), T('', ' a, b '), K_('in'), T('', ' zip(sym, sym[1:]):'));
+    add([2], T('', '            pairs[a, b] += c'), T('c', '  # formula 2'));
+    add([3], T('', '    '), K_('if'), T('', ' '), K_('not'), T('', ' pairs:'));
+    add([3], T('', '        '), K_('break'));
+    add([3], T('', '    best = min(pairs, key='), K_('lambda'), T('', ' p: (-pairs[p], p))'), T('c', '  # formula 3'));
+  } else {
+    add([1], T('', 'vocab = {}'));
+    add([1], K_('for'), T('', ' w '), K_('in'), T('', ' pre(prep(guide.replace('), fs('" | "'), T('', ', '), fs('" "'), T('', '))):'), T('c', '  # formula 1'));
+    add([1], T('', '    key = tuple('), fs('"▁"'), T('', ' + w)'));
+    add([1], T('', '    vocab[key] = vocab.get(key, 0) + 1'));
+    add([3], T('', 'merges = []'));
+    add([3], K_('for'), T('', ' _ '), K_('in'), T('', ' range(M):'));
+    add([2], T('', '    pairs = {}'));
+    add([2], T('', '    '), K_('for'), T('', ' sym, c '), K_('in'), T('', ' vocab.items():'));
+    add([2], T('', '        '), K_('for'), T('', ' i '), K_('in'), T('', ' range(len(sym) - 1):'));
+    add([2], T('', '            pairs[sym[i], sym[i + 1]] = pairs.get((sym[i], sym[i + 1]), 0) + c'), T('c', '  # formula 2'));
+    add([3], T('', '    '), K_('if'), T('', ' '), K_('not'), T('', ' pairs:'));
+    add([3], T('', '        '), K_('break'));
+    add([3], T('', '    best = '), K_('None'));
+    add([3], T('', '    '), K_('for'), T('', ' p, n '), K_('in'), T('', ' pairs.items():'));
+    add([3], T('', '        '), K_('if'), T('', ' best '), K_('is'), T('', ' '), K_('None'), T('', ' '), K_('or'), T('', ' (-n, p) < (-pairs[best], best):'), T('c', '  # formula 3'));
+    add([3], T('', '            best = p'));
+  }
+  add([3], T('', '    merges.append(best)'));
+  add([3], T('', '    vocab = {merge(sym, best): c '), K_('for'), T('', ' sym, c '), K_('in'), T('', ' vocab.items()}'));
+  add([4, 5], K_('def'), T('', ' encode(s):'), T('c', '  # formula 5'));
+  add([4, 5], T('', '    out = []'));
+  add([4, 5], T('', '    '), K_('for'), T('', ' w '), K_('in'), T('', ' pre(prep(s)):'));
+  add([4, 5], T('', '        sym = tuple('), fs('"▁"'), T('', ' + w)'));
+  add([4, 5], T('', '        '), K_('for'), T('', ' pair '), K_('in'), T('', ' merges:'));
+  add([4, 5], T('', '            sym = merge(sym, pair)'));
+  add([4, 5], T('', '        out += sym'));
+  add([4, 5], T('', '    '), K_('return'), T('', ' out'));
+  add([4], T('', 'tok = encode(sections[section])'));
+  add([4], T('', 'print(f'), fs('"section {section}: {len(sections[section].split())} words, {len(tok)} tokens"'), T('', ')'));
+  add([5, 6], T('', 'total = sum(len(encode(s)) '), K_('for'), T('', ' s '), K_('in'), T('', ' sections)'));
+  add([5, 6], T('', 'chars = len(guide.replace('), fs('" | "'), T('', ', '), fs('" "'), T('', '))'));
+  add([5, 6], T('', 'print(f'), fs('"guide: {total} tokens, {chars / total:.2f} characters per token, cost {total / 1000 * price:.4f} cents"'), T('', ')'), T('c', '  # formulas 6, 7'));
+  return L;
+}
+const tagged = st => code().map((l, i) => (l[1].includes(+st) ? i : -1)).filter(i => i >= 0);
+const output = R => [`section ${R.st.sec}: ${R.words} words, ${R.secT.length} tokens`, `guide: ${R.total} tokens, ${pf(R.chars / R.total, 2)} characters per token, cost ${pf(R.cost, 4)} cents`];
+const CX = {
+  numpy: [
+    ['re.findall(r"\\w+|[^\\w\\s]", s)', 'Split into words and single punctuation marks; spaces are dropped, so merges never cross words.', '1'],
+    ['tuple("▁" + w)', 'A word as its characters, after a start-of-word mark.', '1'],
+    ['pairs.get((a, b), 0) + c', 'Count each neighbouring pair, weighted by how often the word occurs.', '2'],
+    ['(-n, p) < (-pairs[best], best)', 'Most frequent first; among equals, the smallest pair as text: a rule both versions share.', '3'],
+    ['vocab = {merge(sym, best): c ...}', 'Rewrite every word with the new symbol.', '3, 4'],
+    ['for pair in merges: sym = merge(sym, pair)', 'Encoding replays the merges in the order they were learned.', '5'],
+    ['total / 1000 * price', 'The cost of sending the whole guide once as input.', '6, 7'],
+  ],
+  sklearn: [
+    ['Counter(pre(...))', 'Word frequencies in one call.', '1'],
+    ['pairs = Counter(); pairs[a, b] += c', 'A Counter starts every missing pair at 0.', '2'],
+    ['min(pairs, key=lambda p: (-pairs[p], p))', 'The same tie rule as a sort key: highest count, then the smallest pair.', '3'],
+    ['the rest', 'Merging and encoding are the same functions.', '4, 5'],
+    ['tiktoken / tokenizers', 'In a real project, count with the model\'s own tokenizer instead; these libraries are not installed in this page.', '8'],
+  ],
+};
+function renderTable(R) {
+  const Fo = S.focus, q = (st, v) => (K.hide(st) ? '?' : v);
+  document.getElementById('tbl').innerHTML = `<tr><th>#</th><th>token</th><th>chars</th></tr>` +
+    R.secT.map((tk, k) => `<tr data-f="${k}"${Fo === String(k) ? ' class="focus"' : ''} style="cursor:pointer"><td>${k + 1}</td><td>${q(4, GA.esc(tk.replace('▁', '·')))}</td><td>${tk.replace('▁', '').length}</td></tr>`).join('') +
+    `<tr><td>tokens</td><td></td><td id="tblz">${q(4, R.secT.length)}</td></tr>`;
+}
+function renderSheet(R) {
+  const set = (id, v) => { document.getElementById(id).innerHTML = `with the lab's settings: ${v}`; }, m = R.Mo.merges, prep = s => (R.st.lower ? s.toLowerCase() : s);
+  set('fv1', `the guide starts as ${encode(prep(CORPUS), []).length} symbols`);
+  set('fv2', m[0] ? `most frequent pair "${GA.esc((m[0][0] + m[0][1]).replace('▁', '·'))}", ${m[0][2]} times` : 'no merges');
+  set('fv3', m.length ? `last merge: "${GA.esc((m.at(-1)[0] + m.at(-1)[1]).replace('▁', '·'))}"` : 'no merges');
+  set('fv4', `${R.Mo.alphabet.size} + ${m.length} = ${R.vocab} symbols`);
+  set('fv5', `"mileage" → ${encode(prep('mileage'), m).map(x => x.replace('▁', '·')).join(' | ')}`);
+  set('fv6', `${R.chars} / ${R.total} = ${d2(R.chars / R.total)} characters per token`);
+  set('fv7', `${R.total} / 1000 × ${R.st.price.toFixed(1)} = ${d4(R.cost)} cents`);
+  set('fv8', `the whole guide uses ${d2(100 * R.total / 8000)}% of an 8,000-token window`);
+  set('fv9', `"INV-2026-0042" → ${encode(prep('INV-2026-0042'), m).length} tokens, "report" → ${encode(prep('report'), m).length}`);
+}
+
+// ---------- section 3 ----------
+const cmv = document.getElementById('cmv'), S3 = { M: 200 };
+function renderCurve() {
+  const { h, cur, words, ch } = curvePlot([40, 390, 16, 250], S3.M);
+  cmv.innerHTML = h;
+  const n = v => `<span class="n">${v}</span>`;
+  document.getElementById('cmSentence').innerHTML = `With ${n(cur[0])} merges the guide is ${n(cur[1])} tokens: ${n(d2(ch / cur[1]))} characters per token, ${n(d2(cur[1] / words))} tokens per word.`;
+}
+document.getElementById('cmFew').addEventListener('click', () => { S3.M = 50; K.render(); });
+document.getElementById('cmMany').addEventListener('click', () => { S3.M = 400; K.render(); });
+
+// ---------- section 4 ----------
+const D2 = { M: 10 };
+const DER = [
+  ['Start from characters', '1', 'w → (▁, w₁, …, wₙ)', 'tuple("▁" + w)', 'The chosen section as characters: every letter and punctuation mark is one token, ▁ (shown as ·) marking where a word starts.'],
+  ['Count the pairs', '2', 'n(a, b) = Σ_w c(w) · #(a b in w)', 'pairs[a, b] += c', 'The merges learned so far (slider) with the pair count each had when it was chosen. The first ones are the most frequent letter pairs of the guide.'],
+  ['Merge the best', '3', '(a*, b*) = argmax n, ties → min (a, b)', 'min(pairs, key=lambda p: (-pairs[p], p))', 'The section after the slider\'s number of merges. Common pieces like "the" and "▁re" become single tokens first.'],
+  ['Grow the vocabulary', '4', '|V| = |alphabet| + M', 'len(alphabet) + len(merges)', 'Tokens in the whole guide against the number of merges: every merge removes at least one symbol, the early ones the most.'],
+  ['Encode by replaying', '5', 'sym ← merge(sym, m₁), …, merge(sym, m_M)', 'for pair in merges: sym = merge(sym, pair)', 'The section with all of the lab\'s merges: frequent words whole, rarer ones in a few pieces.'],
+  ['Measure compression', '6', 'r = characters / tokens', 'len(text) / len(tokens)', 'Tokens per section. Long sections and sections with rare words (names, numbers) cost the most.'],
+  ['Price it', '7', 'cost = T / 1000 × p', 'total / 1000 * price', 'The same bars: multiply by the price per token to get what each section costs every time it is sent in a prompt.'],
+  ['Fit the window', '8', 'Σ tokens(prompt) + max answer ≤ window', 'assert prompt + answer <= window', 'The compression curve again: with a production tokenizer the guide would be about one token per word; the window decides how many such sections fit.'],
+];
+const D = ML.derCard({ der: DER, words: 'lab', draw: k => {
+  const R = fit(), bx = [20, 392, 14, 260], prep = R.st.lower ? DOCS[R.st.sec].toLowerCase() : DOCS[R.st.sec];
+  if (k === 0) return tokView(R, encode(prep, []), bx);
+  if (k === 1) return pairBars(R, Math.max(D2.M, 1), bx);
+  if (k === 2) return tokView(R, encode(prep, model(R.st.lower, D2.M).merges), bx);
+  if (k === 3 || k === 7) return curvePlot([40, 392, 20, 236], D2.M * (k === 7 ? 1 : 1)).h;
+  if (k === 4) return tokView(R, R.secT, bx);
+  return secBars(R, bx);
+}, rows: k => { const R = fit(); return [[['symbols', encode(DOCS[R.st.sec], []).length, 0, 'mse']], [['merges shown', D2.M, 0, 'mse']], [['tokens', encode(R.st.lower ? DOCS[R.st.sec].toLowerCase() : DOCS[R.st.sec], model(R.st.lower, D2.M).merges).length, 0, 'mse']], [['vocabulary', R.vocab, 0, 'mse']], [['section tokens', R.secT.length, 0, 'mse']], [['chars/token', R.chars / R.total, 2, 'mse']], [['cost', R.cost, 4, 'mse']], [['guide tokens', R.total, 0, 'mse']]][k]; } });
+
+function renderThumbs(R) {
+  const bx = [8, 160, 6, 94], m = { mini: true }, prep = DOCS[R.st.sec].toLowerCase();
+  ML.thumbs([tokView(R, encode(prep, []), bx, m), ML.noText(pairBars(R, 12, bx)), tokView(R, encode(prep, R.Mo.merges.slice(0, 20)), bx, m), ML.noText(curvePlot(bx, 200, m).h), tokView(R, R.secT, bx, m), ML.noText(secBars(R, bx, m)), ML.noText(secBars(R, bx, m)), ML.noText(curvePlot(bx, 400, m).h), tokView(R, encode('inv-2026-0042 tally', R.Mo.merges), bx, m)]);
+}
+function renderWex() {
+  const rows = [['report', ['▁', 'r', 'e', 'p', 'o', 'r', 't'], ['▁rep', 'o', 'r', 't']], ['repay', ['▁', 'r', 'e', 'p', 'a', 'y'], ['▁rep', 'a', 'y']], ['repeat (new)', ['▁', 'r', 'e', 'p', 'e', 'a', 't'], ['▁rep', 'e', 'a', 't']]];
+  let h = '';
+  rows.forEach(([w, a, b], k) => { const y = 30 + k * 80; h += `<text class="tk" x="20" y="${y}" style="fill:${Co.W}">${w}</text>`; [a, b].forEach((tk, j) => { let x = 20; tk.forEach((s, q) => { const wd = s.length * 9 + 10; h += `<rect x="${x}" y="${y + 8 + j * 26}" width="${wd}" height="20" rx="3" fill="${q % 2 ? Co.B : Co.A}" opacity=".55"/><text class="tk" x="${x + 4}" y="${y + 22 + j * 26}" style="fill:${Co.W}">${s.replace('▁', '·')}</text>`; x += wd + 3; }); h += `<text class="tk" x="${x + 6}" y="${y + 22 + j * 26}">${tk.length}</text>`; }); });
+  h += `<text class="tk" x="20" y="280" style="fill:#b0b4ba">top: characters · bottom: after 3 merges (e p, r ep, ▁ rep)</text>`;
+  document.getElementById('wexfig').innerHTML = h;
+}
+function renderTheory(R) {
+  const set = (id, v) => { document.getElementById(id).textContent = v; };
+  set('th-wc', R.words); set('th-tc', R.secT.length); set('th-alpha', R.Mo.alphabet.size); set('th-ratio', d2(R.chars / R.total)); set('th-cost', d4(R.cost));
+}
+
+// ---------- kit ----------
+const sliders = [], b1 = document.getElementById('sliders'), b2 = document.getElementById('sliders2'), b3 = document.getElementById('sliders3');
+const K = GA.labKit({
+  S, id: '15.3', get file() { return S.impl === 'sklearn' ? 'with_counter.py' : 'bpe.py'; }, nsteps: 8, compute, draw, sentence, steps: STEPS, stepMs: 1500,
+  summary: R => [[`${R.secT.length} tokens`, 'big']], codeLines: () => code().map(l => l[0]), codeHL: new Proxy({}, { get: (_, k) => tagged(k) }), focusHL: () => tagged(5),
+  output, get shown() { return [0, 0, 0, 0, 1, 2, 2, 99]; },
+  reset: () => { Object.assign(S, START); D.st.k = 0; D2.M = 10; S3.M = 200; },
+  atStart: () => KEYS.every(k => S[k] === START[k]) && D2.M === 10 && S3.M === 200,
+  ghost: () => { const R = compute(); return { n: R.secT.length }; },
+  snap: () => Object.fromEntries(KEYS.map(k => [k, S[k]])), restore: s => Object.assign(S, s),
+  score: () => { const R = compute(); return [R.secT.length, 0, 'tokens', 'The section\'s words, plus one extra token for every word split into two pieces, and so on.']; },
+  tol: [2, 8, 20], focusKey: f => f,
+  compare(out) { const m = out.match(/words, (\d+) tokens/), v = m ? m[1] : '?', bad = []; for (const [k, id] of Object.entries({ formula: 'mathz', table: 'tblz', 'read-out': 'ro1' })) { const t = document.getElementById(id).textContent; if (t !== '?' && t !== v) bad.push(`${k} shows ${t}, Python says ${v}`); } return bad; },
+});
+sliders.push(GA.slider({ box: b1, id: 's-p', label: 'price per 1,000 tokens (cents)', min: 0.1, max: 3, step: 0.1, get: () => S.price, set: v => { S.price = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-m', label: 'merges M', min: 0, max: 400, step: 10, get: () => S.merges, set: v => { S.merges = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-s', label: 'section shown', min: 0, max: 17, step: 1, get: () => S.sec, set: v => { S.sec = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-l', label: 'lower-case first', min: 0, max: 1, step: 1, get: () => S.lower, set: v => { S.lower = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b2, id: 's-m2', label: 'merges shown (steps 2 to 4)', min: 1, max: 200, step: 1, get: () => D2.M, set: v => { D2.M = v; K.render(); } }));
+sliders.push(GA.slider({ box: b3, id: 's-m3', label: 'merges', min: 0, max: 400, step: 20, get: () => S3.M, set: v => { S3.M = v; K.render(); } }));
+const syncPick = ML.implPick(S, K, 'impl', 'fpick', [['numpy', 'dicts'], ['sklearn', 'Counter']]);
+K.nudge(() => {
+  const R = compute(), R2 = fit({ merges: Math.min(400, S.merges + 10) });
+  return `<div class="nrow"><span>guide tokens at ${R.Mo.merges.length} merges</span><b>${R.total}</b></div><div class="nrow"><span>at ${R2.Mo.merges.length}</span><b>${R2.total}</b></div><div class="nrow hl"><span>change</span><b>${show(R2.total - R.total, 0)}</b></div>
+    <p>A discrete <b>derivative</b> of the token count with respect to the number of merges. Each merge saves exactly as many tokens as its pair occurred in the guide, so this is minus the sum of the next ten pair counts: large early, small once only rare pairs are left.</p>`;
+});
+K.breakIt('brkZero', () => { S.merges = 0; }, (A, B) => `<b>No merges.</b> Every character is a token: the guide is ${B.total} tokens, ${d2(B.chars / B.total)} characters each, ${d2(B.total / A.total)} times as many as with ${A.Mo.merges.length} merges.`);
+K.breakIt('brkCaps', () => { S.lower = 0; }, (A, B) => `<b>Keep capitals.</b> "Tally" and "tally" are different symbols now, so merges are spread over both spellings: the guide is ${B.total} tokens against ${A.total} lower-cased. Real tokenizers keep case and simply learn more merges.`);
+K.breakIt('brkMany', () => { S.merges = 400; }, (A, B) => `<b>Many merges.</b> With 400 merges most words of the guide are one token: ${B.total} tokens for ${CORPUS.split(/\s+/).length} words. A tokenizer trained on one small guide fits it closely, and encodes new text far worse.`);
+ML.codex(CX); renderWex();
+K.start();
+</script>
+</body>
+</html>
