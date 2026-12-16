@@ -1,0 +1,436 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>15.5 Chunk-quality filters · Gradient Atlas</title>
+<meta name="description" content="Chunk-quality filters: shingles, Jaccard similarity, MinHash signatures that estimate it, the error of the estimate, LSH banding and removing near-duplicate and boilerplate chunks, in NumPy and scikit-learn.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+<script src="../assets/boot.js"></script>
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <a class="brand" href="../index.html">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 5 Q13 34 24 5" fill="none" stroke="#ffc53d" stroke-width="2.2" stroke-linecap="round"/><circle cx="13" cy="15.6" r="3.4" fill="#edeef0"/></svg>
+    Gradient <em>Atlas</em>
+  </a>
+  <a class="crumb" href="../index.html#map">All lessons ›</a>
+</header>
+
+<section class="hero">
+  <div class="kicker">Part 15 · Documents and chunks</div>
+  <h1>Chunk-quality <em>filters</em></h1>
+  <p class="lede">Real document collections are messy. The same footer sits at the bottom of every page, an old version of a guide is still in the folder, a section was pasted into two documents. Every copy is a chunk that competes for the top k, so a question can come back with the same text three times and the right answer pushed out. This lesson finds near-duplicates the way large indexes do: cut each chunk into overlapping word sequences, compare them with the Jaccard similarity, and estimate it cheaply with MinHash signatures, so the comparison stays fast for millions of chunks.</p>
+  <div class="meta">
+    <div><b>Time</b><span>40 min</span></div>
+    <div><b>Level</b><span>After 15.4</span></div>
+    <div class="wide"><b>You will be able to</b><span>build shingle sets, compute Jaccard similarity, build MinHash signatures and explain why they estimate Jaccard, predict the estimate's error, choose a threshold, and remove duplicates while keeping the first copy</span></div>
+  </div>
+</section>
+
+<h2>1 · The <em>formulas</em></h2>
+<p class="muted">Every formula of near-duplicate filtering, numbered. A shingle is a run of w consecutive words, A and B the shingle sets of two chunks, h the number of hash functions and t the similarity threshold. The last line of each card is its value for the lab's current settings, live.</p>
+<div class="fsheet" id="fsheet">
+  <div class="fcard"><div class="fn">1</div><div><h3>Shingles</h3><p class="feq">sh(d) = { (wᵢ, …, wᵢ₊w₋₁) : i = 1 … n − w + 1 }</p><p class="fw">Every run of w consecutive words. Order matters inside a shingle, so two texts share shingles only where they say the same thing in the same way.</p><div class="fcode"><span>NumPy</span><code>{" ".join(ws[i:i + w]) for i in ...}</code><span>scikit-learn</span><code>CountVectorizer(ngram_range=(w, w), binary=True)</code></div><p class="fv" id="fv1"></p></div></div>
+  <div class="fcard"><div class="fn">2</div><div><h3>Jaccard similarity</h3><p class="feq">J(A, B) = |A ∩ B| / |A ∪ B|</p><p class="fw">The share of shingles the two chunks have in common: 1 for identical, 0 for nothing shared.</p><div class="fcode"><span>NumPy</span><code>len(A &amp; B) / len(A | B)</code><span>scikit-learn</span><code>1 - pairwise_distances(X, metric="jaccard")</code></div><p class="fv" id="fv2"></p></div></div>
+  <div class="fcard"><div class="fn">3</div><div><h3>Hash each shingle</h3><p class="feq">x = crc32(shingle) mod p, &nbsp;p = 2³¹ − 1</p><p class="fw">Turn each shingle into a number with a fixed hash, the same on every machine (Python's own hash() changes between runs).</p><div class="fcode"><span>NumPy</span><code>zlib.crc32(s.encode()) % p</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv3"></p></div></div>
+  <div class="fcard"><div class="fn">4</div><div><h3>A random permutation</h3><p class="feq">πᵢ(x) = (aᵢ x + bᵢ) mod p</p><p class="fw">A cheap stand-in for shuffling all possible shingles: each (a, b) pair orders them differently.</p><div class="fcode"><span>NumPy</span><code>(a[:, None] * x + b[:, None]) % p</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv4"></p></div></div>
+  <div class="fcard"><div class="fn">5</div><div><h3>The MinHash signature</h3><p class="feq">sigᵢ(A) = min over x ∈ A of πᵢ(x), &nbsp;i = 1 … h</p><p class="fw">For each of the h permutations, keep only the smallest value. A chunk becomes h numbers, however long it is.</p><div class="fcode"><span>NumPy</span><code>(...).min(axis=1)</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv5"></p></div></div>
+  <div class="fcard"><div class="fn">6</div><div><h3>Why it works</h3><p class="feq">P(sigᵢ(A) = sigᵢ(B)) = J(A, B)</p><p class="fw">The smallest element of A ∪ B under a random order is equally likely to be any of them; the minima agree exactly when it lies in A ∩ B.</p><div class="fcode"><span>NumPy</span><code>sig[i] == sig[j]</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv6"></p></div></div>
+  <div class="fcard"><div class="fn">7</div><div><h3>The estimate and its error</h3><p class="feq">Ĵ = (1/h) Σ [sigᵢ(A) = sigᵢ(B)], &nbsp;sd(Ĵ) = √(J(1 − J)/h)</p><p class="fw">The share of matching positions. Four times the hashes halves the error.</p><div class="fcode"><span>NumPy</span><code>np.mean(sig[i] == sig[j])</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv7"></p></div></div>
+  <div class="fcard"><div class="fn">8</div><div><h3>The filter</h3><p class="feq">if Ĵ(dᵢ, dⱼ) ≥ t for i &lt; j, drop dⱼ</p><p class="fw">Keep the first copy, drop the later ones. Boilerplate repeated on every page collapses to one chunk.</p><div class="fcode"><span>NumPy</span><code>drop = {j for i, j in pairs}</code><span>scikit-learn</span><code>the same</code></div><p class="fv" id="fv8"></p></div></div>
+  <div class="fcard"><div class="fn">9</div><div><h3>LSH banding</h3><p class="feq">split sig into b bands of r rows: P(candidate) = 1 − (1 − Jʳ)ᵇ</p><p class="fw">Comparing every pair is n²; hashing each band of r values into a bucket finds the likely pairs only, with an S-shaped chance around the threshold.</p><div class="fcode"><span>NumPy</span><code>buckets[tuple(sig[k*r:(k+1)*r])]</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv9"></p></div></div>
+</div>
+
+<h2>2 · Where it is <em>used</em></h2>
+<div class="uses">
+  <div class="card"><h3>Used for</h3><ul class="tight">
+    <li><b>Cleaning a RAG index</b>: repeated footers, disclaimers, old versions and pasted copies.</li>
+    <li><b>De-duplicating training data</b> for language models, where near-duplicates cause memorisation; MinHash with LSH is the standard tool.</li>
+    <li><b>Search results</b>: collapsing hits that say the same thing (16.8 does it by meaning).</li>
+    <li><b>Spotting plagiarism or copied tickets</b> at scale.</li>
+  </ul></div>
+  <div class="card"><h3>Not for</h3><ul class="tight">
+    <li><b>Paraphrases</b>: the same meaning in other words shares few shingles; that needs embeddings (16.1).</li>
+    <li><b>Very short chunks</b> with only a handful of shingles, where one changed word swings Jaccard a lot.</li>
+    <li><b>Deciding which copy is right</b>: the filter keeps the first one; versioning must decide which is current.</li>
+    <li><b>Small collections</b>, where exact Jaccard on every pair is fast enough.</li>
+  </ul></div>
+</div>
+
+<h2>3 · The theory, <em>visually</em></h2>
+<p>How good the estimate is. Each dot is one pair of chunks: across, the exact Jaccard similarity of their shingle sets; up, the MinHash estimate with the chosen number of hashes. A perfect estimate lies on the diagonal. With 8 hashes the estimate jumps in steps of 1/8 and scatters widely; with 128 the dots hug the line. The grey band is the expected error ±2√(J(1 − J)/h). Most pairs have J near 0, where the estimate is also near 0: unrelated chunks are almost never mistaken for duplicates.</p>
+<div class="card slope">
+  <p class="sentence" id="erSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="erv" viewBox="0 0 400 300" role="img" aria-label="MinHash estimate against exact Jaccard for every pair of chunks"></svg>
+  <div class="sliders two" id="sliders3"></div>
+  <div class="vplay-row"><button class="primary" id="erFew">8 hashes</button><button class="ghost" id="erMany">128 hashes</button></div>
+</div>
+<div class="th-bar" style="margin-top:18px"><button class="ghost xall" data-scope="th155">Expand all</button></div>
+<div class="theory" id="th155">
+<details class="th"><summary><b>The proof in one line</b><span>The first element of a shuffle</span></summary>
+<div class="thb">
+<p>Shuffle all shingles of A ∪ B at random and look at the first one. It is equally likely to be any of the |A ∪ B| shingles. sig(A) = sig(B) exactly when that first shingle belongs to both, which happens for |A ∩ B| of them: probability J. Each hash is one shuffle, so h hashes give h coin flips with probability J. For the lab's chunks 6 and 19, J = <span class="mono" id="th-j"></span>.</p>
+</div></details>
+<details class="th"><summary><b>Why shingles of several words</b><span>w decides what counts as copied</span></summary>
+<div class="thb">
+<p>With w = 1, two chunks about the same topic share most of their words and look similar; with w = 3, they must share whole phrases, which happens when one was copied from the other. Larger w is stricter. Typical choices are 3 to 5 words, or 5 to 9 characters. In the lab, chunk 19 shares <span class="mono" id="th-sh"></span> of its shingles with chunk 6 at the current w.</p>
+</div></details>
+<details class="th"><summary><b>Scaling to millions</b><span>Bands and buckets</span></summary>
+<div class="thb">
+<p>With n chunks there are n²/2 pairs: a billion for 45,000 chunks. LSH avoids most of them: cut each signature into b bands of r values and put chunks whose band is identical into the same bucket. Only chunks sharing a bucket are compared. The chance of becoming a candidate, 1 − (1 − Jʳ)ᵇ, is an S-curve whose midpoint is about (1/b)^(1/r). With 64 hashes as 16 bands of 4, a pair with J = 0.5 becomes a candidate with probability <span class="mono" id="th-lsh"></span>.</p>
+</div></details>
+<details class="th"><summary><b>Other filters worth having</b><span>Not every chunk deserves a place</span></summary>
+<div class="thb">
+<p>Besides duplicates: drop chunks below a minimum length (15.2), contents and index pages (most lines are other headings), navigation text, and chunks that are mostly numbers or symbols. Each filter is a simple rule, measured like everything else by whether retrieval improves. In the lab, <span class="mono" id="th-drop"></span> of 24 chunks are removed as later copies.</p>
+</div></details>
+</div>
+
+<h2>4 · Derivation, step by <em>step</em></h2>
+<p>Eight steps from shingles (formula 1) and Jaccard (2) to hashing (3), permutations (4), signatures (5), the probability argument (6), the estimate (7) and the filter (8). The slider picks the pair of chunks shown.</p>
+<div class="card slope dcard">
+  <p class="sentence" id="cSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="der" viewBox="0 0 400 300" role="img" aria-label="A picture of the current derivation step"></svg>
+  <div class="dpills" id="dpills" role="group" aria-label="Go to a step"></div>
+  <div class="dstep" id="dstep" aria-live="polite"></div>
+  <div class="sliders two" id="sliders2"></div>
+  <div class="vplay-row"><button class="primary vplay" id="cPlay">▶ Play: derive it</button><button class="vstep" data-for="cPlay" data-dir="-1" aria-label="Step back">‹</button><button class="vstep" data-for="cPlay" data-dir="1" aria-label="Step forward">›</button><button class="ghost reset2" aria-label="Reset to the starting values">↺ Reset</button></div>
+</div>
+
+<h2>5 · A worked example, by <em>hand</em></h2>
+<p>Two short chunks, shingles of w = 2 words. A = "choose submit to send the report". B = "choose submit to send it".</p>
+<div class="wex">
+<ol class="wsteps">
+  <li><b>Shingles (formula 1).</b> A: choose submit, submit to, to send, send the, the report (5). B: choose submit, submit to, to send, send it (4).</li>
+  <li><b>Jaccard (formula 2).</b> Shared: 3. Union: 5 + 4 − 3 = 6. J = <b>3/6 = 0.5</b>.</li>
+  <li><b>One permutation (formulas 4, 5).</b> Suppose it orders the six shingles as: send it, to send, the report, choose submit, send the, submit to. The first one present in A is "to send"; in B, "send it". Different: this hash says "no".</li>
+  <li><b>Another permutation.</b> Order: submit to, send the, … Both A and B contain "submit to", so both minima are "submit to": this hash says "yes".</li>
+  <li><b>The estimate (formulas 6, 7).</b> Over many permutations about half say yes, because 3 of the 6 shingles in the union are shared. With h = 64, sd = √(0.5 × 0.5 / 64) = <b>0.0625</b>.</li>
+  <li><b>The filter (formula 8).</b> With t = 0.5, B is a near-duplicate of A about half the time when estimated, always when exact; a threshold right at the true value is fragile, so leave a margin.</li>
+</ol>
+<div class="card wex-fig"><svg class="plot" id="wexfig" viewBox="0 0 360 300" role="img" aria-label="The two shingle sets as a Venn diagram"></svg></div>
+</div>
+<p class="muted">The same in code: <code>len(A &amp; B) / len(A | B)</code> on the two shingle sets gives <code>0.5</code>.</p>
+
+<h2>6 · The <em>lab</em></h2>
+<p class="muted">The 18 sections of the Tally guide plus six messier chunks of the kind real folders contain: a contents page (18), an older version of "Submitting for approval" (19), a help footer pasted twice (20, 21), "Linking your card" under another heading (22) and a paraphrase of "Changing your bank account" (23). Left: the similarity of every pair, exact Jaccard above the diagonal and the MinHash estimate below. Right: the pairs above the threshold and what the filter removes. Change the threshold, the number of hashes and the shingle size. The toggle switches between MinHash in NumPy and the exact Jaccard from scikit-learn.</p>
+<div id="labmount"></div>
+
+<h2>7 · The code, <em>line by line</em></h2>
+<p class="muted">Both versions of the lab's code, each line with what it does and the formula it computes.</p>
+<div class="codex">
+  <div class="card"><h3>NumPy, MinHash</h3><table class="cx" id="cxNumpy"></table></div>
+  <div class="card"><h3>scikit-learn, exact Jaccard</h3><table class="cx" id="cxSklearn"></table></div>
+</div>
+
+<h2>8 · Interview <em>questions</em></h2>
+<details><summary>How would you remove near-duplicate documents from a large corpus?</summary><div class="ans">Represent each document as a set of shingles (word or character n-grams), so similarity is the Jaccard index of the sets. Exact all-pairs Jaccard is quadratic, so compute a MinHash signature of h values per document; the fraction of equal positions estimates Jaccard with standard error √(J(1 − J)/h). Then use locality-sensitive hashing: split each signature into b bands of r rows and bucket documents by band, so only documents sharing a bucket are compared, giving roughly linear time. Verify candidates with the estimate or exact Jaccard above a threshold, and keep one representative per cluster (for example the newest or the canonical source). Tune w, h, b and r on a labelled sample of duplicate and non-duplicate pairs.</div></details>
+<details><summary>Why does MinHash estimate Jaccard similarity?</summary><div class="ans">Apply a random permutation to the universe of shingles and take the minimum over each set. The minimum of the union A ∪ B is equally likely to be any of its elements, and the two sets have the same minimum exactly when that element lies in the intersection. So the probability that the two minima agree equals |A ∩ B| / |A ∪ B|, the Jaccard similarity. Repeating with h independent hash functions (approximating permutations) and averaging the agreements gives an unbiased estimate whose variance is J(1 − J)/h.</div></details>
+<details><summary>Why deduplicate chunks in a RAG index at all?</summary><div class="ans">Duplicates and boilerplate compete for the top-k slots: a footer that appears on every page matches many questions, and three copies of one section can fill the prompt with the same text while pushing out a different relevant chunk. They also waste embedding cost, storage and prompt tokens, and old versions can contradict current ones and lead to wrong answers. Filtering them at ingestion, and keeping version metadata so that the current copy wins, gives cleaner retrieval; diversity re-ranking such as MMR handles the remaining semantic overlap at query time.</div></details>
+
+<h2>9 · <em>Recap</em></h2>
+<ul class="tight">
+  <li>Cut chunks into word shingles (1) and compare sets with Jaccard (2).</li>
+  <li>Hash shingles (3), shuffle with (ax + b) mod p (4) and keep the minimum per hash (5): signatures agree with probability J (6), estimated with error √(J(1 − J)/h) (7).</li>
+  <li>Drop later copies above a threshold (8); LSH bands make it scale (9). Next: Part 16, finding the right text with embeddings.</li>
+</ul>
+
+<nav class="lnav" id="lnav" aria-label="Lesson navigation"></nav>
+</div>
+
+<script src="../roadmap.js"></script>
+<script src="../assets/lab.js"></script>
+<script src="../assets/ml.js"></script>
+<script src="../assets/genai.js"></script>
+<script>
+const { tok: T, show } = GA, { f1, sh, pf, C: Co, npsum } = ML, { GUIDE, text, words } = GENAI;
+const d2 = sh(2), d3 = sh(3), d4 = sh(4);
+const EXTRA = [
+  'Contents. ' + GUIDE.map(g => g[1]).join('. ') + '.',
+  'Submitting for approval. When a report is complete, choose Submit. Tally checks each expense against the policy and sends the report to your line manager. You can follow its status on the report page.',
+  'Need more help? Contact the Tally support team from the Help menu, or email support at any time. Replies usually arrive within one working day.',
+  'Need more help? Contact the Tally support team from the Help menu, or email support at any time. Replies usually arrive within one working day.',
+  'Corporate cards. Company cards are linked by your administrator. Once linked, card transactions appear in Tally automatically within a day, ready to be added to a report.',
+  'Changing bank details. To change your bank details, open the Payments part of your profile, type the new account number and confirm it with the code we send you.',
+];
+const CH = [...GUIDE.map((_, i) => text(i)), ...EXTRA], NC = CH.length, P = 2147483647n, PN = 2147483647;
+const START = { t: 0.5, h: 64, w: 3, impl: 'numpy' };
+const S = { ...START };
+const KEYS = Object.keys(START);
+// zlib.crc32
+const CRC = (() => { const tb = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; tb[n] = c >>> 0; } return s => { let c = 0xffffffff; for (const b of new TextEncoder().encode(s)) c = tb[(c ^ b) & 0xff] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; }; })();
+const powmod = (b, e) => { let r = 1n, x = BigInt(b) % P, k = BigInt(e); while (k > 0n) { if (k & 1n) r = r * x % P; x = x * x % P; k >>= 1n; } return r; };
+const AB = Array.from({ length: 128 }, (_, i) => [powmod(48271, i + 1), powmod(16807, i + 1)]);
+function shingles(s, w) { const ws = words(s); const out = new Set(); for (let i = 0; i + w <= ws.length; i++) out.add(ws.slice(i, i + w).join(' ')); return out; }
+const SIGC = new Map();
+function signature(set, h, key) { const k = key + ':' + h; if (SIGC.has(k)) return SIGC.get(k); const xs = [...set].sort().map(s => BigInt(CRC(s)) % P); const sig = AB.slice(0, h).map(([a, b]) => { let m = null; for (const x of xs) { const v = (a * x + b) % P; if (m === null || v < m) m = v; } return m; }); SIGC.set(k, sig); return sig; }
+function fit(o = {}) {
+  const st = { ...S, ...o }, t = +st.t.toFixed(1), sets = CH.map(c => shingles(c, st.w)), sigs = sets.map((s, i) => signature(s, st.h, st.w + '|' + i));
+  const J = (i, j) => { let n = 0; for (const x of sets[i]) if (sets[j].has(x)) n++; const u = sets[i].size + sets[j].size - n; return u ? 1 - (u - n) / u : 1; };
+  const E = (i, j) => { let n = 0; for (let k = 0; k < st.h; k++) if (sigs[i][k] === sigs[j][k]) n++; return n / st.h; };
+  const ex = CH.map((_, i) => CH.map((_, j) => J(i, j))), es = CH.map((_, i) => CH.map((_, j) => E(i, j))), use = st.impl === 'sklearn' ? ex : es;
+  const pairs = []; for (let i = 0; i < NC; i++) for (let j = i + 1; j < NC; j++) if (use[i][j] >= t) pairs.push([i, j]);
+  const drop = new Set(pairs.map(p => p[1]));
+  return { st, t, sets, sigs, ex, es, use, pairs, drop, kept: NC - drop.size };
+}
+const compute = () => fit();
+const LAST = 7, kNow = () => (K.live() ? S.step : LAST);
+
+// ---------- pictures ----------
+function heat(R, [l, r, t, b], o = {}) {
+  const cw = (r - l) / NC, ch = (b - t) / NC;
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  for (let i = 0; i < NC; i++) for (let j = 0; j < NC; j++) { if (i === j) continue; const v = j > i ? R.ex[i][j] : (o.exactOnly ? R.ex[i][j] : R.es[i][j]); if (v < 0.02) continue; const above = (j > i ? R.ex[i][j] : R.es[i][j]) >= R.t; h += `<rect x="${f1(l + j * cw)}" y="${f1(t + i * ch)}" width="${f1(cw - 0.4)}" height="${f1(ch - 0.4)}" fill="${above && o.thr !== false ? Co.R : Co.B}" opacity="${f1(Math.min(1, 0.15 + v))}"/>`; }
+  if (o.pair) { const [i, j] = o.pair; [[i, j], [j, i]].forEach(([a, c]) => { h += `<rect x="${f1(l + c * cw)}" y="${f1(t + a * ch)}" width="${f1(cw)}" height="${f1(ch)}" fill="none" stroke="${Co.A}" stroke-width="2"/>`; }); }
+  if (!o.mini) for (let i = 0; i < NC; i += 6) h += `<text class="tk" x="${f1(l + i * cw + cw / 2)}" y="${b + 12}" text-anchor="middle" style="font-size:9px">${i}</text><text class="tk" x="${l - 3}" y="${f1(t + i * ch + ch * 0.8)}" text-anchor="end" style="font-size:9px">${i}</text>`;
+  return h;
+}
+function sigRows(R, [i, j], [l, r, t, b], o = {}) {
+  const h = Math.min(R.st.h, 32), cw = (r - l) / h; let s = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  for (let k = 0; k < h; k++) { const eq = R.sigs[i][k] === R.sigs[j][k]; s += `<rect x="${f1(l + k * cw + 1)}" y="${t + 10}" width="${f1(cw - 2)}" height="${f1((b - t - 30) / 2)}" fill="${eq ? Co.G : Co.A}" opacity=".7"/><rect x="${f1(l + k * cw + 1)}" y="${f1(t + 14 + (b - t - 30) / 2)}" width="${f1(cw - 2)}" height="${f1((b - t - 30) / 2)}" fill="${eq ? Co.G : Co.B}" opacity=".7"/>`; }
+  if (!o.mini) s += `<text class="tk" x="${l + 4}" y="${b - 6}">chunk ${i} (top) and ${j} (bottom): green = same minimum, first ${h} of ${R.st.h} hashes</text>`;
+  return s;
+}
+function scatter(R, h, [l, r, t, b], o = {}) {
+  const Rh = h === R.st.h ? R : fit({ h }), X0 = v => l + v * (r - l), Y0 = v => b - v * (b - t), pts = [];
+  for (let i = 0; i < NC; i++) for (let j = i + 1; j < NC; j++) pts.push([Rh.ex[i][j], Rh.es[i][j]]);
+  let s = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  const band = Array.from({ length: 51 }, (_, k) => k / 50); s += `<polygon points="${band.map(J => `${f1(X0(J))},${f1(Y0(Math.min(1, J + 2 * Math.sqrt(J * (1 - J) / h))))}`).join(' ')} ${band.slice().reverse().map(J => `${f1(X0(J))},${f1(Y0(Math.max(0, J - 2 * Math.sqrt(J * (1 - J) / h))))}`).join(' ')}" fill="#5a6169" opacity=".25"/><line x1="${l}" y1="${b}" x2="${r}" y2="${t}" stroke="#5a6169" stroke-dasharray="4 3"/>`;
+  pts.forEach(([x, y]) => { s += `<circle cx="${f1(X0(x))}" cy="${f1(Y0(y))}" r="${o.mini ? 1.4 : 2.6}" fill="${x >= R.t ? Co.R : Co.B}" opacity=".75"/>`; });
+  if (!o.mini) { for (const v of [0, 0.5, 1]) s += `<text class="tk" x="${f1(X0(v))}" y="${b + 13}" text-anchor="middle">${v}</text><text class="tk" x="${l - 4}" y="${f1(Y0(v) + 4)}" text-anchor="end">${v}</text>`; s += `<text class="tk" x="${(l + r) / 2}" y="${b + 28}" text-anchor="middle" style="fill:#b0b4ba">exact Jaccard · up: MinHash estimate</text>`; }
+  const err = pts.map(([x, y]) => Math.abs(x - y)); return { h: s, mae: err.reduce((a, c) => a + c, 0) / err.length, max: Math.max(...err) };
+}
+function venn(R, [i, j], [l, r, t, b]) {
+  const A = R.sets[i], B = R.sets[j]; let n = 0; for (const x of A) if (B.has(x)) n++; const cx = (l + r) / 2, cy = (t + b) / 2;
+  return `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/><circle cx="${cx - 50}" cy="${cy}" r="80" fill="${Co.A}" opacity=".25" stroke="${Co.A}"/><circle cx="${cx + 50}" cy="${cy}" r="80" fill="${Co.B}" opacity=".25" stroke="${Co.B}"/><text class="tk" x="${cx - 95}" y="${cy + 4}" text-anchor="middle" style="fill:${Co.W}">${A.size - n}</text><text class="tk" x="${cx}" y="${cy + 4}" text-anchor="middle" style="fill:${Co.G};font-size:15px">${n}</text><text class="tk" x="${cx + 95}" y="${cy + 4}" text-anchor="middle" style="fill:${Co.W}">${B.size - n}</text><text class="tk" x="${l + 6}" y="${t + 14}" style="fill:${Co.A}">chunk ${i}: ${A.size} shingles</text><text class="tk" x="${r - 6}" y="${t + 14}" text-anchor="end" style="fill:${Co.B}">chunk ${j}: ${B.size}</text><text class="tk" x="${cx}" y="${b - 8}" text-anchor="middle" style="fill:${Co.G}">J = ${n} / ${A.size + B.size - n} = ${d3(R.ex[i][j])}</text>`;
+}
+function lshCurve([l, r, t, b], o = {}) {
+  const X0 = v => l + v * (r - l), Y0 = v => b - v * (b - t), Js = Array.from({ length: 101 }, (_, k) => k / 100), cfg = [[16, 4, Co.B], [8, 8, Co.A], [32, 2, Co.G]];
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  cfg.forEach(([bb, rr, c], k) => { h += `<polyline points="${Js.map(J => `${f1(X0(J))},${f1(Y0(1 - (1 - J ** rr) ** bb))}`).join(' ')}" fill="none" stroke="${c}" stroke-width="2.2"/>`; if (!o.mini) h += `<text class="tk" x="${l + 6}" y="${t + 14 + k * 15}" style="fill:${c}">b = ${bb}, r = ${rr}</text>`; });
+  if (!o.mini) h += `<text class="tk" x="${(l + r) / 2}" y="${b + 13}" text-anchor="middle">Jaccard → · up: chance of becoming a candidate</text>`;
+  return h;
+}
+document.getElementById('labmount').outerHTML = ML.labHTML({
+  vizLabel: 'The similarity of every pair of chunks, exact above the diagonal and estimated below, and the pairs the filter removes', mathLabel: 'The filter rule with the current numbers',
+  readouts: [['pairs above t', 'ro2'], ['dropped', 'ro3'], ['chunks kept', 'ro1']],
+  tools: ['<b>Predict, then reveal:</b> press "Hide the result and guess", estimate how many of the 24 chunks survive the filter, then press Reveal.', '<b>Tap to follow:</b> tap a pair in the math or a row of the table to light it up.', '<b>Nudge:</b> raise the threshold by 0.1 and see which pairs drop out.', '<b>Break it:</b> "Few hashes", "Single words" and "Low threshold" give a noisy estimate, topic matches that are not copies, and a filter that deletes real sections.', '<b>Ghost trail:</b> while you slide, "was …" shows the old number of kept chunks.'],
+  pred: { hint: 'Look at the six extra chunks: which are copies of something before them? Guess how many chunks remain.', btn: 'Hide the result and guess', label: 'kept' },
+  nudge: { hint: 'Raise the threshold by 0.1 and measure how many chunks are kept.', btn: 'Raise t by 0.1' },
+  breakHint: 'Push the filter to an extreme.', breaks: [['brkFew', 'Few hashes'], ['brkOne', 'Single words'], ['brkLow', 'Low threshold']],
+  file: 'dedup.py', tblTitle: 'Pairs above the threshold', tblNote: 'Every pair at or above t, with its exact and estimated similarity; the second chunk of each pair is dropped. The last row is the number of chunks kept.',
+});
+const viz = document.getElementById('viz');
+function draw(R) {
+  const H = S.predicting, s = kNow(), sk = S.impl === 'sklearn', g = S.ghost && !H && !K.live() && S.ghost.k !== R.kept ? S.ghost : null, Fo = S.focus === null ? null : +S.focus;
+  let h = `<text class="lab-t" x="64" y="20">${s <= 1 || H ? 'every pair of chunks' : `similarity: exact (upper), ${sk ? 'exact' : 'estimated'} (lower)`}</text>`;
+  h += heat(R, [64, 404, 30, 340], { exactOnly: sk, thr: s >= 6 && !H, pair: Fo !== null && R.pairs[Fo] ? R.pairs[Fo] : null });
+  const RX = 474, tx = (y, t, c = '#b0b4ba') => `<text class="tk" x="${RX}" y="${y}" style="fill:${c}">${GA.esc(t)}</text>`;
+  h += `<text class="lab-t" x="${RX}" y="20">pairs at or above t</text>`;
+  if (s >= 6 && !H) R.pairs.slice(0, 9).forEach(([i, j], k) => { h += tx(46 + k * 18, `${i} ~ ${j}: exact ${d2(R.ex[i][j])}, estimate ${d2(R.es[i][j])}`, k === Fo ? Co.A : Co.W); });
+  h += tx(226, `t = ${R.t.toFixed(1)}, ${R.st.h} hashes, ${R.st.w}-word shingles`, Co.W);
+  if (s >= 1 && !H) h += tx(246, `${NC} chunks, ${NC * (NC - 1) / 2} pairs`);
+  if (s >= 6 && !H) h += tx(266, `${R.pairs.length} pairs at or above t`, Co.R);
+  if (s >= 7 && !H) h += tx(286, `dropped [${[...R.drop].sort((a, c) => a - c).join(', ')}], kept ${R.kept}`, Co.G);
+  if (s >= 7 && !H && sk) h += tx(306, 'exact Jaccard from pairwise_distances', Co.A);
+  if (H) h += tx(266, 'how many chunks are kept?', Co.A);
+  viz.innerHTML = h;
+  document.getElementById('ro1').textContent = K.hide(7) ? '?' : R.kept;
+  document.getElementById('ro2').textContent = K.hide(6) ? '?' : R.pairs.length;
+  document.getElementById('ro3').textContent = K.hide(7) ? '?' : R.drop.size;
+  ML.ghostLabel('ro1G', g ? 'was ' + g.k : '');
+  syncPick();
+  document.getElementById('codetab').textContent = sk ? 'with_sklearn.py' : 'dedup.py';
+  renderMath(R); renderTable(R); renderSheet(R); renderThumbs(R); renderScatter(); D.render(); renderTheory(R);
+  for (const sl of sliders) sl.sync();
+}
+function renderMath(R) {
+  const q = (st, v) => (K.hide(st) ? '?' : v), tap = k => `<span class="tm tap" data-f="${k}" role="button" tabindex="0">${R.pairs[k][0]}~${R.pairs[k][1]}</span>`;
+  document.getElementById('math').innerHTML = `<div class="cap"><span>The math · step ${kNow() + 1} of 8</span><span>drop dⱼ if Ĵ ≥ t (8)</span></div>` +
+    `<div class="row">pairs: ${R.pairs.length ? R.pairs.slice(0, 8).map((_, k) => tap(k)).join(' ') : 'none'}</div>` +
+    `<div class="row">J(6, 19) = ${d3(R.ex[6][19])}, Ĵ = ${q(5, d3(R.es[6][19]))}</div>` +
+    `<div class="row">dropped ${q(7, R.drop.size)} of ${NC}</div>` +
+    `<div class="row res">kept = <span class="tm hl" id="mathz">${q(7, R.kept)}</span></div>`;
+}
+function sentence(R) {
+  const n = v => `<span class="n">${v}</span>`, Fo = S.focus;
+  if (S.predicting) return `Your turn: how many of the ${NC} chunks <mark>survive</mark> the filter?`;
+  if (Fo !== null && R.pairs[+Fo]) { const [i, j] = R.pairs[+Fo]; return `Chunks ${n(i)} and ${n(j)}: exact Jaccard ${n(d3(R.ex[i][j]))}, MinHash ${n(d3(R.es[i][j]))}; chunk ${n(j)} is dropped as the later copy.`; }
+  if (K.live()) { const m = [`${n(NC)} chunks: the guide's 18 sections and six messy extras.`, `Cut each into ${n(R.st.w)}-word <mark>shingles</mark> (formula 1).`, `The exact <mark>Jaccard</mark> of every pair (formula 2), upper triangle.`, `Hash each shingle and shuffle with ${n(R.st.h)} permutations (formulas 3, 4).`, `Keep the <mark>minimum</mark> per permutation: a signature of ${n(R.st.h)} numbers (formula 5).`, `The share of matching positions <mark>estimates</mark> J (formulas 6, 7), lower triangle.`, `${n(R.pairs.length)} pairs reach t = ${n(R.t.toFixed(1))}.`]; if (S.step <= 6) return m[S.step]; }
+  return `At t = ${n(R.t.toFixed(1))} with ${n(R.st.h)} hashes, ${n(R.pairs.length)} pair${R.pairs.length === 1 ? '' : 's'} reach the threshold and ${n(R.kept)} of ${n(NC)} chunks are kept.`;
+}
+const STEPS = [
+  ['Chunks', '24 of them.', R => [[`${NC} chunks`, '']]],
+  ['Shingles', 'Formula 1.', R => [[`w = ${R.st.w}`, '']]],
+  ['Jaccard', 'Formula 2.', R => [[`J(6,19) ${d2(R.ex[6][19])}`, 'blue']]],
+  ['Hash', 'Formulas 3, 4.', R => [[`${R.st.h} permutations`, 'pos']]],
+  ['Signature', 'Formula 5.', R => [[`${R.st.h} numbers`, '']]],
+  ['Estimate', 'Formulas 6, 7.', R => [[`Ĵ(6,19) ${d2(R.es[6][19])}`, '']]],
+  ['Threshold', 'Formula 8.', R => [[`${R.pairs.length} pairs`, 'big']]],
+  ['Filter', 'Formula 8.', R => [[`${R.kept} kept`, 'mse']]],
+];
+
+// ---------- code ----------
+const K_ = w => T('k', w), fs = s => T('s', s);
+function code() {
+  const sk = S.impl === 'sklearn', L = [], add = (tags, ...tk) => L.push([tk, tags]);
+  add([], K_('import'), T('', ' re'));
+  add([], K_('import'), T('', ' numpy '), K_('as'), T('', ' np'));
+  if (sk) { add([], K_('from'), T('', ' sklearn.feature_extraction.text '), K_('import'), T('', ' CountVectorizer')); add([], K_('from'), T('', ' sklearn.metrics '), K_('import'), T('', ' pairwise_distances')); }
+  else add([], K_('import'), T('', ' zlib'));
+  add([]);
+  add([0], T('', 'chunks = ['));
+  CH.forEach(c => add([0], T('', '    '), fs(JSON.stringify(c)), T('', ',')));
+  add([0], T('', ']'));
+  add([0], T('', `t, h, w = ${S.t.toFixed(1)}, ${S.h}, ${S.w}`));
+  add([0], T('', 'n = len(chunks)'));
+  add([]);
+  if (sk) {
+    add([1], T('', 'X = CountVectorizer(ngram_range=(w, w), binary='), K_('True'), T('', ').fit_transform(chunks).toarray().astype(bool)'), T('c', '  # formula 1'));
+    add([2], T('', 'J = 1 - pairwise_distances(X, metric='), fs('"jaccard"'), T('', ')'), T('c', '  # formula 2, exact'));
+    add([6], T('', 'pairs = [(i, j) '), K_('for'), T('', ' i '), K_('in'), T('', ' range(n) '), K_('for'), T('', ' j '), K_('in'), T('', ' range(i + 1, n) '), K_('if'), T('', ' J[i, j] >= t]'));
+  } else {
+    add([3], T('', 'p = 2 ** 31 - 1'));
+    add([4], T('', 'a = np.array([pow(48271, i + 1, p) '), K_('for'), T('', ' i '), K_('in'), T('', ' range(h)], dtype=np.int64)'), T('c', '  # formula 4'));
+    add([4], T('', 'b = np.array([pow(16807, i + 1, p) '), K_('for'), T('', ' i '), K_('in'), T('', ' range(h)], dtype=np.int64)'));
+    add([1], K_('def'), T('', ' shingles(s):'), T('c', '  # formula 1'));
+    add([1], T('', '    ws = re.findall(r'), fs('"\\b\\w\\w+\\b"'), T('', ', s.lower())'));
+    add([1], T('', '    '), K_('return'), T('', ' {'), fs('" "'), T('', '.join(ws[i:i + w]) '), K_('for'), T('', ' i '), K_('in'), T('', ' range(len(ws) - w + 1)}'));
+    add([3, 4, 5], K_('def'), T('', ' signature(sh):'));
+    add([3], T('', '    x = np.array([zlib.crc32(s.encode()) % p '), K_('for'), T('', ' s '), K_('in'), T('', ' sorted(sh)], dtype=np.int64)'), T('c', '  # formula 3'));
+    add([5], T('', '    '), K_('return'), T('', ' ((a[:, '), K_('None'), T('', '] * x[None, :] + b[:, '), K_('None'), T('', ']) % p).min(axis=1)'), T('c', '  # formula 5'));
+    add([1, 5], T('', 'sig = [signature(shingles(c)) '), K_('for'), T('', ' c '), K_('in'), T('', ' chunks]'));
+    add([6], T('', 'pairs = [(i, j) '), K_('for'), T('', ' i '), K_('in'), T('', ' range(n) '), K_('for'), T('', ' j '), K_('in'), T('', ' range(i + 1, n)'));
+    add([6], T('', '         '), K_('if'), T('', ' np.mean(sig[i] == sig[j]) >= t]'), T('c', '  # formulas 6, 7'));
+  }
+  add([6], T('', 'print('), fs('"pairs:"'), T('', ', pairs)'));
+  add([7], T('', 'drop = {j '), K_('for'), T('', ' i, j '), K_('in'), T('', ' pairs}'), T('c', '  # formula 8: keep the first copy'));
+  add([7], T('', 'print(f'), fs('"kept {n - len(drop)} of {n} chunks"'), T('', ')'));
+  return L;
+}
+const tagged = st => code().map((l, i) => (l[1].includes(+st) ? i : -1)).filter(i => i >= 0);
+const output = R => [`pairs: [${R.pairs.map(([i, j]) => `(${i}, ${j})`).join(', ')}]`, `kept ${R.kept} of ${NC} chunks`];
+const CX = {
+  numpy: [
+    ['re.findall(r"\\b\\w\\w+\\b", s.lower())', 'The same words as scikit-learn\'s tokenizer, so both versions build the same shingles.', '1'],
+    ['{" ".join(ws[i:i + w]) for i in range(len(ws) - w + 1)}', 'Every run of w words, as a set.', '1'],
+    ['zlib.crc32(s.encode()) % p', 'A fixed hash of each shingle, reduced below the prime p.', '3'],
+    ['pow(48271, i + 1, p), pow(16807, i + 1, p)', 'h fixed (a, b) pairs; any distinct values below p work.', '4'],
+    ['((a[:, None] * x[None, :] + b[:, None]) % p).min(axis=1)', 'All h permutations of all shingles at once, then the minimum of each: the signature.', '4, 5'],
+    ['np.mean(sig[i] == sig[j])', 'The share of positions where two signatures agree: the estimate of J.', '6, 7'],
+    ['drop = {j for i, j in pairs}', 'The later chunk of every similar pair goes; the first copy stays.', '8'],
+  ],
+  sklearn: [
+    ['CountVectorizer(ngram_range=(w, w), binary=True)', 'One column per w-word shingle, 1 if the chunk contains it.', '1'],
+    ['pairwise_distances(X, metric="jaccard")', 'The Jaccard distance 1 − J for every pair, computed exactly.', '2'],
+    ['1 - ...', 'Back to similarity.', '2'],
+    ['exact against estimate', 'Exact is fine for 24 chunks; for millions, MinHash with LSH (datasketch, or Spark) replaces it.', '7, 9'],
+    ['drop = {j for i, j in pairs}', 'The same filter.', '8'],
+  ],
+};
+function renderTable(R) {
+  const Fo = S.focus, q = (st, v) => (K.hide(st) ? '?' : v);
+  document.getElementById('tbl').innerHTML = `<tr><th>pair</th><th>exact J</th><th>estimate</th></tr>` +
+    R.pairs.map(([i, j], k) => `<tr data-f="${k}"${Fo === String(k) ? ' class="focus"' : ''} style="cursor:pointer"><td>${i} ~ ${j}</td><td>${q(2, d3(R.ex[i][j]))}</td><td>${q(5, d3(R.es[i][j]))}</td></tr>`).join('') +
+    `<tr><td>kept</td><td></td><td id="tblz">${q(7, R.kept)}</td></tr>`;
+}
+function renderSheet(R) {
+  const set = (id, v) => { document.getElementById(id).innerHTML = `with the lab's settings: ${v}`; }, A = R.sets[6], B = R.sets[19]; let n = 0; for (const x of A) if (B.has(x)) n++;
+  set('fv1', `chunk 6 has ${A.size} shingles, e.g. "${GA.esc([...A][0])}"`);
+  set('fv2', `J(6, 19) = ${n} / ${A.size + B.size - n} = ${d3(R.ex[6][19])}`);
+  set('fv3', `crc32("${GA.esc([...A].sort()[0])}") mod p = ${(BigInt(CRC([...A].sort()[0])) % P).toString()}`);
+  set('fv4', `π₁ uses a = 48271, b = 16807`);
+  set('fv5', `sig₁(chunk 6) = ${R.sigs[6][0].toString()}`);
+  set('fv6', `chunks 20 and 21 are identical: every position agrees`);
+  set('fv7', `Ĵ(6, 19) = ${d3(R.es[6][19])}, sd ≈ ${d3(Math.sqrt(R.ex[6][19] * (1 - R.ex[6][19]) / R.st.h))}`);
+  set('fv8', `drop [${[...R.drop].sort((a, c) => a - c).join(', ')}]`);
+  set('fv9', `16 bands of 4: P(candidate | J = ${d2(R.ex[6][19])}) = ${d3(1 - (1 - R.ex[6][19] ** 4) ** 16)}`);
+}
+
+// ---------- section 3 ----------
+const erv = document.getElementById('erv'), S3 = { h: 32 };
+function renderScatter() {
+  const R = fit(), { h, mae, max } = scatter(R, S3.h, [40, 390, 16, 240]);
+  erv.innerHTML = h;
+  const n = v => `<span class="n">${v}</span>`;
+  document.getElementById('erSentence').innerHTML = `With ${n(S3.h)} hashes the estimate is off by ${n(d3(mae))} on average and ${n(d2(max))} at worst, over ${n(NC * (NC - 1) / 2)} pairs.`;
+}
+document.getElementById('erFew').addEventListener('click', () => { S3.h = 8; K.render(); });
+document.getElementById('erMany').addEventListener('click', () => { S3.h = 128; K.render(); });
+
+// ---------- section 4 ----------
+const D2 = { p: 0 };
+const PAIRS2 = [[6, 19], [20, 21], [13, 22], [10, 23], [0, 18]];
+const DER = [
+  ['Cut into shingles', '1', 'sh(d) = { runs of w consecutive words }', '{" ".join(ws[i:i + w]) ...}', 'The two chunks of the chosen pair (slider) as shingle sets: how many each has, and how many they share.'],
+  ['Measure overlap', '2', 'J = |A ∩ B| / |A ∪ B|', 'len(A & B) / len(A | B)', 'The exact Jaccard of every pair (upper triangle). Most pairs share nothing; a few bright cells are the copies.'],
+  ['Hash and shuffle', '3, 4', 'π(x) = (a · crc32(x) + b) mod p', '(a[:, None] * x + b[:, None]) % p', 'The signatures of the pair, one cell per hash: green where both chunks have the same minimum.'],
+  ['Keep the minimum', '5', 'sig(A) = min_{x ∈ A} π(x)', '(...).min(axis=1)', 'Every chunk is now h numbers. Comparing two signatures takes h comparisons, whatever the chunks\' lengths.'],
+  ['Read it as a probability', '6', 'P(min π(A) = min π(B)) = |A ∩ B| / |A ∪ B|', 'sig[i] == sig[j]', 'The same signatures: the share of green cells is close to the pair\'s exact J, because each hash agrees with probability J.'],
+  ['Estimate and its error', '7', 'Ĵ = (1/h) Σ 1[sigᵢ(A) = sigᵢ(B)],  sd = √(J(1 − J)/h)', 'np.mean(sig[i] == sig[j])', 'Exact against estimated for every pair, with the expected ±2 sd band. More hashes, a narrower band.'],
+  ['Filter the copies', '8', 'Ĵ(dᵢ, dⱼ) ≥ t, i < j ⇒ drop dⱼ', 'drop = {j for i, j in pairs}', 'Pairs at or above the threshold in red: the later chunk of each goes.'],
+  ['Scale with bands', '9', 'P(candidate) = 1 − (1 − Jʳ)ᵇ', 'buckets[tuple(sig[k*r:(k+1)*r])]', 'The LSH S-curves for three ways of splitting 64 hashes: more rows per band make the cut sharper and later.'],
+];
+const D = ML.derCard({ der: DER, words: 'lab', draw: k => {
+  const R = fit(), pr = PAIRS2[Math.min(D2.p, PAIRS2.length - 1)], bx = [20, 392, 14, 260];
+  if (k === 0) return venn(R, pr, bx);
+  if (k === 1) return heat(R, [60, 360, 14, 274], { exactOnly: true, thr: false, pair: pr });
+  if (k === 2 || k === 3 || k === 4) return sigRows(R, pr, bx);
+  if (k === 5) return scatter(R, R.st.h, [52, 392, 20, 236]).h;
+  if (k === 6) return heat(R, [60, 360, 14, 274], { pair: pr });
+  return lshCurve([52, 392, 20, 236]);
+}, rows: k => { const R = fit(), [i, j] = PAIRS2[Math.min(D2.p, PAIRS2.length - 1)]; return [[['shingles i', R.sets[i].size, 0, 'mse']], [['J', R.ex[i][j], 3, 'mse']], [['hashes', R.st.h, 0, 'mse']], [['sig length', R.st.h, 0, 'mse']], [['Ĵ', R.es[i][j], 3, 'mse']], [['sd', Math.sqrt(R.ex[i][j] * (1 - R.ex[i][j]) / R.st.h), 3, 'mse']], [['pairs', R.pairs.length, 0, 'mse']], [['P(candidate)', 1 - (1 - R.ex[i][j] ** 4) ** 16, 3, 'mse']]][k]; } });
+
+function renderThumbs(R) {
+  const bx = [8, 160, 6, 94], m = { mini: true };
+  ML.thumbs([ML.noText(venn(R, [6, 19], bx)), heat(R, bx, { ...m, exactOnly: true, thr: false }), ML.noText(sigRows(R, [6, 19], bx, m)), ML.noText(sigRows(R, [20, 21], bx, m)), ML.noText(sigRows(R, [0, 18], bx, m)), ML.noText(sigRows(R, [6, 19], bx, m)), scatter(R, R.st.h, bx, m).h, heat(R, bx, m), lshCurve(bx, m)]);
+}
+function renderWex() {
+  const cx = 180, cy = 140;
+  document.getElementById('wexfig').innerHTML = `<circle cx="${cx - 45}" cy="${cy}" r="90" fill="${Co.A}" opacity=".22" stroke="${Co.A}"/><circle cx="${cx + 45}" cy="${cy}" r="90" fill="${Co.B}" opacity=".22" stroke="${Co.B}"/>` +
+    [['send the', cx - 105, cy - 14], ['the report', cx - 105, cy + 14], ['choose submit', cx, cy - 24], ['submit to', cx, cy + 2], ['to send', cx, cy + 28], ['send it', cx + 105, cy + 4]].map(([s, x, y]) => `<text class="tk" x="${x}" y="${y}" text-anchor="middle" style="fill:${Co.W}">${s}</text>`).join('') +
+    `<text class="tk" x="${cx - 120}" y="34" style="fill:${Co.A}">A</text><text class="tk" x="${cx + 120}" y="34" style="fill:${Co.B}">B</text><text class="tk" x="${cx}" y="270" text-anchor="middle" style="fill:${Co.G}">J = 3 / 6 = 0.5</text>`;
+}
+function renderTheory(R) {
+  const set = (id, v) => { document.getElementById(id).textContent = v; }, A = R.sets[19], B = R.sets[6]; let n = 0; for (const x of A) if (B.has(x)) n++;
+  set('th-j', d3(R.ex[6][19])); set('th-sh', `${n} of ${A.size}`); set('th-lsh', d3(1 - (1 - 0.5 ** 4) ** 16)); set('th-drop', R.drop.size);
+}
+
+// ---------- kit ----------
+const sliders = [], b1 = document.getElementById('sliders'), b2 = document.getElementById('sliders2'), b3 = document.getElementById('sliders3');
+const K = GA.labKit({
+  S, id: '15.5', get file() { return S.impl === 'sklearn' ? 'with_sklearn.py' : 'dedup.py'; }, nsteps: 8, compute, draw, sentence, steps: STEPS, stepMs: 1500,
+  summary: R => [[`${R.kept} kept`, 'big']], codeLines: () => code().map(l => l[0]), codeHL: new Proxy({}, { get: (_, k) => tagged(k) }), focusHL: () => tagged(6),
+  output, get shown() { return [0, 0, 0, 0, 0, 0, 1, 99]; },
+  reset: () => { Object.assign(S, START); D.st.k = 0; D2.p = 0; S3.h = 32; },
+  atStart: () => KEYS.every(k => S[k] === START[k]) && D2.p === 0 && S3.h === 32,
+  ghost: () => { const R = compute(); return { k: R.kept }; },
+  snap: () => Object.fromEntries(KEYS.map(k => [k, S[k]])), restore: s => Object.assign(S, s),
+  score: () => { const R = compute(); return [R.kept, 0, 'kept', 'The 24 chunks minus the later copy of every pair at or above the threshold.']; },
+  tol: [0, 1, 2], focusKey: f => f,
+  compare(out) { const m = out.match(/kept (\d+) of/), v = m ? m[1] : '?', bad = []; for (const [k, id] of Object.entries({ formula: 'mathz', table: 'tblz', 'read-out': 'ro1' })) { const t = document.getElementById(id).textContent; if (t !== '?' && t !== v) bad.push(`${k} shows ${t}, Python says ${v}`); } return bad; },
+});
+sliders.push(GA.slider({ box: b1, id: 's-t', label: 'threshold t', min: 0.1, max: 0.9, step: 0.1, get: () => S.t, set: v => { S.t = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-h', label: 'hashes h', min: 8, max: 128, step: 8, get: () => S.h, set: v => { S.h = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-w', label: 'shingle size w (words)', min: 1, max: 4, step: 1, full: true, get: () => S.w, set: v => { S.w = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b2, id: 's-p2', label: 'pair (0: 6~19, 1: 20~21, 2: 13~22, 3: 10~23, 4: 0~18)', min: 0, max: 4, step: 1, get: () => D2.p, set: v => { D2.p = v; K.render(); } }));
+sliders.push(GA.slider({ box: b3, id: 's-h3', label: 'hashes', min: 8, max: 128, step: 8, get: () => S3.h, set: v => { S3.h = v; K.render(); } }));
+const syncPick = ML.implPick(S, K);
+K.nudge(() => {
+  const R = compute(), R2 = fit({ t: Math.min(0.9, +(S.t + 0.1).toFixed(1)) });
+  return `<div class="nrow"><span>kept at t = ${R.t.toFixed(1)}</span><b>${R.kept}</b></div><div class="nrow"><span>at ${R2.t.toFixed(1)}</span><b>${R2.kept}</b></div><div class="nrow hl"><span>change</span><b>${show(R2.kept - R.kept, 0)}</b></div>
+    <p>A discrete <b>derivative</b> of the number of kept chunks with respect to the threshold. A stricter threshold flags fewer pairs, so it can only keep more or the same; the exact copies (20 and 21) stay flagged until t = 1.</p>`;
+});
+K.breakIt('brkFew', () => { S.h = 8; S.impl = 'numpy'; }, (A, B) => `<b>Few hashes.</b> With 8 hashes every estimate is a multiple of 1/8 and its error is up to √(0.25/8) ≈ 0.18: ${B.pairs.length} pairs pass t = ${B.t.toFixed(1)}, against ${fit({ impl: 'sklearn' }).pairs.length} by exact Jaccard.`);
+K.breakIt('brkOne', () => { S.w = 1; }, (A, B) => `<b>Single words.</b> With 1-word shingles, chunks on the same topic share many words: the paraphrase 10 ~ 23 rises from J = ${d2(A.ex[10][23])} to ${d2(B.ex[10][23])}, and ${B.pairs.length} pairs pass t = ${B.t.toFixed(1)}. Lower the threshold and topic matches that are not copies start to be deleted: similar vocabulary is not duplication.`);
+K.breakIt('brkLow', () => { S.t = 0.1; }, (A, B) => `<b>Low threshold.</b> At t = 0.1, ${B.pairs.length} pairs pass and ${B.drop.size} chunks would be deleted, ${[...B.drop].filter(j => j < 18).length} of them real sections of the guide.`);
+ML.codex(CX); renderWex();
+K.start();
+</script>
+</body>
+</html>
