@@ -1,0 +1,462 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>18.6 Offline experiments and ablations · Gradient Atlas</title>
+<meta name="description" content="Which parts of a RAG pipeline earn their place: a full factorial over headings, synonyms and hybrid search, ablations from the full system against additions to the baseline, and interactions that make the two disagree, in NumPy and scikit-learn.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+<script src="../assets/boot.js"></script>
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <a class="brand" href="../index.html">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 5 Q13 34 24 5" fill="none" stroke="#ffc53d" stroke-width="2.2" stroke-linecap="round"/><circle cx="13" cy="15.6" r="3.4" fill="#edeef0"/></svg>
+    Gradient <em>Atlas</em>
+  </a>
+  <a class="crumb" href="../index.html#map">All lessons ›</a>
+</header>
+
+<section class="hero">
+  <div class="kicker">Part 18 · Measuring it</div>
+  <h1>Offline experiments and <em>ablations</em></h1>
+  <p class="lede">A RAG pipeline grows by addition. Headings on the chunks (16.4), synonyms (16.5), hybrid search (16.3), each added because it helped on the day. Months later nobody knows which parts still earn their place. An ablation answers that: remove one part from the full system and measure the drop. The trap is that parts interact. Hybrid search helps a plain BM25 retriever, and it can stop helping, or even hurt, once headings and synonyms have fixed the same questions. This lesson runs all eight combinations of three components on the 32 items and compares the two ways of crediting each part.</p>
+  <div class="meta">
+    <div><b>Time</b><span>40 min</span></div>
+    <div><b>Level</b><span>After 16.3 to 16.5 and 18.5</span></div>
+    <div class="wide"><b>You will be able to</b><span>design an ablation study, run a full factorial, compute leave-one-out drops and add-one gains, spot interactions, and decide which components to keep</span></div>
+  </div>
+</section>
+
+<h2>1 · The <em>formulas</em></h2>
+<p class="muted">Every formula of an ablation study, numbered. Three switches: H (heading prefixes, 16.4), Y (synonyms at weight β, 16.5), R (hybrid RRF with LSA embeddings, 16.3). M(H, Y, R) is the MRR over the items (16.4) of the pipeline with those switches; 1 means on. The last line of each card is its value for the lab's current settings, live.</p>
+<div class="fsheet" id="fsheet">
+  <div class="fcard"><div class="fn">1</div><div><h3>A configuration</h3><p class="feq">c = (H, Y, R) ∈ {0, 1}³</p><p class="fw">Each component is on or off; three components give 2³ = 8 pipelines.</p><div class="fcode"><span>NumPy</span><code>itertools.product([0, 1], repeat=3)</code><span>scikit-learn</span><code>ParameterGrid</code></div><p class="fv" id="fv1"></p></div></div>
+  <div class="fcard"><div class="fn">2</div><div><h3>Full factorial</h3><p class="feq">measure M(c) for all 8 configurations</p><p class="fw">The complete picture: every combination on the same items. Grows as 2^k; feasible for a handful of components.</p><div class="fcode"><span>NumPy</span><code>{c: mrr(*c) for c in configs}</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv2"></p></div></div>
+  <div class="fcard"><div class="fn">3</div><div><h3>Leave-one-out (ablation)</h3><p class="feq">drop(X) = M(full) − M(full without X)</p><p class="fw">What the full system loses without X. Positive: X still helps; zero or negative: X can go.</p><div class="fcode"><span>NumPy</span><code>M[1, 1, 1] - M[0, 1, 1]</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv3"></p></div></div>
+  <div class="fcard"><div class="fn">4</div><div><h3>Add-one</h3><p class="feq">gain(X) = M(baseline with X) − M(baseline)</p><p class="fw">What X adds to the bare system. Answers "is X useful at all?", not "is it useful here?".</p><div class="fcode"><span>NumPy</span><code>M[1, 0, 0] - M[0, 0, 0]</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv4"></p></div></div>
+  <div class="fcard"><div class="fn">5</div><div><h3>Interaction</h3><p class="feq">I(X, Z) = [M(X, Z) − M(Z)] − [M(X) − M(∅)]</p><p class="fw">How much X's effect changes when Z is present. Negative: they fix the same questions (overlap); positive: they need each other.</p><div class="fcode"><span>NumPy</span><code>(M[1,1,0] - M[0,1,0]) - (M[1,0,0] - M[0,0,0])</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv5"></p></div></div>
+  <div class="fcard"><div class="fn">6</div><div><h3>When the two credits disagree</h3><p class="feq">gain(X) ≠ drop(X) ⇔ X interacts</p><p class="fw">With no interactions every component adds the same amount wherever it is added. In real pipelines they rarely agree.</p><div class="fcode"><span>NumPy</span><code>gain - drop</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv6"></p></div></div>
+  <div class="fcard"><div class="fn">7</div><div><h3>Keep or cut</h3><p class="feq">cut X if drop(X) ≤ 0 and X costs something</p><p class="fw">A component that no longer helps still costs latency (16.3's second index), money and maintenance.</p><div class="fcode"><span>NumPy</span><code>if drop &lt;= 0: remove</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv7"></p></div></div>
+  <div class="fcard"><div class="fn">8</div><div><h3>Same items, paired</h3><p class="feq">every configuration on the same 32 items</p><p class="fw">So differences can be tested with the paired methods of 18.5; small drops on 32 items are often noise.</p><div class="fcode"><span>NumPy</span><code>items fixed for all c</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv8"></p></div></div>
+  <div class="fcard"><div class="fn">9</div><div><h3>The best configuration</h3><p class="feq">c* = argmax_c M(c)</p><p class="fw">Chosen on the working set and confirmed on the hold-out (18.1); with 8 candidates, the winner's score is slightly optimistic.</p><div class="fcode"><span>NumPy</span><code>max(M, key=M.get)</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv9"></p></div></div>
+</div>
+
+<h2>2 · Where it is <em>used</em></h2>
+<div class="uses">
+  <div class="card"><h3>Used for</h3><ul class="tight">
+    <li><b>Pruning pipelines</b>: removing components that no longer pay for their latency.</li>
+    <li><b>Papers and design reviews</b>: "each part contributes" needs ablation evidence.</li>
+    <li><b>Debugging regressions</b>: switching parts off one by one to find the culprit.</li>
+    <li><b>Prioritising work</b>: improving the component with the largest drop.</li>
+  </ul></div>
+  <div class="card"><h3>Not for</h3><ul class="tight">
+    <li><b>Many components at once</b>: 2^k explodes; use fractional designs or one-at-a-time with care.</li>
+    <li><b>Reading tiny drops</b> on small sets as real (18.5).</li>
+    <li><b>Assuming effects add up</b>: interactions are the rule.</li>
+    <li><b>Ignoring cost</b>: an ablation measures quality, not latency or money.</li>
+  </ul></div>
+</div>
+
+<h2>3 · The theory, <em>visually</em></h2>
+<p>An interaction plot. Each line shows MRR without and with hybrid search, the amber line with headings off and the blue line with headings on (synonyms as set in the lab). Parallel lines would mean no interaction: hybrid adds the same either way. Here the lines converge. Hybrid search helps much more when headings are off, because both fix the same weakness, chunks that lack their topic words. Move β to bring synonyms in, which changes the picture again.</p>
+<div class="card slope">
+  <p class="sentence" id="stSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="stv" viewBox="0 0 400 300" role="img" aria-label="MRR without and with hybrid search, for headings off and on"></svg>
+  <div class="sliders two" id="sliders3"></div>
+  <div class="vplay-row"><button class="primary" id="stLow">no synonyms</button><button class="ghost" id="stHigh">synonyms at 0.5</button></div>
+</div>
+<div class="th-bar" style="margin-top:18px"><button class="ghost xall" data-scope="th186">Expand all</button></div>
+<div class="theory" id="th186">
+<details class="th"><summary><b>Why components overlap</b><span>Fixing the same questions</span></summary>
+<div class="thb">
+<p>Headings, synonyms and embeddings all attack the vocabulary gap: questions that do not share words with their chunk. Once one of them has rescued a question, the others have nothing left to gain on it. That is a negative interaction. Here hybrid search's gain is <span class="mono" id="th-g"></span> on the bare system and its drop from the full system is <span class="mono" id="th-d"></span>.</p>
+</div></details>
+<details class="th"><summary><b>Ablating from the full system</b><span>The question that matters</span></summary>
+<div class="thb">
+<p>For a keep-or-cut decision the relevant question is whether removing a part from the system as it stands hurts. That is the leave-one-out drop, not the gain measured when the part was first added months ago. In the lab, the component with the largest drop is <span class="mono" id="th-top"></span>.</p>
+</div></details>
+<details class="th"><summary><b>Shapley values</b><span>Fair credit across orders</span></summary>
+<div class="thb">
+<p>A component's Shapley value averages its contribution over every order in which the components could have been added, which splits interaction effects fairly. With 3 components that is 6 orders, computable from the 8 configurations. For hybrid search here it is <span class="mono" id="th-sh"></span>.</p>
+</div></details>
+<details class="th"><summary><b>Cost belongs in the table</b><span>Quality per millisecond</span></summary>
+<div class="thb">
+<p>Hybrid search runs a second index and a fusion step; synonyms cost a dictionary lookup; headings cost a few tokens per chunk. A small or negative drop for an expensive component is a strong case to remove it. The best configuration here is <span class="mono" id="th-best"></span>.</p>
+</div></details>
+</div>
+
+<h2>4 · Derivation, step by <em>step</em></h2>
+<p>Eight steps: the baseline, each component added alone (formula 4), the full system, each component removed (3), an interaction (5), the disagreement between the two credits (6), and the decision (7, 9). The slider sets β for the steps.</p>
+<div class="card slope dcard">
+  <p class="sentence" id="cSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="der" viewBox="0 0 400 300" role="img" aria-label="A picture of the current derivation step"></svg>
+  <div class="dpills" id="dpills" role="group" aria-label="Go to a step"></div>
+  <div class="dstep" id="dstep" aria-live="polite"></div>
+  <div class="sliders two" id="sliders2"></div>
+  <div class="vplay-row"><button class="primary vplay" id="cPlay">▶ Play: derive it</button><button class="vstep" data-for="cPlay" data-dir="-1" aria-label="Step back">‹</button><button class="vstep" data-for="cPlay" data-dir="1" aria-label="Step forward">›</button><button class="ghost reset2" aria-label="Reset to the starting values">↺ Reset</button></div>
+</div>
+
+<h2>5 · A worked example, by <em>hand</em></h2>
+<p>Two components X and Z. Measured MRR: baseline 0.60, X alone 0.78, Z alone 0.68, both 0.78.</p>
+<div class="wex">
+<ol class="wsteps">
+  <li><b>Add-one (formula 4).</b> gain(X) = 0.78 − 0.60 = <b>0.18</b>; gain(Z) = 0.68 − 0.60 = <b>0.08</b>.</li>
+  <li><b>Leave-one-out (formula 3).</b> drop(X) = 0.78 − 0.68 = <b>0.10</b>; drop(Z) = 0.78 − 0.78 = <b>0</b>.</li>
+  <li><b>Interaction (formula 5).</b> Z's effect with X (0) minus without X (0.08) = <b>−0.08</b>: Z only fixes questions X already fixes.</li>
+  <li><b>The two credits (formula 6).</b> Z looks useful by add-one (0.08) and useless by ablation (0). Both are right; they answer different questions.</li>
+  <li><b>Shapley.</b> Z's average over the two orders: (0.08 + 0) / 2 = <b>0.04</b>; X's: (0.18 + 0.10) / 2 = 0.14. They sum to the total gain, 0.18.</li>
+  <li><b>Decision (formula 7).</b> Keep X; cut Z if it costs anything. The full system loses nothing.</li>
+</ol>
+<div class="card wex-fig"><svg class="plot" id="wexfig" viewBox="0 0 360 300" role="img" aria-label="Four configurations of two components"></svg></div>
+</div>
+<p class="muted">The same in code: <code>(0.78 - 0.78) - (0.68 - 0.60)</code> is <code>-0.08</code>.</p>
+
+<h2>6 · The <em>lab</em></h2>
+<p class="muted">A retriever over the 48 sentence chunks with three switches: heading prefixes, synonyms at weight β, and hybrid RRF with the LSA embeddings of 16.1. MRR is computed per section over the chosen items. Left: the eight configurations as a cube of nodes with their MRR, each edge the gain of switching one component on; the full system and the current one are highlighted. Right: each component's add-one gain against its leave-one-out drop. Change β, the switches and the items. The toggle switches between NumPy's SVD and scikit-learn's TruncatedSVD for the embeddings.</p>
+<div id="labmount"></div>
+
+<h2>7 · The code, <em>line by line</em></h2>
+<p class="muted">Both versions of the lab's code, each line with what it does and the formula it computes.</p>
+<div class="codex">
+  <div class="card"><h3>NumPy</h3><table class="cx" id="cxNumpy"></table></div>
+  <div class="card"><h3>scikit-learn</h3><table class="cx" id="cxSklearn"></table></div>
+</div>
+
+<h2>8 · Interview <em>questions</em></h2>
+<details><summary>How would you run an ablation study on a RAG pipeline?</summary><div class="ans">Fix the evaluation set and metric, and define the full system and each component that can be switched off or replaced by a simple default. For a few components, run the full factorial; otherwise remove one component at a time from the full system. Report each component's drop with a paired confidence interval (18.5), plus its cost in latency and money. Check for interactions by comparing a component's effect with and without the others; components that address the same failure (for example several fixes for vocabulary mismatch) usually overlap. Decide on the leave-one-out drops for the system as it is, confirm on a hold-out, and re-run ablations after major changes.</div></details>
+<details><summary>A component improved the system when added, but removing it now costs nothing. How?</summary><div class="ans">Other components added later fix the same failures, so its marginal value in the current system has fallen to zero: a negative interaction. For example, embeddings rescue paraphrased questions, and once heading prefixes and synonyms rescue most of them too, the embeddings' remaining contribution is small. Its add-one gain on the old baseline was real; its leave-one-out drop on today's system is the number that matters for keeping it. If it is costly, remove it, and keep monitoring in case question types change.</div></details>
+<details><summary>Why not just test each component separately on the baseline?</summary><div class="ans">Because effects do not add up. One-at-a-time tests on the baseline measure each component in isolation, but in the deployed system components overlap or depend on each other, so their contributions can be smaller (redundancy) or larger (synergy) than in isolation. The best combination can differ from the combination of individually best choices. A full or fractional factorial reveals interactions; at minimum, ablate from the full system.</div></details>
+
+<h2>9 · <em>Recap</em></h2>
+<ul class="tight">
+  <li>Configurations (1) measured in full (2) give leave-one-out drops (3) and add-one gains (4).</li>
+  <li>Interactions (5) make the two disagree (6); cut what no longer helps and costs (7).</li>
+  <li>Compare on the same items (8) and confirm the winner (9). Next: testing with real users.</li>
+</ul>
+
+<nav class="lnav" id="lnav" aria-label="Lesson navigation"></nav>
+</div>
+
+<script src="../roadmap.js"></script>
+<script src="../assets/lab.js"></script>
+<script src="../assets/ml.js"></script>
+<script src="../assets/genai.js"></script>
+<script>
+const { tok: T, show } = GA, { f1, sh, pf, C: Co, npsum } = ML, { GUIDE, QS, BACKGROUND, text, words, rank, bm25Index, lsa, cosine } = GENAI;
+const d2 = sh(2), d3 = sh(3), d4 = sh(4);
+const CH = []; GUIDE.forEach((g, i) => g[2].split(/(?<=[.?!])\s+/).forEach(t => CH.push([i, t, `${g[0]} > ${g[1]}: ${t}`])));
+const NC = CH.length, DOCS = GUIDE.map((_, i) => text(i)), LS = lsa([...DOCS, ...BACKGROUND]);
+const SYN = { boss: ['manager'], send: ['submit'], fuzzy: ['blurry'], km: ['mileage', 'distance'], drove: ['driven'], money: ['paid', 'payment'], update: ['change'], spend: ['limit'], dinner: ['meals'], ok: ['approve'], reject: ['return'], connect: ['linked'], recognise: ['dispute'], onboard: ['employee'], books: ['accounting'], data: ['export'], upload: ['sync'], picture: ['photograph'], till: ['receipt'], slip: ['receipt'], log: ['sign'], allowance: ['diem'], travelling: ['trips'] };
+const IDX = [0, 1].map(h => bm25Index(CH.map(c => c[h ? 2 : 1]))), EMB = [0, 1].map(h => CH.map(c => LS.embed(c[h ? 2 : 1], 8)));
+const ITEMS = [...QS.map(q => [q[0], q[2]]), ...QS.map(q => [q[1], q[2]])], QE = ITEMS.map(([q]) => LS.embed(q, 8));
+const k1 = 1.2, bb = 0.75;
+function wscore(BM, wts) { const s = Array(NC).fill(0); for (const w of Object.keys(wts).sort()) { if (!BM.col.has(w)) continue; const j = BM.col.get(w); for (let i = 0; i < NC; i++) { const tf = BM.cnt[i].get(w) || 0; s[i] += wts[w] * BM.idf[j] * tf * (k1 + 1) / (tf + k1 * (1 - bb + bb * BM.dl[i] / BM.avg)); } } return s; }
+const rk = s => { const r = Array(NC); rank(s).forEach((i, k) => { r[i] = k + 1; }); return r; };
+const RRC = new Map();
+function rr(it, h, beta, hyb) { const key = [it, h, beta, hyb].join('|'); if (!RRC.has(key)) { const [q, right] = ITEMS[it], w = {}; words(q).forEach(x => { w[x] = 1; }); if (beta > 0) words(q).forEach(x => (SYN[x] || []).forEach(y => { if (!(y in w)) w[y] = beta; })); let s = wscore(IDX[h], w); if (hyb) { const c = EMB[h].map(v => cosine(QE[it], v)), r1 = rk(s), r2 = rk(c); s = r1.map((a, i) => 1 / (60 + a) + 1 / (60 + r2[i])); } RRC.set(key, 1 / (rank(s).findIndex(i => CH[i][0] === right) + 1)); } return RRC.get(key); }
+const subset = set => (set === 0 ? [...Array(32).keys()] : set === 1 ? [...Array(16).keys()] : [...Array(16).keys()].map(i => i + 16));
+const mrr = (h, beta, hyb, set) => { const ids = subset(set); return npsum(ids.map(i => rr(i, h, beta, hyb))) / ids.length; };
+const CFG = [[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1], [1, 1, 0], [1, 0, 1], [0, 1, 1], [1, 1, 1]], CN = ['headings', 'synonyms', 'hybrid'];
+function table(beta, set) { const M = {}; CFG.forEach(c => { M[c.join('')] = mrr(c[0], c[1] ? beta : 0, c[2], set); }); return M; }
+function credits(M) { const full = M['111'], base = M['000'], drop = [full - M['011'], full - M['101'], full - M['110']], gain = [M['100'] - base, M['010'] - base, M['001'] - base];
+  const sh = j => { const others = [0, 1, 2].filter(x => x !== j), key = c => c.join(''); let tot = 0; const perms = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]]; perms.forEach(p => { const before = [0, 0, 0]; for (const x of p) { if (x === j) break; before[x] = 1; } const with_ = [...before]; with_[j] = 1; tot += M[key(with_)] - M[key(before)]; }); return tot / 6; };
+  return { full, base, drop, gain, shap: [0, 1, 2].map(sh) }; }
+const START = { beta: 0.5, h: 1, hyb: 1, set: 0, impl: 'numpy' };
+const S = { ...START };
+const KEYS = Object.keys(START);
+function fit(o = {}) { const st = { ...S, ...o }, beta = +st.beta.toFixed(1), M = table(beta, st.set), C = credits(M), cur = `${st.h}${beta > 0 ? 1 : 0}${st.hyb}`, best = Object.keys(M).reduce((a, k) => (M[k] > M[a] ? k : a), '000'); return { st, beta, M, ...C, cur, curM: mrr(st.h, beta, st.hyb, st.set), best, inter: (M['101'] - M['100']) - (M['001'] - M['000']) }; }
+const compute = () => fit();
+const LAST = 7, kNow = () => (K.live() ? S.step : LAST);
+const cfgName = k => { const on = CN.filter((_, j) => k[j] === '1'); return on.length ? on.join(' + ') : 'baseline'; };
+
+// ---------- pictures ----------
+function cube(R, [l, r, t, b], o = {}) {
+  const pos = { '000': [0.5, 0.92], '100': [0.15, 0.62], '010': [0.5, 0.62], '001': [0.85, 0.62], '110': [0.15, 0.3], '101': [0.5, 0.3], '011': [0.85, 0.3], '111': [0.5, 0.06] }, P = k => [l + pos[k][0] * (r - l), t + 12 + pos[k][1] * (b - t - 30)], show_ = o.show || Object.keys(pos);
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  Object.keys(pos).forEach(a => { for (let j = 0; j < 3; j++) if (a[j] === '0') { const bk = a.slice(0, j) + '1' + a.slice(j + 1); if (!show_.includes(a) || !show_.includes(bk)) continue; const [x1, y1] = P(a), [x2, y2] = P(bk), g = R.M[bk] - R.M[a], c = g > 0.0005 ? Co.G : g < -0.0005 ? Co.R : '#5a6169'; h += `<line x1="${f1(x1)}" y1="${f1(y1)}" x2="${f1(x2)}" y2="${f1(y2)}" stroke="${c}" stroke-width="${o.mini ? 1 : Math.max(1, Math.min(5, Math.abs(g) * 40))}" opacity=".8"/>`; if (!o.mini) h += `<text class="tk" x="${f1((x1 + x2) / 2 + 4)}" y="${f1((y1 + y2) / 2)}" style="font-size:8px;fill:${c}">${g >= 0 ? '+' : ''}${d3(g)}</text>`; } });
+  show_.forEach(k => { const [x, y] = P(k), cur = k === R.cur, full = k === '111'; h += `<circle cx="${f1(x)}" cy="${f1(y)}" r="${o.mini ? 4 : 20}" fill="#0d1520" stroke="${cur ? Co.A : full ? Co.C : Co.B}" stroke-width="${cur ? 3 : 1.6}"/>`; if (!o.mini) h += `<text class="tk" x="${f1(x)}" y="${f1(y + 4)}" text-anchor="middle" style="font-size:10px;fill:#edeef0">${d3(R.M[k])}</text><text class="tk" x="${f1(x)}" y="${f1(y + 32)}" text-anchor="middle" style="font-size:8px;fill:#b0b4ba">${k.split('').map((v, j) => (v === '1' ? 'HYR'[j] : '·')).join('')}</text>`; });
+  return h;
+}
+function creditBars(R, [l, r, t, b], o = {}) {
+  const gw = (r - l - 20) / 3, bw = gw / 4, vals = [R.gain, R.drop, R.shap], cl = [Co.B, Co.A, Co.G], mx = Math.max(0.05, ...vals.flat().map(Math.abs)), Y0 = v => t + (b - t) / 2 - v / mx * ((b - t) / 2 - 20);
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/><line x1="${l}" x2="${r}" y1="${f1(Y0(0))}" y2="${f1(Y0(0))}" stroke="#5a6169"/>`;
+  CN.forEach((nm, j) => { const x = l + 10 + j * gw; vals.forEach((vv, z) => { const v = vv[j], y = Math.min(Y0(v), Y0(0)); h += `<rect x="${f1(x + 6 + z * bw)}" y="${f1(y)}" width="${f1(bw - 3)}" height="${f1(Math.abs(Y0(v) - Y0(0)))}" fill="${cl[z]}" opacity=".85"/>`; if (!o.mini) h += `<text class="tk" x="${f1(x + 6 + z * bw + bw / 2)}" y="${f1(v >= 0 ? Y0(v) - 3 : Y0(v) + 10)}" text-anchor="middle" style="font-size:7.5px">${d2(v)}</text>`; }); if (!o.mini) h += `<text class="tk" x="${f1(x + gw / 2)}" y="${b - 4}" text-anchor="middle" style="font-size:9px">${nm}</text>`; });
+  if (!o.mini) h += `<text class="tk" x="${l + 6}" y="${t + 12}" style="font-size:9px;fill:${Co.B}">add-one gain</text><text class="tk" x="${l + 80}" y="${t + 12}" style="font-size:9px;fill:${Co.A}">leave-one-out drop</text><text class="tk" x="${l + 190}" y="${t + 12}" style="font-size:9px;fill:${Co.G}">Shapley</text>`;
+  return h;
+}
+function interPlot(beta, set, [l, r, t, b], o = {}) {
+  const ys = [0, 1].map(hh => [0, 1].map(y => mrr(hh, beta, y, set))), all = ys.flat(), lo = Math.min(...all) - 0.03, hi = Math.max(...all) + 0.03, Y0 = v => b - 16 - (v - lo) / (hi - lo) * (b - t - 36), X0 = x => l + 60 + x * (r - l - 120);
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  [[0, Co.A], [1, Co.B]].forEach(([hh, c]) => { h += `<polyline points="${[0, 1].map(x => `${f1(X0(x))},${f1(Y0(ys[hh][x]))}`).join(' ')}" fill="none" stroke="${c}" stroke-width="2.6"/>`; [0, 1].forEach(x => { h += `<circle cx="${f1(X0(x))}" cy="${f1(Y0(ys[hh][x]))}" r="${o.mini ? 2 : 5}" fill="${c}"/>`; if (!o.mini) h += `<text class="tk" x="${f1(X0(x) + (x ? 8 : -8))}" y="${f1(Y0(ys[hh][x]) + 4)}" text-anchor="${x ? 'start' : 'end'}" style="font-size:9px;fill:${c}">${d3(ys[hh][x])}</text>`; }); });
+  if (!o.mini) h += `<text class="tk" x="${f1(X0(0))}" y="${b - 2}" text-anchor="middle">hybrid off</text><text class="tk" x="${f1(X0(1))}" y="${b - 2}" text-anchor="middle">hybrid on</text><text class="tk" x="${l + 6}" y="${t + 12}" style="fill:${Co.A}">headings off</text><text class="tk" x="${l + 6}" y="${t + 26}" style="fill:${Co.B}">headings on</text>`;
+  return h;
+}
+document.getElementById('labmount').outerHTML = ML.labHTML({
+  vizLabel: 'The eight configurations of three components with their MRR, and each component\'s add-one gain against its leave-one-out drop', mathLabel: 'The ablation drops with the current numbers',
+  readouts: [['full system MRR', 'ro2'], ['best configuration', 'ro3'], ['current MRR', 'ro1']],
+  tools: ['<b>Predict, then reveal:</b> press "Hide the result and guess", estimate the current configuration\'s MRR, then press Reveal.', '<b>Tap to follow:</b> tap a configuration in the math or a row of the table to light it up.', '<b>Nudge:</b> raise β by 0.1 and see how MRR changes.', '<b>Break it:</b> "Bare BM25", "Guide only" and "Users only" show the baseline and two test sets that credit the parts differently.', '<b>Ghost trail:</b> while you slide, "was …" shows the old MRR.'],
+  pred: { hint: 'Baseline MRR is about 0.6; headings and synonyms each add roughly 0.1 to 0.2; hybrid adds less on top of them.', btn: 'Hide the result and guess', label: 'MRR' },
+  nudge: { hint: 'Raise β by 0.1 and measure the change in MRR.', btn: 'Raise β by 0.1' },
+  breakHint: 'Change the system or the items.', breaks: [['brkBare', 'Bare BM25'], ['brkGuide', 'Guide only'], ['brkUser', 'Users only']],
+  file: 'ablation.py', tblTitle: 'The configurations', tblNote: 'All eight configurations with their MRR. The last row is the current configuration\'s MRR.',
+});
+const viz = document.getElementById('viz');
+function draw(R) {
+  const H = S.predicting, s = kNow(), sk = S.impl === 'sklearn', g = S.ghost && !H && !K.live() && S.ghost.b !== R.curM ? S.ghost : null;
+  const shows = [['000'], ['000', '100', '010', '001'], ['000', '100', '010', '001'], null, null, null, null, null];
+  let h = `<text class="lab-t" x="64" y="20">${s < 1 ? 'the baseline' : s < 3 ? 'each component added alone' : 'all eight configurations'}</text>`;
+  h += cube(R, [34, 424, 30, 340], { show: H ? ['000'] : shows[s] || undefined });
+  const RX = 474, tx = (y, t, c = '#b0b4ba') => `<text class="tk" x="${RX}" y="${y}" style="fill:${c}">${GA.esc(t)}</text>`;
+  h += `<text class="lab-t" x="${RX}" y="20">add-one, leave-one-out, Shapley</text>`;
+  if (s >= 5 && !H) h += creditBars(R, [RX, 806, 32, 170]);
+  h += tx(196, `current ${R.cur.split('').map((v, j) => (v === '1' ? 'HYR'[j] : '·')).join('')} (β = ${R.beta}): MRR ${d3(R.curM)}`, Co.A);
+  if (s >= 1) h += tx(216, `add-one: ${'HYR'.split('').map((n, j) => `${n} ${d3(R.gain[j])}`).join(', ')}`, Co.B);
+  if (s >= 3) h += tx(236, `full ${d3(R.full)}; drop: ${'HYR'.split('').map((n, j) => `${n} ${d3(R.drop[j])}`).join(', ')}`, Co.A);
+  if (s >= 4 && !H) h += tx(256, `headings × hybrid interaction ${d3(R.inter)}`, R.inter < 0 ? Co.R : Co.G);
+  if (s >= 7 && !H) h += tx(276, `best ${R.best.split('').map((v, j) => (v === '1' ? 'HYR'[j] : '·')).join('')}: MRR ${d3(R.M[R.best])} (H heading, Y syn, R hybrid)`, Co.G);
+  if (s >= 7 && !H && sk) h += tx(296, 'TruncatedSVD embeddings: the same ranks', Co.A);
+  if (H) h += tx(256, 'what MRR does the current configuration reach?', Co.A);
+  viz.innerHTML = h;
+  document.getElementById('ro1').textContent = K.hide(3) ? '?' : d4(R.curM);
+  document.getElementById('ro2').textContent = K.hide(3) ? '?' : d3(R.full);
+  document.getElementById('ro3').textContent = K.hide(7) ? '?' : R.best.split('').map((v, j) => (v === '1' ? 'HYR'[j] : '')).join('+') || 'none';
+  ML.ghostLabel('ro1G', g ? 'was ' + d4(g.b) : '');
+  syncPick();
+  document.getElementById('codetab').textContent = sk ? 'with_sklearn.py' : 'ablation.py';
+  renderMath(R); renderTable(R); renderSheet(R); renderThumbs(R); renderInter(); D.render(); renderTheory(R);
+  for (const sl of sliders) sl.sync();
+}
+function renderMath(R) {
+  const q = (st, v) => (K.hide(st) ? '?' : v), tap = k => `<span class="tm tap" data-f="${k}" role="button" tabindex="0" style="color:${k === R.cur ? Co.A : Co.W}">${k}</span>`;
+  document.getElementById('math').innerHTML = `<div class="cap"><span>The math · step ${kNow() + 1} of 8</span><span>drop(X) = M(full) − M(full − X) (3)</span></div>` +
+    `<div class="row">configurations: ${CFG.map(c => tap(c.join(''))).join(' ')}</div>` +
+    `<div class="row">drop(hybrid) = ${d3(R.full)} − ${d3(R.M['110'])} = ${d3(R.drop[2])}</div>` +
+    `<div class="row">gain(hybrid) = ${d3(R.M['001'])} − ${d3(R.base)} = ${d3(R.gain[2])}</div>` +
+    `<div class="row res">current MRR = <span class="tm hl" id="mathz">${q(3, d4(R.curM))}</span></div>`;
+}
+function sentence(R) {
+  const n = v => `<span class="n">${v}</span>`, Fo = S.focus;
+  if (S.predicting) return `Your turn: what <mark>MRR</mark> does ${GA.esc(cfgName(R.cur))} reach?`;
+  if (Fo !== null && R.M[Fo] != null) return `${GA.esc(cfgName(Fo))}: MRR ${n(d3(R.M[Fo]))}.`;
+  if (K.live()) { const m = [`The bare BM25 retriever: MRR ${n(d3(R.base))}.`, `Each component alone (formula 4): headings ${n(d3(R.gain[0]))}, synonyms ${n(d3(R.gain[1]))}, hybrid ${n(d3(R.gain[2]))}.`, `They all help on their own.`, `The full factorial (formula 2): all eight pipelines, full system ${n(d3(R.full))}.`, `Headings and hybrid interact: ${n(d3(R.inter))} (formula 5).`, `Remove each from the full system (formula 3): drops ${R.drop.map(v => n(d3(v))).join(', ')}.`, `Add-one and leave-one-out disagree where parts interact (formula 6).`]; if (S.step <= 6) return m[S.step]; }
+  return `The full system scores ${n(d3(R.full))}; removing hybrid search changes it by ${n(d3(-R.drop[2]))}, although hybrid adds ${n(d3(R.gain[2]))} to the bare retriever. Best here: ${GA.esc(cfgName(R.best))}.`;
+}
+const STEPS = [
+  ['Baseline', 'BM25.', R => [[d3(R.base), '']]],
+  ['Add one', 'Formula 4.', R => [[d3(Math.max(...R.gain)), '']]],
+  ['All help', 'Gains.', R => [[`${R.gain.filter(v => v > 0).length} of 3`, 'blue']]],
+  ['Full factorial', 'Formula 2.', R => [[d3(R.full), '']]],
+  ['Interaction', 'Formula 5.', R => [[d3(R.inter), '']]],
+  ['Leave one out', 'Formula 3.', R => [[d3(Math.min(...R.drop)), 'pos']]],
+  ['Disagree', 'Formula 6.', R => [[d3(R.gain[2] - R.drop[2]), 'big']]],
+  ['Decide', 'Formulas 7, 9.', R => [[cfgName(R.best).slice(0, 12), 'mse']]],
+];
+
+// ---------- code ----------
+const K_ = w => T('k', w), fs = s => T('s', s);
+function code() {
+  const sk = S.impl === 'sklearn', L = [], add = (tags, ...tk) => L.push([tk, tags]);
+  add([], K_('import'), T('', ' re'));
+  add([], K_('import'), T('', ' numpy '), K_('as'), T('', ' np'));
+  add([], K_('from'), T('', ' sklearn.feature_extraction.text '), K_('import'), T('', ' TfidfVectorizer'));
+  if (sk) add([], K_('from'), T('', ' sklearn.decomposition '), K_('import'), T('', ' TruncatedSVD'));
+  add([]);
+  add([0], T('', 'guide = ['));
+  GUIDE.forEach(g => add([0], T('', '    ('), fs(JSON.stringify(g[0])), T('', ', '), fs(JSON.stringify(g[1])), T('', ', '), fs(JSON.stringify(g[2])), T('', '),')));
+  add([0], T('', ']'));
+  add([0], T('', 'background = ['));
+  BACKGROUND.forEach(t => add([0], T('', '    '), fs(JSON.stringify(t)), T('', ',')));
+  add([0], T('', ']'));
+  add([0], T('', 'items = ['));
+  ITEMS.forEach(([q, r]) => add([0], T('', '    ('), fs(JSON.stringify(q)), T('', `, ${r}),`)));
+  add([0], T('', ']'));
+  add([1], T('', 'SYN = {'));
+  const SK = Object.keys(SYN); for (let i = 0; i < SK.length; i += 3) add([1], T('', '    ' + SK.slice(i, i + 3).map(k => `${JSON.stringify(k)}: ${JSON.stringify(SYN[k]).replace(/,/g, ', ')}`).join(', ') + ','));
+  add([1], T('', '}'));
+  add([1], T('', `beta, H, R, subset = ${(+S.beta.toFixed(1)).toFixed(1)}, ${S.h}, ${S.hyb}, ${S.set}`), T('c', '  # subset 0 all, 1 guide wording, 2 user wording'));
+  add([0], T('', 'ids = [list(range(32)), list(range(16)), list(range(16, 32))][subset]'));
+  add([0], T('', 'k1, b = 1.2, 0.75'));
+  add([0], T('', 'words = '), K_('lambda'), T('', ' s: re.findall(r'), fs('"\\b\\w\\w+\\b"'), T('', ', s.lower())'));
+  add([0], T('', 'chunks = [(i, t, f'), fs('"{p} > {h}: {t}"'), T('', ') '), K_('for'), T('', ' i, (p, h, body) '), K_('in'), T('', ' enumerate(guide) '), K_('for'), T('', ' t '), K_('in'), T('', ' re.split(r'), fs('"(?<=[.?!])\\s+"'), T('', ', body)]'));
+  add([0], T('', 'sec, n = np.array([c[0] '), K_('for'), T('', ' c '), K_('in'), T('', ' chunks]), len(chunks)'));
+  add([0], K_('def'), T('', ' index(texts):'), T('c', '  # BM25 counts for one way of writing the chunks'));
+  add([0], T('', '    col = {w: j '), K_('for'), T('', ' j, w '), K_('in'), T('', ' enumerate(sorted({w '), K_('for'), T('', ' t '), K_('in'), T('', ' texts '), K_('for'), T('', ' w '), K_('in'), T('', ' words(t)}))}'));
+  add([0], T('', '    C = np.zeros((len(texts), len(col)))'));
+  add([0], T('', '    '), K_('for'), T('', ' i, t '), K_('in'), T('', ' enumerate(texts):'));
+  add([0], T('', '        '), K_('for'), T('', ' w '), K_('in'), T('', ' words(t):'));
+  add([0], T('', '            C[i, col[w]] += 1'));
+  add([0], T('', '    '), K_('return'), T('', ' col, C, np.log(1 + (n - (C > 0).sum(axis=0) + 0.5) / ((C > 0).sum(axis=0) + 0.5)), C.sum(axis=1)'));
+  add([0], T('', 'IDX = [index([c[1] '), K_('for'), T('', ' c '), K_('in'), T('', ' chunks]), index([c[2] '), K_('for'), T('', ' c '), K_('in'), T('', ' chunks])]'), T('c', '  # H = 0 plain, H = 1 with headings'));
+  add([0], K_('def'), T('', ' bm25(h, wts):'));
+  add([0], T('', '    col, C, idf, dl = IDX[h]'));
+  add([0], T('', '    s = np.zeros(n)'));
+  add([0], T('', '    '), K_('for'), T('', ' w '), K_('in'), T('', ' sorted(wts):'));
+  add([0], T('', '        '), K_('if'), T('', ' w '), K_('in'), T('', ' col:'));
+  add([0], T('', '            tf = C[:, col[w]]'));
+  add([0], T('', '            s += wts[w] * idf[col[w]] * tf * (k1 + 1) / (tf + k1 * (1 - b + b * dl / dl.mean()))'));
+  add([0], T('', '    '), K_('return'), T('', ' s'));
+  add([0], T('', 'vec = TfidfVectorizer().fit([f'), fs('"{h}. {body}"'), T('', ' '), K_('for'), T('', ' p, h, body '), K_('in'), T('', ' guide] + background)'), T('c', '  # the LSA of 16.1'));
+  if (sk) {
+    add([0], T('', 'svd = TruncatedSVD(n_components=8, algorithm='), fs('"arpack"'), T('', ', random_state=0).fit(vec.transform([f'), fs('"{h}. {body}"'), T('', ' '), K_('for'), T('', ' p, h, body '), K_('in'), T('', ' guide] + background))'));
+    add([0], T('', 'embed = '), K_('lambda'), T('', ' xs: svd.transform(vec.transform(xs))'));
+  } else {
+    add([0], T('', 'V = np.linalg.svd(vec.transform([f'), fs('"{h}. {body}"'), T('', ' '), K_('for'), T('', ' p, h, body '), K_('in'), T('', ' guide] + background).toarray(), full_matrices='), K_('False'), T('', ')[2][:8].T'));
+    add([0], T('', 'embed = '), K_('lambda'), T('', ' xs: vec.transform(xs).toarray() @ V'));
+  }
+  add([0], T('', 'E = [embed([c[1] '), K_('for'), T('', ' c '), K_('in'), T('', ' chunks]), embed([c[2] '), K_('for'), T('', ' c '), K_('in'), T('', ' chunks])]'));
+  add([0], K_('def'), T('', ' ranks(s):'));
+  add([0], T('', '    r = np.empty(n); r[np.argsort(-s, kind='), fs('"stable"'), T('', ')] = np.arange(1, n + 1)'));
+  add([0], T('', '    '), K_('return'), T('', ' r'));
+  add([0, 1], K_('def'), T('', ' rr(i, h, beta, hyb):'), T('c', '  # formula 1: one configuration on one item'));
+  add([0], T('', '    q, right = items[i]'));
+  add([1], T('', '    wts = {w: 1.0 '), K_('for'), T('', ' w '), K_('in'), T('', ' words(q)}'));
+  add([1], T('', '    '), K_('if'), T('', ' beta > 0:'));
+  add([1], T('', '        '), K_('for'), T('', ' w '), K_('in'), T('', ' words(q):'));
+  add([1], T('', '            '), K_('for'), T('', ' x '), K_('in'), T('', ' SYN.get(w, []):'));
+  add([1], T('', '                wts.setdefault(x, beta)'));
+  add([0], T('', '    s = bm25(h, wts)'));
+  add([3], T('', '    '), K_('if'), T('', ' hyb:'));
+  add([3], T('', '        e = embed([q])[0]'));
+  add([3], T('', '        c = E[h] @ e / (np.linalg.norm(E[h], axis=1) * np.linalg.norm(e))'));
+  add([3], T('', '        s = 1 / (60 + ranks(s)) + 1 / (60 + ranks(c))'), T('c', '  # RRF of 16.3'));
+  add([0], T('', '    order = np.argsort(-s, kind='), fs('"stable"'), T('', ')'));
+  add([0], T('', '    '), K_('return'), T('', ' 1 / (next(k '), K_('for'), T('', ' k, j '), K_('in'), T('', ' enumerate(order) '), K_('if'), T('', ' sec[j] == right) + 1)'));
+  add([3], T('', 'mrr = '), K_('lambda'), T('', ' h, y, hyb: np.mean([rr(i, h, beta '), K_('if'), T('', ' y '), K_('else'), T('', ' 0, hyb) '), K_('for'), T('', ' i '), K_('in'), T('', ' ids])'));
+  add([]);
+  add([3], T('', 'M = {(h, y, r): mrr(h, y, r) '), K_('for'), T('', ' h '), K_('in'), T('', ' (0, 1) '), K_('for'), T('', ' y '), K_('in'), T('', ' (0, 1) '), K_('for'), T('', ' r '), K_('in'), T('', ' (0, 1)}'), T('c', '  # formula 2'));
+  add([3], T('', 'print(f'), fs('"current {M[(H, int(beta > 0), R)]:.4f}, full {M[(1, 1, 1)]:.4f}, baseline {M[(0, 0, 0)]:.4f}"'), T('', ')'));
+  add([1, 5], T('', 'names = ['), fs('"headings"'), T('', ', '), fs('"synonyms"'), T('', ', '), fs('"hybrid"'), T('', ']'));
+  add([1, 5, 6], K_('for'), T('', ' j, name '), K_('in'), T('', ' enumerate(names):'));
+  add([1], T('', '    one = tuple(int(k == j) '), K_('for'), T('', ' k '), K_('in'), T('', ' range(3))'));
+  add([5], T('', '    rest = tuple(int(k != j) '), K_('for'), T('', ' k '), K_('in'), T('', ' range(3))'));
+  add([1, 5, 6], T('', '    print(f'), fs('"{name}: add-one gain {M[one] - M[(0, 0, 0)]:.4f}, leave-one-out drop {M[(1, 1, 1)] - M[rest]:.4f}"'), T('', ')'), T('c', '  # formulas 3, 4, 6'));
+  add([7], T('', 'best = max(M, key=M.get)'), T('c', '  # formula 9'));
+  add([7], T('', 'print(f'), fs('"best {best}: {M[best]:.4f}"'), T('', ')'));
+  return L;
+}
+const tagged = st => code().map((l, i) => (l[1].includes(+st) ? i : -1)).filter(i => i >= 0);
+const bestTuple = R => { const order = ['000', '001', '010', '011', '100', '101', '110', '111']; let b = order[0]; for (const k of order) if (R.M[k] > R.M[b]) b = k; return b; };
+const output = R => { const bk = bestTuple(R); return [`current ${pf(R.M[R.cur], 4)}, full ${pf(R.full, 4)}, baseline ${pf(R.base, 4)}`, ...CN.map((nm, j) => `${nm}: add-one gain ${pf(R.gain[j], 4)}, leave-one-out drop ${pf(R.drop[j], 4)}`), `best (${bk.split('').join(', ')}): ${pf(R.M[bk], 4)}`]; };
+const CX = {
+  numpy: [
+    ['IDX = [index(plain), index(with headings)]', 'Two BM25 indexes: chunks as written, and with their heading path (16.4).', '1'],
+    ['wts.setdefault(x, beta)', 'Synonym expansion at weight β (16.5); β = 0 switches it off.', '1'],
+    ['1 / (60 + ranks(s)) + 1 / (60 + ranks(c))', 'Hybrid: fuse the BM25 and LSA rankings with RRF (16.3).', '1'],
+    ['M = {(h, y, r): mrr(h, y, r) ...}', 'MRR for all eight configurations on the same items.', '2, 8'],
+    ['M[one] - M[(0, 0, 0)]', 'Add-one gain: one component on the bare retriever.', '4'],
+    ['M[(1, 1, 1)] - M[rest]', 'Leave-one-out drop: the full system without one component.', '3'],
+    ['max(M, key=M.get)', 'The best configuration; ties go to the first in loop order.', '9'],
+  ],
+  sklearn: [
+    ['TruncatedSVD(n_components=8, algorithm="arpack")', 'The same LSA directions for the hybrid half.', '1'],
+    ['ParameterGrid({"H": [0, 1], "Y": [0, 1], "R": [0, 1]})', 'scikit-learn\'s way of listing every configuration.', '1, 2'],
+    ['permutation_importance', 'Ablation\'s cousin for features: shuffle one input and measure the drop.', '3'],
+    ['shap', 'Shapley values for model features; here three components, so they are computed by hand.', '6'],
+  ],
+};
+function renderTable(R) {
+  const Fo = S.focus, q = (st, v) => (K.hide(st) ? '?' : v);
+  document.getElementById('tbl').innerHTML = `<tr><th>H Y R</th><th>configuration</th><th>MRR</th></tr>` +
+    CFG.map(c => { const k = c.join(''); return `<tr data-f="${k}"${Fo === k ? ' class="focus"' : ''} style="cursor:pointer${k === R.cur ? ';color:' + Co.A : ''}"><td>${c.join(' ')}</td><td>${GA.esc(cfgName(k))}</td><td>${d4(R.M[k])}</td></tr>`; }).join('') +
+    `<tr><td>now</td><td></td><td id="tblz">${q(3, d4(R.curM))}</td></tr>`;
+}
+function renderSheet(R) {
+  const set = (id, v) => { document.getElementById(id).innerHTML = `with the lab's settings: ${v}`; };
+  set('fv1', `current ${R.cur} (${GA.esc(cfgName(R.cur))})`);
+  set('fv2', `MRR from ${d3(Math.min(...Object.values(R.M)))} to ${d3(Math.max(...Object.values(R.M)))}`);
+  set('fv3', CN.map((n, j) => `${n} ${d3(R.drop[j])}`).join(', '));
+  set('fv4', CN.map((n, j) => `${n} ${d3(R.gain[j])}`).join(', '));
+  set('fv5', `headings × hybrid: ${d3(R.inter)}`);
+  set('fv6', CN.map((n, j) => `${n} ${d3(R.gain[j] - R.drop[j])}`).join(', '));
+  set('fv7', CN.filter((_, j) => R.drop[j] <= 0).join(', ') || 'nothing to cut');
+  set('fv8', `${subset(R.st.set).length} items for every configuration`);
+  set('fv9', `${GA.esc(cfgName(R.best))}: ${d3(R.M[R.best])}`);
+}
+
+// ---------- section 3 ----------
+const stv = document.getElementById('stv'), S3 = { beta: 0 };
+function renderInter() {
+  stv.innerHTML = interPlot(S3.beta, S.set, [40, 380, 16, 270]) + `<text class="tk" x="210" y="290" text-anchor="middle" style="fill:#b0b4ba">synonyms β = ${S3.beta.toFixed(1)}</text>`;
+  const n = v => `<span class="n">${v}</span>`, a = mrr(0, S3.beta, 1, S.set) - mrr(0, S3.beta, 0, S.set), b = mrr(1, S3.beta, 1, S.set) - mrr(1, S3.beta, 0, S.set);
+  document.getElementById('stSentence').innerHTML = `Hybrid search adds ${n(d3(a))} with headings off and ${n(d3(b))} with headings on: an interaction of ${n(d3(b - a))}.`;
+}
+document.getElementById('stLow').addEventListener('click', () => { S3.beta = 0; K.render(); });
+document.getElementById('stHigh').addEventListener('click', () => { S3.beta = 0.5; K.render(); });
+
+// ---------- section 4 ----------
+const D2 = { beta: 0.5 };
+const DER = [
+  ['Measure the baseline', '1', 'M(0, 0, 0)', 'mrr(0, 0, 0)', 'The bare BM25 retriever\'s MRR.'],
+  ['Add each part alone', '4', 'gain(X) = M(X) − M(∅)', 'M[one] - M[(0, 0, 0)]', 'The baseline and the three single-component systems; edges show each gain.'],
+  ['See that all help', '4', 'gain > 0', '—', 'The same: every edge from the baseline is green.'],
+  ['Run the full factorial', '2', 'all 8 configurations', '{(h, y, r): mrr(...)}', 'All eight configurations; edges are the gain of switching one component on.'],
+  ['Find the interaction', '5', 'I = [M(X,Z) − M(Z)] − [M(X) − M(∅)]', '(M[1,0,1] - M[1,0,0]) - ...', 'Hybrid\'s effect with and without headings.'],
+  ['Remove each part', '3', 'drop(X) = M(full) − M(full − X)', 'M[(1, 1, 1)] - M[rest]', 'Add-one gains, leave-one-out drops and Shapley values side by side.'],
+  ['Compare the credits', '6', 'gain ≠ drop', 'gain - drop', 'The same bars: where they differ, the component interacts.'],
+  ['Decide', '7, 9', 'cut if drop ≤ 0', 'max(M, key=M.get)', 'The cube with the best configuration.'],
+];
+const D = ML.derCard({ der: DER, words: 'lab', draw: k => {
+  const R = fit({ beta: D2.beta }), bx = [20, 392, 14, 280];
+  if (k === 0) return cube(R, bx, { show: ['000'] });
+  if (k <= 2) return cube(R, bx, { show: ['000', '100', '010', '001'] });
+  if (k === 3 || k === 7) return cube(R, bx);
+  if (k === 4) return interPlot(R.beta, R.st.set, [40, 392, 20, 250]);
+  return creditBars(R, bx);
+}, rows: k => { const R = fit({ beta: D2.beta }); return [[['baseline', R.base, 3, 'mse']], [['max gain', Math.max(...R.gain), 3, 'mse']], [['helpful', R.gain.filter(v => v > 0).length, 0, 'mse']], [['full', R.full, 3, 'mse']], [['interaction', R.inter, 3, 'mse']], [['min drop', Math.min(...R.drop), 3, 'mse']], [['gain − drop', R.gain[2] - R.drop[2], 3, 'mse']], [['best', R.M[R.best], 3, 'mse']]][k]; } });
+
+function renderThumbs(R) {
+  const bx = [8, 160, 6, 94], m = { mini: true };
+  ML.thumbs([ML.noText(cube(R, bx, m)), ML.noText(cube(R, bx, { ...m, show: ['000'] })), ML.noText(cube(R, bx, { ...m, show: ['000', '100', '010', '001'] })), ML.noText(cube(R, bx, { ...m, show: ['000', '100', '010', '001'] })), ML.noText(cube(R, bx, m)), ML.noText(interPlot(R.beta, R.st.set, bx, m)), ML.noText(creditBars(R, bx, m)), ML.noText(creditBars(R, bx, m)), ML.noText(cube(R, bx, m))]);
+}
+function renderWex() {
+  const P = { '00': [180, 250], '10': [80, 150], '01': [280, 150], '11': [180, 50] }, M = { '00': 0.6, '10': 0.78, '01': 0.68, '11': 0.78 };
+  let h = '';
+  [['00', '10'], ['00', '01'], ['10', '11'], ['01', '11']].forEach(([a, b]) => { const g = M[b] - M[a], c = g > 0 ? Co.G : '#5a6169'; h += `<line x1="${P[a][0]}" y1="${P[a][1]}" x2="${P[b][0]}" y2="${P[b][1]}" stroke="${c}" stroke-width="${Math.max(1.5, g * 20)}"/><text class="tk" x="${(P[a][0] + P[b][0]) / 2 + 6}" y="${(P[a][1] + P[b][1]) / 2}" style="fill:${c}">+${g.toFixed(2)}</text>`; });
+  Object.entries(P).forEach(([k, [x, y]]) => { h += `<circle cx="${x}" cy="${y}" r="24" fill="#0d1520" stroke="${Co.B}" stroke-width="2"/><text class="tk" x="${x}" y="${y + 4}" text-anchor="middle" style="fill:#edeef0">${M[k].toFixed(2)}</text><text class="tk" x="${x}" y="${y + 38}" text-anchor="middle" style="font-size:9px">${k === '00' ? 'baseline' : k === '10' ? 'X' : k === '01' ? 'Z' : 'X + Z'}</text>`; });
+  document.getElementById('wexfig').innerHTML = h;
+}
+function renderTheory(R) {
+  const set = (id, v) => { document.getElementById(id).textContent = v; }, top = CN[[0, 1, 2].reduce((a, j) => (R.drop[j] > R.drop[a] ? j : a), 0)];
+  set('th-g', d3(R.gain[2])); set('th-d', d3(R.drop[2])); set('th-top', top); set('th-sh', d3(R.shap[2])); set('th-best', `${cfgName(R.best)} (${d3(R.M[R.best])})`);
+}
+
+// ---------- kit ----------
+const sliders = [], b1 = document.getElementById('sliders'), b2 = document.getElementById('sliders2'), b3 = document.getElementById('sliders3');
+const K = GA.labKit({
+  S, id: '18.6', get file() { return S.impl === 'sklearn' ? 'with_sklearn.py' : 'ablation.py'; }, nsteps: 8, compute, draw, sentence, steps: STEPS, stepMs: 1500,
+  summary: R => [[`MRR ${d3(R.curM)}`, 'big']], codeLines: () => code().map(l => l[0]), codeHL: new Proxy({}, { get: (_, k) => tagged(k) }), focusHL: () => tagged(5),
+  output, get shown() { return [0, 1, 1, 1, 1, 4, 4, 99]; },
+  reset: () => { Object.assign(S, START); D.st.k = 0; D2.beta = 0.5; S3.beta = 0; },
+  atStart: () => KEYS.every(k => S[k] === START[k]) && D2.beta === 0.5 && S3.beta === 0,
+  ghost: () => { const R = compute(); return { b: R.curM }; },
+  snap: () => Object.fromEntries(KEYS.map(k => [k, S[k]])), restore: s => Object.assign(S, s),
+  score: () => { const R = compute(); return [R.curM, 2, 'MRR', 'The mean reciprocal rank of the current configuration over the chosen items: formula 2.']; },
+  tol: [0.04, 0.1, 0.2], focusKey: f => f,
+  compare(out) { const m = out.match(/current (\S+),/), v = m ? m[1] : '?', bad = []; for (const [k, id] of Object.entries({ formula: 'mathz', table: 'tblz', 'read-out': 'ro1' })) { const t = document.getElementById(id).textContent.replace('−', '-'); if (t !== '?' && t !== v) bad.push(`${k} shows ${t}, Python says ${v}`); } return bad; },
+});
+sliders.push(GA.slider({ box: b1, id: 's-beta', label: 'synonym weight β (0 = off)', min: 0, max: 1, step: 0.1, get: () => S.beta, set: v => { S.beta = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-h', label: 'headings (0 off, 1 on)', min: 0, max: 1, step: 1, get: () => S.h, set: v => { S.h = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-hyb', label: 'hybrid (0 off, 1 on)', min: 0, max: 1, step: 1, get: () => S.hyb, set: v => { S.hyb = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-set', label: 'items (0 all, 1 guide, 2 user)', min: 0, max: 2, step: 1, get: () => S.set, set: v => { S.set = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b2, id: 's-b2', label: 'β (steps)', min: 0, max: 1, step: 0.1, get: () => D2.beta, set: v => { D2.beta = +v.toFixed(1); K.render(); } }));
+sliders.push(GA.slider({ box: b3, id: 's-b3', label: 'β', min: 0, max: 1, step: 0.1, get: () => S3.beta, set: v => { S3.beta = +v.toFixed(1); K.render(); } }));
+const syncPick = ML.implPick(S, K);
+K.nudge(() => {
+  const R = compute(), R2 = fit({ beta: Math.min(1, +(S.beta + 0.1).toFixed(1)) });
+  return `<div class="nrow"><span>MRR at β = ${R.beta}</span><b>${d4(R.curM)}</b></div><div class="nrow"><span>at β = ${R2.beta}</span><b>${d4(R2.curM)}</b></div><div class="nrow hl"><span>change</span><b>${show(R2.curM - R.curM, 4)}</b></div>
+    <p>A discrete <b>derivative</b> of MRR with respect to the synonym weight. It is large near β = 0, where synonyms first rescue questions, and small later; with hybrid on, part of the gain was already there.</p>`;
+});
+K.breakIt('brkBare', () => { S.beta = 0; S.h = 0; S.hyb = 0; }, (A, B) => `<b>Bare BM25.</b> No components: MRR ${d3(B.curM)} against ${d3(A.curM)}.`);
+K.breakIt('brkGuide', () => { S.set = 1; }, (A, B) => `<b>Guide only.</b> On guide-wording items: drops ${CN.map((n, j) => `${n} ${d3(B.drop[j])}`).join(', ')}. Components that fix everyday wording look useless here.`);
+K.breakIt('brkUser', () => { S.set = 2; }, (A, B) => `<b>Users only.</b> On user-wording items: drops ${CN.map((n, j) => `${n} ${d3(B.drop[j])}`).join(', ')}, best ${GA.esc(cfgName(B.best))}.`);
+ML.codex(CX); renderWex();
+K.start();
+</script>
+</body>
+</html>
