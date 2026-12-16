@@ -186,7 +186,7 @@ window.ROADMAP = [
     ['18.4', 'LLM as judge', 'Agreement with people, measured.', 'lessons/18-4-llm-judge.html', 'A judge and a person grading the same answers, and their kappa.'],
     ['18.5', 'Reading results honestly', 'McNemar, bootstrap and the noise floor.', 'lessons/18-5-reading-results.html', 'Paired wins and losses deciding if a change is real.'],
     ['18.6', 'Offline experiments and ablations', 'Remove one part, measure the drop.', 'lessons/18-6-ablations.html', 'A pipeline losing one component at a time.'],
-    ['18.7', 'A/B tests', 'How many users you need.', null, 'Two conversion rates and the sample size that separates them.'],
+    ['18.7', 'A/B tests', 'How many users you need.', 'lessons/18-7-ab-tests.html', 'Two conversion rates and the sample size that separates them.'],
   ]},
   { part: 19, title: 'Running it', accent: 'safely', blurb: 'Security, guardrails, monitoring and the big decisions.', lessons: [
     ['19.1', 'Prompt injection and output escaping', 'Treat model text as untrusted.', null, 'An instruction hidden in a document, and the escaping that defuses its output.'],

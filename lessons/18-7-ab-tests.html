@@ -1,0 +1,414 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>18.7 A/B tests · Gradient Atlas</title>
+<meta name="description" content="Testing a change on real users: two arms, a success rate per arm, the two-proportion z-test, power from simulated experiments, the sample size formula, and how peeking at results inflates false positives, in NumPy and scipy.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+<script src="../assets/boot.js"></script>
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <a class="brand" href="../index.html">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 5 Q13 34 24 5" fill="none" stroke="#ffc53d" stroke-width="2.2" stroke-linecap="round"/><circle cx="13" cy="15.6" r="3.4" fill="#edeef0"/></svg>
+    Gradient <em>Atlas</em>
+  </a>
+  <a class="crumb" href="../index.html#map">All lessons ›</a>
+</header>
+
+<section class="hero">
+  <div class="kicker">Part 18 · Measuring it</div>
+  <h1><em>A/B</em> tests</h1>
+  <p class="lede">Offline evaluation says a change should help. Users decide whether it does. An A/B test sends half the users to the current assistant (A) and half to the new one (B), and compares a rate both can measure, such as the share of conversations that end without being passed to a person. The hard part is the numbers. A real improvement of 3 points needs thousands of users to show. A test that is checked every day and stopped at the first good result "finds" improvements that do not exist. This lesson simulates users from a seeded generator, so you can watch how often tests reach the right answer.</p>
+  <div class="meta">
+    <div><b>Time</b><span>40 min</span></div>
+    <div><b>Level</b><span>After 18.5</span></div>
+    <div class="wide"><b>You will be able to</b><span>run a two-proportion z-test, estimate power by simulation, compute the sample size a lift needs, and explain why peeking inflates false positives</span></div>
+  </div>
+</section>
+
+<h2>1 · The <em>formulas</em></h2>
+<p class="muted">Every formula of an A/B test on a success rate, numbered. Each arm has n users; p_A is the current rate, p_B = p_A + δ the new one; z_c = 1.96 is the two-sided 5% critical value and z_β = 0.84 the 80% power quantile. The last line of each card is its value for the lab's current settings, live.</p>
+<div class="fsheet" id="fsheet">
+  <div class="fcard"><div class="fn">1</div><div><h3>Two arms</h3><p class="feq">each user ~ Bernoulli(p_A) or Bernoulli(p_B)</p><p class="fw">Users are assigned at random, so the only systematic difference between the arms is the change under test.</p><div class="fcode"><span>NumPy</span><code>rs.random_sample(n) &lt; p</code><span>scipy</span><code>the same draws</code></div><p class="fv" id="fv1"></p></div></div>
+  <div class="fcard"><div class="fn">2</div><div><h3>Observed rates</h3><p class="feq">p̂_A = x_A / n, &nbsp;p̂_B = x_B / n</p><p class="fw">The share of successes in each arm; they wobble around the true rates by about √(p(1 − p)/n).</p><div class="fcode"><span>NumPy</span><code>A.sum(axis=1) / n</code><span>scipy</span><code>—</code></div><p class="fv" id="fv2"></p></div></div>
+  <div class="fcard"><div class="fn">3</div><div><h3>Pooled standard error</h3><p class="feq">p̄ = (x_A + x_B) / 2n, &nbsp;SE = √(p̄(1 − p̄) · 2/n)</p><p class="fw">How much p̂_B − p̂_A would vary if there were no difference: both arms pooled under the null.</p><div class="fcode"><span>NumPy</span><code>np.sqrt(pool * (1 - pool) * (2 / n))</code><span>scipy</span><code>—</code></div><p class="fv" id="fv3"></p></div></div>
+  <div class="fcard"><div class="fn">4</div><div><h3>The z statistic</h3><p class="feq">z = (p̂_B − p̂_A) / SE</p><p class="fw">The observed difference in units of its noise. Under no difference, z is close to a standard normal.</p><div class="fcode"><span>NumPy</span><code>(pb - pa) / se</code><span>scipy</span><code>statsmodels proportions_ztest</code></div><p class="fv" id="fv4"></p></div></div>
+  <div class="fcard"><div class="fn">5</div><div><h3>The decision</h3><p class="feq">significant ⇔ |z| &gt; z_c = 1.96</p><p class="fw">Equivalent to a two-sided p-value below 0.05. Under no real difference this happens 5% of the time: the false positive rate.</p><div class="fcode"><span>NumPy</span><code>np.abs(z) &gt; 1.959964</code><span>scipy</span><code>2 * norm.sf(abs(z)) &lt; 0.05</code></div><p class="fv" id="fv5"></p></div></div>
+  <div class="fcard"><div class="fn">6</div><div><h3>Power</h3><p class="feq">power = P(significant | real lift δ)</p><p class="fw">The chance a test of this size detects a lift that is really there. Estimated here by running 200 simulated experiments.</p><div class="fcode"><span>NumPy</span><code>np.mean(np.abs(z) &gt; zc)</code><span>scipy</span><code>—</code></div><p class="fv" id="fv6"></p></div></div>
+  <div class="fcard"><div class="fn">7</div><div><h3>Sample size</h3><p class="feq">n = (z_c √(2p̄(1−p̄)) + z_β √(p_A(1−p_A) + p_B(1−p_B)))² / δ²</p><p class="fw">Users per arm for 80% power. Halving the lift needs four times the users.</p><div class="fcode"><span>NumPy</span><code>math.ceil((...) ** 2 / lift ** 2)</code><span>scipy</span><code>norm.ppf(0.975), norm.ppf(0.8)</code></div><p class="fv" id="fv7"></p></div></div>
+  <div class="fcard"><div class="fn">8</div><div><h3>Peeking</h3><p class="feq">check at L interim looks, stop at the first |z| &gt; 1.96</p><p class="fw">Each look is another chance for noise to cross the line, so the false positive rate climbs well above 5%.</p><div class="fcode"><span>NumPy</span><code>(np.abs(Z) &gt; zc).any(axis=1)</code><span>scipy</span><code>—</code></div><p class="fv" id="fv8"></p></div></div>
+  <div class="fcard"><div class="fn">9</div><div><h3>Decide before you start</h3><p class="feq">metric, n and stopping rule fixed in advance</p><p class="fw">Or use a sequential method built for repeated looks (alpha spending, always-valid tests).</p><div class="fcode"><span>NumPy</span><code>n = required_n(p, lift)</code><span>scipy</span><code>—</code></div><p class="fv" id="fv9"></p></div></div>
+</div>
+
+<h2>2 · Where it is <em>used</em></h2>
+<div class="uses">
+  <div class="card"><h3>Used for</h3><ul class="tight">
+    <li><b>Shipping decisions</b> for a new model, prompt, retriever or interface.</li>
+    <li><b>Outcomes offline metrics miss</b>: resolution, escalations, follow-up questions, satisfaction.</li>
+    <li><b>Guardrail metrics</b>: making sure cost, latency and complaints do not get worse.</li>
+    <li><b>Checking offline evaluation</b>: does a better MRR actually change user outcomes?</li>
+  </ul></div>
+  <div class="card"><h3>Not for</h3><ul class="tight">
+    <li><b>Small products</b> with too few users to reach the needed sample size.</li>
+    <li><b>Changes with big risks</b>: test those offline and with limited rollouts first.</li>
+    <li><b>Stopping when the result looks good</b> (formula 8).</li>
+    <li><b>Many metrics at once</b> without deciding which one decides.</li>
+  </ul></div>
+</div>
+
+<h2>3 · The theory, <em>visually</em></h2>
+<p>Power against sample size. Each curve is a lift, from 1 to 10 points, on the chosen base rate. It shows the probability that a test with n users per arm detects it, from the normal approximation. The dashed line is 80% power. Small lifts need enormous tests: at a 60% base rate, 2 points needs about 9,000 users per arm, while 10 points needs fewer than 400. Move the base rate. Rates near 50% are the noisiest and need the most users.</p>
+<div class="card slope">
+  <p class="sentence" id="stSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="stv" viewBox="0 0 400 300" role="img" aria-label="Power against users per arm for several lifts"></svg>
+  <div class="sliders two" id="sliders3"></div>
+  <div class="vplay-row"><button class="primary" id="stLow">base 0.5</button><button class="ghost" id="stHigh">base 0.9</button></div>
+</div>
+<div class="th-bar" style="margin-top:18px"><button class="ghost xall" data-scope="th187">Expand all</button></div>
+<div class="theory" id="th187">
+<details class="th"><summary><b>What to measure</b><span>One primary metric</span></summary>
+<div class="thb">
+<p>Pick one metric that the change should move and that users care about: resolution without a person, thumbs-up rate, or tasks finished. Track cost, latency and complaints as guardrails that must not get worse. Here the primary metric's base rate is <span class="mono" id="th-p"></span> and the lift tested <span class="mono" id="th-l"></span> points.</p>
+</div></details>
+<details class="th"><summary><b>Why simulate</b><span>Seeing power instead of trusting it</span></summary>
+<div class="thb">
+<p>The power formula is an approximation. Simulating the experiment many times with a known lift shows directly how often a test of this size would detect it. In the lab, <span class="mono" id="th-sig"></span> of 200 simulated experiments were significant.</p>
+</div></details>
+<details class="th"><summary><b>Peeking</b><span>The garden of forking looks</span></summary>
+<div class="thb">
+<p>Checking a running test daily and stopping as soon as p &lt; 0.05 is one of the most common mistakes in experimentation. With 10 looks the false positive rate is roughly 20%, four times the nominal 5%. Group-sequential designs (O'Brien–Fleming, Pocock) and always-valid p-values allow looks without that inflation. With the lab's looks, the simulated false positive rate is <span class="mono" id="th-fp"></span>.</p>
+</div></details>
+<details class="th"><summary><b>Novelty and units</b><span>Users, not requests</span></summary>
+<div class="thb">
+<p>Randomise by user, not by request, or one person sees both versions and requests are no longer independent. Run long enough to cover weekly patterns, and watch for novelty effects that fade. The lab needs <span class="mono" id="th-n"></span> users per arm for 80% power.</p>
+</div></details>
+</div>
+
+<h2>4 · Derivation, step by <em>step</em></h2>
+<p>Eight steps: the arms (formula 1), one simulated experiment (2), the pooled standard error (3), z (4), the decision (5), power over 200 experiments (6), the sample size (7) and peeking (8). The slider sets n for the steps.</p>
+<div class="card slope dcard">
+  <p class="sentence" id="cSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="der" viewBox="0 0 400 300" role="img" aria-label="A picture of the current derivation step"></svg>
+  <div class="dpills" id="dpills" role="group" aria-label="Go to a step"></div>
+  <div class="dstep" id="dstep" aria-live="polite"></div>
+  <div class="sliders two" id="sliders2"></div>
+  <div class="vplay-row"><button class="primary vplay" id="cPlay">▶ Play: derive it</button><button class="vstep" data-for="cPlay" data-dir="-1" aria-label="Step back">‹</button><button class="vstep" data-for="cPlay" data-dir="1" aria-label="Step forward">›</button><button class="ghost reset2" aria-label="Reset to the starting values">↺ Reset</button></div>
+</div>
+
+<h2>5 · A worked example, by <em>hand</em></h2>
+<p>1,000 users per arm. A resolves 600 conversations, B 640.</p>
+<div class="wex">
+<ol class="wsteps">
+  <li><b>Rates (formula 2).</b> p̂_A = 0.60, p̂_B = 0.64: an observed lift of <b>4 points</b>.</li>
+  <li><b>Pooled rate (formula 3).</b> p̄ = 1,240 / 2,000 = 0.62.</li>
+  <li><b>SE.</b> √(0.62 × 0.38 × 2 / 1000) = √0.0004712 = <b>0.0217</b>.</li>
+  <li><b>z (formula 4).</b> 0.04 / 0.0217 = <b>1.84</b>.</li>
+  <li><b>Decision (formula 5).</b> 1.84 &lt; 1.96: not significant. A 4-point lift is plausible but not shown.</li>
+  <li><b>How many users (formula 7).</b> For a true lift from 0.60 to 0.64 with 80% power: (1.96 √(2 × 0.62 × 0.38) + 0.84 √(0.24 + 0.2304))² / 0.04² = (1.345 + 0.576)² / 0.0016 ≈ <b>2,307</b> per arm.</li>
+</ol>
+<div class="card wex-fig"><svg class="plot" id="wexfig" viewBox="0 0 360 300" role="img" aria-label="Two arms' rates with their uncertainty"></svg></div>
+</div>
+<p class="muted">The same in code: <code>0.04 / math.sqrt(0.62 * 0.38 * 2 / 1000)</code> is <code>1.843</code>.</p>
+
+<h2>6 · The <em>lab</em></h2>
+<p class="muted">Simulated users from <code>np.random.RandomState(seed)</code>. 200 experiments with n users per arm and a real lift, then 200 more with no difference, checked at L evenly spaced looks. Left: the z statistic of every experiment with the ±1.96 lines; the share beyond them is the power. Right: the false positive rate under no difference against the number of looks. Change the base rate, the lift, n and the number of looks. The toggle switches between the critical value by hand and scipy's normal distribution.</p>
+<div id="labmount"></div>
+
+<h2>7 · The code, <em>line by line</em></h2>
+<p class="muted">Both versions of the lab's code, each line with what it does and the formula it computes.</p>
+<div class="codex">
+  <div class="card"><h3>NumPy</h3><table class="cx" id="cxNumpy"></table></div>
+  <div class="card"><h3>scipy</h3><table class="cx" id="cxSklearn"></table></div>
+</div>
+
+<h2>8 · Interview <em>questions</em></h2>
+<details><summary>How would you A/B test a new RAG model?</summary><div class="ans">Choose one primary metric that reflects user value and can be measured per user, such as the share of conversations resolved without escalation or the thumbs-up rate, plus guardrails for latency, cost and complaints. Estimate the baseline rate and the smallest lift worth shipping, and compute the users per arm needed for 80% power at 5% significance. Randomise users, not requests, into the two arms, run for the planned duration covering weekly cycles, and analyse once at the end with a two-proportion test and a confidence interval for the lift. Check guardrails and segments before deciding, and do not stop early because the result looks good.</div></details>
+<details><summary>What is statistical power and why does it matter?</summary><div class="ans">Power is the probability that a test detects a true effect of a given size; 80% is the usual target. An underpowered test usually fails to detect real improvements, and when it does report one, the measured effect tends to be exaggerated, because only lucky overestimates cross the significance line. Power depends on the effect size, the base rate's variance, the sample size and the significance level; for proportions, halving the detectable lift requires about four times as many users.</div></details>
+<details><summary>Why is peeking at an A/B test a problem?</summary><div class="ans">A 5% significance level assumes one analysis at a fixed sample size. Checking repeatedly and stopping at the first significant result gives noise many chances to cross the threshold, so the real false positive rate is much higher, around 20% with ten looks. Either fix the sample size and analyse once, or use a sequential design that spends the error budget across looks (O'Brien–Fleming boundaries, alpha spending) or always-valid inference, which keeps the overall false positive rate at 5%.</div></details>
+
+<h2>9 · <em>Recap</em></h2>
+<ul class="tight">
+  <li>Two random arms (1) give observed rates (2); their difference over the pooled SE (3) is z (4), significant beyond 1.96 (5).</li>
+  <li>Power (6) depends on n; the sample size formula (7) says how many users a lift needs.</li>
+  <li>Peeking inflates false positives (8); fix the plan in advance (9). Part 18 is complete. Next: running it safely.</li>
+</ul>
+
+<nav class="lnav" id="lnav" aria-label="Lesson navigation"></nav>
+</div>
+
+<script src="../roadmap.js"></script>
+<script src="../assets/lab.js"></script>
+<script src="../assets/ml.js"></script>
+<script>
+const { tok: T, show } = GA, { f1, sh, pf, C: Co } = ML;
+const d2 = sh(2), d3 = sh(3), d4 = sh(4);
+const ZC = 1.959963984540054, ZB = 0.8416212335729143, RUNS = 200;
+// Φ for the theory curve only (not compared with Python)
+function erf(x) { const s = Math.sign(x), a = Math.abs(x); if (a < 3) { let sum = 0, term = a, n = 0; while (Math.abs(term) > 1e-17 * Math.abs(sum) || n < 3) { sum += term / (2 * n + 1); n++; term *= -a * a / n; if (n > 200) break; } return s * 2 / Math.sqrt(Math.PI) * sum; } let f = 0; for (let k = 60; k >= 1; k--) f = k / 2 / (a + f); return s * (1 - Math.exp(-a * a) / Math.sqrt(Math.PI) / (a + f)); }
+const Phi = x => 0.5 * (1 + erf(x / Math.SQRT2));
+function sim(p, lift, n, looks, seed) {
+  const rs = ML.RandomState(seed), pb = p + lift / 100, draw = q => { const out = []; for (let r = 0; r < RUNS; r++) { const row = new Uint8Array(n); for (let i = 0; i < n; i++) row[i] = rs.random() < q ? 1 : 0; out.push(row); } return out; };
+  const A = draw(p), B = draw(pb), A0 = draw(p), B0 = draw(p), zOf = (ra, rb, m) => { let xa = 0, xb = 0; for (let i = 0; i < m; i++) { xa += ra[i]; xb += rb[i]; } const pa = xa / m, pbh = xb / m, pool = (xa + xb) / (2 * m), se = Math.sqrt(pool * (1 - pool) * (2 / m)); return { z: se > 0 ? (pbh - pa) / se : 0, xa, xb }; };
+  const Z = A.map((ra, r) => zOf(ra, B[r], n)), pts = Array.from({ length: looks }, (_, k) => Math.floor(n * (k + 1) / looks)), peek = A0.map((ra, r) => pts.map(m => zOf(ra, B0[r], m).z));
+  const fpL = Array.from({ length: 10 }, (_, L) => { const pp = Array.from({ length: L + 1 }, (_, k) => Math.floor(n * (k + 1) / (L + 1))); return A0.filter((ra, r) => pp.some(m => Math.abs(zOf(ra, B0[r], m).z) > ZC)).length / RUNS; });
+  return { Z, sig: Z.filter(x => Math.abs(x.z) > ZC).length, fp: peek.filter(row => row.some(z => Math.abs(z) > ZC)).length, fpL, first: Z[0] };
+}
+function needN(p, lift) { if (lift === 0) return null; const p2 = p + lift / 100, pbar = (p + p2) / 2, num = ZC * Math.sqrt(2 * pbar * (1 - pbar)) + ZB * Math.sqrt(p * (1 - p) + p2 * (1 - p2)); return Math.ceil(num ** 2 / (lift / 100) ** 2); }
+function powerN(p, lift, n) { const p2 = p + lift / 100, d = lift / 100, pbar = (p + p2) / 2, s0 = Math.sqrt(2 * pbar * (1 - pbar) / n), s1 = Math.sqrt((p * (1 - p) + p2 * (1 - p2)) / n); return Phi((d - ZC * s0) / s1) + Phi((-d - ZC * s0) / s1); }
+const START = { p: 0.6, lift: 4, n: 1000, looks: 5, seed: 0, impl: 'numpy' };
+const S = { ...START };
+const KEYS = Object.keys(START);
+const MC = new Map();
+function fit(o = {}) { const st = { ...S, ...o }, p = +st.p.toFixed(1), key = [p, st.lift, st.n, st.looks, st.seed].join('|'); if (!MC.has(key)) MC.set(key, sim(p, st.lift, st.n, st.looks, st.seed)); const M = MC.get(key); return { st, p, ...M, power: M.sig / RUNS, fpr: M.fp / RUNS, need: needN(p, st.lift), apow: powerN(p, st.lift, st.n) }; }
+const compute = () => fit();
+const LAST = 7, kNow = () => (K.live() ? S.step : LAST);
+
+// ---------- pictures ----------
+function zHist(R, [l, r, t, b], o = {}) {
+  const lo = -5, hi = 9, nb = 28, bw = (hi - lo) / nb, cnt = Array(nb).fill(0); R.Z.forEach(x => { const k = Math.max(0, Math.min(nb - 1, Math.floor((x.z - lo) / bw))); cnt[k]++; }); const cm = Math.max(...cnt, 1), X0 = v => l + 8 + (v - lo) / (hi - lo) * (r - l - 16);
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  cnt.forEach((c, k) => { const x0 = lo + k * bw, hh = c / cm * (b - t - 34), beyond = Math.abs(x0 + bw / 2) > ZC; h += `<rect x="${f1(X0(x0) + 1)}" y="${f1(b - 16 - hh)}" width="${f1(X0(x0 + bw) - X0(x0) - 2)}" height="${f1(hh)}" fill="${o.noSig ? Co.B : beyond ? Co.G : '#5a6169'}" opacity=".85"/>`; });
+  [ZC, -ZC].forEach(z => { h += `<line x1="${f1(X0(z))}" x2="${f1(X0(z))}" y1="${t + 4}" y2="${b - 16}" stroke="${Co.A}" stroke-width="1.8" stroke-dasharray="4 3"/>`; });
+  if (o.one) h += `<line x1="${f1(X0(R.first.z))}" x2="${f1(X0(R.first.z))}" y1="${t + 4}" y2="${b - 16}" stroke="${Co.C}" stroke-width="2.4"/>`;
+  if (!o.mini) { for (let v = -4; v <= 8; v += 2) h += `<text class="tk" x="${f1(X0(v))}" y="${b - 3}" text-anchor="middle" style="font-size:9px">${v}</text>`; h += `<text class="tk" x="${f1(X0(ZC) + 4)}" y="${t + 14}" style="fill:${Co.A};font-size:9px">±1.96</text>`; }
+  return h;
+}
+function arms(R, [l, r, t, b], o = {}) {
+  const f = R.first, n = R.st.n, pa = f.xa / n, pb = f.xb / n, Y0 = v => b - 20 - v * (b - t - 40), bw = (r - l) / 5, se = v => Math.sqrt(v * (1 - v) / n);
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  [[pa, 'A', Co.B, 1], [pb, 'B', Co.C, 3]].forEach(([v, nm, c, k]) => { const x = l + k * bw; h += `<rect x="${f1(x - bw / 2)}" y="${f1(Y0(v))}" width="${f1(bw)}" height="${f1(Y0(0) - Y0(v))}" fill="${c}" opacity=".8"/><line x1="${f1(x)}" x2="${f1(x)}" y1="${f1(Y0(v + 2 * se(v)))}" y2="${f1(Y0(v - 2 * se(v)))}" stroke="#edeef0" stroke-width="2"/>`; if (!o.mini) h += `<text class="tk" x="${f1(x)}" y="${f1(Y0(v) - 8)}" text-anchor="middle" style="fill:#edeef0">${nm}: ${d3(v)}</text>`; });
+  return h;
+}
+function peekCurve(R, [l, r, t, b], o = {}) {
+  const X0 = L => l + (L - 1) / 9 * (r - l), Y0 = v => b - v / 0.35 * (b - t);
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/><line x1="${l}" x2="${r}" y1="${f1(Y0(0.05))}" y2="${f1(Y0(0.05))}" stroke="${Co.G}" stroke-dasharray="5 3"/><polyline points="${R.fpL.map((v, k) => `${f1(X0(k + 1))},${f1(Y0(v))}`).join(' ')}" fill="none" stroke="${Co.R}" stroke-width="2.4"/>`;
+  R.fpL.forEach((v, k) => { h += `<circle cx="${f1(X0(k + 1))}" cy="${f1(Y0(v))}" r="${o.mini ? 1.5 : 3}" fill="${k + 1 === R.st.looks ? Co.A : Co.R}"/>`; });
+  if (!o.mini) h += `<text class="tk" x="${r - 4}" y="${f1(Y0(0.05) - 4)}" text-anchor="end" style="fill:${Co.G}">nominal 5%</text><text class="tk" x="${l + 4}" y="${t + 12}" style="fill:${Co.R}">false positive rate, no real difference</text><text class="tk" x="${l}" y="${b + 12}">1 look</text><text class="tk" x="${r}" y="${b + 12}" text-anchor="end">10 looks</text>`;
+  return h;
+}
+function powerCurves(p, [l, r, t, b], o = {}) {
+  const ns = Array.from({ length: 60 }, (_, k) => Math.round(50 * Math.pow(400, k / 59))), X0 = n => l + Math.log(n / 50) / Math.log(400) * (r - l), Y0 = v => b - v * (b - t), lifts = [1, 2, 4, 6, 10], cl = [Co.R, Co.A, Co.C, Co.B, Co.G];
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/><line x1="${l}" x2="${r}" y1="${f1(Y0(0.8))}" y2="${f1(Y0(0.8))}" stroke="#b0b4ba" stroke-dasharray="5 3"/>`;
+  lifts.forEach((lf, j) => { if (p + lf / 100 > 1) return; h += `<polyline points="${ns.map(n => `${f1(X0(n))},${f1(Y0(powerN(p, lf, n)))}`).join(' ')}" fill="none" stroke="${cl[j]}" stroke-width="2"/>`; if (!o.mini) h += `<text class="tk" x="${f1(l + 4 + j * 46)}" y="${t + 12}" style="fill:${cl[j]};font-size:9px">+${lf} pts</text>`; });
+  if (!o.mini) for (const n of [50, 200, 1000, 5000, 20000]) h += `<text class="tk" x="${f1(X0(n))}" y="${b + 12}" text-anchor="middle" style="font-size:9px">${n >= 1000 ? n / 1000 + 'k' : n}</text>`;
+  return h;
+}
+document.getElementById('labmount').outerHTML = ML.labHTML({
+  vizLabel: 'The z statistics of 200 simulated experiments with the significance lines, and the false positive rate against the number of looks', mathLabel: 'Power with the current numbers',
+  readouts: [['users per arm for 80%', 'ro2'], ['false positives with peeking', 'ro3'], ['simulated power', 'ro1']],
+  tools: ['<b>Predict, then reveal:</b> press "Hide the result and guess", estimate the simulated power, then press Reveal.', '<b>Tap to follow:</b> tap a quantity in the math or a row of the table to light it up.', '<b>Nudge:</b> raise the base rate by 0.1 and see how power changes.', '<b>Break it:</b> "No real lift", "Tiny test" and "Peek ten times" show false positives, an underpowered test and peeking.', '<b>Ghost trail:</b> while you slide, "was …" shows the old power.'],
+  pred: { hint: 'Compare n with the users needed for 80% power: half that n gives roughly 50%, twice it about 98%.', btn: 'Hide the result and guess', label: 'power' },
+  nudge: { hint: 'Raise the base rate by 0.1 and measure the change in power.', btn: 'Raise base rate by 0.1' },
+  breakHint: 'Run a misleading test.', breaks: [['brkNull', 'No real lift'], ['brkTiny', 'Tiny test'], ['brkPeek', 'Peek ten times']],
+  file: 'abtest.py', tblTitle: 'The numbers', tblNote: 'The first experiment\'s counts and the summaries over 200 runs. The last row is the simulated power.',
+});
+const viz = document.getElementById('viz');
+function draw(R) {
+  const H = S.predicting, s = kNow(), sk = S.impl === 'sklearn', g = S.ghost && !H && !K.live() && S.ghost.b !== R.power ? S.ghost : null, f = R.first, n = R.st.n;
+  let h = `<text class="lab-t" x="64" y="20">${s < 2 ? 'one experiment: the two arms' : 'z of 200 experiments (green: significant)'}</text>`;
+  h += s < 2 ? arms(R, [34, 424, 30, 340]) : zHist(R, [34, 424, 30, 340], { noSig: s < 4 || H, one: s >= 2 && s < 5 });
+  const RX = 474, tx = (y, t, c = '#b0b4ba') => `<text class="tk" x="${RX}" y="${y}" style="fill:${c}">${GA.esc(t)}</text>`;
+  h += `<text class="lab-t" x="${RX}" y="20">peeking: false positives against looks</text>`;
+  if (s >= 7 && !H) h += peekCurve(R, [RX, 806, 32, 170]);
+  h += tx(196, `p_A = ${R.p}, p_B = ${d2(R.p + R.st.lift / 100)}, ${n} users per arm`, Co.W);
+  if (s >= 1) h += tx(216, `experiment 1: A ${f.xa}/${n}, B ${f.xb}/${n}, z = ${d3(f.z)}`, Math.abs(f.z) > ZC ? Co.G : '#b0b4ba');
+  if (s >= 5 && !H) h += tx(236, `${R.sig} of 200 significant: power ${d3(R.power)} (formula: ${d3(R.apow)})`, Co.G);
+  if (s >= 6 && !H) h += tx(256, R.need ? `${R.need} users per arm for 80% power` : 'no lift: nothing to detect', Co.A);
+  if (s >= 7 && !H) h += tx(276, `no lift, ${R.st.looks} looks: ${R.fp} of 200 false positives (${d3(R.fpr)})`, R.fpr > 0.07 ? Co.R : Co.W);
+  if (s >= 7 && !H && sk) h += tx(296, 'scipy norm.ppf(0.975) = 1.959964', Co.A);
+  if (H) h += tx(256, 'what share of the 200 experiments is significant?', Co.A);
+  viz.innerHTML = h;
+  document.getElementById('ro1').textContent = K.hide(5) ? '?' : d4(R.power);
+  document.getElementById('ro2').textContent = K.hide(6) ? '?' : (R.need ?? '–');
+  document.getElementById('ro3').textContent = K.hide(7) ? '?' : d3(R.fpr);
+  ML.ghostLabel('ro1G', g ? 'was ' + d4(g.b) : '');
+  syncPick();
+  document.getElementById('codetab').textContent = sk ? 'with_scipy.py' : 'abtest.py';
+  renderMath(R); renderTable(R); renderSheet(R); renderThumbs(R); renderPower(); D.render(); renderTheory(R);
+  for (const sl of sliders) sl.sync();
+}
+function renderMath(R) {
+  const q = (st, v) => (K.hide(st) ? '?' : v), f = R.first, n = R.st.n, pool = (f.xa + f.xb) / (2 * n), tap = k => `<span class="tm tap" data-f="${k}" role="button" tabindex="0" style="color:${Co.W}">${k}</span>`;
+  document.getElementById('math').innerHTML = `<div class="cap"><span>The math · step ${kNow() + 1} of 8</span><span>power = share with |z| &gt; 1.96 (6)</span></div>` +
+    `<div class="row">quantities: ${['rates', 'se', 'z', 'power', 'n'].map(tap).join(' ')}</div>` +
+    `<div class="row">p̄ = ${d3(pool)}, SE = √(p̄(1 − p̄)·2/${n}) = ${d4(Math.sqrt(pool * (1 - pool) * (2 / n)))}</div>` +
+    `<div class="row">z = (${d3(f.xb / n)} − ${d3(f.xa / n)}) / SE = ${d3(f.z)}</div>` +
+    `<div class="row res">power = ${R.sig} / 200 = <span class="tm hl" id="mathz">${q(5, d4(R.power))}</span></div>`;
+}
+function sentence(R) {
+  const n = v => `<span class="n">${v}</span>`, Fo = S.focus, f = R.first;
+  if (S.predicting) return `Your turn: what is the <mark>simulated power</mark>?`;
+  if (Fo !== null) return Fo === 'n' ? `For 80% power at this lift, ${n(R.need ?? '–')} users per arm.` : `Experiment 1 has z = ${n(d3(f.z))}.`;
+  if (K.live()) { const m = [`Two arms with true rates ${n(R.p)} and ${n(d2(R.p + R.st.lift / 100))} (formula 1).`, `One experiment: A ${n(f.xa)}, B ${n(f.xb)} of ${n(R.st.n)} (formula 2).`, `The pooled standard error (formula 3).`, `z = ${n(d3(f.z))} (formula 4).`, `Significant if |z| &gt; 1.96 (formula 5): ${Math.abs(f.z) > ZC ? 'yes' : 'no'}.`, `Repeat 200 times: ${n(R.sig)} significant, power ${n(d3(R.power))} (formula 6).`, `For 80% power: ${n(R.need ?? '–')} users per arm (formula 7).`]; if (S.step <= 6) return m[S.step]; }
+  return `With ${n(R.st.n)} users per arm and a real lift of ${n(R.st.lift)} points, ${n(R.sig)} of 200 experiments detect it (power ${n(d3(R.power))}); ${n(R.need ?? '–')} users would give 80%. Peeking ${n(R.st.looks)} times with no real lift gives ${n(d3(R.fpr))} false positives.`;
+}
+const STEPS = [
+  ['Arms', 'Formula 1.', R => [[`+${R.st.lift} pts`, '']]],
+  ['One test', 'Formula 2.', R => [[`${R.first.xa} vs ${R.first.xb}`, '']]],
+  ['SE', 'Formula 3.', R => [['pooled', 'blue']]],
+  ['z', 'Formula 4.', R => [[d3(R.first.z), '']]],
+  ['Decide', 'Formula 5.', R => [[Math.abs(R.first.z) > ZC ? 'significant' : 'not', '']]],
+  ['Power', 'Formula 6.', R => [[d3(R.power), 'pos']]],
+  ['Sample size', 'Formula 7.', R => [[`${R.need ?? '–'}`, 'big']]],
+  ['Peeking', 'Formula 8.', R => [[d3(R.fpr), 'mse']]],
+];
+
+// ---------- code ----------
+const K_ = w => T('k', w), fs = s => T('s', s);
+function code() {
+  const sp = S.impl === 'sklearn', L = [], add = (tags, ...tk) => L.push([tk, tags]);
+  add([], K_('import'), T('', ' math'));
+  add([], K_('import'), T('', ' numpy '), K_('as'), T('', ' np'));
+  if (sp) add([], K_('from'), T('', ' scipy.stats '), K_('import'), T('', ' norm'));
+  add([]);
+  add([0], T('', `p, lift, n, looks, seed = ${(+S.p.toFixed(1)).toFixed(1)}, ${S.lift}, ${S.n}, ${S.looks}, ${S.seed}`), T('c', '  # lift in percentage points'));
+  if (sp) add([4, 6], T('', 'zc, zb = norm.ppf(0.975), norm.ppf(0.8)'), T('c', '  # 1.96 and 0.84'));
+  else add([4, 6], T('', 'zc, zb = 1.959963984540054, 0.8416212335729143'), T('c', '  # the 97.5% and 80% normal quantiles'));
+  add([0], T('', 'rs = np.random.RandomState(seed)'));
+  add([0, 1], T('', 'A = rs.random_sample((200, n)) < p'), T('c', '  # formula 1: 200 experiments, arm A'));
+  add([0, 1], T('', 'B = rs.random_sample((200, n)) < p + lift / 100'), T('c', '  # arm B, with the real lift'));
+  add([7], T('', 'A0 = rs.random_sample((200, n)) < p'), T('c', '  # 200 more with no real difference'));
+  add([7], T('', 'B0 = rs.random_sample((200, n)) < p'));
+  add([]);
+  add([1, 2, 3], K_('def'), T('', ' z_of(a, b, m):'), T('c', '  # the first m users of each arm'));
+  add([1], T('', '    xa, xb = a[:, :m].sum(axis=1), b[:, :m].sum(axis=1)'));
+  add([2], T('', '    pool = (xa + xb) / (2 * m)'), T('c', '  # formula 3'));
+  add([2], T('', '    se = np.sqrt(pool * (1 - pool) * (2 / m))'));
+  add([3], T('', '    '), K_('return'), T('', ' np.where(se > 0, (xb / m - xa / m) / np.where(se > 0, se, 1), 0.0)'), T('c', '  # formula 4'));
+  add([4, 5], T('', 'z = z_of(A, B, n)'));
+  add([5], T('', 'power = np.mean(np.abs(z) > zc)'), T('c', '  # formulas 5, 6'));
+  add([1, 3], T('', 'print(f'), fs('"experiment 1: A {A[0].sum()}/{n}, B {B[0].sum()}/{n}, z {z[0]:.4f}; power over 200: {power:.4f}"'), T('', ')'));
+  add([6], K_('if'), T('', ' lift:'));
+  add([6], T('', '    p2 = p + lift / 100; pbar = (p + p2) / 2'));
+  add([6], T('', '    need = math.ceil((zc * math.sqrt(2 * pbar * (1 - pbar)) + zb * math.sqrt(p * (1 - p) + p2 * (1 - p2))) ** 2 / (lift / 100) ** 2)'), T('c', '  # formula 7'));
+  add([6], T('', '    print(f'), fs('"users per arm for 80% power: {need}"'), T('', ')'));
+  add([7], T('', 'looks_at = [n * (k + 1) // looks '), K_('for'), T('', ' k '), K_('in'), T('', ' range(looks)]'));
+  add([7], T('', 'Z = np.stack([z_of(A0, B0, m) '), K_('for'), T('', ' m '), K_('in'), T('', ' looks_at], axis=1)'));
+  add([7], T('', 'print(f'), fs('"no real lift, {looks} looks: false positive rate {np.mean((np.abs(Z) > zc).any(axis=1)):.4f}"'), T('', ')'), T('c', '  # formula 8'));
+  return L;
+}
+const tagged = st => code().map((l, i) => (l[1].includes(+st) ? i : -1)).filter(i => i >= 0);
+const output = R => [`experiment 1: A ${R.first.xa}/${R.st.n}, B ${R.first.xb}/${R.st.n}, z ${pf(R.first.z, 4)}; power over 200: ${pf(R.power, 4)}`, ...(R.need ? [`users per arm for 80% power: ${R.need}`] : []), `no real lift, ${R.st.looks} looks: false positive rate ${pf(R.fpr, 4)}`];
+const CX = {
+  numpy: [
+    ['rs.random_sample((200, n)) < p', '200 simulated experiments of n users each; a user succeeds with probability p.', '1'],
+    ['p + lift / 100', 'Arm B\'s true rate: the lift is in percentage points.', '1'],
+    ['a[:, :m].sum(axis=1)', 'Successes among the first m users of each experiment.', '2'],
+    ['np.sqrt(pool * (1 - pool) * (2 / m))', 'The pooled standard error of the difference.', '3'],
+    ['(xb / m - xa / m) / se', 'The z statistic of every experiment at once.', '4'],
+    ['np.mean(np.abs(z) > zc)', 'The share of experiments that detect the lift: power.', '5, 6'],
+    ['math.ceil((...) ** 2 / (lift / 100) ** 2)', 'Users per arm for 80% power.', '7'],
+    ['(np.abs(Z) > zc).any(axis=1)', 'Significant at any of the looks, when there is no real difference.', '8'],
+  ],
+  sklearn: [
+    ['norm.ppf(0.975), norm.ppf(0.8)', 'The same critical values from scipy.', '5, 7'],
+    ['2 * norm.sf(abs(z))', 'The two-sided p-value; below 0.05 exactly when |z| > 1.96.', '5'],
+    ['statsmodels proportions_ztest', 'The same two-proportion test from counts.', '4'],
+    ['NormalIndPower().solve_power', 'statsmodels\' power calculator, the same formula in effect-size units.', '7'],
+  ],
+};
+function renderTable(R) {
+  const Fo = S.focus, q = (st, v) => (K.hide(st) ? '?' : v), f = R.first, n = R.st.n, pool = (f.xa + f.xb) / (2 * n), rows = [['rates', `A ${d3(f.xa / n)}, B ${d3(f.xb / n)}`], ['se', d4(Math.sqrt(pool * (1 - pool) * (2 / n)))], ['z', d3(f.z)], ['power', `${R.sig} / 200`], ['n', `${R.need ?? '–'} per arm for 80%`], ['peeking', `${R.fp} / 200 false positives`]];
+  document.getElementById('tbl').innerHTML = `<tr><th>quantity</th><th>value</th></tr>` + rows.map(([k, v]) => `<tr data-f="${k}"${Fo === k ? ' class="focus"' : ''} style="cursor:pointer"><td>${k}</td><td>${v}</td></tr>`).join('') + `<tr><td>power</td><td id="tblz">${q(5, d4(R.power))}</td></tr>`;
+}
+function renderSheet(R) {
+  const set = (id, v) => { document.getElementById(id).innerHTML = `with the lab's settings: ${v}`; }, f = R.first, n = R.st.n, pool = (f.xa + f.xb) / (2 * n);
+  set('fv1', `p_A ${R.p}, p_B ${d2(R.p + R.st.lift / 100)}`);
+  set('fv2', `experiment 1: ${d3(f.xa / n)} and ${d3(f.xb / n)}`);
+  set('fv3', `SE ${d4(Math.sqrt(pool * (1 - pool) * (2 / n)))}`);
+  set('fv4', `z ${d3(f.z)}`);
+  set('fv5', Math.abs(f.z) > ZC ? 'experiment 1 is significant' : 'experiment 1 is not significant');
+  set('fv6', `${R.sig} of 200: ${d3(R.power)} (normal approximation ${d3(R.apow)})`);
+  set('fv7', R.need ? `${R.need} per arm` : 'no lift to detect');
+  set('fv8', `${R.st.looks} looks: ${d3(R.fpr)} against 0.05`);
+  set('fv9', `planned n here: ${R.st.n} per arm`);
+}
+
+// ---------- section 3 ----------
+const stv = document.getElementById('stv'), S3 = { p: 0.6 };
+function renderPower() {
+  stv.innerHTML = powerCurves(S3.p, [40, 380, 16, 256]) + `<text class="tk" x="210" y="290" text-anchor="middle" style="fill:#b0b4ba">users per arm (log) · up: power · base rate ${S3.p.toFixed(1)}</text>`;
+  const n = v => `<span class="n">${v}</span>`, a = needN(S3.p, 2), b = needN(S3.p, 10);
+  document.getElementById('stSentence').innerHTML = `At a base rate of ${n(S3.p.toFixed(1))}, 80% power needs ${n(a ? a.toLocaleString('en') : '–')} users per arm for a 2-point lift and ${n(b && S3.p + 0.1 <= 1 ? b.toLocaleString('en') : '–')} for 10 points.`;
+}
+document.getElementById('stLow').addEventListener('click', () => { S3.p = 0.5; K.render(); });
+document.getElementById('stHigh').addEventListener('click', () => { S3.p = 0.9; K.render(); });
+
+// ---------- section 4 ----------
+const D2 = { n: 1000 };
+const DER = [
+  ['Split the users', '1', 'A ~ Bern(p_A), B ~ Bern(p_B)', 'rs.random_sample((200, n)) < p', 'One experiment: both arms\' observed rates with ±2 standard errors, n from the slider.'],
+  ['Count successes', '2', 'p̂ = x / n', 'a.sum(axis=1) / n', 'The same two arms.'],
+  ['Pool the noise', '3', 'SE = √(p̄(1−p̄) 2/n)', 'np.sqrt(pool * (1 - pool) * (2 / n))', 'The z of all 200 experiments; experiment 1 in cyan.'],
+  ['Compute z', '4', 'z = (p̂_B − p̂_A) / SE', '(xb / m - xa / m) / se', 'The same histogram.'],
+  ['Decide', '5', '|z| > 1.96', 'np.abs(z) > zc', 'Bars beyond ±1.96 in green: significant experiments.'],
+  ['Count the power', '6', 'share significant', 'np.mean(np.abs(z) > zc)', 'Power against users per arm from the formula, for several lifts.'],
+  ['Size the test', '7', 'n for 80% power', 'math.ceil(...)', 'The same power curves; the dashed line is 80%.'],
+  ['Do not peek', '8', 'any look with |z| > 1.96', '(np.abs(Z) > zc).any(axis=1)', 'False positives under no lift against the number of looks.'],
+];
+const D = ML.derCard({ der: DER, words: 'lab', draw: k => {
+  const R = fit({ n: D2.n }), bx = [20, 392, 14, 280];
+  if (k <= 1) return arms(R, bx);
+  if (k <= 3) return zHist(R, bx, { noSig: true, one: true });
+  if (k === 4) return zHist(R, bx);
+  if (k <= 6) return powerCurves(R.p, [40, 392, 20, 250]);
+  return peekCurve(R, [40, 392, 20, 250]);
+}, rows: k => { const R = fit({ n: D2.n }), f = R.first; return [[['n per arm', D2.n, 0, 'mse']], [['p̂_B − p̂_A', (f.xb - f.xa) / D2.n, 3, 'mse']], [['z₁', f.z, 3, 'mse']], [['z₁', f.z, 3, 'mse']], [['significant', R.sig, 0, 'mse']], [['power', R.power, 3, 'mse']], [['needed n', R.need ?? 0, 0, 'mse']], [['FP rate', R.fpr, 3, 'mse']]][k]; } });
+
+function renderThumbs(R) {
+  const bx = [8, 160, 6, 94], m = { mini: true };
+  ML.thumbs([ML.noText(zHist(R, bx, m)), ML.noText(arms(R, bx, m)), ML.noText(arms(R, bx, m)), ML.noText(zHist(R, bx, { ...m, noSig: true })), ML.noText(zHist(R, bx, { ...m, noSig: true })), ML.noText(zHist(R, bx, m)), ML.noText(powerCurves(R.p, bx, m)), ML.noText(powerCurves(R.p, bx, m)), ML.noText(peekCurve(R, bx, m))]);
+}
+function renderWex() {
+  const Y0 = v => 260 - (v - 0.5) / 0.2 * 220, se = Math.sqrt(0.6 * 0.4 / 1000);
+  let h = `<text class="tk" x="20" y="24" style="fill:#b0b4ba">rates with ±2 SE, 1,000 users each</text>`;
+  [[0.6, 'A', Co.B, 110], [0.64, 'B', Co.C, 250]].forEach(([v, nm, c, x]) => { h += `<rect x="${x - 40}" y="${f1(Y0(v))}" width="80" height="${f1(260 - Y0(v))}" fill="${c}" opacity=".75"/><line x1="${x}" x2="${x}" y1="${f1(Y0(v + 2 * se))}" y2="${f1(Y0(v - 2 * se))}" stroke="#edeef0" stroke-width="2"/><text class="tk" x="${x}" y="${f1(Y0(v) - 30)}" text-anchor="middle" style="fill:#edeef0">${nm} ${v.toFixed(2)}</text>`; });
+  h += `<text class="tk" x="20" y="285" style="fill:${Co.A}">z = 1.84 &lt; 1.96: not significant</text>`;
+  document.getElementById('wexfig').innerHTML = h;
+}
+function renderTheory(R) {
+  const set = (id, v) => { document.getElementById(id).textContent = v; };
+  set('th-p', R.p); set('th-l', R.st.lift); set('th-sig', R.sig); set('th-fp', d3(R.fpr)); set('th-n', R.need ?? '–');
+}
+
+// ---------- kit ----------
+const sliders = [], b1 = document.getElementById('sliders'), b2 = document.getElementById('sliders2'), b3 = document.getElementById('sliders3');
+const K = GA.labKit({
+  S, id: '18.7', get file() { return S.impl === 'sklearn' ? 'with_scipy.py' : 'abtest.py'; }, nsteps: 8, compute, draw, sentence, steps: STEPS, stepMs: 1500,
+  summary: R => [[`power ${d3(R.power)}`, 'big']], codeLines: () => code().map(l => l[0]), codeHL: new Proxy({}, { get: (_, k) => tagged(k) }), focusHL: () => tagged(5),
+  output, get shown() { return [0, 0, 1, 1, 1, 1, 2, 99]; },
+  reset: () => { Object.assign(S, START); D.st.k = 0; D2.n = 1000; S3.p = 0.6; },
+  atStart: () => KEYS.every(k => S[k] === START[k]) && D2.n === 1000 && S3.p === 0.6,
+  ghost: () => { const R = compute(); return { b: R.power }; },
+  snap: () => Object.fromEntries(KEYS.map(k => [k, S[k]])), restore: s => Object.assign(S, s),
+  score: () => { const R = compute(); return [R.power, 2, 'power', 'The share of 200 simulated experiments whose |z| exceeds 1.96: formula 6.']; },
+  tol: [0.05, 0.12, 0.25], focusKey: f => f,
+  compare(out) { const m = out.match(/power over 200: (\S+)/), v = m ? m[1] : '?', bad = []; for (const [k, id] of Object.entries({ formula: 'mathz', table: 'tblz', 'read-out': 'ro1' })) { const t = document.getElementById(id).textContent.replace('−', '-'); if (t !== '?' && t !== v) bad.push(`${k} shows ${t}, Python says ${v}`); } return bad; },
+});
+sliders.push(GA.slider({ box: b1, id: 's-p', label: 'base rate p_A', min: 0.1, max: 0.9, step: 0.1, get: () => S.p, set: v => { S.p = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-lift', label: 'real lift (points)', min: 0, max: 10, step: 1, get: () => S.lift, set: v => { S.lift = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-n', label: 'users per arm n', min: 100, max: 2000, step: 100, get: () => S.n, set: v => { S.n = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-looks', label: 'looks (peeking)', min: 1, max: 10, step: 1, get: () => S.looks, set: v => { S.looks = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b2, id: 's-n2', label: 'n per arm (steps)', min: 100, max: 2000, step: 100, get: () => D2.n, set: v => { D2.n = v; K.render(); } }));
+sliders.push(GA.slider({ box: b3, id: 's-p3', label: 'base rate', min: 0.1, max: 0.9, step: 0.1, get: () => S3.p, set: v => { S3.p = +v.toFixed(1); K.render(); } }));
+const syncPick = ML.implPick(S, K, 'impl', 'fpick', [['numpy', 'NumPy'], ['sklearn', 'scipy']]);
+K.nudge(() => {
+  const R = compute(), R2 = fit({ p: Math.min(0.9, +(S.p + 0.1).toFixed(1)) });
+  return `<div class="nrow"><span>power at p = ${R.p}</span><b>${d4(R.power)}</b></div><div class="nrow"><span>at p = ${R2.p}</span><b>${d4(R2.power)}</b></div><div class="nrow hl"><span>change</span><b>${show(R2.power - R.power, 4)}</b></div>
+    <p>A discrete <b>derivative</b> of power with respect to the base rate. The variance p(1 − p) is largest at 0.5, so the same lift is easier to detect far from 0.5; the simulated power also moves by sampling noise of about ±0.03.</p>`;
+});
+K.breakIt('brkNull', () => { S.lift = 0; }, (A, B) => `<b>No real lift.</b> B = A: ${B.sig} of 200 experiments are "significant" anyway, ${d3(B.power)}: the 5% false positive rate at work.`);
+K.breakIt('brkTiny', () => { S.n = 100; }, (A, B) => `<b>Tiny test.</b> 100 users per arm: power ${d3(B.power)}. A real ${B.st.lift}-point lift is usually missed; ${B.need} users per arm were needed.`);
+K.breakIt('brkPeek', () => { S.looks = 10; }, (A, B) => `<b>Peek ten times.</b> Stopping at the first |z| > 1.96 among 10 looks, with no real difference: ${B.fp} of 200 false positives (${d3(B.fpr)}), against about 5% for one look.`);
+ML.codex(CX); renderWex();
+K.start();
+</script>
+</body>
+</html>
