@@ -181,7 +181,7 @@ window.ROADMAP = [
   ]},
   { part: 18, title: 'Measuring', accent: 'quality', blurb: 'Evaluation sets, metrics, judges and honest comparisons.', lessons: [
     ['18.1', 'Building an evaluation set', 'Two wordings and a hold-out.', 'lessons/18-1-evaluation-set.html', 'Questions split into a working set and a locked hold-out.'],
-    ['18.2', 'Retrieval metrics', 'Recall@k, MRR and nDCG.', null, 'Ranked lists scored by where the right chunk lands.'],
+    ['18.2', 'Retrieval metrics', 'Recall@k, MRR and nDCG.', 'lessons/18-2-retrieval-metrics.html', 'Ranked lists scored by where the right chunk lands.'],
     ['18.3', 'Answer metrics', 'Faithfulness and relevance.', null, 'Claims in an answer checked against the retrieved text.'],
     ['18.4', 'LLM as judge', 'Agreement with people, measured.', null, 'A judge and a person grading the same answers, and their kappa.'],
     ['18.5', 'Reading results honestly', 'McNemar, bootstrap and the noise floor.', null, 'Paired wins and losses deciding if a change is real.'],

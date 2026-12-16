@@ -1,0 +1,442 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>18.2 Retrieval metrics · Gradient Atlas</title>
+<meta name="description" content="Scoring ranked lists: precision and recall at k, hit rate, mean reciprocal rank and nDCG with graded relevance, how each weighs positions, and when metrics disagree about two retrievers, in NumPy and scikit-learn.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+<script src="../assets/boot.js"></script>
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <a class="brand" href="../index.html">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 5 Q13 34 24 5" fill="none" stroke="#ffc53d" stroke-width="2.2" stroke-linecap="round"/><circle cx="13" cy="15.6" r="3.4" fill="#edeef0"/></svg>
+    Gradient <em>Atlas</em>
+  </a>
+  <a class="crumb" href="../index.html#map">All lessons ›</a>
+</header>
+
+<section class="hero">
+  <div class="kicker">Part 18 · Measuring it</div>
+  <h1><em>Retrieval</em> metrics</h1>
+  <p class="lede">Earlier lessons used hit@3 and MRR without much ceremony. A retrieval metric turns a ranked list and a set of known relevant chunks into one number, and each metric decides differently what matters. Precision asks how much of the top k is relevant. Recall asks how much of the relevant material reached the top k. Hit rate asks whether anything did. MRR asks how high the first relevant chunk is. nDCG gives partial credit to partly relevant chunks and discounts each position smoothly. This lesson computes all five on the 48 chunks of the guide, with graded relevance, and compares BM25 with TF-IDF to see where the metrics agree and where they don't.</p>
+  <div class="meta">
+    <div><b>Time</b><span>40 min</span></div>
+    <div><b>Level</b><span>After 16.4 and 18.1</span></div>
+    <div class="wide"><b>You will be able to</b><span>compute precision@k, recall@k, hit@k, MRR and nDCG@k by hand, explain how each weights positions, use graded relevance, and choose the metric that matches how the context is used</span></div>
+  </div>
+</section>
+
+<h2>1 · The <em>formulas</em></h2>
+<p class="muted">Every formula of retrieval evaluation, numbered. For a question, the ranked chunks are c₁, c₂, …; a chunk of the right section has gain 1, a chunk of a closely related section gain g (between 0 and 1), any other gain 0. R is the number of chunks in the right section. The last line of each card is its value for the lab's current settings, live.</p>
+<div class="fsheet" id="fsheet">
+  <div class="fcard"><div class="fn">1</div><div><h3>Precision@k</h3><p class="feq">P@k = #relevant in top k / k</p><p class="fw">How much of what the model will read is on topic. Falls as k grows past R.</p><div class="fcode"><span>NumPy</span><code>hits / k</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv1"></p></div></div>
+  <div class="fcard"><div class="fn">2</div><div><h3>Recall@k</h3><p class="feq">R@k = #relevant in top k / R</p><p class="fw">How much of the answer's material reached the prompt. Rises with k, reaching 1 when every relevant chunk is in.</p><div class="fcode"><span>NumPy</span><code>hits / nrel</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv2"></p></div></div>
+  <div class="fcard"><div class="fn">3</div><div><h3>Hit@k</h3><p class="feq">hit@k = 1 if any relevant chunk is in the top k</p><p class="fw">Yes or no per question; its mean is the share of questions with at least some evidence in the prompt.</p><div class="fcode"><span>NumPy</span><code>float(hits &gt; 0)</code><span>scikit-learn</span><code>top_k_accuracy_score</code></div><p class="fv" id="fv3"></p></div></div>
+  <div class="fcard"><div class="fn">4</div><div><h3>Reciprocal rank</h3><p class="feq">RR = 1 / rank of the first relevant chunk</p><p class="fw">1 at rank 1, ½ at rank 2. MRR is its mean. Only the first relevant chunk counts.</p><div class="fcode"><span>NumPy</span><code>1 / first</code><span>scikit-learn</span><code>label_ranking_average_precision_score</code></div><p class="fv" id="fv4"></p></div></div>
+  <div class="fcard"><div class="fn">5</div><div><h3>DCG@k</h3><p class="feq">DCG@k = Σ_{i=1}^{k} gain(c_i) / log₂(i + 1)</p><p class="fw">Every relevant chunk counts, with credit shrinking smoothly by position: 1, 0.63, 0.5, 0.43, …</p><div class="fcode"><span>NumPy</span><code>sum(gain(i) / np.log2(p + 2) ...)</code><span>scikit-learn</span><code>dcg_score</code></div><p class="fv" id="fv5"></p></div></div>
+  <div class="fcard"><div class="fn">6</div><div><h3>nDCG@k</h3><p class="feq">nDCG@k = DCG@k / IDCG@k</p><p class="fw">Divide by the DCG of the best possible ordering, so 1 is perfect and scores are comparable across questions.</p><div class="fcode"><span>NumPy</span><code>dcg / idcg</code><span>scikit-learn</span><code>ndcg_score(y_true, y_score, k=k)</code></div><p class="fv" id="fv6"></p></div></div>
+  <div class="fcard"><div class="fn">7</div><div><h3>Graded relevance</h3><p class="feq">gain ∈ {0, g, 1}</p><p class="fw">A chunk from a related section ("Approving" for a question about submitting) is partly useful. Only nDCG can use that; the others count it as wrong.</p><div class="fcode"><span>NumPy</span><code>g1 if sec[i] in REL[r] else 0.0</code><span>scikit-learn</span><code>y_true with grades</code></div><p class="fv" id="fv7"></p></div></div>
+  <div class="fcard"><div class="fn">8</div><div><h3>Average over questions</h3><p class="feq">metric = (1/Q) Σ_q metric(q)</p><p class="fw">Every question counts equally, however many relevant chunks it has.</p><div class="fcode"><span>NumPy</span><code>np.mean(per_question, axis=0)</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv8"></p></div></div>
+  <div class="fcard"><div class="fn">9</div><div><h3>Match the metric to the use</h3><p class="feq">prompt holds k chunks ⇒ recall@k; one answer shown ⇒ RR</p><p class="fw">For RAG, the model reads all k chunks, so recall@k (and nDCG@k for order) usually matters more than MRR.</p><div class="fcode"><span>NumPy</span><code>k = chunks in the prompt</code><span>scikit-learn</span><code>—</code></div><p class="fv" id="fv9"></p></div></div>
+</div>
+
+<h2>2 · Where it is <em>used</em></h2>
+<div class="uses">
+  <div class="card"><h3>Used for</h3><ul class="tight">
+    <li><b>Comparing retrievers</b>: BM25, embeddings, hybrid, re-ranking (Part 16).</li>
+    <li><b>Benchmarks</b>: BEIR and MTEB report nDCG@10; MS MARCO reports MRR@10.</li>
+    <li><b>Choosing k</b> for the prompt (17.1) from the recall@k curve.</li>
+    <li><b>Regression tests</b> on every index or chunking change.</li>
+  </ul></div>
+  <div class="card"><h3>Not for</h3><ul class="tight">
+    <li><b>Answer quality</b>: good retrieval does not guarantee a faithful answer (18.3).</li>
+    <li><b>Unlabelled questions</b>: every metric needs known relevant chunks.</li>
+    <li><b>Comparing numbers across collections</b> of different sizes and difficulty.</li>
+    <li><b>Reading one decimal too many</b>: on 16 questions, 0.53 against 0.55 is noise (18.5).</li>
+  </ul></div>
+</div>
+
+<h2>3 · The theory, <em>visually</em></h2>
+<p>How each metric values a position. The curves show the credit one relevant chunk earns at rank i: hit@k gives full credit anywhere in the top k and nothing after (amber step), reciprocal rank gives 1/i but only to the first relevant chunk (blue), and DCG gives 1/log₂(i + 1) to every relevant chunk (green). DCG falls slowly. A relevant chunk at rank 5 still earns 0.39, while reciprocal rank gives it 0.2. Move k to see the step move.</p>
+<div class="card slope">
+  <p class="sentence" id="stSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="stv" viewBox="0 0 400 300" role="img" aria-label="Credit per position for hit at k, reciprocal rank and DCG"></svg>
+  <div class="sliders two" id="sliders3"></div>
+  <div class="vplay-row"><button class="primary" id="stLow">k = 3</button><button class="ghost" id="stHigh">k = 10</button></div>
+</div>
+<div class="th-bar" style="margin-top:18px"><button class="ghost xall" data-scope="th182">Expand all</button></div>
+<div class="theory" id="th182">
+<details class="th"><summary><b>Precision and recall pull apart</b><span>The k trade-off</span></summary>
+<div class="thb">
+<p>A section here has 2 or 3 chunks, so precision@k can never exceed R/k once k is larger than R, while recall keeps rising. A bigger prompt finds more evidence and dilutes it. In the lab the right section has <span class="mono" id="th-r"></span> chunks; at k = <span class="mono" id="th-k"></span> precision is at most <span class="mono" id="th-pmax"></span>.</p>
+</div></details>
+<details class="th"><summary><b>Why nDCG has a log</b><span>Järvelin and Kekäläinen, 2002</span></summary>
+<div class="thb">
+<p>Users and models pay attention mostly to the top, but not only to rank 1. The logarithmic discount keeps lower ranks worth something, and normalising by the ideal ordering makes questions with many or few relevant chunks comparable. With the lab's g, IDCG for this question is <span class="mono" id="th-idcg"></span>.</p>
+</div></details>
+<details class="th"><summary><b>When metrics disagree</b><span>Different questions</span></summary>
+<div class="thb">
+<p>Two retrievers can tie on hit@k and differ on MRR, because one puts the right chunk first and the other third. They can also be ordered one way by MRR and the other by recall, when one finds the first chunk early and the other finds all of them. On the lab's questions, the retrievers' order agrees on <span class="mono" id="th-agree"></span> of the 5 metrics.</p>
+</div></details>
+<details class="th"><summary><b>Ties in scores</b><span>Who ranks first?</span></summary>
+<div class="thb">
+<p>Chunks with equal scores (often all the zeros) have no natural order. The lab breaks ties by chunk position, so results are reproducible. Library functions may differ: scikit-learn's ndcg_score averages over ties by default. In the lab's ranking, <span class="mono" id="th-zero"></span> of 48 chunks score exactly 0.</p>
+</div></details>
+</div>
+
+<h2>4 · Derivation, step by <em>step</em></h2>
+<p>Eight steps: the ranking, the relevance labels (formula 7), precision (1), recall (2), hit (3), reciprocal rank (4), DCG and nDCG (5, 6), and the averages over questions (8). The slider picks a question.</p>
+<div class="card slope dcard">
+  <p class="sentence" id="cSentence" style="font-size:calc(clamp(20px,5.4vw,26px) * var(--ts));min-height:0"></p>
+  <svg class="plot" id="der" viewBox="0 0 400 300" role="img" aria-label="A picture of the current derivation step"></svg>
+  <div class="dpills" id="dpills" role="group" aria-label="Go to a step"></div>
+  <div class="dstep" id="dstep" aria-live="polite"></div>
+  <div class="sliders two" id="sliders2"></div>
+  <div class="vplay-row"><button class="primary vplay" id="cPlay">▶ Play: derive it</button><button class="vstep" data-for="cPlay" data-dir="-1" aria-label="Step back">‹</button><button class="vstep" data-for="cPlay" data-dir="1" aria-label="Step forward">›</button><button class="ghost reset2" aria-label="Reset to the starting values">↺ Reset</button></div>
+</div>
+
+<h2>5 · A worked example, by <em>hand</em></h2>
+<p>A ranked list of five chunks with gains [0, 1, 0.5, 1, 0]; the right section has R = 3 chunks; k = 5.</p>
+<div class="wex">
+<ol class="wsteps">
+  <li><b>Precision (formula 1).</b> Gain-1 chunks at ranks 2 and 4: 2/5 = <b>0.4</b>.</li>
+  <li><b>Recall (formula 2).</b> 2 of the 3 right-section chunks: <b>0.667</b>.</li>
+  <li><b>Hit and RR (formulas 3, 4).</b> Hit = 1; the first right chunk is at rank 2: RR = <b>0.5</b>.</li>
+  <li><b>DCG (formula 5).</b> 1/log₂3 + 0.5/log₂4 + 1/log₂5 = 0.631 + 0.25 + 0.431 = <b>1.312</b>.</li>
+  <li><b>IDCG.</b> The best list: three gain-1 chunks, then the 0.5: 1 + 0.631 + 0.5 + 0.5/log₂5 = 1 + 0.631 + 0.5 + 0.215 = <b>2.346</b>.</li>
+  <li><b>nDCG (formula 6).</b> 1.312 / 2.346 = <b>0.559</b>. With g = 0, the related chunk earns nothing: DCG 1.062, IDCG 2.131, nDCG 0.498.</li>
+</ol>
+<div class="card wex-fig"><svg class="plot" id="wexfig" viewBox="0 0 360 300" role="img" aria-label="Five ranked chunks with gains and discounts"></svg></div>
+</div>
+<p class="muted">The same in code: <code>sum(g / np.log2(i + 2) for i, g in enumerate([0, 1, 0.5, 1, 0]))</code> is <code>1.312</code>.</p>
+
+<h2>6 · The <em>lab</em></h2>
+<p class="muted">The 48 heading-prefixed chunks (16.4), ranked by BM25 or TF-IDF for each of the 16 questions. Left: the top 10 for the current question, coloured by gain, with each position's discount and the running DCG. Right: all five metrics averaged over the 16 questions for both retrievers. Change g, k, the retriever, the question and its wording. The toggle switches between counting words in NumPy and with CountVectorizer for BM25.</p>
+<div id="labmount"></div>
+
+<h2>7 · The code, <em>line by line</em></h2>
+<p class="muted">Both versions of the lab's code, each line with what it does and the formula it computes.</p>
+<div class="codex">
+  <div class="card"><h3>NumPy, by hand</h3><table class="cx" id="cxNumpy"></table></div>
+  <div class="card"><h3>scikit-learn</h3><table class="cx" id="cxSklearn"></table></div>
+</div>
+
+<h2>8 · Interview <em>questions</em></h2>
+<details><summary>Explain recall@k, MRR and nDCG, and when you would use each.</summary><div class="ans">Recall@k is the fraction of relevant documents that appear in the top k; it matters when a downstream step reads all k results, as an LLM does with retrieved context. MRR is the mean of one over the rank of the first relevant result; it matters when the user or system uses mainly the top result, such as a single answer or a search page. nDCG@k sums graded gains discounted by the log of the position and normalises by the ideal ordering; it uses graded relevance and rewards putting the most relevant documents highest, and is the standard for ranking benchmarks. For RAG, recall@k with k equal to the number of chunks in the prompt is usually the first number to watch, with nDCG for ordering.</div></details>
+<details><summary>Your new retriever improved MRR but not recall@10. What does that mean?</summary><div class="ans">It puts the first relevant chunk higher, but finds no more relevant chunks overall within the top 10. If the prompt includes all 10 chunks, the model sees the same evidence as before, only in a different order, so answer quality may barely change, apart from position effects (lost in the middle). If the system uses only the top one to three chunks, the MRR gain is meaningful. Look at recall at the k actually used, and per-question changes, before concluding.</div></details>
+<details><summary>How do you get relevance labels for retrieval evaluation?</summary><div class="ans">From the evaluation set's known source passages, which gives binary labels for the right chunks; from people judging the top results of several systems (pooling), which adds graded labels and catches relevant chunks the set did not list; or from an LLM judge rating question-chunk relevance, validated against a sample of human labels (18.4). Labels should be at the granularity the system retrieves (chunks, not documents), and must be updated when chunking changes, since chunk identities change.</div></details>
+
+<h2>9 · <em>Recap</em></h2>
+<ul class="tight">
+  <li>Precision (1) and recall (2) at k trade off; hit@k (3) asks if anything arrived; RR (4) how high the first one was.</li>
+  <li>DCG (5) credits every relevant chunk by position, normalised by the ideal (6), with partial gains (7).</li>
+  <li>Average over questions (8) and pick the metric that matches how the context is used (9). Next: judging the answers themselves.</li>
+</ul>
+
+<nav class="lnav" id="lnav" aria-label="Lesson navigation"></nav>
+</div>
+
+<script src="../roadmap.js"></script>
+<script src="../assets/lab.js"></script>
+<script src="../assets/ml.js"></script>
+<script src="../assets/genai.js"></script>
+<script>
+const { tok: T, show } = GA, { f1, sh, pf, C: Co, npsum } = ML, { GUIDE, QS, rank, bm25Index, tfidf, dotSparse } = GENAI;
+const d2 = sh(2), d3 = sh(3), d4 = sh(4);
+const CH = []; GUIDE.forEach((g, i) => g[2].split(/(?<=[.?!])\s+/).forEach(t => CH.push([i, `${g[0]} > ${g[1]}: ${t}`])));
+const NC = CH.length, BM = bm25Index(CH.map(c => c[1])), TF = tfidf(CH.map(c => c[1]));
+const REL = { 0: [15], 1: [6], 2: [3], 3: [2], 4: [6, 5], 5: [4], 6: [7, 4], 7: [6, 8], 8: [7], 9: [10, 7], 10: [9], 11: [12], 12: [11], 13: [14], 14: [13], 15: [1, 0], 16: [17], 17: [16] };
+const SCO = [0, 1].map(w => [QS.map(q => BM.score(q[w])), QS.map(q => { const v = TF.vec(q[w]); return TF.rows.map(r => dotSparse(v, r)); })]);
+const ORD = SCO.map(a => a.map(b => b.map(rank)));
+const START = { g: 0.5, k: 5, ret: 0, q: 0, wording: 1, impl: 'numpy' };
+const S = { ...START };
+const KEYS = Object.keys(START);
+const gainOf = (i, r, g) => (CH[i][0] === r ? 1 : REL[r].includes(CH[i][0]) ? g : 0);
+function metrics(order, r, k, g) {
+  const top = order.slice(0, k), hits = top.filter(i => CH[i][0] === r).length, nrel = CH.filter(c => c[0] === r).length, first = order.findIndex(i => CH[i][0] === r) + 1;
+  let dcg = 0; top.forEach((i, p) => { dcg += gainOf(i, r, g) / Math.log2(p + 2); });
+  const ideal = CH.map((_, i) => gainOf(i, r, g)).sort((a, b) => b - a).slice(0, k); let idcg = 0; ideal.forEach((x, p) => { idcg += x / Math.log2(p + 2); });
+  return { P: hits / k, Rc: hits / nrel, H: hits > 0 ? 1 : 0, RR: 1 / first, nDCG: dcg / idcg, dcg, idcg, hits, nrel, first };
+}
+const MN = ['P', 'Rc', 'H', 'RR', 'nDCG'], ML_ = ['P@k', 'R@k', 'hit@k', 'MRR', 'nDCG@k'];
+const MC = new Map();
+function means(w, ret, k, g) { const key = [w, ret, k, g].join('|'); if (!MC.has(key)) { const per = QS.map((q, qi) => metrics(ORD[w][ret][qi], q[2], k, g)); MC.set(key, Object.fromEntries(MN.map(m => [m, per.reduce((acc, x) => acc + x[m], 0) / QS.length]))); } return MC.get(key); }
+function fit(o = {}) { const st = { ...S, ...o }, g = +st.g.toFixed(1), order = ORD[st.wording][st.ret][st.q], right = QS[st.q][2], M = metrics(order, right, st.k, g); return { st, g, order, right, s: SCO[st.wording][st.ret][st.q], qtext: QS[st.q][st.wording], ...M, mean: means(st.wording, st.ret, st.k, g), other: means(st.wording, 1 - st.ret, st.k, g) }; }
+const compute = () => fit();
+const LAST = 7, kNow = () => (K.live() ? S.step : LAST);
+const short = i => GUIDE[i][1], sent = i => CH[i][1].split(': ').slice(1).join(': ');
+
+// ---------- pictures ----------
+function ranked(R, [l, r, t, b], o = {}) {
+  const top = R.order.slice(0, 10), rh = (b - t - (o.mini ? 0 : 20)) / 10, y0 = t + (o.mini ? 0 : 20), off = o.mini ? 0 : 170;
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`, cum = 0;
+  if (!o.mini) h += `<text class="tk" x="${l + 6}" y="${t + 13}" style="font-size:9px;fill:#b0b4ba">rank, chunk</text><text class="tk" x="${f1(l + off + 4)}" y="${t + 13}" style="font-size:9px;fill:#b0b4ba">gain × 1/log₂(i+1)</text><text class="tk" x="${r - 6}" y="${t + 13}" text-anchor="end" style="font-size:9px;fill:${Co.G}">running DCG</text>`;
+  top.forEach((i, p) => { const y = y0 + p * rh, gn = o.labels === false ? 0 : gainOf(i, R.right, R.g), disc = 1 / Math.log2(p + 2), inK = p < R.st.k, c = gn === 1 ? Co.A : gn > 0 ? Co.C : '#5a6169'; cum += inK ? gn * disc : 0;
+    if (!o.mini) h += `<text class="tk" x="${l + 6}" y="${f1(y + rh * 0.65)}" style="font-size:9px;fill:${inK ? '#edeef0' : '#5a6169'}">${p + 1}. ${GA.esc(short(CH[i][0]).slice(0, 22))}</text>`;
+    const wMax = r - l - off - 70; h += `<rect x="${f1(l + off)}" y="${f1(y + 2)}" width="${f1(wMax * disc)}" height="${f1(Math.max(rh - 4, 0.6))}" fill="none" stroke="#26292e"/><rect x="${f1(l + off)}" y="${f1(y + 2)}" width="${f1(wMax * disc * (o.noGain ? 1 : gn))}" height="${f1(Math.max(rh - 4, 0.6))}" fill="${o.noGain ? '#26292e' : c}" opacity="${inK ? 0.85 : 0.3}"/>`;
+    if (!o.mini && o.dcg !== false) h += `<text class="tk" x="${r - 6}" y="${f1(y + rh * 0.65)}" text-anchor="end" style="font-size:9px;fill:${Co.G}">${inK ? d3(cum) : ''}</text>`; });
+  const yk = y0 + R.st.k * rh; if (yk <= b) h += `<line x1="${l}" x2="${r}" y1="${f1(yk)}" y2="${f1(yk)}" stroke="${Co.A}" stroke-dasharray="5 3"/>${o.mini ? '' : `<text class="tk" x="${r - 6}" y="${f1(yk - 3)}" text-anchor="end" style="fill:${Co.A};font-size:9px">k = ${R.st.k}</text>`}`;
+  return h;
+}
+function compare(R, [l, r, t, b], o = {}) {
+  const A = [R.st.ret === 0 ? R.mean : R.other, R.st.ret === 1 ? R.mean : R.other], gw = (r - l - 20) / 5, bw = gw * 0.36, Y0 = v => b - 14 - v * (b - t - 30);
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  MN.forEach((m, j) => { const x = l + 10 + j * gw; [0, 1].forEach(z => { const v = A[z][m]; h += `<rect x="${f1(x + 4 + z * (bw + 3))}" y="${f1(Y0(v))}" width="${f1(bw)}" height="${f1(Y0(0) - Y0(v))}" fill="${z ? Co.C : Co.B}" opacity="${z === R.st.ret ? 0.95 : 0.55}"/>`; if (!o.mini) h += `<text class="tk" x="${f1(x + 4 + z * (bw + 3) + bw / 2)}" y="${f1(Y0(v) - 3)}" text-anchor="middle" style="font-size:8px">${d2(v)}</text>`; }); if (!o.mini) h += `<text class="tk" x="${f1(x + gw / 2)}" y="${b - 2}" text-anchor="middle" style="font-size:9px">${ML_[j]}</text>`; });
+  if (!o.mini) h += `<text class="tk" x="${l + 6}" y="${t + 12}" style="fill:${Co.B};font-size:9px">BM25</text><text class="tk" x="${l + 46}" y="${t + 12}" style="fill:${Co.C};font-size:9px">TF-IDF</text>`;
+  return h;
+}
+function weights(k, [l, r, t, b], o = {}) {
+  const X0 = i => l + (i - 1) / 9 * (r - l), Y0 = v => b - v * (b - t), is = Array.from({ length: 10 }, (_, j) => j + 1);
+  let h = `<rect x="${l}" y="${t}" width="${r - l}" height="${b - t}" fill="#0d1520" stroke="#26292e"/>`;
+  h += `<polyline points="${is.map(i => `${f1(X0(i))},${f1(Y0(i <= k ? 1 : 0))}`).join(' ')}" fill="none" stroke="${Co.A}" stroke-width="2.2"/><polyline points="${is.map(i => `${f1(X0(i))},${f1(Y0(1 / i))}`).join(' ')}" fill="none" stroke="${Co.B}" stroke-width="2.2"/><polyline points="${is.map(i => `${f1(X0(i))},${f1(Y0(1 / Math.log2(i + 1)))}`).join(' ')}" fill="none" stroke="${Co.G}" stroke-width="2.2"/>`;
+  if (!o.mini) { is.forEach(i => { h += `<text class="tk" x="${f1(X0(i))}" y="${b + 12}" text-anchor="middle" style="font-size:9px">${i}</text>`; }); h += `<text class="tk" x="${r - 4}" y="${t + 12}" text-anchor="end" style="fill:${Co.A}">hit@${k}</text><text class="tk" x="${r - 4}" y="${t + 26}" text-anchor="end" style="fill:${Co.B}">1/i (RR)</text><text class="tk" x="${r - 4}" y="${t + 40}" text-anchor="end" style="fill:${Co.G}">1/log₂(i+1) (DCG)</text>`; }
+  return h;
+}
+document.getElementById('labmount').outerHTML = ML.labHTML({
+  vizLabel: 'The top 10 chunks for one question with their gains, discounts and running DCG, and five metrics for two retrievers', mathLabel: 'nDCG with the current numbers',
+  readouts: [['this question\'s RR', 'ro2'], ['mean recall@k', 'ro3'], ['mean nDCG@k', 'ro1']],
+  tools: ['<b>Predict, then reveal:</b> press "Hide the result and guess", estimate mean nDCG@k, then press Reveal.', '<b>Tap to follow:</b> tap a chunk in the math or a row of the table to light it up.', '<b>Nudge:</b> raise g by 0.1 and see how nDCG changes.', '<b>Break it:</b> "k = 1", "No partial credit" and "Other retriever" show what each choice hides.', '<b>Ghost trail:</b> while you slide, "was …" shows the old nDCG.'],
+  pred: { hint: 'In user wording the right chunk is often at rank 2 to 5; nDCG@5 then lands around 0.4 to 0.5.', btn: 'Hide the result and guess', label: 'nDCG' },
+  nudge: { hint: 'Raise g by 0.1 and measure the change in mean nDCG.', btn: 'Raise g by 0.1' },
+  breakHint: 'Change what the metric looks at.', breaks: [['brkK1', 'k = 1'], ['brkG0', 'No partial credit'], ['brkRet', 'Other retriever']],
+  file: 'metrics.py', tblTitle: 'The ranking', tblNote: 'The top 10 chunks with gain, discount and running DCG. The last row is mean nDCG@k.',
+});
+const viz = document.getElementById('viz');
+function draw(R) {
+  const H = S.predicting, s = kNow(), sk = S.impl === 'sklearn', g = S.ghost && !H && !K.live() && S.ghost.b !== R.mean.nDCG ? S.ghost : null;
+  let h = `<text class="lab-t" x="64" y="20">${['BM25', 'TF-IDF'][R.st.ret]} top 10 for question ${R.st.q}</text>`;
+  h += ranked(R, [34, 424, 30, 340], { labels: s >= 1, noGain: s < 1, dcg: s >= 6 && !H });
+  const RX = 474, tx = (y, t, c = '#b0b4ba') => `<text class="tk" x="${RX}" y="${y}" style="fill:${c}">${GA.esc(t)}</text>`;
+  h += `<text class="lab-t" x="${RX}" y="20">five metrics, two retrievers (16 questions)</text>`;
+  if (s >= 7 && !H) h += compare(R, [RX, 806, 32, 170]);
+  h += tx(196, `"${R.qtext}"`.slice(0, 46), Co.C);
+  if (s >= 2) h += tx(216, `P@${R.st.k} ${d3(R.P)}, R@${R.st.k} ${d3(R.Rc)} (${R.hits} of ${R.nrel})`, Co.W);
+  if (s >= 4) h += tx(236, `hit ${R.H}, first right chunk at rank ${R.first}: RR ${d3(R.RR)}`, Co.W);
+  if (s >= 6 && !H) h += tx(256, `DCG ${d3(R.dcg)} / IDCG ${d3(R.idcg)} = nDCG ${d3(R.nDCG)}`, Co.G);
+  if (s >= 7 && !H) h += tx(276, `means: ${MN.map((m, j) => `${ML_[j]} ${d2(R.mean[m])}`).join(', ')}`.slice(0, 60), Co.A);
+  if (s >= 7 && !H && sk) h += tx(296, 'CountVectorizer counts: the same BM25 ranking', Co.A);
+  if (H) h += tx(256, 'what is the mean nDCG@k?', Co.A);
+  viz.innerHTML = h;
+  document.getElementById('ro1').textContent = K.hide(6) ? '?' : d4(R.mean.nDCG);
+  document.getElementById('ro2').textContent = K.hide(4) ? '?' : d3(R.RR);
+  document.getElementById('ro3').textContent = K.hide(7) ? '?' : d3(R.mean.Rc);
+  ML.ghostLabel('ro1G', g ? 'was ' + d4(g.b) : '');
+  syncPick();
+  document.getElementById('codetab').textContent = sk ? 'with_sklearn.py' : 'metrics.py';
+  renderMath(R); renderTable(R); renderSheet(R); renderThumbs(R); renderWeights(); D.render(); renderTheory(R);
+  for (const sl of sliders) sl.sync();
+}
+function renderMath(R) {
+  const q = (st, v) => (K.hide(st) ? '?' : v), tap = i => `<span class="tm tap" data-f="${i}" role="button" tabindex="0" style="color:${gainOf(i, R.right, R.g) === 1 ? Co.A : gainOf(i, R.right, R.g) > 0 ? Co.C : Co.W}">${i}</span>`, top = R.order.slice(0, R.st.k);
+  document.getElementById('math').innerHTML = `<div class="cap"><span>The math · step ${kNow() + 1} of 8</span><span>nDCG = DCG / IDCG (6)</span></div>` +
+    `<div class="row">top ${R.st.k}: ${top.map(tap).join(' ')}</div>` +
+    `<div class="row">DCG = ${top.map((i, p) => `${d2(gainOf(i, R.right, R.g))}/log₂${p + 2}`).slice(0, 4).join(' + ')}${top.length > 4 ? ' + …' : ''} = ${d3(R.dcg)}</div>` +
+    `<div class="row">this question: nDCG ${d3(R.nDCG)}</div>` +
+    `<div class="row res">mean nDCG@${R.st.k} = <span class="tm hl" id="mathz">${q(6, d4(R.mean.nDCG))}</span></div>`;
+}
+function sentence(R) {
+  const n = v => `<span class="n">${v}</span>`, Fo = S.focus;
+  if (S.predicting) return `Your turn: what is the <mark>mean nDCG@${R.st.k}</mark>?`;
+  if (Fo !== null && CH[+Fo]) { const i = +Fo, p = R.order.indexOf(i); return `Chunk ${n(i)} from "${GA.esc(short(CH[i][0]))}" is at rank ${n(p + 1)} with gain ${n(d2(gainOf(i, R.right, R.g)))}.`; }
+  if (K.live()) { const m = [`The retriever's top 10 for "${GA.esc(R.qtext)}".`, `Label each chunk: right section 1, related ${n(R.g)}, other 0 (formula 7).`, `Precision@${n(R.st.k)}: ${n(d3(R.P))} (formula 1).`, `Recall@${n(R.st.k)}: ${n(R.hits)} of ${n(R.nrel)} right chunks (formula 2).`, `Hit@${n(R.st.k)}: ${n(R.H)} (formula 3).`, `First right chunk at rank ${n(R.first)}: RR ${n(d3(R.RR))} (formula 4).`, `DCG ${n(d3(R.dcg))} over the ideal ${n(d3(R.idcg))}: nDCG ${n(d3(R.nDCG))} (formulas 5, 6).`]; if (S.step <= 6) return m[S.step]; }
+  return `Over 16 questions ${['BM25', 'TF-IDF'][R.st.ret]} scores P@${n(R.st.k)} ${n(d3(R.mean.P))}, recall ${n(d3(R.mean.Rc))}, hit ${n(d3(R.mean.H))}, MRR ${n(d3(R.mean.RR))} and nDCG ${n(d3(R.mean.nDCG))}.`;
+}
+const STEPS = [
+  ['Ranking', 'Retriever.', R => [['top 10', '']]],
+  ['Labels', 'Formula 7.', R => [[`g ${R.g}`, '']]],
+  ['Precision', 'Formula 1.', R => [[d3(R.P), 'blue']]],
+  ['Recall', 'Formula 2.', R => [[d3(R.Rc), '']]],
+  ['Hit', 'Formula 3.', R => [[`${R.H}`, '']]],
+  ['RR', 'Formula 4.', R => [[d3(R.RR), 'pos']]],
+  ['nDCG', 'Formulas 5, 6.', R => [[d3(R.nDCG), 'big']]],
+  ['Averages', 'Formula 8.', R => [[d3(R.mean.nDCG), 'mse']]],
+];
+
+// ---------- code ----------
+const K_ = w => T('k', w), fs = s => T('s', s);
+function code() {
+  const sk = S.impl === 'sklearn', L = [], add = (tags, ...tk) => L.push([tk, tags]);
+  add([], K_('import'), T('', ' re'));
+  add([], K_('import'), T('', ' numpy '), K_('as'), T('', ' np'));
+  add([], K_('from'), T('', ' sklearn.feature_extraction.text '), K_('import'), T('', ' TfidfVectorizer' + (sk ? ', CountVectorizer' : '')));
+  add([]);
+  add([0], T('', 'guide = ['));
+  GUIDE.forEach(g => add([0], T('', '    ('), fs(JSON.stringify(g[0])), T('', ', '), fs(JSON.stringify(g[1])), T('', ', '), fs(JSON.stringify(g[2])), T('', '),')));
+  add([0], T('', ']'));
+  add([7], T('', 'questions = ['));
+  QS.forEach(q => add([7], T('', '    ('), fs(JSON.stringify(q[S.wording])), T('', `, ${q[2]}),`)));
+  add([7], T('', ']'));
+  add([1], T('', 'REL = {'), T('c', '  # closely related sections, gain g'));
+  add([1], T('', '    ' + Object.entries(REL).map(([a, v]) => `${a}: [${v.join(', ')}]`).join(', ')));
+  add([1], T('', '}'));
+  add([1, 2], T('', `g, k, retriever, qi = ${(+S.g.toFixed(1)).toFixed(1)}, ${S.k}, ${S.ret}, ${S.q}`), T('c', '  # retriever 0 BM25, 1 TF-IDF'));
+  add([]);
+  add([0], T('', 'chunks = [(i, f'), fs('"{p} > {h}: {t}"'), T('', ') '), K_('for'), T('', ' i, (p, h, body) '), K_('in'), T('', ' enumerate(guide) '), K_('for'), T('', ' t '), K_('in'), T('', ' re.split(r'), fs('"(?<=[.?!])\\s+"'), T('', ', body)]'));
+  add([0], T('', 'texts, sec = [t '), K_('for'), T('', ' _, t '), K_('in'), T('', ' chunks], np.array([i '), K_('for'), T('', ' i, _ '), K_('in'), T('', ' chunks])'));
+  add([0], T('', 'words = '), K_('lambda'), T('', ' s: re.findall(r'), fs('"\\b\\w\\w+\\b"'), T('', ', s.lower())'));
+  if (sk) {
+    add([0], T('', 'cv = CountVectorizer().fit(texts)'));
+    add([0], T('', 'C, col = cv.transform(texts).toarray().astype(float), cv.vocabulary_'));
+  } else {
+    add([0], T('', 'col = {w: j '), K_('for'), T('', ' j, w '), K_('in'), T('', ' enumerate(sorted({w '), K_('for'), T('', ' t '), K_('in'), T('', ' texts '), K_('for'), T('', ' w '), K_('in'), T('', ' words(t)}))}'));
+    add([0], T('', 'C = np.zeros((len(texts), len(col)))'));
+    add([0], K_('for'), T('', ' i, t '), K_('in'), T('', ' enumerate(texts):'));
+    add([0], T('', '    '), K_('for'), T('', ' w '), K_('in'), T('', ' words(t):'));
+    add([0], T('', '        C[i, col[w]] += 1'));
+  }
+  add([0], T('', 'n, dl = len(texts), C.sum(axis=1)'));
+  add([0], T('', 'idf = np.log(1 + (n - (C > 0).sum(axis=0) + 0.5) / ((C > 0).sum(axis=0) + 0.5))'));
+  add([0], K_('def'), T('', ' bm25(q, k1=1.2, b=0.75):'));
+  add([0], T('', '    s = np.zeros(n)'));
+  add([0], T('', '    '), K_('for'), T('', ' w '), K_('in'), T('', ' sorted(set(words(q))):'));
+  add([0], T('', '        '), K_('if'), T('', ' w '), K_('in'), T('', ' col:'));
+  add([0], T('', '            tf = C[:, col[w]]'));
+  add([0], T('', '            s += idf[col[w]] * tf * (k1 + 1) / (tf + k1 * (1 - b + b * dl / dl.mean()))'));
+  add([0], T('', '    '), K_('return'), T('', ' s'));
+  add([0], T('', 'vec = TfidfVectorizer().fit(texts)'));
+  add([0], T('', 'X = vec.transform(texts)'));
+  add([0], T('', 'tfidf = '), K_('lambda'), T('', ' q: (X @ vec.transform([q]).T).toarray().ravel()'));
+  add([]);
+  add([1], T('', 'gain = '), K_('lambda'), T('', ' i, r: 1.0 '), K_('if'), T('', ' sec[i] == r '), K_('else'), T('', ' (g '), K_('if'), T('', ' sec[i] '), K_('in'), T('', ' REL[r] '), K_('else'), T('', ' 0.0)'), T('c', '  # formula 7'));
+  add([2, 3, 4, 5, 6], K_('def'), T('', ' metrics(order, r):'));
+  add([2], T('', '    top = order[:k]'));
+  add([2, 3], T('', '    hits, nrel = sum(sec[i] == r '), K_('for'), T('', ' i '), K_('in'), T('', ' top), int((sec == r).sum())'));
+  add([5], T('', '    first = next(p '), K_('for'), T('', ' p, i '), K_('in'), T('', ' enumerate(order) '), K_('if'), T('', ' sec[i] == r) + 1'));
+  add([6], T('', '    dcg = sum(gain(i, r) / np.log2(p + 2) '), K_('for'), T('', ' p, i '), K_('in'), T('', ' enumerate(top))'), T('c', '  # formula 5'));
+  add([6], T('', '    ideal = sorted((gain(i, r) '), K_('for'), T('', ' i '), K_('in'), T('', ' range(n)), reverse='), K_('True'), T('', ')[:k]'));
+  add([6], T('', '    idcg = sum(x / np.log2(p + 2) '), K_('for'), T('', ' p, x '), K_('in'), T('', ' enumerate(ideal))'));
+  add([2, 3, 4, 5, 6], T('', '    '), K_('return'), T('', ' [hits / k, hits / nrel, float(hits > 0), 1 / first, dcg / idcg]'), T('c', '  # formulas 1-4, 6'));
+  add([]);
+  add([0], T('', 'score = bm25 '), K_('if'), T('', ' retriever == 0 '), K_('else'), T('', ' tfidf'));
+  add([0, 7], T('', 'per = [metrics(np.argsort(-score(q), kind='), fs('"stable"'), T('', '), r) '), K_('for'), T('', ' q, r '), K_('in'), T('', ' questions]'));
+  add([2], T('', 'print(f'), fs('"question {qi}:"'), T('', ', '), fs('" "'), T('', '.join(f'), fs('"{m} {v:.4f}"'), T('', ' '), K_('for'), T('', ' m, v '), K_('in'), T('', ' zip(['), fs('"P"'), T('', ', '), fs('"R"'), T('', ', '), fs('"hit"'), T('', ', '), fs('"RR"'), T('', ', '), fs('"nDCG"'), T('', '], per[qi])))'));
+  add([7], T('', 'print('), fs('"means:"'), T('', ', '), fs('" "'), T('', '.join(f'), fs('"{m} {v:.4f}"'), T('', ' '), K_('for'), T('', ' m, v '), K_('in'), T('', ' zip(['), fs('"P"'), T('', ', '), fs('"R"'), T('', ', '), fs('"hit"'), T('', ', '), fs('"MRR"'), T('', ', '), fs('"nDCG"'), T('', '], np.mean(per, axis=0))))'), T('c', '  # formula 8'));
+  return L;
+}
+const tagged = st => code().map((l, i) => (l[1].includes(+st) ? i : -1)).filter(i => i >= 0);
+const output = R => [`question ${R.st.q}: P ${pf(R.P, 4)} R ${pf(R.Rc, 4)} hit ${pf(R.H, 4)} RR ${pf(R.RR, 4)} nDCG ${pf(R.nDCG, 4)}`, `means: P ${pf(R.mean.P, 4)} R ${pf(R.mean.Rc, 4)} hit ${pf(R.mean.H, 4)} MRR ${pf(R.mean.RR, 4)} nDCG ${pf(R.mean.nDCG, 4)}`];
+const CX = {
+  numpy: [
+    ['REL = {...}', 'Which sections are close enough to count as partly relevant.', '7'],
+    ['gain = lambda i, r: ...', 'Each chunk\'s gain for a question: 1, g or 0.', '7'],
+    ['hits / k, hits / nrel', 'Precision and recall at k.', '1, 2'],
+    ['float(hits > 0)', 'Hit at k.', '3'],
+    ['next(p for p, i in enumerate(order) if sec[i] == r) + 1', 'The rank of the first right chunk, for the reciprocal rank.', '4'],
+    ['sum(gain(i, r) / np.log2(p + 2) ...)', 'DCG: each gain discounted by its position; p starts at 0, so rank 1 divides by log₂2 = 1.', '5'],
+    ['sorted(gains, reverse=True)[:k]', 'The ideal list, for IDCG.', '6'],
+    ['np.mean(per, axis=0)', 'Each metric averaged over the 16 questions.', '8'],
+  ],
+  sklearn: [
+    ['CountVectorizer().fit(texts)', 'The same counts for BM25.', '—'],
+    ['ndcg_score([gains], [scores], k=k)', 'scikit-learn\'s nDCG; it averages over tied scores by default, so ties can change the result.', '6'],
+    ['top_k_accuracy_score', 'Hit at k for classification-style labels.', '3'],
+    ['label_ranking_average_precision_score', 'Average precision over ranks, a relative of MRR.', '4'],
+  ],
+};
+function renderTable(R) {
+  const Fo = S.focus, q = (st, v) => (K.hide(st) ? '?' : v); let cum = 0;
+  document.getElementById('tbl').innerHTML = `<tr><th>rank</th><th>chunk</th><th>gain</th><th>1/log₂</th><th>DCG</th></tr>` +
+    R.order.slice(0, 10).map((i, p) => { const gn = gainOf(i, R.right, R.g), dsc = 1 / Math.log2(p + 2); if (p < R.st.k) cum += gn * dsc; return `<tr data-f="${i}"${Fo === String(i) ? ' class="focus"' : ''} style="cursor:pointer"><td>${p + 1}</td><td>${i} ${GA.esc(short(CH[i][0]).slice(0, 18))}</td><td style="color:${gn === 1 ? Co.A : gn > 0 ? Co.C : ''}">${d2(gn)}</td><td>${d3(dsc)}</td><td>${p < R.st.k ? d3(cum) : ''}</td></tr>`; }).join('') +
+    `<tr><td>mean</td><td>nDCG@${R.st.k}</td><td></td><td></td><td id="tblz">${q(6, d4(R.mean.nDCG))}</td></tr>`;
+}
+function renderSheet(R) {
+  const set = (id, v) => { document.getElementById(id).innerHTML = `with the lab's settings: ${v}`; };
+  set('fv1', `P@${R.st.k} = ${R.hits}/${R.st.k} = ${d3(R.P)}; mean ${d3(R.mean.P)}`);
+  set('fv2', `R@${R.st.k} = ${R.hits}/${R.nrel} = ${d3(R.Rc)}; mean ${d3(R.mean.Rc)}`);
+  set('fv3', `hit ${R.H}; mean ${d3(R.mean.H)}`);
+  set('fv4', `RR = 1/${R.first} = ${d3(R.RR)}; MRR ${d3(R.mean.RR)}`);
+  set('fv5', `DCG ${d3(R.dcg)}`);
+  set('fv6', `nDCG ${d3(R.dcg)} / ${d3(R.idcg)} = ${d3(R.nDCG)}`);
+  set('fv7', `related sections for "${GA.esc(short(R.right))}": ${REL[R.right].map(short).map(GA.esc).join(', ')}`);
+  set('fv8', `mean nDCG ${d3(R.mean.nDCG)} over 16 questions`);
+  set('fv9', `with ${R.st.k} chunks in the prompt, mean recall@${R.st.k} is ${d3(R.mean.Rc)}`);
+}
+
+// ---------- section 3 ----------
+const stv = document.getElementById('stv'), S3 = { k: 5 };
+function renderWeights() {
+  stv.innerHTML = weights(S3.k, [40, 380, 16, 256]) + `<text class="tk" x="210" y="290" text-anchor="middle" style="fill:#b0b4ba">rank of a relevant chunk · credit it earns</text>`;
+  const n = v => `<span class="n">${v}</span>`;
+  document.getElementById('stSentence').innerHTML = `At rank ${n(S3.k)}, a relevant chunk earns ${n(1)} under hit@${S3.k}, ${n(d2(1 / S3.k))} as a first hit under RR and ${n(d2(1 / Math.log2(S3.k + 1)))} under DCG; one rank lower it earns ${n(0)}, ${n(d2(1 / (S3.k + 1)))} and ${n(d2(1 / Math.log2(S3.k + 2)))}.`;
+}
+document.getElementById('stLow').addEventListener('click', () => { S3.k = 3; K.render(); });
+document.getElementById('stHigh').addEventListener('click', () => { S3.k = 10; K.render(); });
+
+// ---------- section 4 ----------
+const D2 = { q: 0 };
+const DER = [
+  ['Rank the chunks', '—', 'c₁, c₂, … by score', 'np.argsort(-score(q))', 'The retriever\'s top 10 for question i (slider), before labels.'],
+  ['Label them', '7', 'gain ∈ {0, g, 1}', 'gain(i, r)', 'Amber: the right section; cyan: a related section at gain g.'],
+  ['Count precision', '1', 'P@k = hits / k', 'hits / k', 'Amber bars above the k line are the hits.'],
+  ['Count recall', '2', 'R@k = hits / R', 'hits / nrel', 'The same list: recall divides by all of the right section\'s chunks.'],
+  ['Check for a hit', '3', '1[hits > 0]', 'float(hits > 0)', 'Hit asks only whether one amber bar is above the line.'],
+  ['Find the first', '4', 'RR = 1 / rank', '1 / first', 'Each position\'s discount (outline) and the gain it earns (fill).'],
+  ['Discount and normalise', '5, 6', 'nDCG = DCG / IDCG', 'dcg / idcg', 'The running DCG down the list.'],
+  ['Average over questions', '8', 'mean of each metric', 'np.mean(per, axis=0)', 'All five metrics for BM25 and TF-IDF.'],
+];
+const D = ML.derCard({ der: DER, words: 'lab', draw: k => {
+  const R = fit({ q: D2.q }), bx = [20, 392, 14, 280];
+  if (k === 0) return ranked(R, bx, { labels: false, noGain: true, dcg: false });
+  if (k <= 5) return ranked(R, bx, { dcg: false });
+  if (k === 6) return ranked(R, bx);
+  return compare(R, bx);
+}, rows: k => { const R = fit({ q: D2.q }); return [[['chunks', NC, 0, 'mse']], [['right chunks', R.nrel, 0, 'mse']], [['P@k', R.P, 3, 'mse']], [['R@k', R.Rc, 3, 'mse']], [['hit', R.H, 0, 'mse']], [['RR', R.RR, 3, 'mse']], [['nDCG', R.nDCG, 3, 'mse']], [['mean nDCG', R.mean.nDCG, 3, 'mse']]][k]; } });
+
+function renderThumbs(R) {
+  const bx = [8, 160, 6, 94], m = { mini: true };
+  ML.thumbs([ML.noText(ranked(R, bx, m)), ML.noText(ranked(R, bx, { ...m, labels: false, noGain: true })), ML.noText(ranked(R, bx, m)), ML.noText(ranked(R, bx, m)), ML.noText(ranked(R, bx, m)), ML.noText(ranked(R, bx, m)), ML.noText(weights(R.st.k, bx, m)), ML.noText(ranked(R, bx, m)), ML.noText(compare(R, bx, m))]);
+}
+function renderWex() {
+  const gs = [0, 1, 0.5, 1, 0], wMax = 220;
+  let h = `<text class="tk" x="20" y="24" style="fill:#b0b4ba">gain × discount, running DCG</text>`, cum = 0;
+  gs.forEach((gn, p) => { const y = 40 + p * 46, d = 1 / Math.log2(p + 2); cum += gn * d; h += `<text class="tk" x="20" y="${y + 18}">${p + 1}</text><rect x="40" y="${y}" width="${f1(wMax * d)}" height="28" fill="none" stroke="#5a6169"/><rect x="40" y="${y}" width="${f1(wMax * d * gn)}" height="28" fill="${gn === 1 ? Co.A : gn ? Co.C : '#26292e'}" opacity=".85"/><text class="tk" x="${f1(44 + wMax * d)}" y="${y + 18}" style="font-size:9px">${gn} × ${d.toFixed(3)}</text><text class="tk" x="340" y="${y + 18}" text-anchor="end" style="fill:${Co.G}">${cum.toFixed(3)}</text>`; });
+  h += `<text class="tk" x="20" y="285" style="fill:${Co.G}">nDCG = 1.312 / 2.346 = 0.559</text>`;
+  document.getElementById('wexfig').innerHTML = h;
+}
+function renderTheory(R) {
+  const set = (id, v) => { document.getElementById(id).textContent = v; }, A = R.st.ret === 0 ? [R.mean, R.other] : [R.other, R.mean], agree = MN.filter(m => Math.sign(A[0][m] - A[1][m]) === Math.sign(A[0].nDCG - A[1].nDCG)).length;
+  set('th-r', R.nrel); set('th-k', R.st.k); set('th-pmax', d2(Math.min(1, R.nrel / R.st.k))); set('th-idcg', d3(R.idcg)); set('th-agree', agree); set('th-zero', R.s.filter(v => v === 0).length);
+}
+
+// ---------- kit ----------
+const sliders = [], b1 = document.getElementById('sliders'), b2 = document.getElementById('sliders2'), b3 = document.getElementById('sliders3');
+const K = GA.labKit({
+  S, id: '18.2', get file() { return S.impl === 'sklearn' ? 'with_sklearn.py' : 'metrics.py'; }, nsteps: 8, compute, draw, sentence, steps: STEPS, stepMs: 1500,
+  summary: R => [[`nDCG ${d3(R.mean.nDCG)}`, 'big']], codeLines: () => code().map(l => l[0]), codeHL: new Proxy({}, { get: (_, k) => tagged(k) }), focusHL: () => tagged(6),
+  output, get shown() { return [0, 0, 1, 1, 1, 1, 1, 99]; },
+  reset: () => { Object.assign(S, START); D.st.k = 0; D2.q = 0; S3.k = 5; },
+  atStart: () => KEYS.every(k => S[k] === START[k]) && D2.q === 0 && S3.k === 5,
+  ghost: () => { const R = compute(); return { b: R.mean.nDCG }; },
+  snap: () => Object.fromEntries(KEYS.map(k => [k, S[k]])), restore: s => Object.assign(S, s),
+  score: () => { const R = compute(); return [R.mean.nDCG, 3, 'nDCG', 'DCG over the ideal DCG for each question, averaged over the 16: formulas 5, 6 and 8.']; },
+  tol: [0.04, 0.1, 0.2], focusKey: f => f,
+  compare(out) { const m = out.match(/means:.* nDCG (\S+)$/m), v = m ? m[1] : '?', bad = []; for (const [k, id] of Object.entries({ formula: 'mathz', table: 'tblz', 'read-out': 'ro1' })) { const t = document.getElementById(id).textContent.replace('−', '-'); if (t !== '?' && t !== v) bad.push(`${k} shows ${t}, Python says ${v}`); } return bad; },
+});
+sliders.push(GA.slider({ box: b1, id: 's-g', label: 'related-section gain g', min: 0, max: 1, step: 0.1, get: () => S.g, set: v => { S.g = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-k', label: 'cut-off k', min: 1, max: 10, step: 1, get: () => S.k, set: v => { S.k = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-ret', label: 'retriever (0 BM25, 1 TF-IDF)', min: 0, max: 1, step: 1, get: () => S.ret, set: v => { S.ret = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-q', label: 'question', min: 0, max: 15, step: 1, get: () => S.q, set: v => { S.q = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b1, id: 's-w', label: 'wording (0 guide, 1 user)', min: 0, max: 1, step: 1, get: () => S.wording, set: v => { S.wording = v; K.changed(); }, before: () => K.markGhost() }));
+sliders.push(GA.slider({ box: b2, id: 's-q2', label: 'question (steps)', min: 0, max: 15, step: 1, get: () => D2.q, set: v => { D2.q = v; K.render(); } }));
+sliders.push(GA.slider({ box: b3, id: 's-k3', label: 'k', min: 1, max: 10, step: 1, get: () => S3.k, set: v => { S3.k = v; K.render(); } }));
+const syncPick = ML.implPick(S, K);
+K.nudge(() => {
+  const R = compute(), R2 = fit({ g: Math.min(1, +(S.g + 0.1).toFixed(1)) });
+  return `<div class="nrow"><span>mean nDCG at g = ${R.g}</span><b>${d4(R.mean.nDCG)}</b></div><div class="nrow"><span>at g = ${R2.g}</span><b>${d4(R2.mean.nDCG)}</b></div><div class="nrow hl"><span>change</span><b>${show(R2.mean.nDCG - R.mean.nDCG, 4)}</b></div>
+    <p>A discrete <b>derivative</b> of nDCG with respect to the partial gain. Raising g lifts DCG when related chunks are retrieved high, and also lifts IDCG, so nDCG can rise or fall: it rewards a retriever for related chunks only relative to how many it could have found.</p>`;
+});
+K.breakIt('brkK1', () => { S.k = 1; }, (A, B) => `<b>k = 1.</b> Precision, hit and nDCG all collapse to "is the first chunk right": mean P@1 ${d3(B.mean.P)}, hit ${d3(B.mean.H)}, nDCG ${d3(B.mean.nDCG)}.`);
+K.breakIt('brkG0', () => { S.g = 0; }, (A, B) => `<b>No partial credit.</b> g = 0 counts related chunks as wrong: mean nDCG ${d3(B.mean.nDCG)} against ${d3(A.mean.nDCG)}. The other metrics do not change, since they never used g.`);
+K.breakIt('brkRet', () => { S.ret = 1 - S.ret; }, (A, B) => `<b>Other retriever.</b> ${['BM25', 'TF-IDF'][B.st.ret]}: ${MN.map((m, j) => `${ML_[j]} ${d3(B.mean[m])}`).join(', ')}. Compare metric by metric: they need not agree.`);
+ML.codex(CX); renderWex();
+K.start();
+</script>
+</body>
+</html>
